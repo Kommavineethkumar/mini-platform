@@ -6,6 +6,7 @@
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
+import { clock } from "../common/format";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
 export const STRUCK_DAYS = 30;
@@ -1171,4 +1172,24 @@ export function loadFailedText(lines: TrustLine[], view: LedgerView, now: number
   const n = viewLines(lines, view, "", "expiry", now).length;
   if (!n) return `Until the ledger loads, only your rules can be read, and they hold no ${view === "yes" ? "lasting yes" : "block"}.`;
   return `Until the ledger loads, only the ${countOf(view, n)} from your rules ${n === 1 ? "is" : "are"} shown.`;
+}
+
+/**
+ * Round two hundred and fifty-three: what the status line says once a read works after a later one failed (the lines shown were
+ * whole, only old, so it says they are up to date rather than that every line is shown now).
+ */
+export const LOADED_AGAIN = "The Trust ledger loaded again. Every line is up to date now.";
+
+/**
+ * Round two hundred and fifty-three: the summary line while a later read fails. The lines on screen are the whole ledger as Mini
+ * last read it, so the line says so, with the time of that read when Mini has it, and that a change since (a strike just pressed,
+ * a yes given on a card) may not show yet: "Until the ledger loads again, the 2 yeses are shown as Mini last read them at 15:32.
+ * A change since then may not show yet." With none, it says the list was empty then, never that it is now.
+ */
+export function lateFailedText(lines: TrustLine[], view: LedgerView, readAt: number | undefined, now: number = Date.now(), clockOf: (ms: number) => string = clock): string {
+  const n = viewLines(lines, view, "", "expiry", now).length;
+  const at = readAt ? ` at ${clockOf(readAt)}` : "";
+  const since = "A change since then may not show yet.";
+  if (!n) return `Until the ledger loads again, it is shown as Mini last read it${at}, when it held no ${view === "yes" ? "lasting yes" : "block"}. ${since}`;
+  return `Until the ledger loads again, the ${countOf(view, n)} ${n === 1 ? "is" : "are"} shown as Mini last read ${n === 1 ? "it" : "them"}${at}. ${since}`;
 }

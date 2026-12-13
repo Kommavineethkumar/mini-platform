@@ -64,7 +64,7 @@
 // Round two hundred and thirty-four: the window `showTabWindow` brings forward is also asked, over the window bus, to bring the
 // tab itself to the front in the Browser view that holds it (`showTab`, ids only), so the person meets the page they pressed
 // rather than whichever tab that window had in front. The asked window acts only with Kin on there (frame/sidebar/kinShowTab.ts).
-import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
+import { kinMayShow } from "../../state/kinMayShow";
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -515,8 +515,8 @@ export function showTabWindow(e: SbEntry, name: string = e.title): boolean {
   const bus = runtimeBus();
   if (w.main && w.hidden) showMainWindow(); else bus.focus(w.windowId);
   // Round two hundred and thirty-four: that window is also asked to bring the tab itself to the front in the Browser view that
-  // holds it (ids only; browser windows, as the desktop's IPC cannot carry it). Never a tab its app declares private.
-  if (e.ownerInstance && !rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e)) bus.showTab?.(w.windowId, { view: e.ownerInstance, id: e.id });
+  // holds it (ids only; browser windows, as the desktop's IPC cannot carry it). Never a tab Kin may not show now (`kinMayShow`).
+  if (e.ownerInstance && kinMayShow(e)) bus.showTab?.(w.windowId, { view: e.ownerInstance, id: e.id });
   announce(away.name ? `Showing ${away.name}, the window ${name} is in.` : `Showing the window ${name} is in.`);
   recordLabUse("kin");
   return true;

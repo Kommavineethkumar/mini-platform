@@ -42,7 +42,7 @@ export interface KinPageOptions {
   customs: boolean;
   /** The window's Room, or null in the hallway. */
   room: Room | null;
-  /** Adds the app's own privacy declaration to the row's mark (the sidebar's `rowPrivate`). */
+  /** Adds the shell's own check to the row's mark (frame/kinBrowser.ts: a row Kin may not name now, state/kinMayShow.ts). */
   isPrivate?: (e: SbEntry) => boolean;
 }
 

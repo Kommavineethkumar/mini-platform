@@ -17,6 +17,7 @@ import {
   detailHits, detailOnlyText, detailSearchRows, matchesOnlyInDetails,
   DETAILS_OPEN_BUTTON, DETAILS_OPEN_MAX, detailsOpenAlone,
   LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, STILL_FAILING, loadFailedText,
+  LOADED_AGAIN, lateFailedText,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -919,5 +920,27 @@ describe("the ledger when its first read fails (round two hundred and fifty)", (
     expect(loadFailedText([], "yes", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no lasting yes.");
     expect(loadFailedText([], "blocks", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no block.");
     expect(loadFailedText([], "yes", NOW)).not.toContain("No lasting yeses");
+  });
+});
+
+describe("the words while a later read of the ledger fails (round two hundred and fifty-three)", () => {
+  const at = (ms: number) => (ms === NOW - 60_000 ? "15:32" : "??");
+  it("counts the lines shown, says when they were read and that a change since may not show", () => {
+    const two = ledgerLines([rule(), rule({ id: "r2", actionPattern: "mail.send.v1" }), rule({ id: "b", decision: "deny", actionPattern: "files.delete.v1" })], [], NOW);
+    expect(lateFailedText(two, "yes", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, the 2 yeses are shown as Mini last read them at 15:32. A change since then may not show yet.");
+    expect(lateFailedText(two, "blocks", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, the 1 block is shown as Mini last read it at 15:32. A change since then may not show yet.");
+  });
+
+  it("leaves the time out when it is not known, and never says the ledger is empty now", () => {
+    const one = ledgerLines([rule()], [], NOW);
+    expect(lateFailedText(one, "yes", undefined, NOW, at)).toBe("Until the ledger loads again, the 1 yes is shown as Mini last read it. A change since then may not show yet.");
+    expect(lateFailedText([], "yes", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, it is shown as Mini last read it at 15:32, when it held no lasting yes. A change since then may not show yet.");
+    expect(lateFailedText([], "blocks", undefined, NOW, at)).toBe("Until the ledger loads again, it is shown as Mini last read it, when it held no block. A change since then may not show yet.");
+    expect(lateFailedText([], "yes", undefined, NOW, at)).not.toContain("No lasting yeses");
+  });
+
+  it("says the ledger loaded again in its own words", () => {
+    expect(LOADED_AGAIN).toBe("The Trust ledger loaded again. Every line is up to date now.");
+    expect(LOADED_AGAIN).not.toBe(LOADED_AFTER_FAILING);
   });
 });

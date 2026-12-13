@@ -29,7 +29,7 @@ import { runEnd } from "./run/summary";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
-import { NumbersMasked, shownMasked } from "./numbersShown";
+import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 
 function fmtTime(ms: number) {
@@ -63,7 +63,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
         const at = s.kind === "model" ? undefined : replay?.(s.id);
         const open = !!at && opened === s.id;
-        const title = shownMasked(s.title);
+        const title = stepTitleMasked(s);
         const named = <>{label}{title && title !== label && <span class="visually-hidden"> ({title})</span>}</>;
         return (
           <Fragment key={s.id}>

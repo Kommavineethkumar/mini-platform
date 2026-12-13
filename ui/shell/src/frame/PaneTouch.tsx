@@ -83,8 +83,10 @@ export function paneSheetForLine(
 }
 
 /** Open a link to one line in the ledger's sheet over the pane whose app it reaches, and say whether it did; false leaves the
- *  link to Settings › Trust. Reads nothing while What it can touch is off, and only what the shell already holds when on. */
-export function openLedgerLinkInPane(params: unknown): boolean {
+ *  link to Settings › Trust. Reads nothing while What it can touch is off, and only what the shell already holds when on.
+ *  Round two hundred and fifty-six: `lines`, when the caller has just read the ledger itself (frame/decidedLedger.ts), are used
+ *  in place of the headers' lines, so a yes made a moment ago is found though the headers have not read it yet. */
+export function openLedgerLinkInPane(params: unknown, lines?: readonly TrustLine[]): boolean {
   if (!labTouch.peek()) return false;
   const line = ledgerLinkLine(params);
   if (!line) return false;
@@ -96,7 +98,7 @@ export function openLedgerLinkInPane(params: unknown): boolean {
     return a ? [{ appId: a.id, actions: a.manifest.actions ?? [] }] : [];
   });
   const f = findItem(l, focusedId.peek());
-  const appId = paneSheetForLine(line, paneTrustLines.peek(), shown.length > 1, panes, f?.slot === "pane" ? f.appId : undefined);
+  const appId = paneSheetForLine(line, lines ?? paneTrustLines.peek(), shown.length > 1, panes, f?.slot === "pane" ? f.appId : undefined);
   if (!appId) return false;
   openPaneTrust(appId, line);
   return true;
@@ -104,8 +106,8 @@ export function openLedgerLinkInPane(params: unknown): boolean {
 
 /** A link the shell itself draws to one line (a refusal's card in Activity, the Library's Open beside an app's yes): the pane's
  *  sheet at the line when `openLedgerLinkInPane` can open it, else `toSettings`, which opens Settings › Trust as before. */
-export function openLedgerLinkOr(params: Record<string, unknown>, toSettings: () => void): void {
-  if (!openLedgerLinkInPane(params)) toSettings();
+export function openLedgerLinkOr(params: Record<string, unknown>, toSettings: () => void, lines?: readonly TrustLine[]): void {
+  if (!openLedgerLinkInPane(params, lines)) toSettings();
 }
 
 /** Let the store's refusal toasts and Kind failures fixes (a refusal's card on any of Mini's own pages) open a link to one

@@ -14,9 +14,9 @@
 // Round two hundred and ten: a note the run changed rather than created (`notes.update.v1`) is a found row of its own too
 // ("Queue plan, found by it"), with the same action, so the thread's button and the menu's item need nothing new; the
 // palette lists it beside the notes the chat made, as "A note this chat changed" (`FoundNoteMenu.made`, `foundNotesOf`).
-import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { AGENT_APP, labKin } from "../../state/labs";
+import { kinMayShow } from "../../state/kinMayShow";
 import type { KinRelative } from "../../state/rooms";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -27,10 +27,8 @@ import { sidebarCommand } from "./commands";
 export const KIN_OPEN_NOTE = "openNote";
 const NOTES_APP = "dev.mini.notes";
 
-/** A row nobody else may see named: its own private mark, a redacted stand-in, or its app's declaration. */
-function hidden(e: SbEntry): boolean {
-  return !!(e.private || e.redacted) || rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e);
-}
+/** A row Kin may not offer or name now: its own private mark, a stand-in, or not drawn in full on the sidebar now (`kinMayShow`). */
+const hidden = (e: SbEntry): boolean => !kinMayShow(e);
 
 /**
  * The found row of a note an Agent run made that Notes can open, or null: with the lab off, with no Notes, for a closed or

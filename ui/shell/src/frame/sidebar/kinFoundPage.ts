@@ -7,7 +7,7 @@
 // trailing slash), or else opens the page in Mini's Browser (`openUrl`, the palette's way to open a link; with no Browser
 // installed, the system's browser).
 //
-// Only a live `found:` row of Mini's Agent that is not private (its own mark, a redacted stand-in, or its app's declaration),
+// Only a live `found:` row of Mini's Agent that Kin may show (state/kinMayShow.ts: not its own private mark or a stand-in, and drawn in full now),
 // with a web address; never a file the run made or changed (that row carries no path), never another app's row. A tab that
 // is private or a stand-in is never the one brought forward. Nothing is stored, sent to an app or asked; the new tab carried
 // no Kin link until round two hundred and twenty-five (below). Pure helpers plus one press, tested in
@@ -38,10 +38,10 @@
 // another window" when that title would not say which), and the press brings that window forward (`showTabWindow`), as the
 // thread's window button does. A tab in another window the shell cannot name is passed over, so the page opens here as
 // before. Tested in rooms.kinFoundPageAway.ui.test.ts.
-import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { pageKey } from "../../state/gravityResurface";
 import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
+import { kinMayShow } from "../../state/kinMayShow";
 import { surfaceAppFor } from "../../state/layoutModeModel";
 import { openUrl, type OpenedFrom } from "../../state/openUrl";
 import type { KinRelative } from "../../state/rooms";
@@ -54,10 +54,8 @@ import { showTabWindow, tabAwayOf, type TabAway } from "./kinBeside";
 /** The longest address the press opens (the Browser cuts a row's address at the same length). */
 export const KIN_PAGE_URL_MAX = 2000;
 
-/** A row nobody else may see named: its own private mark, a redacted stand-in, or its app's declaration. */
-function hidden(e: SbEntry): boolean {
-  return !!(e.private || e.redacted) || rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e);
-}
+/** A row Kin may not offer or name now: its own private mark, a stand-in, or not drawn in full on the sidebar now (`kinMayShow`). */
+const hidden = (e: SbEntry): boolean => !kinMayShow(e);
 
 /**
  * The web address of a relative that is a page an Agent run cited (a live `found:` row of Mini's Agent with an http(s)
@@ -140,8 +138,8 @@ export function foundPageSite(url: string): string {
 
 /**
  * The chat a found page was found by, as the row a tab opened from it names (round two hundred and twenty-five): the chat its
- * `found` link names, only while that chat is a live row of Mini's Agent that nobody hides (its own mark, a stand-in, or its
- * app's declaration), else null. Ids only.
+ * `found` link names, only while that chat is a live row of Mini's Agent that Kin may show (`kinMayShow`: not its own private
+ * mark or a stand-in, and drawn in full on the sidebar now), else null. Ids only.
  */
 export function foundChatOf(e: SbEntry, rows: readonly SbEntry[] = entries.peek()): OpenedFrom | null {
   for (const l of e.from ?? []) {

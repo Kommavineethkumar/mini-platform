@@ -5,6 +5,7 @@
 // number shows masked; the run and its steps are never changed.
 import { changesMade } from "../core/unresolved";
 import type { Run, Step } from "../core/types";
+import { stepTitleMasked } from "./numbersShown";
 
 /** What a halted run left in words, for the card in the thread and on the run page. */
 export interface HaltedSummary {
@@ -86,10 +87,17 @@ export function haltedWhy(run: Run): string {
 type Shown = (text: string) => string;
 const asWritten: Shown = (text) => text;
 
+/**
+ * A step's title as the card names it: as written, or, where numbers are masked, through `mask`, with a sub-agent's title
+ * the engine cut part way through a number shown with the digits left of it hidden (round two hundred and fifty-one,
+ * `stepTitleMasked`).
+ */
+const titleOf = (s: Step, mask: Shown): string => (mask === asWritten ? s.title : stepTitleMasked(s, mask));
+
 /** A step the stop may have caught half way, as a sentence; undefined for one that can have changed nothing. */
 function unsureLine(s: Step, mask: Shown): string | undefined {
   if (s.kind !== "tool" || s.simulated || s.blocked || s.virtual) return undefined;
-  const title = quote(mask(s.title));
+  const title = quote(titleOf(s, mask));
   if (s.status === "ok" && s.unsettled) return `${title} was started and did not confirm it took effect; it may still.`;
   if (s.status !== "stopped" || !s.risk || s.risk === "read") return undefined;
   // A stop while it waited for approval says what became of the request (core/loop.ts `execTool`).
@@ -118,15 +126,15 @@ export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): Hal
   let where: string;
   if (!steps.length) where = paused ? "It is holding before its first step." : "It stopped before it took any step.";
   else if (unsettled) {
-    where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(mask(last.title))}.` : "No step was confirmed complete.";
+    where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(titleOf(last, mask))}.` : "No step was confirmed complete.";
   }
   else if (!last) {
     const stop = cut[0] ?? steps[steps.length - 1];
-    where = paused ? "No step has finished yet; it is holding before its next step." : `No step finished. It stopped at step ${steps.indexOf(stop) + 1}, ${quote(mask(stop.title))}.`;
+    where = paused ? "No step has finished yet; it is holding before its next step." : `No step finished. It stopped at step ${steps.indexOf(stop) + 1}, ${quote(titleOf(stop, mask))}.`;
   }
-  else if (batch) where = `It finished ${quote(mask(last.title))} and ${before}.`;
-  else where = `It finished step ${at} of ${steps.length}, ${quote(mask(last.title))}, and ${before}.`;
-  if (!batch && last && cut.length && !paused) where += ` It was stopped during step ${steps.indexOf(cut[0]) + 1}, ${quote(mask(cut[0].title))}.`;
+  else if (batch) where = `It finished ${quote(titleOf(last, mask))} and ${before}.`;
+  else where = `It finished step ${at} of ${steps.length}, ${quote(titleOf(last, mask))}, and ${before}.`;
+  if (!batch && last && cut.length && !paused) where += ` It was stopped during step ${steps.indexOf(cut[0]) + 1}, ${quote(titleOf(cut[0], mask))}.`;
 
   let counts: string | undefined;
   let open: string[] = [];

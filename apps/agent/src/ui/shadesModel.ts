@@ -3,6 +3,7 @@
 // This file is the pure part: what the live line over the box says, what is said once a request is answered, and the
 // shorter words the box shows while a run goes. Nothing here answers a request: a request is still allowed or denied in
 // the shell's review, exactly as from the card in the thread (see AskCard.tsx).
+import { numbersMasked } from "../core/stain-number";
 import type { RiskClass, Run, Step } from "../core/types";
 
 /** Read like `labsStain`: only `true` turns it on. */
@@ -37,7 +38,8 @@ export function nowLine(run: Run | undefined): NowLine | undefined {
   const waiting = lastWith(steps, "waiting");
   if (waiting) {
     if (waiting.virtual === "ask") {
-      const prompt = waiting.ask?.prompt?.replace(/\s+/g, " ").trim();
+      // Round two hundred and fifty-four: the agent's question with a card or routing number masked, as its card shows it.
+      const prompt = numbersMasked(waiting.ask?.prompt?.replace(/\s+/g, " ").trim() ?? "");
       return { kind: "ask", text: prompt ? `Asks you: ${prompt}` : "The agent asked you something", since: waiting.startedAt, stepId: waiting.id };
     }
     const what = stepName(waiting).replace(/^./, (x) => x.toLowerCase());

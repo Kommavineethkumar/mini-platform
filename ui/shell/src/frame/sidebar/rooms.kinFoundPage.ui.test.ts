@@ -8,6 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests, kinShown, saveAsRoom } from "../../state/roomsStore";
@@ -58,7 +59,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockReset();
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { presenting.value = false; act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
 
 const drawRooms = () => act(() => render(h(RoomsList, { onMenu: () => {} }), root));
 const pullChat = () => act(() => { kinShown.value = keyOf(CHAT); });
@@ -106,9 +107,13 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     act(() => { must(pageBtnOf("Durable queues"), "page button").click(); });
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
-    // Nor a tab of a Browser whose rows are private.
+    // Nor a tab of a Browser whose rows are private, while the sidebar shows it as a stand-in (round two hundred and fifty-five:
+    // while only the person is looking, the sidebar draws it in full, so it is brought forward).
     apps.value = [app(A, "Agent"), app(B, "Browser", true), app(N, "Notes")];
+    expect(tabShowing(URL_DQ, [tab("t4", { url: URL_DQ })])?.id).toBe("t4");
+    presenting.value = true;
     expect(tabShowing(URL_DQ, [tab("t4", { url: URL_DQ })])).toBeNull();
+    presenting.value = false;
   });
 
   it("offers nothing for a file the run made, another app's row, or the chat itself", () => {
@@ -133,7 +138,12 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     expect(foundPageOf({ entry: { ...PAGE, url: "file:///etc/passwd" }, private: false })).toBeNull();
     expect(foundPageOf({ entry: { ...PAGE, appId: B }, private: false })).toBeNull();
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(foundPageOf({ entry: PAGE, private: false })).toBe(PAGE.url);
+    presenting.value = true;
     expect(foundPageOf({ entry: PAGE, private: false })).toBeNull();
+    presenting.value = false;
   });
 
   it("says the person's web browser when Mini has no Browser", async () => {

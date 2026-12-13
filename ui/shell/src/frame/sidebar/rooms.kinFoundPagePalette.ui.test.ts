@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests } from "../../state/roomsStore";
@@ -58,7 +59,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockReset();
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => { resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { presenting.value = false; resetLabsForTest(); __resetRoomsForTests(""); });
 
 const pageRows = () => paletteCommands().filter((c) => c.name.startsWith(KIN_PAGE_PREFIX));
 const said = async () => { await Promise.resolve(); return politeText.value; };
@@ -129,7 +130,12 @@ describe("a page the chat in front cited, from the palette", () => {
     sidebarEntries.value = [CHAT, PAGE, PAGE2];
     expect(pageRows().length).toBe(2);
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(pageRows().length).toBe(2);
+    presenting.value = true;
     expect(pageRows()).toEqual([]);
+    presenting.value = false;
   });
 
   it("leaves out a tab the run found and an address that is not a web page", () => {

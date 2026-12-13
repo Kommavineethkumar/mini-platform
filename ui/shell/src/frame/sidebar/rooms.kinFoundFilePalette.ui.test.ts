@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests } from "../../state/roomsStore";
@@ -61,7 +62,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockResolvedValue({ done: true });
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => { resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { presenting.value = false; resetLabsForTest(); __resetRoomsForTests(""); });
 
 const fileRows = () => paletteCommands().filter((c) => c.name.startsWith(KIN_FILE_PREFIX));
 /** The polite status line, once the press's answer and its microtask have run. */
@@ -142,7 +143,12 @@ describe("a file the chat in front made or changed, from the palette", () => {
     sidebarEntries.value = [CHAT, FILE, CHANGED];
     expect(fileRows().length).toBe(2);
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes"), app(E, "Editor")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(fileRows().length).toBe(2);
+    presenting.value = true;
     expect(fileRows()).toEqual([]);
+    presenting.value = false;
   });
 
   it("leaves out a row with a web address even if it offers the action", () => {

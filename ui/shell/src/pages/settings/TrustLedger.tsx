@@ -69,7 +69,7 @@ import {
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   OWN_CHANGE_MS, changedElsewhereText, ledgerChanges, ownChange,
   expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
-  LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, STILL_FAILING, loadFailedText,
+  LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, LOADED_AGAIN, STILL_FAILING, lateFailedText, loadFailedText,
   scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
@@ -217,25 +217,36 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // "Error"). Nothing that waits for the lines (a link to a line, an app's areas, a remembered source or search) is settled
   // against those until a read works, so a line is never said to be gone only because the ledger could not be read.
   const readFailed = trust.data === undefined && !!trust.error;
+  // Round two hundred and fifty-three: a later read failed (the host's word that the ledger changed, a press's own read again)
+  // while the lines it read before are on screen. Those are the whole ledger, only old, so they stay with every button, but the
+  // same card and Try again say the ledger cannot load, the summary line says the lines are as Mini last read them and when, and
+  // nothing that waits for the lines is settled against them until a read works. An older host's `null` is never this.
+  const lateFailed = !!trust.data && !!trust.error;
+  const failed = readFailed || lateFailed;
+  // When the lines on screen were last read whole: set as a read that worked lands (a cached read paints with no time).
+  const lastRead = useRef<{ data?: unknown; at?: number }>({});
+  if (trust.data && !trust.loading && !trust.error && lastRead.current.data !== trust.data) lastRead.current = { data: trust.data, at: Date.now() };
   const failBox = useRef<HTMLDivElement>(null);
   // When a read works after a failed one, the card and its Try again go: if the keyboard was in the card, it lands on the first
   // row now shown, else on what the empty list offers, else the search field, never the page; the status line says it loaded.
   // A link to a line or an app's areas, settled by the effects after this one, still says its own words and takes the keyboard.
-  const failedWas = useRef(readFailed);
+  const failedWas = useRef(failed);
   const landAfterLoad = useRef(false);
-  if (failedWas.current !== readFailed) {
+  if (failedWas.current !== failed) {
     if (failedWas.current) {
       const a = typeof document === "undefined" ? null : document.activeElement;
       landAfterLoad.current = !!(a && failBox.current?.contains(a));
     }
-    failedWas.current = readFailed;
+    failedWas.current = failed;
   }
-  const failing = useRef(false);
+  // Which read failed: the first (only the rules' lines were shown) or a later one (the lines were whole, only old).
+  const failing = useRef<"first" | "late" | undefined>(undefined);
   useEffect(() => {
-    if (readFailed) { failing.current = true; return; }
-    if (!failing.current) return;
-    failing.current = false;
-    setSaid(LOADED_AFTER_FAILING);
+    if (failed) { failing.current = failing.current ?? (readFailed ? "first" : "late"); return; }
+    const was = failing.current;
+    if (!was) return;
+    failing.current = undefined;
+    setSaid(was === "late" ? LOADED_AGAIN : LOADED_AFTER_FAILING);
     if (!landAfterLoad.current) return;
     landAfterLoad.current = false;
     const box = bar.current?.parentElement;
@@ -243,7 +254,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       ?? box?.querySelector<HTMLElement>(".mini-empty button, .tl-elsewhere button")
       ?? bar.current?.querySelector<HTMLElement>("input");
     to?.focus();
-  }, [readFailed]);
+  }, [failed]);
   // The card's Try again reads the ledger again. Still failing, the card stays, the status line says so, and the keyboard stays
   // on Try again (put back there if the redraw dropped it to the page).
   const retryLoad = async () => {
@@ -310,7 +321,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     }
     // Round two hundred and fifty: lines built from the rules while the read fails are not the ledger, so the first read that
     // works starts the count afresh rather than saying every task's or app's yes was added elsewhere.
-    if (readFailed) changeBase.current = undefined;
+    // Round two hundred and fifty-three: the same after a later read failed, so what changed meanwhile (the person's own strike
+    // whose read failed among it) is never said as made elsewhere once a read works; the status line says it loaded again.
+    if (failed) changeBase.current = undefined;
     else if (!trust.loading || changeBase.current) {
       const base = changeBase.current;
       changeBase.current = { lines: all, app: forAppKey };
@@ -329,7 +342,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const sourceChecked = useRef(opened.source === "all");
   const queryChecked = useRef(!opened.query.trim());
   useEffect(() => {
-    if (trust.loading || readFailed) return;
+    if (trust.loading || failed) return;
     let q = query;
     if (!queryChecked.current) {
       queryChecked.current = true;
@@ -350,6 +363,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const summaryText = searching
     ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
     : readFailed ? loadFailedText(all, view, now)
+    : lateFailed ? lateFailedText(all, view, lastRead.current.at, now)
     : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`;
   // Round two hundred and thirty-two: the line shows each new count at once, but what a screen reader hears (`heard`, the polite
   // live region beside it) waits until `SUMMARY_SAY_MS` after the last key typed in the search, so typing "phone" is heard once,
@@ -359,7 +373,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // 2 blocks do.), or with a source picked (Nothing marked Task under Yeses matches “notes”.), are shown at once beside their
   // button, and heard the same way as the summary line: from an unseen polite live region that waits for the pause in typing.
   const listLoading = trust.loading && trust.data === undefined && !trust.error;
-  const emptyText = listLoading || shown.length > 0 || ((view === "yes" || readFailed) && !query && source === "all") ? ""
+  const emptyText = listLoading || shown.length > 0 || ((view === "yes" || failed) && !query && source === "all") ? ""
     : source !== "all" ? sourceEmptyText(view, pickedLabel, query)
     : elsewhere ? searchElsewhereText(elsewhere) : "";
   const emptyHeard = useSaidAfterTyping(emptyText, typedAt, query);
@@ -367,7 +381,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const [lit, setLit] = useState<string | undefined>();
   const focused = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!focusLine || focused.current === focusLine || trust.loading || readFailed) return;
+    if (!focusLine || focused.current === focusLine || trust.loading || failed) return;
     focused.current = focusLine;
     const l = all.find((x) => x.id === focusLine);
     if (!l) { setSaid(GONE_LINE); return; }
@@ -394,7 +408,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const areasKey = ledgerAreasKey(focusAreas);
   const areasDone = useRef("");
   useEffect(() => {
-    if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading || readFailed) return;
+    if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading || failed) return;
     areasDone.current = areasKey;
     const found = areaLines(all, focusAreas);
     if (!found.length) { setSaid(noAreaLine(focusAreas.areas.length)); return; }
@@ -771,14 +785,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
-        <ExportMenu disabled={shown.length === 0 || readFailed} onPick={(ext) => void exportShown(ext)} />
+        <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />
       </div>
       {adding && canAdd && (
         <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
       )}
-      {readFailed && (
+      {failed && (
         <div class="tl-load-failed" ref={failBox}>
           <ErrorState error={trust.error ?? ""} cause={trust.cause} onRetry={() => void retryLoad()} title={LOAD_FAILED_TITLE} safe={LOAD_FAILED_SAFE} />
         </div>
@@ -812,7 +826,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       )}
       {listLoading ? <Loading rows={2} /> : shown.length === 0 ? (
         // Round two hundred and fifty: with the read failed, an empty list proves nothing, so the summary line's words stand alone.
-        readFailed && !query && source === "all" ? null
+        failed && !query && source === "all" ? null
         : view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
