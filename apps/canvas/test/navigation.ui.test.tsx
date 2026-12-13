@@ -27,7 +27,7 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
-import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { createCollabRoom, mini, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape } from "../src/model";
@@ -116,9 +116,9 @@ const type = async (text: string) => {
 const HERE = { workspace: "local:ws_1", project: null };
 const COPY = "canvas.copy.abc", C1 = "c1:1" as ShapeId;
 /** A copy board kept on this device, with one shape of its own. */
-const seedCopy = async () => {
+const seedCopy = async (text?: string) => {
   const r = await (createCollabRoom<Shape, never>(host, COPY, { validate: validShape, scope: "personal" }) as unknown as Promise<CanvasRoom>);
-  await r.batch([{ op: "set", id: C1, value: shape({ parent: { id: "root", pos: "a" }, x: 500, y: 500 }), ifSeq: 0 }]);
+  await r.batch([{ op: "set", id: C1, value: shape({ parent: { id: "root", pos: "a" }, x: 500, y: 500, ...(text === undefined ? {} : { text }) }), ifSeq: 0 }]);
   r.close();
 };
 /** The shell hands a link's params to the Canvas that is already open. */
@@ -744,4 +744,52 @@ describe("copying a link to more shapes than a link holds", () => {
     expect(new URLSearchParams(sent.slice(sent.indexOf("?"))).get("go")?.split(",")).toHaveLength(LINK_MAX_TARGETS);
     expect(notice()).toBeNull();
   });
+});
+
+
+it.each(["refused", "accepted"] as const)("keeps a late Mermaid clipboard %s result off a different Canvas", async outcome => {
+  await seed();
+  const marker = "Replacement diagram marker";
+  await seedCopy(marker);
+  await mount();
+  let accept!: () => void, refuse!: (error: Error) => void;
+  const held = new Promise<void>((resolve, reject) => { accept = resolve; refuse = reject; });
+  const writeText = vi.fn().mockImplementationOnce(() => held).mockRejectedValue(new Error("Clipboard grant unavailable"));
+  const fallback = vi.fn(() => [...document.querySelectorAll("textarea")].find(area => area.readOnly && area.style.opacity === "0")?.value);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const say = vi.mocked(mini.ui.toast);
+  const exportMermaid = async () => {
+    await act(async () => { need(button("Export"), "Export button").click(); });
+    const option = need([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.startsWith("Copy as Mermaid")), "Mermaid export");
+    await act(async () => { option.click(); });
+  };
+  try {
+    await exportMermaid();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^flowchart /));
+    expect(writeText.mock.calls[0]?.[0]).not.toContain(marker);
+    await arrive(linkParams([C1], COPY, HERE));
+    await settled("1 selected");
+    expect(canvasLabel()).toContain("1 selected");
+    say.mockClear();
+    await act(async () => { if (outcome === "refused") refuse(new Error("Clipboard grant unavailable")); else accept(); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(say).not.toHaveBeenCalled();
+    expect(notice() ?? "").not.toContain("Could not copy the Mermaid text here");
+
+    await exportMermaid();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    const fresh = writeText.mock.calls[1]?.[0];
+    expect(fresh).toContain(marker);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(fallback).toHaveReturnedWith(fresh);
+    expect(say).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Mermaid"));
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (oldExec) Object.defineProperty(document, "execCommand", oldExec);
+    else Reflect.deleteProperty(document, "execCommand");
+  }
 });

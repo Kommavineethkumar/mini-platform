@@ -514,9 +514,14 @@ export function App() {
   // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
   const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
   const diagramBoard = () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; };
+  const readableCopyTarget = () => {
+    const board = roomRef.current, epoch = boardEpoch.current;
+    return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
+      (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
+  };
   const mermaid = useMermaid({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
-    boardIdentity: diagramBoard,
+    boardIdentity: diagramBoard, copyTarget: readableCopyTarget,
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
@@ -545,11 +550,7 @@ export function App() {
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
-    linkCopyTarget: () => {
-      const board = roomRef.current, epoch = boardEpoch.current;
-      return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
-        (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
-    },
+    linkCopyTarget: readableCopyTarget,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
