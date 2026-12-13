@@ -305,6 +305,8 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
+  const ideaField = useRef<HTMLTextAreaElement>(null);
+  const retryFocus = useRef<{ from: HTMLButtonElement; room: typeof p.room; kv: typeof kv }>();
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -328,6 +330,20 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
     loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) setReadProblem(`Your drafts could not be read: ${explain(e)}`); });
     return () => { live = false; };
   }, [kv, storageKey, workspace, readAttempt]);
+  useLayoutEffect(() => {
+    const intent = retryFocus.current;
+    if (!intent) return;
+    if (s.stage !== "collect" || intent.room !== p.room || intent.kv !== kv || p.readOnly || !p.isOpen()) {
+      retryFocus.current = undefined;
+      return;
+    }
+    if (!drafts) return;
+    retryFocus.current = undefined;
+    const field = ideaField.current;
+    if (!field || field.disabled) return;
+    const { activeElement, body } = field.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === intent.from) field.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
@@ -377,7 +393,11 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
     <ErrorNote error={readProblem} />
     <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
-      onClick={() => setReadAttempt(v => v + 1)}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
+      onClick={event => {
+        const from = event.currentTarget as HTMLButtonElement;
+        retryFocus.current = s.stage === "collect" && from.ownerDocument.activeElement === from ? { from, room: p.room, kv } : undefined;
+        setReadAttempt(v => v + 1);
+      }}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
   </section>;
   if (!drafts) return null;
   const mine = s.stage === "decide" || s.stage === "published"
@@ -414,7 +434,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
               if (!full && field instanceof HTMLTextAreaElement) void add(field.value);
             }}>
             <label class="wk-field"><span>Add an idea</span>
-              <textarea class="inp" name="idea" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
+              <textarea ref={ideaField} class="inp" name="idea" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
                 aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />
             </label>
             <Button type="submit" size="sm" disabled={full || saving || !!ideaProblem(text)}>Add idea</Button>

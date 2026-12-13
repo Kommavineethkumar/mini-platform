@@ -2571,7 +2571,8 @@ it("does not carry a pending workshop start or its refusal to another workspace"
   } finally { oldRoom.resume(); }
 });
 
-it.each([false, true])("keeps unavailable workshop drafts until deliberate recovery (voting: %s)", async voting => {
+it.each(["collect", "collect with newer focus", "vote"] as const)("keeps unavailable workshop drafts until deliberate recovery: %s", async mode => {
+  const voting = mode === "vote";
   const net = relay();
   const { a, b } = await startWorkshop(net);
   const id = must(sessionIn(net), "session").id;
@@ -2579,10 +2580,13 @@ it.each([false, true])("keeps unavailable workshop drafts until deliberate recov
   await b.kv.set(key, [{ id: "abcdefg12345", text: "Saved private idea", at: 1 }]);
   const get = b.kv.get.bind(b.kv);
   let refuse = true;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
   const reads: string[] = [];
   vi.spyOn(b.kv, "get").mockImplementation(async keyToRead => {
     reads.push(keyToRead);
     if (keyToRead === key && refuse) throw new Error("fixture read unavailable");
+    if (keyToRead === key && mode === "collect with newer focus") await held;
     return get(keyToRead);
   });
   const swap = vi.spyOn(b.kv, "compareExchange");
@@ -2601,8 +2605,18 @@ it.each([false, true])("keeps unavailable workshop drafts until deliberate recov
     return;
   }
   refuse = false;
+  const retry = must(reopened.button("Retry loading drafts"), "retry button");
+  const outside = must(reopened.button("Close workshop"), "workshop close");
+  retry.focus();
+  expect(document.activeElement).toBe(retry);
   await reopened.click("Retry loading drafts");
+  if (mode === "collect with newer focus") {
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+  }
+  release();
   await vi.waitFor(() => expect(reopened.text()).toContain("Saved private idea"));
+  expect(document.activeElement).toBe(mode === "collect with newer focus" ? outside : reopened.host.querySelector("textarea[name=idea]"));
   expect(reopened.button("Add idea")).not.toBeNull();
   expect(reads).toEqual([key, key]);
   expect(swap).not.toHaveBeenCalled();
