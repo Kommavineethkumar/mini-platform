@@ -2499,6 +2499,48 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
   });
 
+  it("keeps the exact private frame draft readable when a teammate fills the comments room", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    const exchange = vi.spyOn(local, "compareExchange");
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const draft = "  Keep this review\nUntil there is space  ";
+    await fillFrame(1, draft);
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const frameKey = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    const before = exchange.mock.calls.length;
+    const comments = net.room(FEEDBACK_ROOM);
+
+    const peer = Array.from({ length: COLLAB_LIMITS.roomEntries }, (_, i) => ({
+      op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
+    }));
+    await act(async () => { await notes.batch(peer); });
+    await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
+    const copy = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
+    expect(copy?.labels?.[0]?.textContent).toBe("Saved draft for Frame 1");
+    expect(copy?.value).toBe(draft);
+    expect(host.querySelector('.feedback button[type="submit"]')).toBeNull();
+    expect(await local.get(frameKey)).toEqual({ text: draft });
+    expect(exchange.mock.calls).toHaveLength(before);
+    expect(comments.log).toEqual(peer.map(({ id }) => expect.objectContaining({ op: "set", id })));
+
+    const freed = must(peer.at(-1));
+    await act(async () => { await notes.remove(freed.id); });
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(draft));
+    expect(field("Comment on Frame 1")?.readOnly).toBe(false);
+    expect(comments.log).toHaveLength(peer.length + 1);
+    expect(exchange.mock.calls).toHaveLength(before);
+    await click(must(field("Comment on Frame 1")).closest("form")?.querySelector('button[type="submit"]') ?? null);
+    await waitFor(() => expect(notes.entries().map(row => row.value.text)).toContain(draft.trim()));
+    expect(comments.log).toHaveLength(peer.length + 2);
+  });
+
   it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {
     const asha = await teammate();
     await twoFrames(asha);
