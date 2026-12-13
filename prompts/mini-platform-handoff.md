@@ -18048,3 +18048,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A first failed Wake-ups read should show an error and a read-only retry rather than hiding the card. A successful retry clears the error and must not cancel or schedule anything.
 
 **Verification:** Rendered baseline lacked an alert. 20 focused tests and full Agent TypeScript passed. Synthetic schedules only.
+
+## Prompt 2108: Let Team Board reviewers recheck for an Agent plan published later
+
+**Status:** Verified on main (847ba910c). Not deployed.
+
+**Prompt:** When the first check finds no plan, offer an explicit read-only Check again within the same task. Do not create a plan, send feedback, or submit a decision. A double-click should issue one read.
+
+**Verification:** Mounted baseline lacked the action. All 26 reviewed-task-edits tests and scoped Team Board TypeScript passed. No live Portal writes.
