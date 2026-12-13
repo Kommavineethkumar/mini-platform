@@ -118,6 +118,32 @@ it("needs a goal before it rewrites for one, and keeps the goal's matching passa
   expect(root.querySelector(".rw-out .rm")?.textContent).toContain("For a goal: pasta water");
 });
 
+it("waits for a composing goal to finish before starting a rewrite", async () => {
+  const matching = "Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water.";
+  const c = condenser(matching);
+  await show(c);
+  await press(byText("button", "For a goal"));
+  const goal = must(root.querySelector<HTMLInputElement>(".rw-ask input[type=text]"));
+  const form = must(goal.form);
+  const submit = () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); };
+  await act(() => {
+    goal.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    goal.value = "oven";
+    goal.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  await act(submit);
+  expect(rewriteFor("t1", article)?.status).toBe("asking");
+  expect(c.text).not.toHaveBeenCalled();
+
+  await act(() => {
+    goal.value = "pasta water";
+    goal.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    submit();
+  });
+  await vi.waitFor(() => expect(c.text).toHaveBeenCalledOnce());
+  expect(c.text.mock.calls[0][0].keep).toEqual([matching]);
+});
+
 it("offers only rewrites on this device once the model didn't answer, and says why", async () => {
   modelMissing.value = "no model is set up";
   const c = condenser("unused");

@@ -344,7 +344,7 @@ async function draftPlan(mini: AssignedPlanMini, request: ReturnType<typeof plan
 
 /** No Controller, tools, chat history or automatic task writes. Sharing needs a separate confirmation. */
 export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; params: unknown }) {
-  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; error?: string }>({});
+  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; modelsState?: "loading" | "failed" | "ready"; error?: string }>({});
   const [instruction, setInstruction] = useState("Draft a short plan for this task and how I can verify it.");
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -365,6 +365,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   const [pending, setPending] = useState<PendingAdmission>();
   const running = useRef(false);
   const valid = useRef<() => boolean>(() => false);
+  const retryModels = useRef<() => void>(() => {});
   useEffect(() => {
     const initialKey = key(mini);
     let active = true;
@@ -398,12 +399,24 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
           setHold(saved.planSave ? "Check the saved plan without generating it again." : "A saved start can be checked, but it will not run again.");
           return;
         }
-        const { models, textOnlyOnce } = await mini.model.catalog();
-        if (!current()) return;
-        const available = textOnlyOnce ? models.flatMap(m => m.provider && m.id
-          && ["openai", "openai_compatible", "anthropic", "ollama"].includes(String(m.kind))
-          ? [{ provider: m.provider, id: m.id, name: m.name }] : []) : [];
-        setState({ card, models: available });
+        let loading = false;
+        const loadModels = async () => {
+          if (loading || !current()) return;
+          loading = true;
+          setState({ card, modelsState: "loading" });
+          try {
+            const { models, textOnlyOnce } = await mini.model.catalog();
+            if (!current()) return;
+            const available = textOnlyOnce ? models.flatMap(m => m.provider && m.id
+              && ["openai", "openai_compatible", "anthropic", "ollama"].includes(String(m.kind))
+              ? [{ provider: m.provider, id: m.id, name: m.name }] : []) : [];
+            setState({ card, models: available, modelsState: "ready" });
+          } catch {
+            if (current()) setState({ card, modelsState: "failed" });
+          } finally { loading = false; }
+        };
+        retryModels.current = () => void loadModels();
+        await loadModels();
       } catch { if (current()) setState({ error: reopen }); }
     })();
     return () => { active = false; offContext(); offParams(); };
@@ -591,7 +604,9 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     const current = valid.current, record = pending, revision = sentRevision;
     const review = record?.reviewSend, saved = record?.planSave;
     if (!current() || running.current || !review || !saved || !sent || !revision || !hex64.test(revision)) return;
-    running.current = true; setBusy(true); setFeedback(undefined);
+    const previous = typeof feedback === "object" ? feedback : undefined;
+    running.current = true; setBusy(true);
+    if (!previous) setFeedback(undefined);
     try {
       const ref = assignedRef(mini, params);
       const me = await mini.portal.request<{ user?: { id?: string } }>(ref.account, "GET", "/me");
@@ -611,7 +626,10 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
         r.reviewedRevision !== revision || !Number.isSafeInteger(r.recordedAt) || r.recordedAt <= 0 || r.recordedAt > 8.64e15 ||
         typeof r.feedback !== "string" || !r.feedback.trim() || new TextEncoder().encode(r.feedback).length > 2000 ||
         [...r.feedback].some(ch => /\p{Cc}/u.test(ch) && ch !== "\n" && ch !== "\t")) throw new Error("Unexpected feedback.");
-      setFeedback({feedback:r.feedback,recordedAt:r.recordedAt});
+      if (previous && (r.recordedAt !== previous.recordedAt || r.feedback !== previous.feedback)) {
+        throw new Error("Reviewer feedback changed.");
+      }
+      setFeedback(previous ?? {feedback:r.feedback,recordedAt:r.recordedAt});
     } catch {
       if (current()) setFeedback("unverified");
     } finally { running.current = false; if (current()) setBusy(false); }
@@ -640,7 +658,9 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       <h3>Changes requested on this plan</h3>
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{feedback.feedback}</p>
     </div>}
-    {revisionEditor}
+    {revisionEditor && <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
+      {revisionEditor}
+    </fieldset>}
   </>;
   if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>
@@ -663,7 +683,11 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       <TextArea label="Your planning instructions" rows={4} value={instruction} onInput={setInstruction} disabled={busy || !!result} />
       {state.models?.length ? <Select label="Text model" value={choice} disabled={busy || !!result}
         options={[{ value: "", label: "Choose a model" }, ...state.models.map((m, i) => ({ value: String(i), label: `${m.name ?? m.id} (${m.provider})` }))]}
-        onChange={setChoice} /> : <p role="status">No supported text model is available here.</p>}
+        onChange={setChoice} /> : state.modelsState === "loading" ? <p role="status">Loading text models…</p>
+        : state.modelsState === "failed" ? <>
+          <p role="alert">Mini could not load text models. Your assignment and instructions are still here.</p>
+          <Button onClick={() => retryModels.current()}>Retry models</Button>
+        </> : state.modelsState === "ready" ? <p role="status">No supported text model is available here.</p> : null}
       <Button kind="primary" disabled={!choice || !instruction.trim() || instruction.trim().length > 4000 || busy || !!result || !!hold || !!pending} onClick={() => void start()}>Draft plan</Button>
       {busy && <p role="status">Working on the current request…</p>}
       {hold && <p role="alert">{hold}</p>}

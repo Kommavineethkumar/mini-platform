@@ -182,10 +182,10 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 <ul class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
 <li style="padding-left: 8px;">
-<button type="button" aria-pressed="false">Rectangle</button>
+<button type="button" data-layer-id="*" aria-pressed="false">Rectangle</button>
 </li>
 <li style="padding-left: 8px;">
-<button type="button" aria-pressed="true">Rectangle</button>
+<button type="button" data-layer-id="*" aria-pressed="true">Rectangle</button>
 </li>
 </ul>
 </div>

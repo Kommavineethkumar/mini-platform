@@ -36,6 +36,20 @@ function activateStripTab(id: string) {
   if (currentStripTab(id)) void activate(id);
 }
 
+function moveStripFocus(from: HTMLElement, key: "ArrowLeft" | "ArrowRight" | "Home" | "End") {
+  const strip = from.closest('[role="tablist"]');
+  if (!strip) return false;
+  const chips = Array.from(strip.querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]'))
+    .filter(chip => currentStripTab(chip.dataset.tabId ?? ""));
+  const index = chips.indexOf(from);
+  if (index < 0) return false;
+  const forward = (key === "ArrowRight") !== (getComputedStyle(strip).direction === "rtl");
+  const next = key === "Home" ? 0 : key === "End" ? chips.length - 1 :
+    (index + (forward ? 1 : -1) + chips.length) % chips.length;
+  chips[next]?.focus();
+  return true;
+}
+
 function closeStripTab(id: string, trigger?: HTMLElement) {
   if (!currentStripTab(id)) return;
   const strip = trigger === document.activeElement ? trigger?.closest(".br-tabs-row") : null;
@@ -112,6 +126,10 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+          if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && moveStripFocus(e.currentTarget, e.key)) e.preventDefault();
+          return;
+        }
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
           if (!currentStripTab(t.id)) return;
           e.preventDefault();

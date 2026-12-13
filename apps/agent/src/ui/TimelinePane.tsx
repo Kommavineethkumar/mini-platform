@@ -19,12 +19,16 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline." />;
   if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet." />;
   const waiting = waitingEvents(events);
-  const lastRun = conv.lastRunId ? s.runs[conv.lastRunId] : undefined;
-  const reviewId = lastRun?.steps.find((step) => step.status === "waiting" && step.request && step.virtual !== "ask")?.request;
+  const target = (state: UiState) => {
+    const run = conv.lastRunId ? state.runs[conv.lastRunId] : undefined;
+    if (!run || run.conversationId !== conv.id || (run.status !== "waiting" && run.status !== "running")) return undefined;
+    return run.steps.find((step) => step.status === "waiting" && step.request && step.virtual !== "ask")?.request;
+  };
+  const reviewId = target(s);
   const review = () => {
     const current = c.state.conv;
     if (reviewId && current?.id === conv.id && current.lastRunId === conv.lastRunId &&
-        c.waitingRequest()?.request === reviewId) c.reviewWaitingRequest();
+        target(c.state) === reviewId && c.waitingRequest()?.request === reviewId) c.reviewWaitingRequest();
   };
   let day = "";
   const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

@@ -33,7 +33,7 @@ export function LookAgainRowAsk({ row, rowKey, viewer }: { row: Row; rowKey: str
   const busy = f.state === "busy";
   const cancel = () => {
     const current = historyForgetFor(row, viewer);
-    if (current?.state !== "ask" || current.rowKey !== rowKey) return;
+    if (current !== f || current.state !== "ask") return;
     const question = box.current;
     const historyRow = question?.previousElementSibling;
     const restore = question?.contains(document.activeElement);
@@ -49,7 +49,7 @@ export function LookAgainRowAsk({ row, rowKey, viewer }: { row: Row; rowKey: str
     <fieldset ref={box} class="la-hist-ask" aria-label="Forget this page's kept text" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && !busy) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cancel(); } }}>
       <span class="la-hist-q">{historyForgetQuestion(f.unseen)}</span>
       <span class="la-hist-acts">
-        <Button size="sm" kind="danger" disabled={busy} onClick={() => void forgetHistoryRow(viewer)}>Forget</Button>
+        <Button size="sm" kind="danger" disabled={busy} onClick={() => void forgetHistoryRow(f, viewer)}>Forget</Button>
         <Button size="sm" disabled={busy} onClick={cancel}>Cancel</Button>
       </span>
     </fieldset>

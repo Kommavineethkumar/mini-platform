@@ -29,7 +29,7 @@ mini-caps = { workspace = true }
 mini-seal = { path = "../mini-seal" }
 zeroize = "1"
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }

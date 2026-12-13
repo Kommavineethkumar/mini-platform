@@ -1,10 +1,17 @@
 use super::*;
 
 pub(super) fn command_event(session: &RelaySession, device: &str, id: &str, lifecycle: &str) {
-    let _ = session.updates.send(format!(
-        "__command__:{}",
-        json!({"deviceId":device,"commandId":id,"lifecycle":lifecycle})
-    ));
+    let mut buf = Vec::with_capacity(96 + device.len() + id.len() + lifecycle.len());
+    buf.extend_from_slice(b"event: command\ndata: ");
+    let _ = serde_json::to_writer(
+        &mut buf,
+        &json!({"deviceId": device, "commandId": id, "lifecycle": lifecycle}),
+    );
+    buf.extend_from_slice(b"\n\n");
+    let _ = session.updates.send(RelayUpdate::Command {
+        device_id: device.to_string(),
+        frame: axum::body::Bytes::from(buf),
+    });
 }
 
 pub(super) async fn cancel_command(
@@ -52,12 +59,13 @@ pub(super) async fn client_command(
         .map(String::from)
         .unwrap_or_else(|| random_prefixed("rcmd"));
     let command_id = format!("{device_id}:{client_id}");
+    let now = now_ms();
     let deadline = command
         .get("deadline")
         .and_then(Value::as_i64)
-        .unwrap_or(now_ms() + 30_000)
-        .min(now_ms() + 30_000);
-    if deadline <= now_ms() {
+        .unwrap_or(now + 30_000)
+        .min(now + 30_000);
+    if deadline <= now {
         return Err(ApiError(MiniError::new(
             ErrorCode::RequestExpired,
             "This command has expired.",
@@ -66,13 +74,14 @@ pub(super) async fn client_command(
     let (tx, rx) = oneshot::channel();
     {
         let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.waiters.retain(|_, waiter| !waiter.is_closed());
-        let active: std::collections::HashSet<String> = inner.waiters.keys().cloned().collect();
-        inner
+        let inner_ref = &mut *inner;
+        inner_ref.waiters.retain(|_, waiter| !waiter.is_closed());
+        let waiters = &inner_ref.waiters;
+        inner_ref
             .queued
-            .retain(|queued| queued.deadline > now_ms() && active.contains(&queued.command_id));
-        for (id, (_, _, result)) in &mut inner.commands {
-            if result.is_none() && !active.contains(id) {
+            .retain(|queued| queued.deadline > now && waiters.contains_key(&queued.command_id));
+        for (id, (_, _, result)) in &mut inner_ref.commands {
+            if result.is_none() && !waiters.contains_key(id) {
                 *result = Some(
                     json!({"ok":false,"lifecycle":"expired","error":{"code":"timeout","message":"The caller disconnected or its deadline elapsed. This command may already have started."}}),
                 );

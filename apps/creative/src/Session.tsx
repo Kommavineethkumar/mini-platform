@@ -8,8 +8,8 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
-  useCollabRoom, useLiveSession,
+  AutoChunkSentinel, Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  useAutoChunk, useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
   boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
@@ -90,6 +90,8 @@ interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boole
 const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
   const { lane, cards } = view;
+  const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
+  const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
   const add = () => {
     const t = text.trim();
     if (t === "") return;
@@ -101,7 +103,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       <h2>{lane.title}<span class="count">{cards.length}</span></h2>
       {cards.length === 0 ? <EmptyPanel size="compact" fill icon={null} title="Nothing here yet." /> : (
         <ul>
-          {cards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+          {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
       {!readonly && (

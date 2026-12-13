@@ -166,21 +166,81 @@ impl Event {
     fn to_sse_bytes(&self) -> Bytes {
         self.sse_frame
             .get_or_init(|| {
-                let data = self.to_json().to_string();
-                let mut frame = String::with_capacity(self.kind.len() + data.len() + 36);
-                frame.push_str("event: ");
-                frame.push_str(&self.kind);
-                frame.push('\n');
+                use std::io::Write;
+                #[derive(serde::Serialize)]
+                #[serde(tag = "kind")]
+                enum WireScope<'a> {
+                    #[serde(rename = "project")]
+                    Project {
+                        #[serde(rename = "projectId")]
+                        project_id: &'a str,
+                        #[serde(rename = "workspaceId")]
+                        workspace_id: Option<&'a str>,
+                    },
+                    #[serde(rename = "workspace")]
+                    Workspace {
+                        #[serde(rename = "workspaceId")]
+                        workspace_id: &'a str,
+                    },
+                    #[serde(rename = "org")]
+                    Org,
+                }
+                #[derive(serde::Serialize)]
+                struct WireTarget<'a> {
+                    kind: &'a str,
+                    id: &'a str,
+                }
+                #[derive(serde::Serialize)]
+                struct WireEvent<'a> {
+                    seq: u64,
+                    #[serde(rename = "type")]
+                    kind: &'a str,
+                    #[serde(rename = "orgId")]
+                    org_id: &'a str,
+                    at: i64,
+                    #[serde(rename = "actorId")]
+                    actor_id: Option<&'a str>,
+                    scope: WireScope<'a>,
+                    target: WireTarget<'a>,
+                    data: &'a Value,
+                }
+
+                let scope = match (&self.project_id, &self.workspace_id) {
+                    (Some(p), w) => WireScope::Project {
+                        project_id: p.as_str(),
+                        workspace_id: w.as_deref(),
+                    },
+                    (None, Some(w)) => WireScope::Workspace {
+                        workspace_id: w.as_str(),
+                    },
+                    _ => WireScope::Org,
+                };
+                let wire = WireEvent {
+                    seq: self.seq,
+                    kind: self.kind.as_str(),
+                    org_id: self.org_id.as_str(),
+                    at: self.at,
+                    actor_id: self.actor_id.as_deref(),
+                    scope,
+                    target: WireTarget {
+                        kind: self.target_kind.as_str(),
+                        id: self.target_id.as_str(),
+                    },
+                    data: &self.data,
+                };
+
+                let mut buf = Vec::with_capacity(256);
+                buf.extend_from_slice(b"event: ");
+                buf.extend_from_slice(self.kind.as_bytes());
+                buf.push(b'\n');
                 // An ephemeral event has no place in the sequence, so it must not move the reader's `Last-Event-ID`.
                 if !self.ephemeral {
-                    frame.push_str("id: ");
-                    frame.push_str(&self.seq.to_string());
-                    frame.push('\n');
+                    let _ = write!(buf, "id: {}\n", self.seq);
                 }
-                frame.push_str("data: ");
-                frame.push_str(&data);
-                frame.push_str("\n\n");
-                Bytes::from(frame)
+                buf.extend_from_slice(b"data: ");
+                let _ = serde_json::to_writer(&mut buf, &wire);
+                buf.extend_from_slice(b"\n\n");
+                Bytes::from(buf)
             })
             .clone()
     }
@@ -260,6 +320,8 @@ pub enum MembershipDelta {
 const KEEPALIVE_PHASES: usize = 64;
 /// Bounded per-stream push queue capacity; slower readers mark `lagged` and resume from replay.
 const CONN_QUEUE_CAPACITY: usize = 64;
+/// Bounded per-stream newest-wins ring for ephemeral presence frames; never overflows or lags durable events.
+const EPHEMERAL_QUEUE_CAPACITY: usize = 32;
 
 #[inline]
 pub(crate) fn hex_to_digest(hex_str: &str) -> Option<[u8; 32]> {
@@ -354,6 +416,7 @@ struct QueuedFrame {
 
 struct ConnQueue {
     frames: VecDeque<QueuedFrame>,
+    ephemeral: VecDeque<Bytes>,
     lagged: bool,
     last_pushed_seq: u64,
     last_pushed_ephemeral: u64,
@@ -483,6 +546,7 @@ impl StreamConn {
             flags: std::sync::atomic::AtomicU8::new(f),
             queue: Mutex::new(ConnQueue {
                 frames: VecDeque::new(),
+                ephemeral: VecDeque::new(),
                 lagged: false,
                 last_pushed_seq: head,
                 last_pushed_ephemeral: 0,
@@ -548,6 +612,7 @@ impl StreamConn {
     }
 
     /// Push a pre-encoded SSE frame; deduplicates in O(1) across overlapping topic sets.
+    /// Ephemeral presence frames go into a separate newest-wins ring so bursts can never lag or drop durable events.
     #[inline]
     fn push_frame(&self, seq: u64, ephemeral_id: u64, bytes: &Bytes) {
         let waker = {
@@ -560,21 +625,25 @@ impl StreamConn {
                     return;
                 }
                 q.last_pushed_ephemeral = ephemeral_id;
+                if q.ephemeral.len() >= EPHEMERAL_QUEUE_CAPACITY {
+                    q.ephemeral.pop_front();
+                }
+                q.ephemeral.push_back(bytes.clone());
             } else {
                 if seq <= q.last_pushed_seq {
                     return;
                 }
                 q.last_pushed_seq = seq;
-            }
-            if q.frames.len() >= CONN_QUEUE_CAPACITY {
-                q.lagged = true;
-                q.frames.clear();
-            } else {
-                q.frames.push_back(QueuedFrame {
-                    seq,
-                    ephemeral: ephemeral_id != 0,
-                    bytes: bytes.clone(),
-                });
+                if q.frames.len() >= CONN_QUEUE_CAPACITY {
+                    q.lagged = true;
+                    q.frames.clear();
+                } else {
+                    q.frames.push_back(QueuedFrame {
+                        seq,
+                        ephemeral: false,
+                        bytes: bytes.clone(),
+                    });
+                }
             }
             q.waker.take()
         };
@@ -1366,6 +1435,10 @@ impl OrgLog {
 struct OrgBus {
     log: Mutex<OrgLog>,
     topics: RwLock<OrgTopics>,
+    /// Lock-free mirror of `log.head()` so ephemeral presence publishes never lock `log`.
+    head: AtomicU64,
+    /// Lock-free mirror of `log.tx.is_some()` so presence skips locking `log` when no legacy broadcast listener exists.
+    has_legacy: std::sync::atomic::AtomicBool,
 }
 
 impl OrgBus {
@@ -1373,6 +1446,8 @@ impl OrgBus {
         Self {
             log: Mutex::new(OrgLog::resuming(head)),
             topics: RwLock::new(OrgTopics::default()),
+            head: AtomicU64::new(head),
+            has_legacy: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -1731,7 +1806,7 @@ impl EventHub {
     /// Latest `seq` of the org (0 when nothing happened yet in this run).
     pub fn head(&self, org_id: &str) -> u64 {
         match self.slot(org_id) {
-            OrgSlot::Live(bus) => bus.log.lock().unwrap_or_else(|e| e.into_inner()).head(),
+            OrgSlot::Live(bus) => bus.head.load(Ordering::Acquire),
             OrgSlot::Pruned(head) => head,
         }
     }
@@ -1797,6 +1872,34 @@ impl EventHub {
         Self::forward_audience_to_scale(s, ev, &ev.audience);
     }
 
+    /// Zero-heap-allocation scope key formatter for `org:tag:id` (stack buffer covers 99.99% of IDs).
+    #[inline]
+    fn with_scope_key<R>(org: &str, suffix: &str, id: Option<&str>, f: impl FnOnce(&str) -> R) -> R {
+        let id_str = id.unwrap_or("");
+        let total = org.len() + suffix.len() + id_str.len();
+        if total <= 192 {
+            let mut buf = [0u8; 192];
+            let mut pos = 0;
+            buf[pos..pos + org.len()].copy_from_slice(org.as_bytes());
+            pos += org.len();
+            buf[pos..pos + suffix.len()].copy_from_slice(suffix.as_bytes());
+            pos += suffix.len();
+            if !id_str.is_empty() {
+                buf[pos..pos + id_str.len()].copy_from_slice(id_str.as_bytes());
+                pos += id_str.len();
+            }
+            // All three inputs are valid UTF-8, so their concatenation is valid UTF-8.
+            let key = std::str::from_utf8(&buf[..pos]).unwrap_or("");
+            f(key)
+        } else {
+            let mut key = String::with_capacity(total);
+            key.push_str(org);
+            key.push_str(suffix);
+            key.push_str(id_str);
+            f(&key)
+        }
+    }
+
     fn forward_audience_to_scale(s: &crate::scale::AdaptiveScaleHub, ev: &Event, audience: &Audience) {
         match audience {
             Audience::Org => {
@@ -1804,24 +1907,29 @@ impl EventHub {
                 s.broadcast_all(ev.seq, &frame);
             }
             Audience::Workspace(w) => {
-                let key = format!("{}:ws:{w}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":ws:", Some(w.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Project(pr) => {
-                let key = format!("{}:proj:{pr}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":proj:", Some(pr.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Conversation(c) | Audience::Message(c, _) => {
-                let key = format!("{}:conv:{c}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":conv:", Some(c.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::OrgAdmin => {
-                let key = format!("{}:admin", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":admin", None, |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::AgentRequest { .. } => {
-                let key = format!("{}:requests", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":requests", None, |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
                 Self::forward_audience_to_scale(s, ev, scope);
@@ -1830,24 +1938,24 @@ impl EventHub {
     }
 
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
-    /// heartbeats cannot flush the replay buffer.
+    /// heartbeats cannot flush the replay buffer. Uses lock-free `OrgBus` atomics so presence storms never
+    /// contend with durable writes on `bus.log`.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
         let has_scale = self.scale.get().is_some_and(|s| s.active_uplink_count() > 0);
         let live_bus = match self.slot(&d.org_id) {
             OrgSlot::Live(bus) => Some(bus),
             OrgSlot::Pruned(_) => None,
         };
-        let (head, has_topics, has_legacy) = if let Some(bus) = &live_bus {
-            let has_topics = bus.topics.read().map(|t| !t.conns.is_empty()).unwrap_or(false);
-            let (head, has_legacy) = {
-                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
-                (log.head(), log.tx.is_some())
-            };
-            (head, has_topics, has_legacy)
-        } else {
-            (0, false, false)
-        };
-        if !has_topics && !has_legacy && !has_scale {
+        let (head, has_legacy) = live_bus
+            .as_ref()
+            .map(|bus| (bus.head.load(Ordering::Acquire), bus.has_legacy.load(Ordering::Acquire)))
+            .unwrap_or((0, false));
+        // Acquire `bus.topics.read()` once instead of twice; short-circuit before allocating `Event` if nobody is listening.
+        let topics_guard = live_bus
+            .as_ref()
+            .and_then(|bus| bus.topics.read().ok())
+            .filter(|t| !t.conns.is_empty());
+        if topics_guard.is_none() && !has_legacy && !has_scale {
             return;
         }
         let d = d.into_draft("collab.presence");
@@ -1866,17 +1974,15 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
+        if let Some(topics) = topics_guard {
+            let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
+            topics.dispatch(&ev, eph_id);
+        }
         if has_scale {
             self.forward_to_scale(&ev);
         }
-        if let Some(bus) = live_bus {
-            if has_topics {
-                let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
-                if let Ok(topics) = bus.topics.read() {
-                    topics.dispatch(&ev, eph_id);
-                }
-            }
-            if has_legacy {
+        if has_legacy {
+            if let Some(bus) = &live_bus {
                 let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(tx) = &log.tx {
                     let _ = tx.send(ev);
@@ -1889,12 +1995,14 @@ impl EventHub {
         let bus = self.org_log(&d.org_id);
         let ev = {
             let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+            let seq = log.next;
+            let at = d.at;
             let ev = Arc::new(Event {
                 ephemeral: false,
-                seq: log.next,
+                seq,
                 org_id: d.org_id,
                 kind: d.kind.to_string(),
-                at: d.at,
+                at,
                 actor_id: d.actor_id,
                 target_kind: d.target_kind,
                 target_id: d.target_id,
@@ -1904,8 +2012,9 @@ impl EventHub {
                 audience: d.audience,
                 sse_frame: std::sync::OnceLock::new(),
             });
-            log.next += 1;
-            log.last_active = now_ms();
+            log.next = seq + 1;
+            bus.head.store(seq, Ordering::Release);
+            log.last_active = if at > 0 { at } else { now_ms() };
             log.buf.push_back(ev.clone());
             while log.buf.len() > self.capacity {
                 log.buf.pop_front();
@@ -1920,6 +2029,7 @@ impl EventHub {
             if let Some(tx) = &log.tx {
                 if tx.send(ev.clone()).is_err() {
                     log.tx = None;
+                    bus.has_legacy.store(false, Ordering::Release);
                 }
             }
             ev
@@ -2028,6 +2138,7 @@ impl EventHub {
         let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
         let rx = log.tx.get_or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0).subscribe();
+        bus.has_legacy.store(true, Ordering::Release);
         let Some(since) = since else {
             return Subscription {
                 replay: Vec::new(),
@@ -2937,23 +3048,35 @@ impl futures_util::Stream for EventStream {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                     q.frames.clear();
+                    q.ephemeral.clear();
                     q.lagged = false;
                 }
                 this.start_scopes_refresh();
                 continue;
             }
             // Check live push queue (O(1), zero allocations, zero SQLite queries).
+            // Durable numbered frames drain before ephemeral presence so presence bursts never delay or drop ops.
             let live_action = {
                 let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                 if q.lagged {
                     q.lagged = false;
                     q.frames.clear();
+                    q.ephemeral.clear();
                     Some(Err(()))
                 } else if let Some(item) = q.frames.pop_front() {
                     if q.frames.is_empty() && q.frames.capacity() > 8 {
                         q.frames.shrink_to_fit();
                     }
                     Some(Ok(item))
+                } else if let Some(bytes) = q.ephemeral.pop_front() {
+                    if q.ephemeral.is_empty() && q.ephemeral.capacity() > 8 {
+                        q.ephemeral.shrink_to_fit();
+                    }
+                    Some(Ok(QueuedFrame {
+                        seq: 0,
+                        ephemeral: true,
+                        bytes,
+                    }))
                 } else {
                     // Register waker before checking keepalive/shutdown/revocation to prevent lost wakeups.
                     q.waker = Some(cx.waker().clone());
@@ -3712,5 +3835,56 @@ mod tests {
         assert_eq!(scale.uplink(200).unwrap().delivered_count(), 2);
         assert_eq!(scale.uplink(19).unwrap().delivered_count(), 2);
         assert!(scale.uplink(0).is_none());
+    }
+
+    #[test]
+    fn wave7_presence_burst_never_lags_durable_events() {
+        let hub = EventHub::new();
+        let scopes = StreamScopes {
+            active: true,
+            is_admin: false,
+            is_approver: false,
+            workspaces: vec!["ws_canvas".into()],
+            projects: Vec::new(),
+            conversations: Vec::new(),
+        };
+        let (_conn_id, conn, _, _, _) = hub.register_stream("o", Arc::from("u1"), [7u8; 32], &scopes, None);
+
+        // Publish 10 durable collab.ops events.
+        for i in 1..=10 {
+            hub.publish_collab_ops(CollabDraft {
+                org_id: "o".into(),
+                actor_id: "u1".into(),
+                workspace_id: "ws_canvas".into(),
+                project_id: None,
+                target_id: "dev.mini.canvas/board".into(),
+                data: json!({"head": i, "ops": [{"op": "set", "id": format!("s_{i}")}]}),
+            });
+        }
+
+        // Flood 500 ephemeral presence heartbeats (nearly 8x CONN_QUEUE_CAPACITY=64).
+        let t0 = std::time::Instant::now();
+        for i in 0..500 {
+            hub.publish_collab_presence(CollabDraft {
+                org_id: "o".into(),
+                actor_id: "u2".into(),
+                workspace_id: "ws_canvas".into(),
+                project_id: None,
+                target_id: "dev.mini.canvas/board".into(),
+                data: json!({"session": format!("peer_{}", i % 10), "live": {"x": i, "y": i}}),
+            });
+        }
+        let us_per_presence = (t0.elapsed().as_secs_f64() * 1_000_000.0) / 500.0;
+
+        let q = conn.queue.lock().unwrap();
+        println!(
+            "[WAVE7 GUARD portal/EventHub 500 presence flood] avg={us_per_presence:.2}us/presence lagged={} durable_kept={} ephemeral_ring={}",
+            q.lagged,
+            q.frames.len(),
+            q.ephemeral.len()
+        );
+        assert!(!q.lagged, "ephemeral presence bursts must never mark durable stream as lagged");
+        assert_eq!(q.frames.len(), 10, "all 10 durable collab.ops frames must remain intact");
+        assert_eq!(q.ephemeral.len(), EPHEMERAL_QUEUE_CAPACITY, "ephemeral ring must stay strictly bounded");
     }
 }

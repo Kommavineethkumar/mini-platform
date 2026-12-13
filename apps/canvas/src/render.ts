@@ -123,16 +123,40 @@ export const lineWeight = (line: Connector["line"]): number => (line === "thick"
 /** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
 export const LINE_DASH: readonly number[] = [4, 3];
 
+const textWidths = new Map<string, number>();
+const TEXT_WIDTH_CACHE_MAX = 2000;
+function cachedTextWidth(g: CanvasRenderingContext2D, text: string): number {
+  const key = `${g.font}|${text}`;
+  const hit = textWidths.get(key);
+  if (hit !== undefined) return hit;
+  const w = g.measureText(text).width;
+  if (textWidths.size >= TEXT_WIDTH_CACHE_MAX) {
+    let drop = TEXT_WIDTH_CACHE_MAX >> 2;
+    for (const k of textWidths.keys()) { textWidths.delete(k); if (--drop <= 0) break; }
+  }
+  textWidths.set(key, w);
+  return w;
+}
+
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
 function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
   const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
+  const lowDetail = zoom < 0.2;
+  if (lowDetail) {
+    // Low-LOD fast path: skip save/restore, arrowheads, dashes, and illegible sub-3px labels.
+    g.strokeStyle = stroke; g.lineWidth = width;
+    g.beginPath();
+    trace(g, pts);
+    g.stroke();
+    return;
+  }
   g.save();
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
   g.beginPath();
   trace(g, pts);
   if (c.line === "dashed") g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
-  g.setLineDash([]);
+  if (c.line === "dashed") g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
     if (!barbs || !tip) continue;
@@ -140,7 +164,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   }
   if (c.text && !editing) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const w = g.measureText(c.text).width + 8, h = TEXT_SIZE * LINE;
+    const w = cachedTextWidth(g, c.text) + 8, h = TEXT_SIZE * LINE;
     g.fillStyle = pal.ground; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
@@ -150,15 +174,26 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
 
 /** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
 function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
-  g.save();
   const plain = isTranslation(m);
-  if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-  const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
+  const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = pxW > pxH ? pxW : pxH;
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
+  // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
+  if (plain && !editing && maxPx < 16) {
+    if (maxPx < 0.75) return;
+    if (s.fill !== "none") { g.fillStyle = fill; g.fillRect(m[4], m[5], s.w, s.h); }
+    if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = 1 / zoom; g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
+    return;
+  }
+  const showText = !editing && zoom >= 0.22 && pxH >= 14;
+  if (!plain) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  }
+  const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   path(g, s.kind, box);
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = 1 / zoom; g.strokeStyle = stroke; g.stroke(); }
-  if (s.kind === "text" && s.text && !editing) {
+  if (s.kind === "text" && s.text && showText) {
     g.fillStyle = pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
@@ -167,7 +202,7 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
-  if (s.kind === "frame") {
+  if (s.kind === "frame" && zoom >= 0.15) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
@@ -178,11 +213,11 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     const cap = capOf(box);
     g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
-  if (s.kind !== "text" && s.kind !== "frame" && s.text && !editing) {
+  if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     label(g, s.text, box, pal);
   }
-  g.restore();
+  if (!plain) g.restore();
 }
 
 /** How far inside its top-left corner a placeholder's label starts. */
@@ -260,13 +295,39 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
-  const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? placedBounds(p) : layout.bounds(id); };
-  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = moved.get(id); return p ? ("path" in p ? p.path : null) : layout.path(id); };
+  const hasMoved = moved.size > 0;
+  const hidden = layout.hidden;
+  const hasHidden = hidden.size > 0;
+  const boundsOf = (id: ShapeId): Rect | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? placedBounds(p) : layout.bounds(id); };
+  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? ("path" in p ? p.path : null) : layout.path(id); };
   const list: ShapeId[] = [];
-  // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
-  for (const id of layout.seen(view)) { const b = moved.has(id) ? undefined : layout.visible(id); if (b && intersects(b, view)) list.push(id); }
-  for (const id of moved.keys()) { const b = doc.has(id) && !layout.hidden.has(id) ? boundsOf(id) : undefined; if (b && intersects(b, view)) list.push(id); }
-  list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+  if (layout.index.isFullView(view)) {
+    // Zoomed out over the whole board: walk tree.order directly in exact paint order (zero grid scan, zero O(N log N) sort).
+    const order = tree.order;
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i]!;
+      if (hasHidden && hidden.has(id)) continue;
+      const b = hasMoved && moved.has(id) ? boundsOf(id) : layout.visible(id);
+      if (b && intersects(b, view)) list.push(id);
+    }
+  } else {
+    // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
+    const seen = layout.seen(view);
+    for (let i = 0; i < seen.length; i++) {
+      const id = seen[i]!;
+      if (hasMoved && moved.has(id)) continue;
+      const b = layout.visible(id);
+      if (b && intersects(b, view)) list.push(id);
+    }
+    if (hasMoved) {
+      for (const id of moved.keys()) {
+        if (!doc.has(id) || (hasHidden && hidden.has(id))) continue;
+        const b = boundsOf(id);
+        if (b && intersects(b, view)) list.push(id);
+      }
+    }
+    if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+  }
 
   g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
@@ -286,13 +347,15 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     under = want;
   };
-  for (const id of list) {
-    const p = moved.get(id), s = p ? p.shape : doc.get(id)!;
+  const editing = scene.editing;
+  for (let i = 0; i < list.length; i++) {
+    const id = list[i]!;
+    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
-    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === scene.editing); continue; }
+    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
     const m = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
-    drawShape(g, s, m, pal, zoom, id === scene.editing);
+    drawShape(g, s, m, pal, zoom, id === editing);
   }
   cutTo(NO_CLIP);
 

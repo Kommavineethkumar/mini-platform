@@ -352,7 +352,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         <div class="ag-worktree-box">
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
-          {wt.setup && conv && <WorktreeSetup c={c} convId={conv.id} setup={wt.setup} />}
+          {wt.setup && conv && <WorktreeSetup key={wt.setup.taskId} c={c} convId={conv.id} setup={wt.setup} />}
           {wt.base && conv && (
             <div>
               <Button size="sm" disabled={running || busy || !!removing} title={`Commit what is not committed here, then merge ${wt.branch} into ${wt.base} in the main checkout`} onClick={() => {
@@ -413,7 +413,8 @@ function WorktreeSetup({ c, convId, setup }: {
   c: Pick<Controller, "worktreeSetupStatus" | "worktreeSetupOutput" | "stopWorktreeSetup">; convId: string; setup: NonNullable<WorktreeInfo["setup"]>;
 }) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
-  const [output, setOutput] = useState<string | null>(null);
+  const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string }>({ state: "hidden" });
+  const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
   const active = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -433,6 +434,20 @@ function WorktreeSetup({ c, convId, setup }: {
   }, [c, convId, setup.taskId]);
   if (setup.skipped) return <div class="muted" role="status">{SETUP_SKIPPED[setup.skipped]}</div>;
   if (!setup.taskId || !status) return null;
+  const toggleOutput = async () => {
+    if (!active.current || reading.current) return;
+    if (output.state === "shown") { setOutput({ state: "hidden" }); return; }
+    reading.current = true;
+    setOutput({ state: "reading" });
+    try {
+      const text = await c.worktreeSetupOutput(convId);
+      if (active.current) setOutput({ state: "shown", text });
+    } catch {
+      if (active.current) setOutput({ state: "failed" });
+    } finally {
+      reading.current = false;
+    }
+  };
   return (
     <div class="ag-wt-setup">
       <div class="ag-commit-acts">
@@ -441,15 +456,15 @@ function WorktreeSetup({ c, convId, setup }: {
           setStopping(true);
           void c.stopWorktreeSetup(convId).catch(() => {}).then(() => poll.current()).finally(() => { if (active.current) setStopping(false); });
         }}>Stop</Button>}
-        {status.state !== "gone" && <Button size="sm" kind="ghost" onClick={() => {
-          if (output !== null) { setOutput(null); return; }
-          void c.worktreeSetupOutput(convId).catch(() => "").then((text) => { if (active.current) setOutput(text); });
-        }}>{output === null ? "Show output" : "Hide output"}</Button>}
+        {status.state !== "gone" && <Button size="sm" kind="ghost" disabled={output.state === "reading"} onClick={() => void toggleOutput()}>
+          {output.state === "shown" ? "Hide output" : output.state === "reading" ? "Reading output…" : output.state === "failed" ? "Retry output" : "Show output"}
+        </Button>}
       </div>
-      {output !== null && <>
+      {output.state === "failed" && <div class="muted" role="alert">Could not read setup output.</div>}
+      {output.state === "shown" && <>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
-        <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output || "No output yet."}</pre>
+        <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output.text || "No output yet."}</pre>
       </>}
     </div>
   );

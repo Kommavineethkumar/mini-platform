@@ -226,14 +226,21 @@ function inverseOf(doc: Doc, op: DocOp): DocOp {
  */
 export function transact(doc: Doc, ops: DocOp[]): { doc: Doc; applied: DocOp[]; inverse: DocOp[] } {
   const applied: DocOp[] = [], inverse: DocOp[] = [];
-  for (const op of ops) {
-    const next = applyOp(doc, op);
-    if (next === doc) continue;
-    inverse.unshift(inverseOf(doc, op));
+  if (!ops.length) return { doc, applied, inverse };
+  let next: Map<ShapeId, Shape> | null = null;
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]!;
+    const src = next ?? doc;
+    const cur = src.get(op.id);
+    if (op.op === "create" ? cur : !cur) continue;
+    inverse.push(inverseOf(src, op));
+    if (!next) next = new Map(doc);
+    if (op.op === "delete") next.delete(op.id);
+    else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
     applied.push(op);
-    doc = next;
   }
-  return { doc, applied, inverse };
+  inverse.reverse();
+  return { doc: next ?? doc, applied, inverse };
 }
 
 // ------------------------------------------------------------------ undo history
@@ -271,13 +278,17 @@ export function stepHistory(h: History, doc: Doc, dir: "undo" | "redo"): { histo
 
 /** Whether walking up the declared parents from `from` meets `target`. */
 function chainHas(doc: Doc, from: ParentId, target: ShapeId): boolean {
-  const seen = new Set<ShapeId>();
+  let seen: Set<ShapeId> | null = null;
   for (let p = from; p !== "root"; ) {
     if (p === target) return true;
     const s = doc.get(p);
-    if (!s || seen.has(p)) return false;
+    if (!s) return false;
+    const next = s.parent.id;
+    if (next === "root") return false;
+    if (!seen) seen = new Set();
+    if (seen.has(p)) return false;
     seen.add(p);
-    p = s.parent.id;
+    p = next;
   }
   return false;
 }
@@ -290,7 +301,8 @@ export function effectiveParents(doc: Doc): Map<ShapeId, ParentId> {
   const out = new Map<ShapeId, ParentId>();
   for (const [id, s] of doc) {
     const p = s.parent.id;
-    out.set(id, p !== "root" && doc.get(p)?.kind === "frame" && !chainHas(doc, p, id) ? p : "root");
+    if (p === "root") { out.set(id, "root"); continue; }
+    out.set(id, doc.get(p)?.kind === "frame" && !chainHas(doc, p, id) ? p : "root");
   }
   return out;
 }
@@ -312,11 +324,22 @@ export function buildTree(doc: Doc): Tree {
   const parents = effectiveParents(doc);
   const children = new Map<ParentId, ShapeId[]>([["root", []]]);
   for (const [id, p] of parents) { let list = children.get(p); if (!list) children.set(p, (list = [])); list.push(id); }
-  for (const list of children.values()) list.sort(byPos(doc));
+  const cmp = byPos(doc);
+  for (const list of children.values()) if (list.length > 1) list.sort(cmp);
   const order: ShapeId[] = [];
-  const walk = (p: ParentId) => { for (const id of children.get(p) ?? []) { order.push(id); walk(id); } };
+  const rank = new Map<ShapeId, number>();
+  const walk = (p: ParentId) => {
+    const list = children.get(p);
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i]!;
+      rank.set(id, order.length);
+      order.push(id);
+      walk(id);
+    }
+  };
   walk("root");
-  return { parents, children, order, rank: new Map(order.map((id, i) => [id, i])) };
+  return { parents, children, order, rank };
 }
 
 export function descendants(tree: Tree, id: ShapeId): ShapeId[] {
@@ -345,15 +368,17 @@ export function reorder(doc: Doc, tree: Tree, ids: ShapeId[], side: "front" | "b
   const ops: DocOp[] = [];
   const sorted = [...ids].filter((id) => doc.has(id)).sort((a, b) => tree.rank.get(a)! - tree.rank.get(b)!);
   if (side === "back") sorted.reverse();
-  let scratch = doc, t = tree;
+  // Track each parent's current frontier position incrementally so K reorders run in O(K log K) instead of O(K * N log N).
+  const edge = new Map<ParentId, string>();
   for (const id of sorted) {
-    const parent = t.parents.get(id)!;
-    const pos = edgePos(scratch, t, parent, side);
+    const parent = tree.parents.get(id)!;
+    const prev = edge.get(parent);
+    const pos = prev !== undefined
+      ? (side === "front" ? between(prev, null) : between(null, prev))
+      : edgePos(doc, tree, parent, side);
+    edge.set(parent, pos);
     // The displayed root can stand in for a frame not yet present. A stack-order change must not reparent the shape.
-    const op: DocOp = { op: "update", id, patch: { parent: { id: scratch.get(id)!.parent.id, pos } } };
-    ops.push(op);
-    scratch = applyOp(scratch, op);
-    t = buildTree(scratch);
+    ops.push({ op: "update", id, patch: { parent: { id: doc.get(id)!.parent.id, pos } } });
   }
   return ops;
 }
@@ -414,6 +439,25 @@ export function placeIn(space: Mat, world: Mat, s: BoxShape): Pick<BoxShape, "x"
 /** The topmost frame under a canvas point, leaving out `skip` (what is being moved) and any frame a clipping frame hides there: nothing is dropped into what cannot be seen. */
 export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
   const { doc, tree } = w;
+  const seenFn = (w as World & { seen?: (r: Rect) => ShapeId[] }).seen;
+  if (typeof seenFn === "function") {
+    const candidates = seenFn.call(w, { x: p.x, y: p.y, w: 0, h: 0 });
+    let best: ParentId = "root";
+    let bestRank = -1;
+    for (let i = 0; i < candidates.length; i++) {
+      const id = candidates[i]!;
+      const rank = tree.rank.get(id) ?? -1;
+      if (rank <= bestRank || skip.has(id)) continue;
+      const s = doc.get(id);
+      if (!s || !isBox(s) || s.kind !== "frame") continue;
+      const q = apply(invert(w.transform(id)!), p);
+      if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) {
+        best = id;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i]!, s = doc.get(id)!;
     if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;

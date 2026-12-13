@@ -43,6 +43,8 @@ function buildRelayWsBase(hostUrl: string): string | null {
   } catch { return null; }
 }
 
+const RPC_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+
 /** Opportunistic Relay JSON transport. `http` must perform the original request, including its signal and overrides. */
 export class RelayRpc {
   private state: State;
@@ -52,10 +54,12 @@ export class RelayRpc {
   private pending = new Map<string, (result: Result) => void>();
   private inFlightGets = new Map<string, Promise<RelayJsonResult>>();
   private onWake: (() => void) | null = null;
+  private instanceJson: string;
 
   constructor(private hostUrl: string, private token: string, private instance?: string) {
     this.wsBase = buildRelayWsBase(hostUrl);
     this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+    this.instanceJson = instance ? `,"instance":${JSON.stringify(instance)}` : "";
     if (this.wsBase && typeof window !== "undefined") {
       this.onWake = () => {
         if (this.state.kind === "idle" && this.failures > 0) {
@@ -71,6 +75,11 @@ export class RelayRpc {
       // Eagerly warm the Relay RPC socket at construction so the startup burst hits WS instead of falling back to HTTP.
       this.connect();
     }
+  }
+
+  /** Eagerly opens the `/_relay/rpc` socket if idle so remote calls avoid HTTP cold-start latency. */
+  preconnect(): void {
+    this.connect();
   }
 
   /** A socket authenticates once. Never send a renewed identity over the old socket. */
@@ -119,31 +128,33 @@ export class RelayRpc {
     // Any extra fetch semantics (headers, credentials, redirect, body, etc.) belong to HTTP.
     if (init && ((Object.getPrototypeOf(init) !== Object.prototype && Object.getPrototypeOf(init) !== null)
       || Reflect.ownKeys(init).some((key) => key !== "signal"))) return viaHttp();
-    if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method) || !rpcPath(path)) return viaHttp();
+    if (!RPC_METHODS.has(method) || !rpcPath(path)) return viaHttp();
     if ((method === "GET" || method === "HEAD") && body !== undefined) return viaHttp();
     if (body !== null && typeof body === "object" && !Array.isArray(body)
       && Object.getPrototypeOf(body) !== Object.prototype && Object.getPrototypeOf(body) !== null) return viaHttp();
 
     this.connect();
     const state = this.state;
-    if (state.kind !== "ready" || this.pending.size >= state.maxInFlight) return viaHttp();
+    if (state.kind !== "ready") return viaHttp();
     if (state.socket.readyState !== 1) { this.failed(state.socket); return viaHttp(); }
 
     // Deduplicate concurrent identical GETs over high-RTT Relay so bursts share a single in-flight RPC frame.
-    const dedupKey = method === "GET" ? `${path}` : null;
+    const dedupKey = method === "GET" ? path : null;
     if (dedupKey) {
       const shared = this.inFlightGets.get(dedupKey);
       if (shared) return await raceWithSignal(shared, signal);
     }
 
+    if (this.pending.size >= state.maxInFlight) return viaHttp();
     const id = String(++this.nextId);
     let wire: string | undefined;
     try {
       // Serialize the body as fetch does, including toJSON's root key and omitted undefined fields.
       const json = body === undefined ? undefined : JSON.stringify(body);
       if (body === undefined || json !== undefined) {
-        const envelope = JSON.stringify({ id, method, path, ...(this.instance ? { instance: this.instance } : {}) });
-        wire = json === undefined ? envelope : `${envelope.slice(0, -1)},"body":${json}}`;
+        // `path` is already validated by `rpcPath` (no quotes, backslashes, or control chars).
+        const bodyPart = json === undefined ? "" : `,"body":${json}`;
+        wire = `{"id":"${id}","method":"${method}","path":"${path}"${this.instanceJson}${bodyPart}}`;
       }
     } catch { return viaHttp(); }
     if (wire === undefined || wireExceedsMax(wire, state.maxBody)) return viaHttp();
@@ -176,14 +187,7 @@ export class RelayRpc {
         this.pending.delete(id);
         if (settled) return;
         settled = true;
-        try {
-          if (result.kind === "disconnected") {
-            if (method === "GET" || method === "HEAD") resolve(viaHttp());
-            else reject(this.networkError());
-          } else if (result.kind === "error") reject(result.error);
-          else if (result.kind === "http") resolve(viaHttp());
-          else resolve({ kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body });
-        } catch (error) { reject(error); }
+        this.settleWaiter(result, method, viaHttp, resolve, reject);
       });
       if (!dedupKey) {
         signal?.addEventListener("abort", abort, { once: true });
@@ -201,6 +205,23 @@ export class RelayRpc {
       return await raceWithSignal(p, signal);
     }
     return await p;
+  }
+
+  private settleWaiter(
+    result: Result,
+    method: string,
+    viaHttp: () => Promise<RelayJsonResult>,
+    resolve: (value: RelayJsonResult | PromiseLike<RelayJsonResult>) => void,
+    reject: (reason?: unknown) => void,
+  ): void {
+    try {
+      if (result.kind === "disconnected") {
+        if (method === "GET" || method === "HEAD") resolve(viaHttp());
+        else reject(this.networkError());
+      } else if (result.kind === "error") reject(result.error);
+      else if (result.kind === "http") resolve(viaHttp());
+      else resolve({ kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body });
+    } catch (error) { reject(error); }
   }
 
   private connect(): void {

@@ -486,10 +486,16 @@ export function App() {
   const editShape = editing ? store.current.textRect(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
   // What is on the canvas, back to front: an element this build cannot draw is in the document but not in this list.
-  const order = drawnOrder(store.current.doc, store.current.tree);
-  // Frames are named by their place on the canvas: what a person can find again by looking.
-  const frameNo = new Map<ShapeId, number>();
-  for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
+  const currentDoc = store.current.doc;
+  const { order, frameNo } = useMemo(() => {
+    const nextOrder = drawnOrder(currentDoc, store.current.tree);
+    const nextFrames = new Map<ShapeId, number>();
+    for (let i = 0; i < nextOrder.length; i++) {
+      const id = nextOrder[i]!;
+      if (currentDoc.get(id)?.kind === "frame") nextFrames.set(id, nextFrames.size + 1);
+    }
+    return { order: nextOrder, frameNo: nextFrames };
+  }, [currentDoc]);
   const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
   frameNameRef.current = frameName;
   const onlySelected = selection.length === 1 ? selection[0] : undefined;

@@ -112,6 +112,50 @@ describe("the board view", () => {
     expect(el.textContent).not.toContain("Nothing on this canvas yet.");
   });
 
+  it("preserves focused Layers below the first chunk when the room adds and removes a shape", async () => {
+    const collab = mocks.collab as MiniCollab;
+    const original = collab.room;
+    let active: CanvasRoom | undefined;
+    collab.room = (async (name: string, opts: CollabRoomOptions<unknown>) => {
+      const room = await original(name, opts);
+      if (name === "canvas") active = room as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    let showMore: (() => void) | undefined;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(node: Element) {
+        if (node.closest("ul.layers")) showMore = () => this.callback(
+          [{ isIntersecting: true }] as IntersectionObserverEntry[], this as unknown as IntersectionObserver,
+        );
+      }
+      disconnect() {}
+    });
+    try {
+      await open(Object.fromEntries(Array.from({ length: 119 }, (_, i) => [`me1:${i+1}`, rect()])));
+      await act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')?.click());
+      const buttons = () => el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]");
+      expect(buttons()).toHaveLength(60);
+      await vi.waitFor(() => expect(showMore).toBeDefined());
+      await act(() => showMore?.());
+      expect(buttons()).toHaveLength(119);
+      const button = buttons()[79];
+      if (!button || !active) throw new Error("Missing deep row or room");
+      await act(() => { button.click(); button.focus(); });
+      const room = active;
+      await act(async () => { await room.update("peer1:1", rect()); });
+      await vi.waitFor(() => expect(el.querySelector('ul.layers [data-layer-id="peer1:1"]')).not.toBeNull());
+      expect(buttons()).toHaveLength(119);
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      await act(async () => { await room.remove("peer1:1"); });
+      await vi.waitFor(() => expect(el.querySelector('ul.layers [data-layer-id="peer1:1"]')).toBeNull());
+      expect(document.activeElement).toBe(button);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("draws a board with shapes, one selected and the layer list open, as it always has", async () => {
     await open({
       "me1:1": rect(),

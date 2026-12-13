@@ -17856,3 +17856,155 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Build on P5/P85 account, workspace and device checks; P26/P342/P347 starter kit configuration; and the launch fixture in P363. For an approved device and an explicitly selected workspace, let a teammate check one required app. Show the requirement, exact installed version and whether that revision actually opened. Distinguish unverified from ready and suggest one next action. Let the teammate preview and explicitly share the result with one named authorized admin through existing Members or Devices UI. Keep the receipt minimal, expiring, and scoped to member, device, workspace and exact kit requirement, readable only by the author and the still-authorized named admin. Keep approval paths unchanged; no logs, files, tokens, telemetry, unrelated inventory, automatic installs or grants.
 
 **Acceptance:** Use disposable Portal with independent test profiles. Compare a confirmed launch against accepted invite with unusable app; verify one authorized repair and a fresh actual launch, plus same-name workspace isolation. Lost reply recovery must not duplicate the receipt. Unrelated members, removed admins and pending devices must be denied as appropriate; stale/expired results must not read as current. Assert minimal receipt and audit fields, no silent permissions changes, and label native versus headless verification.
+
+## Prompt 2084: Do not open stale Agent Timeline reviews after interruption
+
+**Status:** Verified on main (413c7afb6). Not deployed.
+
+**Prompt:** Before opening a Timeline review, confirm the displayed request still belongs to the current chat, current run and a live waiting step.
+
+**Verification:** Rendered baseline invoked obsolete review after interruption; 16 focused Timeline and history tests and full Agent TypeScript passed on the fresh upstream base. No live calls.
+
+## Prompt 2085: Keep Escape within input composition on Canvas shapes
+
+**Status:** Verified on main (fe64a7301). Not deployed.
+
+**Prompt:** While an input method is composing text, Escape should close only the candidate selection, without committing unfinished characters or leaving the shape editor. Normal Escape after composition still saves.
+
+**Verification:** Two synthetic rendered regressions failed at baseline; 67 tests and full Canvas TypeScript passed. Native input was not tested.
+
+## Prompt 2086: Wait for finished text before submitting a Browser Reader Rewrite goal
+
+**Status:** Verified on main (5a09c7f1d). Not deployed.
+
+**Prompt:** Submit a completed goal, including when form submission follows composition end immediately. Do not submit an unfinished or already-running rewrite.
+
+**Verification:** One rendered regression reproduced premature submit. 48 focused synthetic tests and full Browser TypeScript passed against the updated upstream. No native or live provider test.
+
+## Prompt 2087: Keep revealed Canvas Layers rows when a shape is added or removed
+
+**Status:** Verified on main (83bf35ee8). Not deployed.
+
+**Prompt:** Reset the visible chunk only when changing board scope, not when a teammate changes the shape count. Keep already-revealed rows and keyboard focus within the same board.
+
+**Verification:** Rendered baseline dropped from 119 rows to 60; all five BoardView tests and strict Canvas TypeScript passed. Synthetic app fixture, not a large-board benchmark.
+
+## Prompt 2088: Wait for finished text before saving Agent Review Notes
+
+**Status:** Verified on main (574b20f45). Not deployed.
+
+**Prompt:** Disable and guard Save while the current note editor is composing text. When composition ends, save the final characters once.
+
+**Verification:** Baseline rendered fixture called Save prematurely. All 24 focused Review Notes tests and full Agent TypeScript passed. No live provider call.
+
+## Prompt 2089: Retry temporary Browser X-ray Quick View count failures
+
+**Status:** Verified on main (f147ebf12). Not deployed.
+
+**Prompt:** Offer Retry counts within the open view when a read fails. Re-read only the same active pane and preserve existing unsupported and navigation behavior.
+
+**Verification:** Rendered baseline lacked retry; eight focused tests and full Browser TypeScript passed. No live browsing.
+
+## Prompt 2090: Show a retry when Agent Bot Studio cannot read run history
+
+**Status:** Verified on main (513d533b3). Not deployed.
+
+**Prompt:** Separate a failed run-history read from a genuinely empty history. Retry should only reload history, show rows for the selected bot, and never start a run.
+
+**Verification:** The rendered controller fixture reproduced the false loading/empty state. 49 focused tests and scoped Agent TypeScript passed. No live provider call.
+
+## Prompt 2091: Navigate Browser’s compact tab strip with the keyboard
+
+**Status:** Verified on main (4b3f025ba). Not deployed.
+
+**Prompt:** Left/Right wrap between tabs of the current pane; Home/End focus its first or last tab. Focus does not activate a tab; Enter still does, and modified or composing keys are not intercepted.
+
+**Verification:** One new rendered regression failed at baseline. 70 focused tests and full Browser TypeScript passed. Not native address-bar verification.
+
+## Prompt 2092: Run a Canvas command only once per command menu opening
+
+**Status:** Verified on main (18ccff87b). Not deployed.
+
+**Prompt:** A repeated Enter before close must not repeat the command, and Enter queued after Escape must not run the dismissed choice. A fresh opening still executes normally.
+
+**Verification:** Two rendered failures reproduced; 71 focused navigation tests and Canvas TypeScript passed. Six History fixture failures were identical on the unpatched baseline and remain under separate investigation.
+
+## Prompt 2093: Stop Canvas saved-spot restore when the board closes
+
+**Status:** Verified on main (c7392b4dc). Not deployed.
+
+**Prompt:** After loading saved coordinates, recheck that the original board is still available. Do not move focus, camera or selection, or report a successful restore after closure or lost access.
+
+**Verification:** Two mock regressions reproduced on baseline. 37 focused tests and strict Canvas TypeScript passed. No real board or service use.
+
+## Prompt 2094: Keep an Agent assignment open when its model list fails to load
+
+**Status:** Verified on main (df7047403). Not deployed.
+
+**Prompt:** Retain the verified assignment and local planning instructions, distinguish failed from genuinely empty, and let Retry reload only the model catalog. Do not run a model, reload the card, or show a late reply in another workspace.
+
+**Verification:** Both new cases reproduced against the baseline. All 12 tests in the full assigned-task-plan suite and scoped TypeScript passed on the updated SDK. No native UI, real model run, or Portal mutation.
+
+## Prompt 2095: Offer retry when Agent cannot read worktree setup output
+
+**Status:** Verified on main (803aee784). Not deployed.
+
+**Prompt:** Show a failed log read separately from an empty log. Allow one pending read at a time and keep the setup status unchanged; retry must never start or stop setup.
+
+**Verification:** The rendered baseline interpreted a read rejection as no output. All 40 worktree tests and scoped Agent TypeScript passed with synthetic services.
+
+## Prompt 2096: Keep the Browser Lasso selection when Escape belongs to another control
+
+**Status:** Verified on main (e743c6d9d). Not deployed.
+
+**Prompt:** Ignore Escape already consumed by a control, during text composition, or when modified/held. A fresh plain Escape cancels as before.
+
+**Verification:** Rendered regression reproduced unintended cancellation. 29 focused Lasso tests and full Browser TypeScript passed. No native or live browser test.
+
+## Prompt 2097: Hand the presenting turn to a teammate in the same Browser walkthrough
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Build on the existing single presenter (P41), same-presenter resume (P120), and share recovery (P184). Let the owner offer the current turn to one already-invited teammate who has project write access. They accept or decline under their own account. Acceptance changes the presenter without changing the room, sequence, or audience, and without moving private tabs or resuming paused followers. The owner retains guest management and End. Bind each decision and reviewed share to the exact room and active turn; stop old or ended room actions and do not widen rights or silently use another writer.
+
+**Acceptance:** Use a disposable Portal and three independent Browser profiles. Decline changes nothing, two simultaneous accepts settle exactly once, and A’s reviewed share cannot post after the turn transfers. B deliberately records N+1 once in the same room; C follows under their own session. Verify paused C does not navigate; lost acceptance response is recovered without duplication; access loss, room replacement, and stale client writes are rejected. Audit only actor, room and turn outcome. Start with Portal transaction tests and a rendered three-profile replay; report native proof separately.
+
+## Prompt 2098: Keep current Agent pinned places when an earlier workspace read finishes
+
+**Status:** Verified on main (1513ca30b). Not deployed.
+
+**Prompt:** Only the latest pinned-place load should publish. An outdated read must not replace the current sidebar spots or notify listeners; its waiting callers receive current results.
+
+**Verification:** Baseline reproduced stale spots; 30 focused tests and full Agent TypeScript passed. No real workspace data used.
+
+## Prompt 2099: Keep a Browser highlight note open during text composition
+
+**Status:** Verified on main (1623ee072). Not deployed.
+
+**Prompt:** Pointer Cancel should not discard an in-progress input-method note. It should match Escape’s composition guard; ordinary Cancel and saving finished text still work.
+
+**Verification:** Mounted regression reproduced the editor disappearing. All 47 focused tests and full Browser TypeScript passed. No native browser run.
+
+## Prompt 2100: Keep newer Canvas comment drafts when an older send confirms
+
+**Status:** Verified on main (c8f939a7a). Not deployed.
+
+**Prompt:** A send confirmation may clear only the exact draft submitted. If someone edits away and back to the same text while waiting, keep that newer local draft for deliberate action.
+
+**Verification:** Rendered fallback regression reproduced a cleared draft. 39 focused tests and Canvas TypeScript passed. Offline persisted storage and live Portal were not tested.
+
+## Prompt 2101: Keep an unsent Agent revision when reviewer feedback is unchanged
+
+**Status:** Verified on main (c02a27357). Not deployed.
+
+**Prompt:** While checking the same recorded feedback again, retain unsent private text and temporarily disable editing. Resume the draft only if the exact receipt still matches; close the editor if feedback changes or cannot be verified.
+
+**Verification:** Rendered baseline lost the draft before a matching response. All 15 assignment tests and scoped TypeScript passed. Mock reads only; no model execution or Portal change.
+
+## Prompt 2102: Return keyboard focus when a Canvas presentation ends
+
+**Status:** Verified on main (3b7bee885). Not deployed.
+
+**Prompt:** If focus was still inside following controls, return it to the Canvas when you stop following or the presenter stops. Leave focus alone if it has already moved elsewhere.
+
+**Verification:** Both baseline focus failures reproduced. 51 rendered navigation and synthetic two-member tests plus full Canvas TypeScript passed. No real board writes or native test.

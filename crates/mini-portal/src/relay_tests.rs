@@ -19,7 +19,10 @@ fn owned_session(id: &str, owner: &str, scope: AccessScope) -> Arc<RelaySession>
             failed_pairs: 0,
             expires_at: now + 60_000,
             assets: HashMap::new(),
+            cached_index_html: None,
             snapshot: json!({"apps":[{"id":"notes","actions":[{"id":"notes.list"}]}],"sessions":[{"appId":"terminal","preview":"private"}],"requests":[],"shell":{"activeAppId":"terminal","openViews":[],"activities":[],"statusItems":[]}}),
+            snapshot_gen: 1,
+            cached_full_frame: None,
             devices: vec![DeviceEntry {
                 info: PairedDeviceInfo {
                     id: "phone".into(),
@@ -32,6 +35,7 @@ fn owned_session(id: &str, owner: &str, scope: AccessScope) -> Arc<RelaySession>
                 scope,
                 selected_apps: vec!["notes".into()],
             }],
+            cached_devices: None,
             queued: VecDeque::new(),
             waiters: HashMap::new(),
             closed: false,
@@ -53,7 +57,7 @@ fn session_creation_is_capped_per_caller_and_portal_wide_and_expired_sessions_do
     let add = |id: &str, owner: &str, max_total: usize, max_owner: usize| {
         hub.admit(owned_session(id, owner, AccessScope::Full), now, max_total, max_owner)
     };
-    let live = || hub.sessions.lock().unwrap().len();
+    let live = || hub.sessions.read().unwrap().len();
     let refusal = |e: ApiError| (e.0.code, e.0.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64()).unwrap());
     // A caller's own cap: the third is refused, another caller is not.
     assert!(add("a1", "user:a", 10, 2).is_ok());
@@ -68,12 +72,12 @@ fn session_creation_is_capped_per_caller_and_portal_wide_and_expired_sessions_do
     assert_eq!(code, ErrorCode::RateLimited);
     assert_eq!(ApiError(MiniError::new(code, "x")).into_response().status(), StatusCode::TOO_MANY_REQUESTS);
     // An expired session and an ended one are swept before the count: both of the caller's slots are free again.
-    hub.sessions.lock().unwrap()["a1"].inner.lock().unwrap().expires_at = now - 1;
-    hub.sessions.lock().unwrap()["a2"].inner.lock().unwrap().closed = true;
+    hub.sessions.read().unwrap()["a1"].inner.lock().unwrap().expires_at = now - 1;
+    hub.sessions.read().unwrap()["a2"].inner.lock().unwrap().closed = true;
     assert!(add("a3", "user:a", 3, 2).is_ok());
     assert!(add("a4", "user:a", 3, 2).is_ok());
     assert!(add("a5", "user:a", 10, 2).is_err());
-    let mut ids: Vec<String> = hub.sessions.lock().unwrap().keys().cloned().collect();
+    let mut ids: Vec<String> = hub.sessions.read().unwrap().keys().cloned().collect();
     ids.sort();
     assert_eq!(ids, ["a3", "a4", "b1"]);
 }
@@ -127,7 +131,7 @@ fn host_poll_discards_expired_disconnected_and_cancelled_commands() {
         .inner
         .relay
         .sessions
-        .lock()
+        .write()
         .unwrap()
         .insert("test".into(), s.clone());
     let mut headers = HeaderMap::new();
@@ -168,7 +172,7 @@ fn cancellation_is_device_bound_and_prevents_execution() {
         .inner
         .relay
         .sessions
-        .lock()
+        .write()
         .unwrap()
         .insert("test".into(), s.clone());
     let mut headers = HeaderMap::new();
@@ -183,4 +187,103 @@ fn cancellation_is_device_bound_and_prevents_execution() {
         .0;
     assert_eq!(result["lifecycle"], "cancelled");
     assert!(s.inner.lock().unwrap().queued.is_empty());
+}
+
+#[test]
+#[ignore = "Portal relay benchmark: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-portal --release --lib bench_portal_relay_hub -- --ignored --nocapture"]
+fn bench_portal_relay_hub() {
+    use std::time::Instant;
+    let hub = RelayHub::default();
+    let now = now_ms();
+    for i in 0..256usize {
+        let s = owned_session(&format!("rs_{i}"), &format!("user:{}", i / 4), AccessScope::Full);
+        if i == 0 {
+            let mut inner = s.inner.lock().unwrap();
+            inner.assets.insert(
+                "index.html".into(),
+                hub.intern_asset(
+                    "text/html".into(),
+                    format!("<!doctype html><html><head><title>Mini Remote</title></head><body>{}</body></html>", "x".repeat(8192)).into_bytes(),
+                ),
+            );
+            for d in 1..20usize {
+                inner.devices.push(DeviceEntry {
+                    info: PairedDeviceInfo {
+                        id: format!("dev_{d}"),
+                        name: format!("Phone {d}"),
+                        paired_at: now,
+                        last_seen_at: now,
+                        via: "relay".into(),
+                    },
+                    token_hash: sha256_hex(format!("tok_{d}").as_bytes()),
+                    scope: AccessScope::Full,
+                    selected_apps: Vec::new(),
+                });
+            }
+        }
+        hub.admit(s, now, 1024, 32).ok().unwrap();
+    }
+
+    // R1a: 50,000 session lookups across 256 live sessions
+    let t_get = Instant::now();
+    for i in 0..50_000usize {
+        let s = hub.get_session(&format!("rs_{}", i & 255)).ok().unwrap();
+        std::hint::black_box(s);
+    }
+    let get_el = t_get.elapsed();
+
+    // R1b: 2,000 state broadcasts across 20 paired devices (50% unchanged heartbeats + 50% live diffs)
+    let hot = hub.get_session("rs_0").ok().unwrap();
+    let snap_a = json!({
+        "apps": (0..20).map(|i| json!({"id": format!("app_{i}"), "title": format!("App {i}"), "unread": i, "actions": [{"id": "open"}, {"id": "refresh"}]})).collect::<Vec<_>>(),
+        "sessions": (0..10).map(|i| json!({"appId": format!("app_{i}"), "preview": "live collaborative state payload for remote viewport"})).collect::<Vec<_>>(),
+        "requests": [],
+        "shell": {"activeAppId": "app_0", "openViews": ["main", "inspector"], "activities": [], "statusItems": []}
+    });
+    let mut snap_b = snap_a.clone();
+    snap_b["shell"]["activeAppId"] = json!("app_1");
+
+    let mut lat_ns = Vec::with_capacity(2_000);
+    let mut wire_bytes: usize = 0;
+    let t_state = Instant::now();
+    for i in 0..2_000usize {
+        let t0 = Instant::now();
+        // Realistic workload: 50% unchanged heartbeats (0,1 -> a,a; 2,3 -> b,b) + 50% live diffs
+        let next_snap = if ((i / 2) & 1) == 0 { snap_a.clone() } else { snap_b.clone() };
+        let (_devs, emitted) = hot.apply_state_update(next_snap);
+        if let Some((full_frame, _gen)) = emitted {
+            for _d in 0..20usize {
+                let frame = full_frame.clone();
+                wire_bytes += frame.len();
+                std::hint::black_box(frame);
+            }
+        }
+        lat_ns.push(t0.elapsed().as_nanos());
+    }
+    let state_el = t_state.elapsed();
+    lat_ns.sort_unstable();
+    let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+
+    // R1c: 2,000 /remote/{id} HTML bootstrap serves
+    let t_html = Instant::now();
+    for _ in 0..2_000usize {
+        let resp = serve_session_asset(&hot, "index.html");
+        std::hint::black_box(resp);
+    }
+    let html_el = t_html.elapsed();
+
+    println!(
+        "BENCH R1_portal_relay_hub:\n  \
+         R1a get_session (50k): {:.0} ops/s ({:.2}us/op)\n  \
+         R1b state_fanout (2k updates x 20 devs): {:.0} upd/s | p50={:.1}us p99={:.1}us | wire={:.2} MiB\n  \
+         R1c serve_html (2k): {:.0} req/s ({:.2}us/req)",
+        50_000.0 / get_el.as_secs_f64(),
+        get_el.as_secs_f64() * 1e6 / 50_000.0,
+        2_000.0 / state_el.as_secs_f64(),
+        pct(&lat_ns, 0.50),
+        pct(&lat_ns, 0.99),
+        wire_bytes as f64 / (1024.0 * 1024.0),
+        2_000.0 / html_el.as_secs_f64(),
+        html_el.as_secs_f64() * 1e6 / 2_000.0,
+    );
 }

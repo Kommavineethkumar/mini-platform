@@ -18,52 +18,159 @@ const MAX_CELLS = 256;
 
 export const intersects = (a: Rect, b: Rect) => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
+const CELL_OFFSET = 0x200000;
+const CELL_STRIDE = 0x400000;
+
 export class GridIndex {
-  private cells = new Map<string, Set<ShapeId>>();
-  private where = new Map<ShapeId, string[] | "big">();
-  private big = new Set<ShapeId>();
+  private cells = new Map<number, number[]>();
+  private where = new Map<number, number[] | "big">();
+  private big: number[] = [];
+  private idToSlot = new Map<ShapeId, number>();
+  private slotToId: ShapeId[] = [];
+  private freeSlots: number[] = [];
+  private stamps = new Uint32Array(256);
+  private queryGen = 0;
 
   constructor(readonly cell = CELL) {}
 
   get size(): number { return this.where.size; }
 
-  private span(r: Rect): [number, number, number, number] {
-    return [Math.floor(r.x / this.cell), Math.floor(r.y / this.cell), Math.floor((r.x + r.w) / this.cell), Math.floor((r.y + r.h) / this.cell)];
+  private ensureSlot(id: ShapeId): number {
+    let slot = this.idToSlot.get(id);
+    if (slot !== undefined) return slot;
+    slot = this.freeSlots.length ? this.freeSlots.pop()! : this.slotToId.length;
+    this.idToSlot.set(id, slot);
+    this.slotToId[slot] = id;
+    if (slot >= this.stamps.length) {
+      const next = new Uint32Array(Math.max(this.stamps.length * 2, slot + 1));
+      next.set(this.stamps);
+      this.stamps = next;
+    }
+    return slot;
+  }
+
+  /** True when `r` spans more grid cells than exist, so a full linear paint-order walk beats a grid query + sort. */
+  isFullView(r: Rect): boolean {
+    if (!this.cells.size) return false;
+    const inv = 1 / this.cell;
+    const x0 = Math.floor(r.x * inv), y0 = Math.floor(r.y * inv);
+    const x1 = Math.floor((r.x + r.w) * inv), y1 = Math.floor((r.y + r.h) * inv);
+    return (
+      (x1 - x0 + 1) * (y1 - y0 + 1) > this.cells.size ||
+      x0 <= -CELL_OFFSET || x1 >= CELL_OFFSET ||
+      y0 <= -CELL_OFFSET || y1 >= CELL_OFFSET
+    );
   }
 
   set(id: ShapeId, r: Rect): void {
     this.delete(id);
-    const [x0, y0, x1, y1] = this.span(r);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS) { this.big.add(id); this.where.set(id, "big"); return; }
-    const keys: string[] = [];
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-      const k = `${x},${y}`;
-      let cell = this.cells.get(k);
-      if (!cell) this.cells.set(k, (cell = new Set()));
-      cell.add(id);
-      keys.push(k);
+    const slot = this.ensureSlot(id);
+    const inv = 1 / this.cell;
+    const x0 = Math.floor(r.x * inv), y0 = Math.floor(r.y * inv);
+    const x1 = Math.floor((r.x + r.w) * inv), y1 = Math.floor((r.y + r.h) * inv);
+    if (
+      (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS ||
+      x0 <= -CELL_OFFSET || x1 >= CELL_OFFSET ||
+      y0 <= -CELL_OFFSET || y1 >= CELL_OFFSET
+    ) {
+      this.big.push(slot);
+      this.where.set(slot, "big");
+      return;
     }
-    this.where.set(id, keys);
+    const keys: number[] = [];
+    for (let x = x0; x <= x1; x++) {
+      const row = (x + CELL_OFFSET) * CELL_STRIDE + CELL_OFFSET;
+      for (let y = y0; y <= y1; y++) {
+        const k = row + y;
+        let cell = this.cells.get(k);
+        if (!cell) this.cells.set(k, (cell = []));
+        cell.push(slot);
+        keys.push(k);
+      }
+    }
+    this.where.set(slot, keys);
   }
 
   delete(id: ShapeId): void {
-    const at = this.where.get(id);
-    if (!at) return;
-    this.where.delete(id);
-    if (at === "big") { this.big.delete(id); return; }
-    for (const k of at) { const cell = this.cells.get(k)!; cell.delete(id); if (!cell.size) this.cells.delete(k); }
+    const slot = this.idToSlot.get(id);
+    if (slot === undefined) return;
+    const at = this.where.get(slot);
+    if (at) {
+      this.where.delete(slot);
+      if (at === "big") {
+        const idx = this.big.indexOf(slot);
+        if (idx >= 0) {
+          const last = this.big.pop()!;
+          if (idx < this.big.length) this.big[idx] = last;
+        }
+      } else {
+        for (let i = 0; i < at.length; i++) {
+          const k = at[i]!;
+          const cell = this.cells.get(k)!;
+          const idx = cell.indexOf(slot);
+          if (idx >= 0) {
+            const last = cell.pop()!;
+            if (idx < cell.length) cell[idx] = last;
+          }
+          if (!cell.length) this.cells.delete(k);
+        }
+      }
+    }
+    this.idToSlot.delete(id);
+    this.freeSlots.push(slot);
+  }
+
+  /** Fast array query using flat Uint32Array stamp deduplication (zero Set/Map hash lookups per hit). */
+  queryList(r: Rect, hidden?: ReadonlySet<ShapeId>): ShapeId[] {
+    let stamp = ++this.queryGen;
+    if (stamp >= 0x3fffffff) { this.stamps.fill(0); stamp = this.queryGen = 1; }
+    const stamps = this.stamps;
+    const slotToId = this.slotToId;
+    const hasHidden = !!hidden && hidden.size > 0;
+    const out: ShapeId[] = [];
+    const big = this.big;
+    for (let i = 0; i < big.length; i++) {
+      const slot = big[i]!;
+      stamps[slot] = stamp;
+      const id = slotToId[slot]!;
+      if (!hasHidden || !hidden!.has(id)) out.push(id);
+    }
+    const inv = 1 / this.cell;
+    const x0 = Math.floor(r.x * inv), y0 = Math.floor(r.y * inv);
+    const x1 = Math.floor((r.x + r.w) * inv), y1 = Math.floor((r.y + r.h) * inv);
+    const spanCount = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (spanCount > this.cells.size || x0 <= -CELL_OFFSET || x1 >= CELL_OFFSET || y0 <= -CELL_OFFSET || y1 >= CELL_OFFSET) {
+      for (const cell of this.cells.values()) {
+        for (let i = 0; i < cell.length; i++) {
+          const slot = cell[i]!;
+          if (stamps[slot] === stamp) continue;
+          stamps[slot] = stamp;
+          const id = slotToId[slot]!;
+          if (!hasHidden || !hidden!.has(id)) out.push(id);
+        }
+      }
+      return out;
+    }
+    for (let x = x0; x <= x1; x++) {
+      const row = (x + CELL_OFFSET) * CELL_STRIDE + CELL_OFFSET;
+      for (let y = y0; y <= y1; y++) {
+        const cell = this.cells.get(row + y);
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const slot = cell[i]!;
+          if (stamps[slot] === stamp) continue;
+          stamps[slot] = stamp;
+          const id = slotToId[slot]!;
+          if (!hasHidden || !hidden!.has(id)) out.push(id);
+        }
+      }
+    }
+    return out;
   }
 
   /** Every shape whose cells meet `r`: a superset of what really intersects it. */
   query(r: Rect): Set<ShapeId> {
-    const out = new Set(this.big);
-    const [x0, y0, x1, y1] = this.span(r);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > this.cells.size) {
-      for (const cell of this.cells.values()) for (const id of cell) out.add(id);
-      return out;
-    }
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const id of this.cells.get(`${x},${y}`) ?? []) out.add(id);
-    return out;
+    return new Set(this.queryList(r));
   }
 }
 
@@ -105,6 +212,19 @@ const sameRect = (a: Rect | undefined, b: Rect) => !!a && a.x === b.x && a.y ===
 /** The field a connector's label is typed in, centred on the middle of its line. */
 const LABEL = { w: 160, h: 28 };
 
+function addToSetMap(map: Map<ShapeId, Set<ShapeId>>, key: ShapeId, val: ShapeId): void {
+  let s = map.get(key);
+  if (!s) map.set(key, (s = new Set()));
+  s.add(val);
+}
+
+function removeFromSetMap(map: Map<ShapeId, Set<ShapeId>>, key: ShapeId, val: ShapeId): void {
+  const s = map.get(key);
+  if (!s) return;
+  s.delete(val);
+  if (!s.size) map.delete(key);
+}
+
 /**
  * Every shape's world transform and world bounds for one version of the doc. `update` moves it to the next version and
  * re-places only the shapes whose transform changed: a moved frame and what it holds, not the rest of the canvas.
@@ -119,14 +239,17 @@ export class Layout implements World {
   private held = new Map<ShapeId, readonly Clip[]>();
   /** `visible`, worked out when first asked and kept until the doc changes; null for a shape wholly cut away. */
   private shown = new Map<ShapeId, Rect | null>();
+  /** Reverse indices so drag preview and incremental routing touch only affected connectors (O(D) instead of O(N)). */
+  private connectorIds = new Set<ShapeId>();
+  private connectorsByShape = new Map<ShapeId, Set<ShapeId>>();
+  private connectorsByParent = new Map<ShapeId, Set<ShapeId>>();
+  private connectorDeps = new Map<ShapeId, { from?: ShapeId; to?: ShapeId; parent?: ShapeId }>();
 
   /** What a folded mind map branch keeps out of sight (mindTree.ts): in the doc, but not drawn and not hit. */
   get hidden(): ReadonlySet<ShapeId> { return mindForest(this.doc).hidden; }
   /** The shapes whose bounds may touch `r` and that are on show: every hit test and the painter ask here. */
   seen(r: Rect): ShapeId[] {
-    const { hidden } = this, out: ShapeId[] = [];
-    for (const id of this.index.query(r)) if (!hidden.has(id)) out.push(id);
-    return out;
+    return this.index.queryList(r, this.hidden);
   }
 
   /**
@@ -135,7 +258,32 @@ export class Layout implements World {
    */
   constructor(public doc: Doc = new Map(), public tree: Tree = buildTree(doc), private readonly lifted: ReadonlyMap<ShapeId, readonly Clip[]> = new Map()) {
     for (const id of tree.children.get("root") ?? []) this.place(id, IDENTITY, this.under(id, "root"), true);
-    this.route();
+    for (const [id, s] of doc) {
+      if (isConnector(s)) this.indexConnector(id, s, tree.parents.get(id) ?? "root");
+    }
+    this.route(this.connectorIds);
+  }
+
+  private indexConnector(id: ShapeId, s: Connector, parent: ParentId): void {
+    this.unindexConnector(id);
+    this.connectorIds.add(id);
+    const from = "shape" in s.from ? s.from.shape : undefined;
+    const to = "shape" in s.to ? s.to.shape : undefined;
+    const p = parent !== "root" ? parent : undefined;
+    if (from) addToSetMap(this.connectorsByShape, from, id);
+    if (to && to !== from) addToSetMap(this.connectorsByShape, to, id);
+    if (p) addToSetMap(this.connectorsByParent, p, id);
+    this.connectorDeps.set(id, { from, to, parent: p });
+  }
+
+  private unindexConnector(id: ShapeId): void {
+    const dep = this.connectorDeps.get(id);
+    if (!dep) return;
+    this.connectorDeps.delete(id);
+    this.connectorIds.delete(id);
+    if (dep.from) removeFromSetMap(this.connectorsByShape, dep.from, id);
+    if (dep.to && dep.to !== dep.from) removeFromSetMap(this.connectorsByShape, dep.to, id);
+    if (dep.parent) removeFromSetMap(this.connectorsByParent, dep.parent, id);
   }
 
   transform(id: ShapeId): Mat | undefined { return this.world.get(id); }
@@ -188,15 +336,15 @@ export class Layout implements World {
   }
   readonly boxAt: BoxAt = (id) => boxesOf(this.doc, (i) => this.world.get(i))(id);
 
-  /**
-   * Every connector's line, from the boxes as they are now. All of them each time: a line depends on two shapes and on
-   * every frame above them, and working it out is a few additions, so tracking which ones moved would cost more than it saves.
-   */
-  private route(): void {
-    for (const [id, s] of this.doc) {
+  /** Route only `ids` (all connectors on initial build; affected connectors only on incremental updates). */
+  private route(ids: Iterable<ShapeId>): void {
+    const boxAt = boxesOf(this.doc, (x) => this.world.get(x));
+    for (const id of ids) {
+      const s = this.doc.get(id);
       if (!isConnector(s)) continue;
-      const line = connectorPath(s, this.boxAt, this.space(this.tree.parents.get(id) ?? "root"));
-      this.clips.set(id, this.lineClips(s, this.under(id, this.tree.parents.get(id) ?? "root"), (e) => this.clipOf(e)));
+      const parent = this.tree.parents.get(id) ?? "root";
+      const line = connectorPath(s, boxAt, this.space(parent));
+      this.clips.set(id, this.lineClips(s, this.under(id, parent), (e) => this.clipOf(e)));
       if (!line) { this.lines.delete(id); this.box.delete(id); this.index.delete(id); continue; }
       this.lines.set(id, line);
       if (!sameRect(this.box.get(id), line.bounds)) { this.box.set(id, line.bounds); this.index.set(id, line.bounds); }
@@ -220,24 +368,52 @@ export class Layout implements World {
   update(doc: Doc): void {
     const before = this.doc, was = this.tree, tree = buildTree(doc);
     this.doc = doc; this.tree = tree;
-    for (const id of before.keys()) if (!doc.has(id)) { this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); this.clips.delete(id); this.held.delete(id); }
+    const movedBoxes = new Set<ShapeId>();
+    const dirtyConns = new Set<ShapeId>();
+    for (const id of before.keys()) {
+      if (!doc.has(id)) {
+        this.unindexConnector(id);
+        this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); this.clips.delete(id); this.held.delete(id);
+        movedBoxes.add(id);
+      }
+    }
     this.shown.clear();
     const dirty: ShapeId[] = [];
     for (const [id, s] of doc) {
       const old = before.get(id);
-      if (!old || (old !== s && moves(old, s)) || was.parents.get(id) !== tree.parents.get(id)) dirty.push(id);
+      const parentChanged = was.parents.get(id) !== tree.parents.get(id);
+      if (isConnector(s)) {
+        if (!old || old !== s || parentChanged) {
+          this.indexConnector(id, s, tree.parents.get(id) ?? "root");
+          dirtyConns.add(id);
+          if (old && !isConnector(old)) dirty.push(id);
+        }
+        continue;
+      }
+      if (old && isConnector(old)) this.unindexConnector(id);
+      if (!old || (old !== s && moves(old, s)) || parentChanged) dirty.push(id);
     }
     dirty.sort((a, b) => tree.rank.get(a)! - tree.rank.get(b)!);
-    for (const id of dirty) { const parent = tree.parents.get(id) ?? "root"; this.place(id, this.space(parent), this.under(id, parent), false); }
-    this.route();
+    for (let i = 0; i < dirty.length; i++) {
+      const id = dirty[i]!;
+      const parent = tree.parents.get(id) ?? "root";
+      this.place(id, this.space(parent), this.under(id, parent), false, movedBoxes);
+    }
+    for (const boxId of movedBoxes) {
+      const byEnd = this.connectorsByShape.get(boxId);
+      if (byEnd) for (const cid of byEnd) dirtyConns.add(cid);
+      const byParent = this.connectorsByParent.get(boxId);
+      if (byParent) for (const cid of byParent) dirtyConns.add(cid);
+    }
+    if (dirtyConns.size) this.route(dirtyConns);
   }
 
-  private place(id: ShapeId, space: Mat, clips: readonly Clip[], all: boolean): void {
+  private place(id: ShapeId, space: Mat, clips: readonly Clip[], all: boolean, moved?: Set<ShapeId>): void {
     const at = this.doc.get(id), s = boxed(at);
     // A connector has no box of its own: `route` draws it once the boxes are placed. One that was a box before (a teammate rewrote the entry) leaves its place.
-    if (isConnector(at)) { this.world.delete(id); this.held.delete(id); return; }
+    if (isConnector(at)) { this.world.delete(id); this.held.delete(id); moved?.add(id); return; }
     // An element this build cannot draw is in the doc and the tree and nowhere on the canvas: no transform, no bounds, no cell of the grid.
-    if (!s) { this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); this.clips.delete(id); this.held.delete(id); return; }
+    if (!s) { this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); this.clips.delete(id); this.held.delete(id); moved?.add(id); return; }
     const m = multiply(space, localMatrix(s)), old = this.world.get(id), was = this.held.get(id), held = holds(s, m, clips, was);
     this.clips.set(id, clips);
     this.held.set(id, held);
@@ -246,8 +422,9 @@ export class Layout implements World {
     const b = boxBounds(m, s.w, s.h);
     this.box.set(id, b);
     this.index.set(id, b);
+    moved?.add(id);
     if (!all && old && sameMat(old, m) && held === was) return;
-    for (const c of this.tree.children.get(id) ?? []) this.place(c, m, held, all);
+    for (const c of this.tree.children.get(id) ?? []) this.place(c, m, held, all, moved);
   }
 
   /**
@@ -265,17 +442,34 @@ export class Layout implements World {
       heldNow.set(id, held);
       for (const c of this.tree.children.get(id) ?? []) place(c, m, held);
     };
-    const roots = [...changes.keys()].filter((id) => this.doc.has(id)).sort((a, b) => (this.tree.rank.get(a) ?? 0) - (this.tree.rank.get(b) ?? 0));
-    for (const id of roots) if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!), NO_CLIP);
+    const roots: ShapeId[] = [];
+    const candidateConns = new Set<ShapeId>();
+    for (const [id, ch] of changes) {
+      if (!this.doc.has(id)) continue;
+      roots.push(id);
+      if (isConnector(ch) || this.connectorIds.has(id)) candidateConns.add(id);
+    }
     if (!roots.length) return out;
-    const boxAt: BoxAt = (id) => { const p = out.get(id); return p && !isConnector(p.shape) ? { shape: p.shape, m: p.m } : this.boxAt(id); };
-    const touched = (e: ParentId | undefined) => e !== undefined && e !== "root" && out.has(e);
-    for (const [id, was] of this.doc) {
+    if (roots.length > 1) roots.sort((a, b) => (this.tree.rank.get(a) ?? 0) - (this.tree.rank.get(b) ?? 0));
+    for (let i = 0; i < roots.length; i++) {
+      const id = roots[i]!;
+      if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!), NO_CLIP);
+    }
+    for (const movedId of out.keys()) {
+      const byEnd = this.connectorsByShape.get(movedId);
+      if (byEnd) for (const cid of byEnd) candidateConns.add(cid);
+      const byParent = this.connectorsByParent.get(movedId);
+      if (byParent) for (const cid of byParent) candidateConns.add(cid);
+    }
+    if (!candidateConns.size) return out;
+    const baseBoxAt = boxesOf(this.doc, (x) => this.world.get(x));
+    const boxAt: BoxAt = (id) => { const p = out.get(id); return p && !isConnector(p.shape) ? { shape: p.shape, m: p.m } : baseBoxAt(id); };
+    for (const id of candidateConns) {
+      const was = this.doc.get(id);
+      if (!was) continue;
       const shape = changes.get(id) ?? was;
       if (!isConnector(shape)) continue;
       const parent = this.tree.parents.get(id) ?? "root";
-      const ends = [shape.from, shape.to].map((e) => ("shape" in e ? e.shape : undefined));
-      if (!changes.has(id) && !touched(parent) && !ends.some(touched)) continue;
       const space = parent === "root" ? IDENTITY : out.get(parent)?.m ?? this.space(parent);
       const home = parent === "root" ? this.under(id, parent) : heldNow.get(parent) ?? this.under(id, parent);
       const clips = changes.has(id) ? NO_CLIP : this.lineClips(shape, home, (e) => out.get(e)?.clips ?? this.clipOf(e));

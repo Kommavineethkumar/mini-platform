@@ -27,8 +27,15 @@ export class ChatPlacesStore {
     if (!this.kv) { this.loaded = true; return Promise.resolve(); }
     if (this.loading && !fresh) return this.loading;
     const kv = this.kv;
-    this.loading = loadChatPlaces(kv).then((p) => { this.places = p; this.loaded = true; this.emit(); });
-    return this.loading;
+    const loading: Promise<void> = loadChatPlaces(kv).then((p) => {
+      // A fresh workspace read supersedes earlier replies, even if those finish later.
+      if (this.loading !== loading) return this.loading;
+      this.places = p;
+      this.loaded = true;
+      this.emit();
+    });
+    this.loading = loading;
+    return loading;
   }
 
   /** Change what is kept and write it. `pinned`: the chats still pinned, so spots of chats no longer pinned go too. */

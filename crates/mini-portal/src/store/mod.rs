@@ -1236,6 +1236,30 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
         self.collab_put_entry(room, e)
     }
 
+    /// Write a single `collab_entries` row using pre-serialized JSON without updating `collab_rooms` yet.
+    /// Pair with [`Tx::collab_room_finish_batch`] once per request batch.
+    fn collab_put_entry_raw(
+        &mut self,
+        room: &CollabRoomKey,
+        e: &CollabEntryRow,
+        _val_json: &str,
+        _fv_json: &str,
+    ) -> MiniResult<()> {
+        self.collab_put_entry(room, e)
+    }
+
+    /// Apply a batch's final `head`, `delta_count`, and `delta_bytes` to `collab_rooms` in one statement and return `(live_count, live_bytes)`.
+    fn collab_room_finish_batch(
+        &mut self,
+        room: &CollabRoomKey,
+        head: i64,
+        _delta_count: i64,
+        _delta_bytes: i64,
+    ) -> MiniResult<(i64, i64)> {
+        self.collab_room_set_head(room, head)?;
+        self.collab_room_usage(room)
+    }
+
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
 }

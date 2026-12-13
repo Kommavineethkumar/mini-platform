@@ -233,7 +233,13 @@ export const unreadWords = (t: Pick<Timeline, "unread">): string =>
  * is kept apart as `unread`, and whatever is built on one is `held`; only a chain that ends at an entry that is not in
  * the room at all (or that loops) is `broken`.
  */
+const timelineCache = new WeakMap<object, Timeline>();
+
 export function readTimeline(raw: readonly { id: string; value: unknown; seq?: number }[], valid: (id: string, value: unknown) => string | null = validMoment): Timeline {
+  if (valid === validMoment && Array.isArray(raw)) {
+    const hit = timelineCache.get(raw);
+    if (hit) return hit;
+  }
   const entries = new Map<MomentId, HistoryEntry>();
   const unread = new Map<MomentId, { base: MomentId | null | undefined; bytes: number }>();
   const dependents = new Map<MomentId, MomentId[]>();
@@ -309,7 +315,9 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
   for (const e of entries.values()) bytes += momentBytes(e.value);
   let more = 0;
   for (const u of unread.values()) more += u.bytes;
-  return { moments, docAt, entries, dependents, broken, unread, held, bytes, stored: { bytes: bytes + more, entries: entries.size + unread.size } };
+  const result: Timeline = { moments, docAt, entries, dependents, broken, unread, held, bytes, stored: { bytes: bytes + more, entries: entries.size + unread.size } };
+  if (valid === validMoment && Array.isArray(raw)) timelineCache.set(raw, result);
+  return result;
 }
 
 /** What changed between two boards, for the view to say and to mark. */
@@ -402,20 +410,26 @@ export type ThinStep =
  */
 export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: number) => MomentId): ThinStep | null {
   const deps = (m: MomentId) => t.dependents.get(m) ?? [];
+  const heldSet = new Set(t.held);
+  const brokenSet = new Set(t.broken);
   // 1. Hidden entries nothing is built on, once the grace is over; entries that lead nowhere, once they are old.
   const drop: MomentId[] = [];
+  const dropSet = new Set<MomentId>();
   for (const e of t.entries.values()) {
-    if (t.held.includes(e.id)) continue;
+    if (heldSet.has(e.id)) continue;
     const { hidden, at } = e.value;
-    if (t.broken.includes(e.id)) { if (now - at >= l.orphanMs && deps(e.id).every((d) => drop.includes(d))) drop.push(e.id); continue; }
-    if (hidden !== undefined && deps(e.id).length === 0 && now - hidden >= l.graceMs) drop.push(e.id);
+    if (brokenSet.has(e.id)) {
+      if (now - at >= l.orphanMs && deps(e.id).every((d) => dropSet.has(d))) { drop.push(e.id); dropSet.add(e.id); }
+      continue;
+    }
+    if (hidden !== undefined && deps(e.id).length === 0 && now - hidden >= l.graceMs) { drop.push(e.id); dropSet.add(e.id); }
   }
   if (drop.length) return { kind: "drop", ids: drop };
 
   // 2. A hidden entry with one dependent folds into it, when the two fit in one entry.
   for (const e of t.entries.values()) {
     const [only, ...more] = deps(e.id);
-    if (e.value.hidden === undefined || !only || more.length || t.broken.includes(e.id) || t.held.includes(e.id)) continue;
+    if (e.value.hidden === undefined || !only || more.length || brokenSet.has(e.id) || heldSet.has(e.id)) continue;
     const child = t.entries.get(only);
     if (!child) continue;
     const value: Moment = { ...child.value, base: e.value.base, ...compose(e.value, child.value) };
@@ -445,7 +459,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
   //    Entries already waiting out their grace are not counted: they go by themselves, and counting them would take
   //    moments that need not go.
   let bytes = t.bytes, entries = t.entries.size;
-  for (const w of t.entries.values()) if (t.held.includes(w.id) || (w.value.hidden !== undefined && deps(w.id).length === 0)) { bytes -= momentBytes(w.value); entries--; }
+  for (const w of t.entries.values()) if (heldSet.has(w.id) || (w.value.hidden !== undefined && deps(w.id).length === 0)) { bytes -= momentBytes(w.value); entries--; }
   if (bytes <= l.bytes && entries <= l.entries) return null;
   const oldest = ms[0];
   if (!oldest) return null;

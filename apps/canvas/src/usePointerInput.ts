@@ -74,8 +74,20 @@ export function usePointerInput(host: PointerHost): PointerApi {
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
   const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
-  const sendLive = () => { hostRef.current.roomRef.current?.setPresence({ live: liveOf(liveParts.current) }); };
-  const present = (state: PresentState | null) => { liveParts.current.present = state; sendLive(); };
+  const liveThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null }>({ last: 0, timer: null });
+  const sendLiveNow = () => {
+    if (liveThrottle.current.timer) { clearTimeout(liveThrottle.current.timer); liveThrottle.current.timer = null; }
+    liveThrottle.current.last = performance.now();
+    hostRef.current.roomRef.current?.setPresence({ live: liveOf(liveParts.current) });
+  };
+  const sendLiveThrottled = () => {
+    const elapsed = performance.now() - liveThrottle.current.last;
+    if (elapsed >= CURSOR_THROTTLE_MS) { sendLiveNow(); return; }
+    if (!liveThrottle.current.timer) {
+      liveThrottle.current.timer = setTimeout(() => { liveThrottle.current.timer = null; sendLiveNow(); }, CURSOR_THROTTLE_MS - elapsed);
+    }
+  };
+  const present = (state: PresentState | null) => { liveParts.current.present = state; sendLiveNow(); };
 
   const apply = (e: Effect) => {
     const { store, setSelection, setViewport, create, connect, moveBy, resizeTo } = hostRef.current;
@@ -83,7 +95,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "select": setSelection(e.ids); break;
       case "pan": setViewport(e.viewport); break;
       // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
-      case "live": liveParts.current.drag = e.live ? { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } : null; sendLive(); break;
+      case "live":
+        liveParts.current.drag = e.live ? { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } : null;
+        if (e.live) sendLiveThrottled();
+        else sendLiveNow();
+        break;
       case "create": create(e.kind, e.rect); break;
       case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;

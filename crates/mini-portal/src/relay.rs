@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, Notify};
 
@@ -92,6 +92,30 @@ pub fn sha256_hex(input: &[u8]) -> String {
     hex::encode(Sha256::digest(input))
 }
 
+/// Renders `event: snapshot\ndata: <json with hostOnline & snapshotAgeMs>\n\n` in a single buffer
+/// without cloning the JSON DOM.
+fn render_full_snapshot_sse(snapshot: &Value, host_online: bool, age_ms: i64, hint_cap: usize) -> axum::body::Bytes {
+    use std::io::Write;
+    let mut buf = Vec::with_capacity(hint_cap.max(512));
+    buf.extend_from_slice(b"event: snapshot\ndata: ");
+    let json_start = buf.len();
+    if serde_json::to_writer(&mut buf, snapshot).is_err() {
+        buf.truncate(json_start);
+        buf.extend_from_slice(b"{}");
+    }
+    if buf.len() >= json_start + 2 && buf[json_start] == b'{' && *buf.last().unwrap() == b'}' {
+        buf.pop();
+        let sep = if buf.len() > json_start + 1 { "," } else { "" };
+        let _ = write!(
+            buf,
+            "{sep}\"hostOnline\":{host_online},\"snapshotAgeMs\":{age_ms}}}\n\n"
+        );
+    } else {
+        buf.extend_from_slice(b"\n\n");
+    }
+    axum::body::Bytes::from(buf)
+}
+
 #[derive(Debug, Clone)]
 pub struct AssetFile {
     pub content_type: String,
@@ -117,17 +141,27 @@ struct DeviceEntry {
 }
 
 fn device_snapshot(inner: &SessionInner, device: &str) -> Value {
-    let snapshot=connection_snapshot(inner);
-    match inner.devices.iter().find(|d|d.info.id==device) {
-        Some(d)=>restrict_snapshot(snapshot, match d.scope {AccessScope::Full=>"full",AccessScope::ReadOnly=>"read_only",AccessScope::ApprovalsOnly=>"approvals_only",AccessScope::SelectedApps=>"selected_apps"}, &d.selected_apps),
-        None=>json!({}),
+    let snapshot = connection_snapshot(inner);
+    match inner.devices.iter().find(|d| d.info.id == device) {
+        Some(d) => restrict_snapshot(
+            snapshot,
+            match d.scope {
+                AccessScope::Full => "full",
+                AccessScope::ReadOnly => "read_only",
+                AccessScope::ApprovalsOnly => "approvals_only",
+                AccessScope::SelectedApps => "selected_apps",
+            },
+            &d.selected_apps,
+        ),
+        None => json!({}),
     }
 }
 
 fn connection_snapshot(inner: &SessionInner) -> Value {
     let mut snapshot = inner.snapshot.clone();
-    snapshot["hostOnline"] = json!(!inner.closed && now_ms() - inner.host_seen_at < 35_000);
-    snapshot["snapshotAgeMs"] = json!((now_ms() - inner.snapshot_at).max(0));
+    let now = now_ms();
+    snapshot["hostOnline"] = json!(!inner.closed && now - inner.host_seen_at < 35_000);
+    snapshot["snapshotAgeMs"] = json!((now - inner.snapshot_at).max(0));
     snapshot
 }
 
@@ -138,6 +172,21 @@ struct QueuedCommand {
     deadline: i64,
 }
 
+/// Zero-copy typed relay update broadcast (eliminates per-subscriber JSON re-parsing & re-serialization).
+#[derive(Clone)]
+enum RelayUpdate {
+    Snapshot {
+        full_frame: axum::body::Bytes,
+        snapshot_gen: u64,
+    },
+    Command {
+        device_id: String,
+        frame: axum::body::Bytes,
+    },
+    Revoke(String),
+    Close,
+}
+
 struct SessionInner {
     host_secret_hash: String,
     pair_code_hash: String,
@@ -145,8 +194,12 @@ struct SessionInner {
     failed_pairs: u32,
     expires_at: i64,
     assets: HashMap<String, Arc<AssetFile>>,
+    cached_index_html: Option<axum::body::Bytes>,
     snapshot: Value,
+    snapshot_gen: u64,
+    cached_full_frame: Option<axum::body::Bytes>,
     devices: Vec<DeviceEntry>,
+    cached_devices: Option<Arc<Vec<PairedDeviceInfo>>>,
     queued: VecDeque<QueuedCommand>,
     waiters: HashMap<String, oneshot::Sender<Value>>,
     closed: bool,
@@ -157,19 +210,59 @@ struct SessionInner {
     commands: HashMap<String, (String, Value, Option<Value>)>,
 }
 
+impl SessionInner {
+    fn device_infos(&mut self) -> Arc<Vec<PairedDeviceInfo>> {
+        if let Some(cached) = &self.cached_devices {
+            return cached.clone();
+        }
+        let arc = Arc::new(self.devices.iter().map(|d| d.info.clone()).collect::<Vec<_>>());
+        self.cached_devices = Some(arc.clone());
+        arc
+    }
+}
+
 struct RelaySession {
     id: String,
     /// Whom the session counts against in [`RelayHub::admit`]; set when it is created and never changed.
     owner: String,
     inner: Mutex<SessionInner>,
     host_notify: Notify,
-    updates: broadcast::Sender<String>,
+    updates: broadcast::Sender<RelayUpdate>,
+}
+
+impl RelaySession {
+    /// Applies a host state update with exact snapshot deduplication and single-pass zero-copy SSE framing.
+    /// Returns `(devices, Option<(full_sse_frame, snapshot_gen)>)`; `None` means the snapshot was identical
+    /// to the previous heartbeat while host remained online (zero redundant serialization & zero egress bytes).
+    fn apply_state_update(&self, snapshot: Value) -> (Arc<Vec<PairedDeviceInfo>>, Option<(axum::body::Bytes, u64)>) {
+        let now = now_ms();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let was_online = !inner.closed && now - inner.host_seen_at < 35_000;
+        inner.host_seen_at = now;
+        let devices = inner.device_infos();
+        if was_online && inner.cached_full_frame.is_some() && inner.snapshot == snapshot {
+            return (devices, None);
+        }
+        let hint = inner.cached_full_frame.as_ref().map_or(512, |b| b.len() + 64);
+        let full_frame = render_full_snapshot_sse(&snapshot, !inner.closed, 0, hint);
+        inner.snapshot = snapshot;
+        inner.snapshot_at = now;
+        inner.snapshot_gen += 1;
+        let snapshot_gen = inner.snapshot_gen;
+        inner.cached_full_frame = Some(full_frame.clone());
+        drop(inner);
+        let _ = self.updates.send(RelayUpdate::Snapshot {
+            full_frame: full_frame.clone(),
+            snapshot_gen,
+        });
+        (devices, Some((full_frame, snapshot_gen)))
+    }
 }
 
 #[derive(Clone, Default)]
 pub struct RelayHub {
-    sessions: Arc<Mutex<HashMap<String, Arc<RelaySession>>>>,
-    asset_intern: Arc<Mutex<HashMap<String, Weak<AssetFile>>>>,
+    sessions: Arc<RwLock<HashMap<String, Arc<RelaySession>>>>,
+    asset_intern: Arc<Mutex<HashMap<[u8; 32], Weak<AssetFile>>>>,
     last_sweep: Arc<AtomicI64>,
 }
 
@@ -179,7 +272,7 @@ impl RelayHub {
         h.update(content_type.as_bytes());
         h.update(b"\0");
         h.update(&bytes);
-        let key = hex::encode(h.finalize());
+        let key: [u8; 32] = h.finalize().into();
         let mut intern = self.asset_intern.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = intern.get(&key).and_then(Weak::upgrade) {
             return existing;
@@ -201,7 +294,7 @@ impl RelayHub {
             if inner.closed || inner.expires_at <= now {
                 inner.closed = true;
                 inner.waiters.clear();
-                let _ = s.updates.send("__close__".into());
+                let _ = s.updates.send(RelayUpdate::Close);
                 s.host_notify.notify_waiters();
                 false
             } else {
@@ -216,7 +309,7 @@ impl RelayHub {
     /// Ended and expired sessions are swept first, so they never count, and the count and the insert happen under
     /// the one lock, so two requests cannot both take the last slot.
     fn admit(&self, session: Arc<RelaySession>, now: i64, max_total: usize, max_owner: usize) -> Result<(), ApiError> {
-        let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
         Self::sweep_locked(&mut map, now);
         self.last_sweep.store(now, Ordering::Relaxed);
         let refused = if map.len() >= max_total {
@@ -242,7 +335,7 @@ impl RelayHub {
         ))
     }
 
-    fn maybe_sweep_locked(&self, map: &mut HashMap<String, Arc<RelaySession>>, now: i64) {
+    fn maybe_sweep(&self, now: i64) {
         let prev = self.last_sweep.load(Ordering::Relaxed);
         if now.saturating_sub(prev) >= SWEEP_INTERVAL_MS
             && self
@@ -250,15 +343,19 @@ impl RelayHub {
                 .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
                 .is_ok()
         {
-            Self::sweep_locked(map, now);
+            let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+            Self::sweep_locked(&mut map, now);
         }
     }
 
     fn get_session(&self, id: &str) -> Result<Arc<RelaySession>, ApiError> {
         let now = now_ms();
-        let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        self.maybe_sweep_locked(&mut map, now);
-        let Some(session) = map.get(id).cloned() else {
+        self.maybe_sweep(now);
+        let session = {
+            let map = self.sessions.read().unwrap_or_else(|e| e.into_inner());
+            map.get(id).cloned()
+        };
+        let Some(session) = session else {
             return Err(ApiError(MiniError::not_found(
                 "This remote session has ended or does not exist.",
             )));
@@ -274,8 +371,8 @@ impl RelayHub {
             }
         };
         if expired {
-            map.remove(id);
-            let _ = session.updates.send("__close__".into());
+            self.sessions.write().unwrap_or_else(|e| e.into_inner()).remove(id);
+            let _ = session.updates.send(RelayUpdate::Close);
             session.host_notify.notify_waiters();
             return Err(ApiError(MiniError::not_found(
                 "This remote session has ended or does not exist.",
@@ -388,11 +485,17 @@ fn verify_client_token(
     if inner.closed || inner.expires_at <= now {
         return Err(ApiError(MiniError::new(ErrorCode::Unauthenticated, "This remote session has ended.")));
     }
+    let mut matched = None;
     for dev in &mut inner.devices {
         if ct_eq(dev.token_hash.as_bytes(), token_hash.as_bytes()) {
             dev.info.last_seen_at = now;
-            return Ok((dev.info.id.clone(), token_hash));
+            matched = Some(dev.info.id.clone());
+            break;
         }
+    }
+    if let Some(id) = matched {
+        inner.cached_devices = None;
+        return Ok((id, token_hash));
     }
     Err(ApiError(MiniError::new(
         ErrorCode::Unauthenticated,
@@ -450,6 +553,12 @@ async fn create_session(
     let (updates, _) = broadcast::channel(64);
 
     let owner = caller.as_ref().map_or(address, |c| format!("user:{}", c.user.id));
+    let initial_full_frame = render_full_snapshot_sse(&body.snapshot, true, 0, 512);
+    let cached_index_html = assets.get("index.html").map(|asset| {
+        let html = String::from_utf8_lossy(&asset.bytes);
+        let api_base = format!("/portal/v1/relay/sessions/{session_id}");
+        axum::body::Bytes::from(inject_bootstrap_html(&html, &session_id, &api_base, "relay"))
+    });
     let session = Arc::new(RelaySession {
         id: session_id.clone(),
         owner,
@@ -460,8 +569,12 @@ async fn create_session(
             failed_pairs: 0,
             expires_at,
             assets,
+            cached_index_html,
             snapshot: body.snapshot,
+            snapshot_gen: 1,
+            cached_full_frame: Some(initial_full_frame),
             devices: Vec::new(),
+            cached_devices: None,
             queued: VecDeque::new(),
             waiters: HashMap::new(),
             closed: false,
@@ -492,20 +605,8 @@ async fn put_state(
 ) -> ApiResult {
     let session = state.inner.relay.get_session(&id)?;
     verify_host_secret(&session, &headers)?;
-
-    let devices: Vec<PairedDeviceInfo> = {
-        let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.snapshot = body.snapshot;
-        inner.snapshot_at = now_ms();
-        inner.host_seen_at = now_ms();
-        inner.devices.iter().map(|d| d.info.clone()).collect()
-    };
-    let encoded = {
-        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        connection_snapshot(&inner).to_string()
-    };
-    let _ = session.updates.send(encoded);
-    Ok(Json(json!({ "ok": true, "devices": devices })))
+    let (devices, _) = session.apply_state_update(body.snapshot);
+    Ok(Json(json!({ "ok": true, "devices": *devices })))
 }
 
 async fn put_pair_code(
@@ -533,13 +634,14 @@ async fn revoke_paired_device(
 ) -> ApiResult {
     let session = state.inner.relay.get_session(&id)?;
     verify_host_secret(&session, &headers)?;
-    let devices: Vec<PairedDeviceInfo> = {
+    let devices = {
         let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.devices.retain(|d| d.info.id != device_id);
-        inner.devices.iter().map(|d| d.info.clone()).collect()
+        inner.cached_devices = None;
+        inner.device_infos()
     };
-    let _ = session.updates.send(format!("__revoke__:{device_id}"));
-    Ok(Json(json!({ "devices": devices })))
+    let _ = session.updates.send(RelayUpdate::Revoke(device_id));
+    Ok(Json(json!({ "devices": *devices })))
 }
 
 async fn delete_session(
@@ -554,13 +656,13 @@ async fn delete_session(
         inner.closed = true;
         inner.waiters.clear();
     }
-    let _ = session.updates.send("__close__".into());
+    let _ = session.updates.send(RelayUpdate::Close);
     session.host_notify.notify_waiters();
     state
         .inner
         .relay
         .sessions
-        .lock()
+        .write()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id);
     Ok(Json(json!({ "ok": true })))
@@ -610,13 +712,13 @@ async fn host_poll(
             command_event(&session,&c.device_id,&c.command_id,"executing");
             cmds.push(json!({"commandId": c.command_id, "deviceId": c.device_id, "deadline": c.deadline, "command": c.command}));
         }
-        let devs: Vec<PairedDeviceInfo> = inner.devices.iter().map(|d| d.info.clone()).collect();
+        let devs = inner.device_infos();
         (cmds, devs)
     };
 
     Ok(Json(json!({
         "commands": commands,
-        "devices": devices,
+        "devices": *devices,
     })))
 }
 
@@ -701,6 +803,7 @@ async fn pair_client(
             },
             token_hash: sha256_hex(client_token.as_bytes()),
         });
+        inner.cached_devices = None;
         (
             client_token,
             device_id.clone(),
@@ -747,12 +850,39 @@ async fn client_events(
     let session = state.inner.relay.get_session(&id)?;
     let (device_id, token_hash) = verify_client_token(&session, &headers, Some(&query))?;
     let rx = session.updates.subscribe();
-    let initial = {
+    let (device_scope, initial_frame, initial_gen, initial_online) = {
         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into())
+        let scope = inner
+            .devices
+            .iter()
+            .find(|d| d.info.id == device_id)
+            .map(|d| d.scope)
+            .unwrap_or(AccessScope::ReadOnly);
+        let host_online = !inner.closed && now_ms() - inner.host_seen_at < 35_000;
+        let frame = if scope == AccessScope::Full && host_online {
+            if let Some(cached) = &inner.cached_full_frame {
+                cached.clone()
+            } else {
+                render_full_snapshot_sse(&inner.snapshot, host_online, (now_ms() - inner.snapshot_at).max(0), 512)
+            }
+        } else {
+            let txt = serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into());
+            axum::body::Bytes::from(format!("event: snapshot\ndata: {txt}\n\n"))
+        };
+        (scope, frame, inner.snapshot_gen, host_online)
     };
 
-    let stream = async_stream(session, device_id, token_hash, initial, rx, state.events().closed_signal());
+    let stream = async_stream(
+        session,
+        device_id,
+        token_hash,
+        device_scope,
+        initial_frame,
+        initial_gen,
+        initial_online,
+        rx,
+        state.events().closed_signal(),
+    );
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/event-stream")
@@ -762,20 +892,26 @@ async fn client_events(
         .unwrap())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn async_stream(
     session: Arc<RelaySession>,
     device_id: String,
     token_hash: String,
-    initial: String,
-    mut rx: broadcast::Receiver<String>,
+    device_scope: AccessScope,
+    initial_frame: axum::body::Bytes,
+    initial_gen: u64,
+    initial_online: bool,
+    mut rx: broadcast::Receiver<RelayUpdate>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> futures_util::stream::BoxStream<'static, Result<axum::body::Bytes, Infallible>> {
+    const KEEPALIVE_FRAME: &[u8] = b": keepalive\n\n";
     let (tx, out_rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(32);
     tokio::spawn(async move {
-        let first = format!("event: snapshot\ndata: {initial}\n\n");
-        if tx.send(axum::body::Bytes::from(first)).await.is_err() {
+        if tx.send(initial_frame).await.is_err() {
             return;
         }
+        let mut last_gen = initial_gen;
+        let mut last_online = initial_online;
         let mut keepalive = tokio::time::interval(Duration::from_secs(15));
         keepalive.tick().await;
         loop {
@@ -785,68 +921,114 @@ fn async_stream(
                 // until the client hung up, since nothing else ends it.
                 _ = async { let _ = shutdown.wait_for(|closed| *closed).await; } => break,
                 _ = keepalive.tick() => {
-                    let valid = {
+                    let next_frame = {
+                        let now = now_ms();
                         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        !inner.closed
-                            && inner.expires_at > now_ms()
-                            && inner.devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
+                        let valid = !inner.closed
+                            && inner.expires_at > now
+                            && inner.devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()));
+                        if !valid {
+                            None
+                        } else {
+                            let host_online = now - inner.host_seen_at < 35_000;
+                            if host_online == last_online && inner.snapshot_gen == last_gen {
+                                // Unchanged state: emit 13-byte SSE comment instead of re-sending full JSON snapshot.
+                                Some((axum::body::Bytes::from_static(KEEPALIVE_FRAME), last_gen, host_online))
+                            } else {
+                                let frame = if device_scope == AccessScope::Full && host_online {
+                                    inner.cached_full_frame.clone().unwrap_or_else(|| {
+                                        render_full_snapshot_sse(&inner.snapshot, true, (now - inner.snapshot_at).max(0), 512)
+                                    })
+                                } else {
+                                    let snapshot = device_snapshot(&inner, &device_id).to_string();
+                                    axum::body::Bytes::from(format!("event: snapshot\ndata: {snapshot}\n\n"))
+                                };
+                                Some((frame, inner.snapshot_gen, host_online))
+                            }
+                        }
                     };
-                    if !valid {
-                        let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
-                        break;
-                    }
-                    if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
-                        break;
+                    match next_frame {
+                        None => {
+                            let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
+                            break;
+                        }
+                        Some((frame, g, online)) => {
+                            last_gen = g;
+                            last_online = online;
+                            if tx.send(frame).await.is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
                 msg = rx.recv() => {
                     match msg {
-                        Ok(text) if text == "__close__" => {
+                        Ok(RelayUpdate::Close) => {
                             let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n")).await;
                             break;
                         }
-                        Ok(text) if text.starts_with("__revoke__:") => {
-                            if text.strip_prefix("__revoke__:").is_some_and(|r| r == device_id) {
+                        Ok(RelayUpdate::Revoke(revoked_id)) => {
+                            if revoked_id == device_id {
                                 let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
                                 break;
                             }
                         }
-                        Ok(text) if text.starts_with("__command__:") => {
-                            if let Some(raw)=text.strip_prefix("__command__:") {
-                                if let Ok(value)=serde_json::from_str::<Value>(raw) {
-                                    if value["deviceId"].as_str()==Some(&device_id) {
-                                        if tx.send(axum::body::Bytes::from(format!("event: command\ndata: {raw}\n\n"))).await.is_err(){break;}
+                        Ok(RelayUpdate::Command { device_id: target, frame }) => {
+                            if target == device_id && tx.send(frame).await.is_err() {
+                                break;
+                            }
+                        }
+                        Ok(RelayUpdate::Snapshot { full_frame, snapshot_gen }) => {
+                            let out = {
+                                let now = now_ms();
+                                let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+                                let valid = !inner.closed
+                                    && inner.expires_at > now
+                                    && inner.devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()));
+                                if !valid {
+                                    None
+                                } else if device_scope == AccessScope::Full {
+                                    Some(full_frame)
+                                } else {
+                                    let text = device_snapshot(&inner, &device_id).to_string();
+                                    Some(axum::body::Bytes::from(format!("event: snapshot\ndata: {text}\n\n")))
+                                }
+                            };
+                            match out {
+                                None => {
+                                    let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
+                                    break;
+                                }
+                                Some(frame) => {
+                                    last_gen = snapshot_gen;
+                                    last_online = true;
+                                    if tx.send(frame).await.is_err() {
+                                        break;
                                     }
                                 }
                             }
                         }
-                        Ok(_text) => {
-                            let valid = {
-                                let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-                                !inner.closed
-                                    && inner.expires_at > now_ms()
-                                    && inner.devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
-                            };
-                            if !valid {
-                                let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
-                                break;
-                            }
-                            let text = { let inner=session.inner.lock().unwrap_or_else(|e|e.into_inner());device_snapshot(&inner,&device_id).to_string() };
-                            let frame = format!("event: snapshot\ndata: {text}\n\n");
-                            if tx.send(axum::body::Bytes::from(frame)).await.is_err() {
-                                break;
-                            }
-                        }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             let latest = {
+                                let now = now_ms();
                                 let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
                                 if inner.closed {
                                     break;
                                 }
-                                serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into())
+                                let host_online = now - inner.host_seen_at < 35_000;
+                                let frame = if device_scope == AccessScope::Full && host_online {
+                                    inner.cached_full_frame.clone().unwrap_or_else(|| {
+                                        render_full_snapshot_sse(&inner.snapshot, true, (now - inner.snapshot_at).max(0), 512)
+                                    })
+                                } else {
+                                    let txt = serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into());
+                                    axum::body::Bytes::from(format!("event: snapshot\ndata: {txt}\n\n"))
+                                };
+                                (frame, inner.snapshot_gen, host_online)
                             };
-                            let frame = format!("event: snapshot\ndata: {latest}\n\n");
-                            if tx.send(axum::body::Bytes::from(frame)).await.is_err() {
+                            last_gen = latest.1;
+                            last_online = latest.2;
+                            if tx.send(latest.0).await.is_err() {
                                 break;
                             }
                         }
@@ -900,17 +1082,24 @@ fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
     } else {
         rel_path.trim_start_matches('/')
     };
-    let asset = {
-        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.assets.get(path).cloned()
-    };
-    let Some(asset) = asset else {
-        return ApiError(MiniError::not_found("No such remote asset.")).into_response();
-    };
     if path == "index.html" {
-        let html = String::from_utf8_lossy(&asset.bytes);
-        let api_base = format!("/portal/v1/relay/sessions/{}", session.id);
-        let body = inject_bootstrap_html(&html, &session.id, &api_base, "relay");
+        let cached = {
+            let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(html_bytes) = &inner.cached_index_html {
+                Some(html_bytes.clone())
+            } else if let Some(asset) = inner.assets.get("index.html") {
+                let html = String::from_utf8_lossy(&asset.bytes);
+                let api_base = format!("/portal/v1/relay/sessions/{}", session.id);
+                let built = axum::body::Bytes::from(inject_bootstrap_html(&html, &session.id, &api_base, "relay"));
+                inner.cached_index_html = Some(built.clone());
+                Some(built)
+            } else {
+                None
+            }
+        };
+        let Some(body) = cached else {
+            return ApiError(MiniError::not_found("No such remote asset.")).into_response();
+        };
         return Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -923,6 +1112,13 @@ fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
             .body(Body::from(body))
             .unwrap();
     }
+    let asset = {
+        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.assets.get(path).cloned()
+    };
+    let Some(asset) = asset else {
+        return ApiError(MiniError::not_found("No such remote asset.")).into_response();
+    };
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, asset.content_type.as_str())

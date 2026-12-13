@@ -154,6 +154,25 @@ export interface CardView { id: string; card: Card; votes: number; mine: boolean
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
+const boardCache = new WeakMap<object, Map<string, Board>>();
+const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
+
+function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
+  let idx = votesByCardCache.get(entries);
+  if (idx) return idx;
+  idx = new Map();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    if (e.value.t === "vote") {
+      let list = idx.get(e.value.card);
+      if (!list) idx.set(e.value.card, (list = []));
+      list.push(e.id);
+    }
+  }
+  votesByCardCache.set(entries, idx);
+  return idx;
+}
+
 /**
  * A room's entries as the board of a session of this kind. Cards keep the order they were written in, or go by
  * votes when asked. A card whose lane this kind does not have (the kind was changed, or another version wrote it)
@@ -161,6 +180,12 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
  * counts for nothing.
  */
 export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, byVotes = false): Board {
+  const isArr = Array.isArray(entries);
+  const cacheKey = isArr ? `${kind}\0${me}\0${byVotes ? 1 : 0}` : "";
+  if (isArr) {
+    const hit = boardCache.get(entries)?.get(cacheKey);
+    if (hit) return hit;
+  }
   const cards = new Map<string, CardView>();
   const votes: Vote[] = [];
   for (const e of entries) {
@@ -170,20 +195,33 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   }
   const seen = new Set<string>();
   let counted = 0;
-  for (const v of votes.sort((a, b) => a.at - b.at)) {
+  if (votes.length > 1) votes.sort((a, b) => a.at - b.at);
+  for (let i = 0; i < votes.length; i++) {
+    const v = votes[i]!;
     const view = cards.get(v.card);
+    if (!view) continue;
     const key = voteId(v.card, v.by.id);
-    if (!view || seen.has(key)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
     view.votes++; counted++;
     view.voters.push(v.by.name);
     if (v.by.id === me) view.mine = true;
   }
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
-  for (const view of cards.values()) (lanes.find((l) => l.lane.id === view.card.lane) ?? lanes[0]!).cards.push(view);
-  const written = (a: CardView, b: CardView) => a.card.at - b.card.at || a.id.localeCompare(b.id);
-  for (const l of lanes) l.cards.sort(byVotes ? (a, b) => b.votes - a.votes || written(a, b) : written);
-  return { lanes, cards: cards.size, votes: counted };
+  const laneById = new Map<string, LaneView>();
+  for (const l of lanes) laneById.set(l.lane.id, l);
+  const firstLane = lanes[0]!;
+  for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
+  const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
+  for (const l of lanes) if (l.cards.length > 1) l.cards.sort(cmp);
+  const result: Board = { lanes, cards: cards.size, votes: counted };
+  if (isArr) {
+    let map = boardCache.get(entries);
+    if (!map) boardCache.set(entries, (map = new Map()));
+    map.set(cacheKey, result);
+  }
+  return result;
 }
 
 /** The lane a card is shown in for this kind of session. */
@@ -194,6 +232,11 @@ export function laneOf(card: Card, kind: Kind): Lane {
 /** The writes that take a card away together with every vote for it. */
 export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "del"; id: string }[] {
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
+  if (Array.isArray(entries)) {
+    const votes = indexVotesByCard(entries).get(card);
+    if (votes) for (let i = 0; i < votes.length; i++) ops.push({ op: "del", id: votes[i]! });
+    return ops;
+  }
   for (const e of entries) if (e.value.t === "vote" && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }

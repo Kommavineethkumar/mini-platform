@@ -62,16 +62,17 @@ export function FeedbackPanel(p: FeedbackProps) {
   liveFocus.current = focus;
   const liveAuthor = useRef(me.id);
   liveAuthor.current = me.id;
-  const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
-  const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
-  const setDraft = (text: string, sentDraft?: string) => {
+  const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, { text: string }> } | null>(null);
+  const frameDraft = room && drafts?.room === room && focus ? drafts.frames.get(focus) : undefined;
+  const draft = frameDraft?.text ?? "";
+  const setDraft = (text: string, sentDraft?: { text: string }) => {
     if (!room || !focus) return;
     setDrafts((previous) => {
       const current = previous?.room === room ? previous.frames : undefined;
       // A delayed send can clear its own unchanged draft, not a newer edit or another room's drafts.
       if (sentDraft !== undefined && current?.get(focus) !== sentDraft) return previous;
       const frames = new Map(current);
-      if (text) frames.set(focus, text); else frames.delete(focus);
+      if (text) frames.set(focus, { text }); else frames.delete(focus);
       return { room, frames };
     });
   };
@@ -230,7 +231,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly ? `Saved draft for ${p.frameName(focus)}` : undefined} />
           : !readOnly && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
-              onSubmit={async (t) => { if (await addThread(t)) setDraft("", draft); }} />
+              onSubmit={async (t) => { if (frameDraft && await addThread(t)) setDraft("", frameDraft); }} />
       )}
       {roomVisible && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">

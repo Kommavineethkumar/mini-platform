@@ -357,6 +357,54 @@ describe("Bot Studio v2: Playground", () => {
 });
 
 describe("Bot Studio v2: health, runs and dead letters", () => {
+
+  it("separates a failed run history read from an empty one and retries the list", async () => {
+    const { c, id, relay } = await setup();
+    let failFirst!: (e: Error) => void;
+    const first = new Promise<never>((_, reject) => { failFirst = reject; });
+    const reads = vi.spyOn(c.store, "listRuns").mockReturnValueOnce(first);
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    const runs = () => panel("runs").querySelector<HTMLElement>('section[aria-label="Runs"]')!;
+    const failure = () => runs().querySelector('[role="alert"]');
+    expect(runs().textContent).toContain("Loading runs…");
+    await act(async () => {
+      failFirst(new Error("Fixture could not read runs"));
+      await vi.waitFor(() => expect(c.state.tasks.readError).toBe(true));
+    });
+    expect(failure()?.textContent ?? "").toContain("Could not load runs");
+    expect(runs().textContent).not.toContain("Loading runs…");
+    expect(runs().textContent).not.toContain("Scout has not run yet.");
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      btn("Retry", runs())!.click();
+      await vi.waitFor(() => expect(c.state.tasks.readError).toBeUndefined());
+    });
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(failure()).toBeNull();
+    expect(runs().textContent).toContain("Scout has not run yet.");
+
+    reads.mockRejectedValueOnce(new Error("Fixture could not refresh runs"));
+    await act(async () => { tabs().find((tab) => tab.textContent === "Profile")!.click(); });
+    await act(async () => { tabs().find((tab) => tab.textContent === "Activity")!.click(); });
+    await vi.waitFor(() => expect(failure()?.textContent ?? "").toContain("Could not load runs"));
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(runs().textContent).not.toContain("Scout has not run yet.");
+
+    const summary = { title: "Checked an old build", status: "done", startedAt: 1, steps: 2, tokens: { inputTokens: 0, outputTokens: 0 }, origin: "worker" } as const;
+    reads.mockResolvedValueOnce([
+      { ...summary, id: "scout-run", conversationId: id },
+      { ...summary, id: "relay-run", conversationId: relay, title: "Checked another build" },
+    ]);
+    await act(async () => {
+      btn("Retry", runs())!.click();
+      await vi.waitFor(() => expect(c.state.tasks.readError).toBeUndefined());
+    });
+    expect(reads).toHaveBeenCalledTimes(4);
+    expect(failure()).toBeNull();
+    expect([...runs().querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(["Inspect trace: Checked an old build"]);
+  });
   it("shows the open circuit and resets it", async () => {
     const { c, data, id } = await setup();
     const botHealth = { consecutiveFailures: 3, circuitOpen: true, circuitOpenedAt: Date.now(), circuitReason: "3 failures in a row.", totalRuns: 4, successRuns: 1, failedRuns: 3, totalTokens: 12_000 };

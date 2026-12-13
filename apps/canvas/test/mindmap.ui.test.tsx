@@ -312,6 +312,33 @@ describe("Escape in the text field keeps the text", () => {
     await tick();
   };
 
+  it.each(["event flag", "composition lifecycle"] as const)("keeps IME Escape in the text editor: %s", async (mode) => {
+    await dbl(650, 490);
+    const input = typing();
+    expect(document.activeElement).toBe(input);
+    if (mode === "composition lifecycle") {
+      await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    }
+    await type("へんか");
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "event flag" });
+    await act(() => { input.dispatchEvent(escape); });
+    await tick();
+    const saved = (await stored()).get("me1:1" as ShapeId);
+    expect(isBox(saved) && saved.text, "IME Escape must not share unfinished text").toBe("plain");
+    expect(escape.defaultPrevented).toBe(false);
+    expect(field()).toBe(input);
+    expect(document.activeElement).toBe(input);
+
+    await act(() => {
+      input.value = "変換した文章";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await tick();
+    expect(field()).toBeNull();
+    expect((await boxOf("変換した文章")).kind).toBe("rect");
+  });
+
   it("keeps a shape's text, and undo puts the old text back", async () => {
     await dbl(650, 490);
     expect(typing().value).toBe("plain");

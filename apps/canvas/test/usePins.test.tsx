@@ -216,6 +216,28 @@ describe("usePins", () => {
     expect(vi.mocked(host.setViewport).mock.calls.length + vi.mocked(host.fit).mock.calls.length).toBe(1);
   });
 
+  it.each(["closed", "access-removed"])("does not restore selection or camera when a saved-place read outlives room access (%s)", async (status) => {
+    await mount();
+    host.selRef.current = [A];
+    await act(async () => { await api.togglePin(); });
+    await settle();
+    const opened = host.roomRef.current as CanvasRoom;
+    const oldRead = kv.get.getMockImplementation();
+    let release: (() => void) | undefined;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    kv.get.mockImplementationOnce(async (...args) => { await held; return oldRead?.(...args); });
+    const opening = api.placeAction(KEY, "place");
+    await settle();
+    expect(kv.get).toHaveBeenCalledTimes(3);
+    // SDK room objects can close in place while the host is still painting the old board.
+    Object.defineProperty(opened, "status", { value: status });
+    release?.();
+    await expect(opening).resolves.toEqual({ done: false });
+    expect(host.setSelection).not.toHaveBeenCalled();
+    expect(host.setViewport).not.toHaveBeenCalled();
+    expect(host.fit).not.toHaveBeenCalled();
+  });
+
   it("going back waits for a gesture in flight, and finds nothing on a board with no kept spot", async () => {
     await mount();
     await expect(api.placeAction(KEY, "place")).resolves.toEqual({ done: true, found: "none" });

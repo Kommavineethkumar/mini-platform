@@ -1043,9 +1043,10 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
       <CircuitAlert c={c} s={s} conv={conv} />
       {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
       <section class="bs-card bs-wide" aria-label="Runs">
-        <div class="bs-card-title">Runs<span class="muted">{all.length ? `${runs.length} of ${all.length}` : ""}</span></div>
+        <div class="bs-card-title">Runs<span class="muted">{!s.tasks.readError && all.length ? `${runs.length} of ${all.length}` : ""}</span></div>
         <Segmented label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
-        {!s.tasks.loaded ? <div class="muted" role="status"><Spinner size={10} /> Loading runs…</div> : runs.length ? (
+        {s.tasks.readError ? <LoadFailed what="runs" reason="" onRetry={() => void c.refreshTasks()} />
+          : !s.tasks.loaded ? <div class="muted" role="status"><Spinner size={10} /> Loading runs…</div> : runs.length ? (
           <div class="bs-table-wrap" tabIndex={0} role="region" aria-label="Past runs">
             <table class="bs-runs">
               <thead><tr><th scope="col">Status</th><th scope="col">Trigger</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col">Steps</th><th scope="col">Tokens</th><th scope="col"><span class="visually-hidden">Trace</span></th></tr></thead>
