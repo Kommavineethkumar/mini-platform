@@ -21960,3 +21960,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If two exact packet revisions change an entry’s relative order without changing its numbered position, say that clearly. Keep numeric move text for actual changes in position; leave matching, comparison reads and added/removed rows unchanged.
 
 **Verification:** The old fixture reported position 2 to 2. All 30 offline Packet history tests and scoped TypeScript passed, with 6 opt-ins skipped. Exactly the same synthetic comparison reads; no live or native test or deployment.
+
+## Prompt 2549: Show the right tab shortcut labels in Browser More
+
+**Status:** Verified on main (066107a47932861779321115ba91ee91ec88edf1). Not deployed.
+
+**Prompt:** Use Mini’s existing shortcut formatter for the three tab commands in the in-pane More menu. Keep Mac glyphs and show Ctrl shortcuts on Windows/Linux, without changing shortcut behavior, Close, History, or the hosted toolbar.
+
+**Verification:** Both mocked Windows/Linux cases failed on baseline; Mac remained correct. 133 related offline tests and Browser TypeScript passed. This did not run native Windows or Linux, and nothing was deployed.
