@@ -989,7 +989,7 @@ export function Main() {
           <span class="num muted find-count" aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
-          {find.msg && <span class="muted find-msg">{find.msg}</span>}
+          <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
         </div>

@@ -351,6 +351,34 @@ it("does not find after the user closes Find during the debounce delay", async (
   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual([""]);
 });
 
+it("announces an unavailable Find search and clears the alert after retry", async () => {
+  await call("toolbar.commit", { text: "https://find-notice.invalid/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const alert = () => root.querySelector('.find-bar [role="alert"]');
+  const announce = alert();
+  const message = "The fixture engine could not search this page.";
+  findIn.mockClear();
+  findIn.mockRejectedValueOnce(new Error(message));
+  await act(() => {
+    field.value = "fixture passage";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const enter = () => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await enter();
+  await vi.waitFor(() => expect(root.querySelector(".find-msg")?.textContent).toBe(message));
+  expect(alert()?.textContent ?? "").toBe(message);
+  expect(alert()).toBe(announce);
+  expect(field.value).toBe("fixture passage");
+  expect(root.querySelector(".find-count")?.textContent).toBe("");
+
+  await enter();
+  await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2"));
+  expect(alert()).toBe(announce);
+  expect(alert()?.textContent).toBe("");
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["fixture passage", "fixture passage"]);
+});
+
 it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
