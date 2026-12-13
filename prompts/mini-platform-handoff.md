@@ -17608,3 +17608,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not turn a page on wheel events from an editor or interactive control that handles scrolling. Normal paged article navigation remains unchanged.
 
 **Verification:** a72433671; reproduced a parent page turn while over a note editor, then 23 focused layout tests and full Browser TypeScript passed. No native test.
+
+## Prompt 2053: Portal My Requests labels partial waiting counts
+
+**Status:** Verified on main (0fb9656a2). Not deployed.
+
+**Prompt:** When an independent list fails to load, count only fresh results and label the number as a lower bound until every count source is available.
+
+**Verification:** 0fb9656a2; reproduced an incomplete subtotal presented as exact, then 24 focused tests and strict Portal TypeScript passed. No live requests.
