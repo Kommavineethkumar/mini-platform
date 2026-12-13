@@ -10,6 +10,7 @@ import { K } from "../src/core/store";
 import type { Conversation, Run, RunOptions } from "../src/core/types";
 import { Controller, foreignLiveRun, foreignRunWords, runOwnerView, type ForeignRun } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
+import { Chat } from "../src/ui/Chat";
 
 // ---- the pure rule
 
@@ -300,3 +301,53 @@ describe("Controller: a run owned by another view", () => {
     c.dispose();
   });
 });
+
+// A different view's run is already saved. No model or session is started to simulate its progress.
+it.each(["reply tail", "reply before thinking", "owner heartbeat"] as const)(
+  "refreshes a saved foreign run when only its %s changes", async change => {
+    const kv = new Map<string, unknown>();
+    const mini = host(kv, Promise.resolve());
+    const stream = vi.fn(mini.capStream);
+    mini.capStream = stream;
+    const c = new Controller(mini as never, init("main"));
+    const savedChat = conv({ items: [{ id: "fixture-item", kind: "run", runId: "r1", at: 1 }] });
+    const now = Date.now();
+    const tokens = { inputTokens: 0, outputTokens: 0 };
+    const initial = run({
+      title: "Fixture task", prompt: "Read the fixture", origin: "ui", mode: "read", research: false,
+      maxSteps: 1, steps: [], tokens, sources: [], grantsUsed: [],
+      segments: [{ type: "text", text: "Fixture first words." },
+        ...(change === "reply before thinking" ? [{ type: "thinking" as const, text: "Fixture notes" }] : [])],
+      resume: { runId: "r1", conversationId: "c1", ownerId: "panel-fixture", generation: 0, ownerView: "panel",
+        heartbeatAt: change === "owner heartbeat" ? now - 60_000 : now,
+        historyLength: 0, stepIndex: 0, segmentIndex: 0, tokens },
+    });
+    const savedRun = structuredClone(initial);
+    if (change === "owner heartbeat") savedRun.resume!.heartbeatAt = now;
+    else savedRun.segments[0] = { type: "text", text: "Fixture first words. New saved reply." };
+    const reopen = vi.spyOn(c, "open");
+    try {
+      await c.store.saveConversation(savedChat);
+      kv.set(K.run("r1"), structuredClone(initial));
+      c.set({ ready: true, chatListRead: undefined, conv: savedChat, convs: await c.store.listConversations(), runs: { r1: initial } });
+      await act(() => render(<Chat c={c} />, root));
+      expect(root.textContent).toContain("Fixture first words.");
+      expect(c.foreignRun()?.stale).toBe(change === "owner heartbeat");
+      await act(async () => {
+        kv.set(K.run("r1"), structuredClone(savedRun));
+        expect(await c.sync_forTest()).toBe(true);
+      });
+      if (change === "owner heartbeat") expect(c.foreignRun()?.stale).toBe(false);
+      else await vi.waitFor(() => expect(root.textContent).toContain("New saved reply."));
+      expect(c.state.runs.r1).toEqual(savedRun);
+      const current = c.state.runs.r1;
+      expect(await c.sync_forTest()).toBe(false);
+      expect(c.state.runs.r1).toBe(current);
+      expect(reopen).not.toHaveBeenCalled();
+      expect(stream).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      c.dispose();
+    }
+  },
+);

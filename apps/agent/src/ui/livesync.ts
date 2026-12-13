@@ -2,6 +2,23 @@
 // (the view coming back into sight, the window getting focus, the host's events for this app, another Agent pane
 // saying something changed) and polls only while a run is going or waiting somewhere, and only while it can be seen.
 
+import type { Run } from "../core/types";
+
+/** Same saved run, without scanning its history: the active reply and its thinking can grow in place. */
+export function foreignRunProgressed(before: Run, after: Run): boolean {
+  if (before.status !== after.status || before.endedAt !== after.endedAt ||
+      before.steps.length !== after.steps.length || before.segments.length !== after.segments.length ||
+      before.resume?.heartbeatAt !== after.resume?.heartbeatAt ||
+      before.resume?.generation !== after.resume?.generation ||
+      before.resume?.ownerId !== after.resume?.ownerId || before.resume?.ownerView !== after.resume?.ownerView) return true;
+  // A turn can append to both segments. The answer is not necessarily the final segment.
+  for (const offset of [-1, -2]) {
+    const a = before.segments.at(offset), b = after.segments.at(offset);
+    if (a?.type !== b?.type || (a && b && "text" in a && "text" in b && a.text !== b.text)) return true;
+  }
+  return false;
+}
+
 /** How often a live run is followed while it keeps changing. */
 export const LIVE_POLL_MS = 2000;
 /** The slowest check of a run that looks stuck (a crashed run can stay "running" in the store). */

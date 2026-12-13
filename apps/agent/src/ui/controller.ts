@@ -93,7 +93,7 @@ import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlayb
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
-import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
+import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSet } from "../core/change-set";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -9125,13 +9125,14 @@ export class Controller {
         changed ||= moved;
         if (!moved && s.lastRunId && this.state.runs[s.lastRunId]) {
           // Only the live run's own record may have progressed; fetch just that 1 run instead of reloading the entire chat.
-          const freshRun = await this.store.getRun(s.lastRunId).catch(() => undefined);
-          if (freshRun && this.state.conv?.id === cur.id) {
-            const prev = this.state.runs[s.lastRunId];
-            if (prev?.steps.length !== freshRun.steps.length || prev?.segments.length !== freshRun.segments.length || prev?.status !== freshRun.status || prev?.endedAt !== freshRun.endedAt) {
-              changed = true;
-              this.set({ runs: { ...this.state.runs, [freshRun.id]: freshRun } });
-            }
+          const runId = s.lastRunId, prev = this.state.runs[runId]!;
+          const nav = this.navSeq, scope = this.graphContextKey();
+          const freshRun = await this.store.getRun(runId).catch(() => undefined);
+          if (freshRun?.id === runId && freshRun.conversationId === cur.id && !this.disposed &&
+              this.navSeq === nav && this.graphContextKey() === scope && this.state.conv?.id === cur.id &&
+              this.state.runs[runId] === prev && foreignRunProgressed(prev, freshRun)) {
+            changed = true;
+            this.set({ runs: { ...this.state.runs, [runId]: freshRun } });
           }
         } else {
           await this.open(cur.id);
