@@ -241,6 +241,15 @@ describe("native webview placement", () => {
     expect((P as Record<string, unknown>).overlays).toBeUndefined();
   });
 
+  it("defers creating the active tab while the view is hidden and creates it once shown", async () => {
+    P.visible.value = false;
+    await open("a", "https://a.example/");
+    await flush();
+    expect(wv.create).not.toHaveBeenCalled();
+    P.visible.value = true;
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ url: "https://a.example/", visible: true })));
+  });
+
   it("sends bounds and visibility only when they changed", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));

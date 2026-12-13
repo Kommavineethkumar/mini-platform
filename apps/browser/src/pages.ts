@@ -1707,9 +1707,10 @@ export function startPageEffects() {
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
     effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
-      // Only the active tab (and its url/sleep state) should re-run this; creating pages must not re-trigger it.
+      // Only create/wake the active tab when this Browser pane is actually visible; hidden panes (e.g. inactive
+      // workspaces or background views at startup) defer until shown so they never compete with the foreground tab.
       const t = activeTab.value;
-      if (!t) return;
+      if (!t || !visible.value) return;
       untracked(() => {
         if (!t.sleeping) void ensurePage(t);
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
