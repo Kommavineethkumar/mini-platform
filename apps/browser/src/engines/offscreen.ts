@@ -14,8 +14,6 @@ export interface FrameEvent {
   id: string; seq: number; mime: string; data: string | Uint8Array; width: number; height: number; scale: number;
   /** A CSS cursor name, when the host reports one with the frame. */
   cursor?: string; generation?: number;
-  /** Real document scroll offset in CSS pixels from Chrome's compositor metadata. */
-  scrollX?: number; scrollY?: number;
 }
 
 // ---------------------------------------------------------------- the pump
@@ -126,95 +124,6 @@ export class FramePump<D = ImageBitmap> {
   get idle() { return this.inFlight === 0 && !this.pending && !this.rafQueued; }
 }
 
-// ---------------------------------------------------------------- 120Hz scroll predictor
-
-const MAX_SCROLL_PRED_PX = 96;
-const clampPred = (v: number) => Math.max(-MAX_SCROLL_PRED_PX, Math.min(MAX_SCROLL_PRED_PX, v));
-
-/**
- * Bridges the gap between 120Hz display/trackpad input and Chromium's screencast cadence:
- * applies an immediate GPU-composited `translate3d` offset on every wheel tick (0ms visual latency)
- * and atomically reconciles it against Chrome's exact `scrollOffsetX`/`scrollOffsetY` when each
- * real frame swaps onto the canvas. Automatically zeroes out at scroll boundaries or inner scrollers.
- */
-export class ScrollPredictor {
-  predX = 0;
-  predY = 0;
-  private lastScrollX: number | null = null;
-  private lastScrollY: number | null = null;
-  private lastWheelAt = 0;
-  private stalledFrames = 0;
-
-  onWheel(dx: number, dy: number, now = performance.now()): { x: number; y: number } {
-    this.lastWheelAt = now;
-    if (Number.isFinite(dx) && dx !== 0) this.predX = clampPred(this.predX + dx);
-    if (Number.isFinite(dy) && dy !== 0) this.predY = clampPred(this.predY + dy);
-    return { x: this.predX, y: this.predY };
-  }
-
-  onFrame(scrollX: number | undefined, scrollY: number | undefined, now = performance.now()): { x: number; y: number } {
-    if (scrollX === undefined || scrollY === undefined || !Number.isFinite(scrollX) || !Number.isFinite(scrollY)) {
-      this.predX = 0;
-      this.predY = 0;
-      this.stalledFrames = 0;
-      return { x: 0, y: 0 };
-    }
-    if (this.lastScrollX !== null && this.lastScrollY !== null) {
-      const adx = scrollX - this.lastScrollX;
-      const ady = scrollY - this.lastScrollY;
-      if (adx !== 0 || ady !== 0) {
-        this.stalledFrames = 0;
-        if (this.predX !== 0 && adx !== 0) {
-          const nextX = this.predX - adx;
-          this.predX = Math.sign(nextX) !== Math.sign(this.predX) ? 0 : clampPred(nextX);
-        }
-        if (this.predY !== 0 && ady !== 0) {
-          const nextY = this.predY - ady;
-          this.predY = Math.sign(nextY) !== Math.sign(this.predY) ? 0 : clampPred(nextY);
-        }
-      } else if (this.predX !== 0 || this.predY !== 0) {
-        // Document scroll didn't move (at top/bottom boundary, inner overflow container, or preventDefault).
-        if (now - this.lastWheelAt > 18 || ++this.stalledFrames >= 2) {
-          this.predX = 0;
-          this.predY = 0;
-          this.stalledFrames = 0;
-        }
-      }
-    }
-    this.lastScrollX = scrollX;
-    this.lastScrollY = scrollY;
-    return { x: this.predX, y: this.predY };
-  }
-
-  settle(): { x: number; y: number } {
-    this.predX = 0;
-    this.predY = 0;
-    this.stalledFrames = 0;
-    return { x: 0, y: 0 };
-  }
-
-  reset() {
-    this.predX = 0;
-    this.predY = 0;
-    this.lastScrollX = null;
-    this.lastScrollY = null;
-    this.lastWheelAt = 0;
-    this.stalledFrames = 0;
-  }
-}
-
-function applyScrollTransform(s: Surface, x: number, y: number) {
-  const c = s.canvas;
-  if (!c) return;
-  const rx = Math.abs(x) < 0.25 ? 0 : x;
-  const ry = Math.abs(y) < 0.25 ? 0 : y;
-  const t = rx === 0 && ry === 0 ? "" : `translate3d(${(-rx).toFixed(2)}px, ${(-ry).toFixed(2)}px, 0)`;
-  if (s.cssTransform !== t) {
-    s.cssTransform = t;
-    c.style.transform = t;
-  }
-}
-
 // ---------------------------------------------------------------- surfaces
 
 const CURSORS = new Set(["default", "pointer", "text", "crosshair", "move", "wait", "progress", "help", "not-allowed", "grab", "grabbing", "zoom-in", "zoom-out", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize", "col-resize", "row-resize", "vertical-text", "copy", "alias", "context-menu", "cell", "no-drop", "all-scroll", "e-resize", "n-resize", "ne-resize", "nw-resize", "s-resize", "se-resize", "sw-resize", "w-resize"]);
@@ -234,7 +143,6 @@ export interface Surface {
   cssW?: number;
   cssH?: number;
   cssCursor?: string;
-  cssTransform?: string;
   /** The page's viewport in CSS pixels, from the frames (pixels / scale). */
   viewport: { width: number; height: number };
   scale: number;
@@ -243,7 +151,6 @@ export interface Surface {
   /** The newest frame, kept to paint when a canvas is attached later. */
   latest: FrameEvent | null;
   pump: FramePump<ImageBitmap | HTMLImageElement | null>;
-  scrollPred: ScrollPredictor;
   decode(f: FrameEvent): Promise<ImageBitmap | HTMLImageElement>;
   queue: InputQueue;
   listeners: Set<() => void>;
@@ -289,7 +196,6 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
   closeSurface(wvId);
   const s: Surface = {
     wvId, tabId, canvas: null, viewport: { width: 0, height: 0 }, scale: 1, cursor: "default", frames: 0, latest: null, listeners: new Set(),
-    scrollPred: new ScrollPredictor(),
     queue: new InputQueue((events, scroll) => Promise.resolve(scroll ? deps.input(wvId, events, scroll) : deps.input(wvId, events)) as Promise<unknown>),
     decode: deps.decode ?? decodeFrame,
     pump: new FramePump<ImageBitmap | HTMLImageElement | null>({
@@ -309,7 +215,6 @@ export function closeSurface(wvId: string) {
   const s = surfaces.get(wvId);
   if (!s) return;
   s.queue.clear();
-  s.scrollPred.reset();
   attachCanvas(wvId, null);
   s.latest = null;
   surfaces.delete(wvId);
@@ -320,11 +225,7 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
   s.frames++;
   s.scale = f.scale > 0 ? f.scale : 1;
   const vw = f.width / s.scale, vh = f.height / s.scale;
-  const resized = s.viewport.width !== vw || s.viewport.height !== vh;
-  if (resized) {
-    s.viewport = { width: vw, height: vh };
-    s.scrollPred.reset();
-  }
+  if (s.viewport.width !== vw || s.viewport.height !== vh) s.viewport = { width: vw, height: vh };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
   let transferred = false;
@@ -348,9 +249,6 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
         if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
         (s.ctx as CanvasRenderingContext2D | null)?.drawImage(img as CanvasImageSource, 0, 0);
       }
-      // Atomically reconcile GPU scroll-prediction transform in the exact same paint turn as the new bitmap.
-      const off = s.scrollPred.onFrame(f.scrollX, f.scrollY);
-      applyScrollTransform(s, off.x, off.y);
     }
   } finally {
     if (!transferred) (img as ImageBitmap | null)?.close?.();
@@ -371,18 +269,12 @@ export function onFrame(f: FrameEvent, _deps?: Pick<SurfaceDeps, "ack">): boolea
 export function attachCanvas(wvId: string, canvas: HTMLCanvasElement | null) {
   const s = surfaces.get(wvId);
   if (!s) return;
-  if (s.canvas && s.canvas !== canvas) { s.canvas.width = 0; s.canvas.height = 0; s.canvas.style.transform = ""; }
+  if (s.canvas && s.canvas !== canvas) { s.canvas.width = 0; s.canvas.height = 0; }
   s.canvas = canvas;
   s.ctx = null;
   s.cssW = undefined;
   s.cssH = undefined;
   s.cssCursor = undefined;
-  s.cssTransform = undefined;
-  s.scrollPred.reset();
-  if (canvas) {
-    canvas.style.willChange = "transform";
-    canvas.style.transform = "";
-  }
   // A canvas mounted after the frame arrived (switching back to the tab): paint what the host sent last.
   if (canvas && s.latest) {
     const latest = s.latest;
@@ -494,32 +386,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     pressed.clear();
   };
   const capture = (e: PointerEvent) => { if (interactive && e.pointerType !== "touch") { try { canvas.setPointerCapture(e.pointerId); } catch { /* window mouseup is the fallback */ } } };
-  let predSettleTimer: ReturnType<typeof setTimeout> | null = null;
-  let predSettleDeadline = 0;
-  const clearPredSettle = () => { if (predSettleTimer) { clearTimeout(predSettleTimer); predSettleTimer = null; } };
-  const armPredSettle = () => {
-    predSettleDeadline = Date.now() + 64;
-    if (predSettleTimer) return;
-    const tick = () => {
-      const rem = predSettleDeadline - Date.now();
-      if (rem > 0) { predSettleTimer = setTimeout(tick, rem); return; }
-      predSettleTimer = null;
-      const off = s.scrollPred.settle();
-      applyScrollTransform(s, off.x, off.y);
-    };
-    predSettleTimer = setTimeout(tick, 64);
-  };
-  const wheel = (e: WheelEvent) => {
-    stopMomentum();
-    e.preventDefault();
-    const ev = wheelEvent(e, point(e));
-    send(ev, true);
-    if (interactive && surfaces.get(s.wvId) === s && ev.type === "wheel" && !e.ctrlKey && !e.metaKey) {
-      const off = s.scrollPred.onWheel(ev.deltaX, ev.deltaY);
-      applyScrollTransform(s, off.x, off.y);
-      armPredSettle();
-    }
-  };
+  const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e)), true); };
   const menu = (e: Event) => e.preventDefault();
 
   const touchStart = (e: TouchLikeEvent) => {
@@ -749,7 +616,6 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     unbind() {
       clearLongPress();
       stopMomentum();
-      clearPredSettle();
       canvas.removeEventListener("mousedown", down as EventListener);
       s.queue.clear(true);
       release();

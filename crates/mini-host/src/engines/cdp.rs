@@ -26,8 +26,6 @@ pub struct RawScreencastFrame {
     pub device_height: Option<f64>,
     pub offset_top: Option<f64>,
     pub page_scale_factor: Option<f64>,
-    pub scroll_x: Option<f64>,
-    pub scroll_y: Option<f64>,
 }
 
 impl RawScreencastFrame {
@@ -533,10 +531,6 @@ pub(crate) fn extract_screencast_frame_fast(raw_bytes: tokio_tungstenite::tungst
         .or_else(|| extract_json_f64(before_data, r#""offsetTop":"#));
     let page_scale_factor = extract_json_f64(after_data, r#""pageScaleFactor":"#)
         .or_else(|| extract_json_f64(before_data, r#""pageScaleFactor":"#));
-    let scroll_x = extract_json_f64(after_data, r#""scrollOffsetX":"#)
-        .or_else(|| extract_json_f64(before_data, r#""scrollOffsetX":"#));
-    let scroll_y = extract_json_f64(after_data, r#""scrollOffsetY":"#)
-        .or_else(|| extract_json_f64(before_data, r#""scrollOffsetY":"#));
 
     let session_id = match leading_sess {
         Some(s) => Some(s),
@@ -557,8 +551,6 @@ pub(crate) fn extract_screencast_frame_fast(raw_bytes: tokio_tungstenite::tungst
             device_height,
             offset_top,
             page_scale_factor,
-            scroll_x,
-            scroll_y,
         },
         session_id,
     ))

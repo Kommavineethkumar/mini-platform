@@ -183,31 +183,6 @@ describe("frame pump", () => {
     console.log(`[bench] parseWireFrame (cached tab id): ${nsPerFrame.toFixed(0)} ns/frame (${iters} frames in ${elapsedMs.toFixed(2)} ms)`);
     expect(nsPerFrame).toBeLessThan(50_000);
   });
-
-  it("predicts 120Hz scroll immediately and reconciles atomically against real Chrome scrollOffsetY", async () => {
-    const { encodeWireFrame, parseWireFrame } = await import("./frameWire");
-    // 1. Verify MWF1 FLAG_SCROLL round-trip carries scrollX/scrollY without affecting image bytes.
-    const img = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-    const wire = encodeWireFrame({ id: "wv-sc", seq: 10, mime: "image/jpeg", data: "", width: 1600, height: 1000, scale: 2, generation: 1, scrollX: 12.5, scrollY: 480.25 }, img);
-    const parsed = parseWireFrame(wire)!;
-    expect(parsed.scrollX).toBe(12.5);
-    expect(parsed.scrollY).toBe(480.25);
-    expect(Array.from(parsed.data as Uint8Array)).toEqual([0xff, 0xd8, 0xff, 0xd9]);
-
-    // 2. Verify ScrollPredictor 120Hz lead, exact reconciliation, clamping, and boundary auto-zeroing.
-    const sp = new O.ScrollPredictor();
-    // Initial baseline frame at scrollY = 100
-    expect(sp.onFrame(0, 100, 1000)).toEqual({ x: 0, y: 0 });
-    // Two 120Hz wheel ticks (8.3ms apart) before Chrome's next frame arrives
-    expect(sp.onWheel(0, 12, 1008)).toEqual({ x: 0, y: 12 });
-    expect(sp.onWheel(0, 12, 1016)).toEqual({ x: 0, y: 24 });
-    // Chrome frame arrives having actually scrolled +24px (100 -> 124) -> predY reconciles atomically to 0!
-    expect(sp.onFrame(0, 124, 1020)).toEqual({ x: 0, y: 0 });
-    // Clamping prevents huge blank strips during heavy stalls
-    expect(sp.onWheel(0, 500, 1030).y).toBe(96);
-    // Boundary / inner-scroller guard: if Chrome's scrollY does not move after >18ms, prediction snaps to 0
-    expect(sp.onFrame(0, 124, 1060)).toEqual({ x: 0, y: 0 });
-  });
 });
 
 describe("surfaces", () => {

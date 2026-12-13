@@ -114,7 +114,6 @@ export const SCROLL_END_MS = 150;
  */
 export class ScrollGesture {
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private deadline = 0;
   constructor(private onEnd: () => void, private quietMs = SCROLL_END_MS) {}
 
   get active() { return this.timer !== null; }
@@ -122,22 +121,13 @@ export class ScrollGesture {
   /** A wheel step. Returns true when it starts a gesture. */
   step(): boolean {
     const starts = this.timer === null;
-    this.deadline = Date.now() + this.quietMs;
-    if (starts) this.arm(this.quietMs);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; this.onEnd(); }, this.quietMs);
     return starts;
   }
 
-  private arm(ms: number) {
-    this.timer = setTimeout(() => {
-      const rem = this.deadline - Date.now();
-      if (rem > 0) { this.arm(rem); return; }
-      this.timer = null;
-      this.onEnd();
-    }, ms);
-  }
-
   /** Forgets the gesture without ending it (the surface is going away). */
-  cancel() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.deadline = 0; }
+  cancel() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
 }
 
 /**

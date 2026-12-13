@@ -45,31 +45,23 @@ export function parseWireFrame(buf: ArrayBuffer | ArrayBufferView): WireFrame | 
   if (b.length < FRAME_HEADER_LEN || b[0] !== 0x4d || b[1] !== 0x57 || b[2] !== 0x46 || b[3] !== 0x31) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const mime = MIMES[b[4]!];
-  const flags = b[5]!;
-  const hasScroll = (flags & 2) !== 0;
   const idLen = b[6]!, cursorLen = b[7]!;
   const idEnd = FRAME_HEADER_LEN + idLen, cursorEnd = idEnd + cursorLen;
-  const imgStart = cursorEnd + (hasScroll ? 8 : 0);
-  if (!mime || imgStart > b.length) return null;
+  if (!mime || cursorEnd > b.length) return null;
   const f: WireFrame = {
     id: decodeId(b, FRAME_HEADER_LEN, idLen),
     seq: v.getUint32(8, true),
     mime,
-    data: b.subarray(imgStart),
+    data: b.subarray(cursorEnd),
     width: v.getUint32(16, true),
     height: v.getUint32(20, true),
     scale: v.getFloat32(24, true),
   };
-  if (flags & 1) f.generation = v.getUint32(12, true);
+  if (b[5]! & 1) f.generation = v.getUint32(12, true);
   if (cursorLen) f.cursor = UTF8.decode(b.subarray(idEnd, cursorEnd));
   const offsetTop = v.getFloat32(28, true), pageScale = v.getFloat32(32, true);
   if (!Number.isNaN(offsetTop)) f.offsetTop = offsetTop;
   if (!Number.isNaN(pageScale)) f.pageScale = pageScale;
-  if (hasScroll) {
-    const sx = v.getFloat32(cursorEnd, true), sy = v.getFloat32(cursorEnd + 4, true);
-    if (!Number.isNaN(sx)) f.scrollX = sx;
-    if (!Number.isNaN(sy)) f.scrollY = sy;
-  }
   return f;
 }
 
@@ -79,12 +71,9 @@ export function encodeWireFrame(f: WireFrame, image: Uint8Array): Uint8Array {
   const id = enc.encode(f.id), cursor = enc.encode(f.cursor ?? "");
   const mime = MIMES.indexOf(f.mime as (typeof MIMES)[number]);
   if (mime < 1 || id.length > 255 || cursor.length > 255) throw new Error("Frame cannot be carried in binary");
-  const hasScroll = f.scrollX !== undefined || f.scrollY !== undefined;
-  const flags = (f.generation === undefined ? 0 : 1) | (hasScroll ? 2 : 0);
-  const scrollExtra = hasScroll ? 8 : 0;
-  const out = new Uint8Array(FRAME_HEADER_LEN + id.length + cursor.length + scrollExtra + image.length);
+  const out = new Uint8Array(FRAME_HEADER_LEN + id.length + cursor.length + image.length);
   const v = new DataView(out.buffer);
-  out.set([0x4d, 0x57, 0x46, 0x31, mime, flags, id.length, cursor.length]);
+  out.set([0x4d, 0x57, 0x46, 0x31, mime, f.generation === undefined ? 0 : 1, id.length, cursor.length]);
   v.setUint32(8, f.seq, true);
   v.setUint32(12, f.generation ?? 0, true);
   v.setUint32(16, f.width, true);
@@ -94,12 +83,7 @@ export function encodeWireFrame(f: WireFrame, image: Uint8Array): Uint8Array {
   v.setFloat32(32, f.pageScale ?? NaN, true);
   out.set(id, FRAME_HEADER_LEN);
   out.set(cursor, FRAME_HEADER_LEN + id.length);
-  const cursorEnd = FRAME_HEADER_LEN + id.length + cursor.length;
-  if (hasScroll) {
-    v.setFloat32(cursorEnd, f.scrollX ?? 0, true);
-    v.setFloat32(cursorEnd + 4, f.scrollY ?? 0, true);
-  }
-  out.set(image, cursorEnd + scrollExtra);
+  out.set(image, FRAME_HEADER_LEN + id.length + cursor.length);
   return out;
 }
 
