@@ -21399,8 +21399,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2480: Do not offer Send again when Team Board mail was already sent
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e741b5caf). Not deployed.
 
 **Prompt:** After an exact successful mail receipt, retire that Send control before reading the conversation. If opening it fails, say the mail was sent and offer a deliberate read-only action for that exact conversation. Do not send again or change existing pending, refused, direct-message or scope behavior.
+
+**Verification:** Thirty-eight mocked Inbox tests and Team Board TypeScript passed. A confirmed send retires its original button; a failed lookup can be retried only for the exact conversation and never resends. Closing or retiring scope stops retry. No real mail.
 
 **Acceptance:** In a fake Inbox, return a confirmed send and fail the first conversation read. Activate the old Send and verify zero additional sends, then retry the exact conversation read. Both failed and successful retry controls keep exactly one received message, no wrong conversation and no real mail. Run Team Board type checking.
