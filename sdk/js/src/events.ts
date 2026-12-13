@@ -155,6 +155,17 @@ export class EventsSocket implements EventBus {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) return false;
     try {
+      // Zero-object template fast path for the 99% single-wheel scroll case.
+      if (events.length === 1) {
+        const e = events[0] as { type?: unknown; x?: unknown; y?: unknown; deltaX?: unknown; deltaY?: unknown; modifiers?: unknown } | null;
+        if (e && e.type === "wheel" && typeof e.x === "number" && typeof e.y === "number" && typeof e.deltaX === "number" && typeof e.deltaY === "number") {
+          const m = typeof e.modifiers === "number" ? e.modifiers : 0;
+          const sc = scroll !== undefined ? `,"scroll":${JSON.stringify(scroll)}` : "";
+          const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+          ws.send(`{"type":"frame.input","id":${JSON.stringify(id)},"events":[{"type":"wheel","x":${e.x},"y":${e.y},"deltaX":${e.deltaX},"deltaY":${e.deltaY},"modifiers":${m}}]${sc}${vi}}`);
+          return true;
+        }
+      }
       ws.send(JSON.stringify({
         type: "frame.input",
         id,
@@ -173,14 +184,9 @@ export class EventsSocket implements EventBus {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) return false;
     try {
-      ws.send(JSON.stringify({
-        type: "frame.bounds",
-        id,
-        w,
-        h,
-        ...(scale !== undefined ? { scale } : {}),
-        ...(viewInstance !== undefined ? { viewInstance } : {}),
-      }));
+      const sc = scale !== undefined ? `,"scale":${scale}` : "";
+      const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+      ws.send(`{"type":"frame.bounds","id":${JSON.stringify(id)},"w":${w},"h":${h}${sc}${vi}}`);
       return true;
     } catch {
       return false;

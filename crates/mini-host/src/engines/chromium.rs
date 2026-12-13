@@ -1789,6 +1789,45 @@ impl Chromium {
         Ok(n)
     }
 
+    /// Zero-`serde_json::Value`, sub-microsecond wheel dispatch for single-wheel `frame.input` WS messages.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn input_wheel_fast(
+        self: &Arc<Self>,
+        id: &str,
+        app: &str,
+        instance: Option<&str>,
+        x: f64,
+        y: f64,
+        dx: f64,
+        dy: f64,
+        modifiers: u64,
+    ) -> MiniResult<()> {
+        use std::fmt::Write as _;
+        let (cdp, session) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if t.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            t.check_instance(instance)?;
+            if t.resting_deadline.is_some() {
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+            }
+            (t.cdp.clone(), t.session.clone())
+        };
+        let x = if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 };
+        let y = if y.is_finite() { y.clamp(-1e6, 1e6) } else { 0.0 };
+        let dx = if dx.is_finite() { dx.clamp(-1e6, 1e6) } else { 0.0 };
+        let dy = if dy.is_finite() { dy.clamp(-1e6, 1e6) } else { 0.0 };
+        let m = modifiers & 0xF;
+        let mut raw = String::with_capacity(112);
+        let _ = write!(raw, r#"{{"type":"mouseWheel","x":{x},"y":{y},"deltaX":{dx},"deltaY":{dy},"modifiers":{m}}}"#);
+        cdp.post_raw("Input.dispatchMouseEvent", &raw, Some(&session));
+        Ok(())
+    }
+
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
         self.later_title_at(id, &[120, 500]);
     }
@@ -2344,6 +2383,8 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
         "--disable-background-timer-throttling".into(),
         "--disable-backgrounding-occluded-windows".into(),
         "--disable-renderer-backgrounding".into(),
+        // Prevent Chromium from throttling high-frequency 120Hz scroll, pointer, and live-resize CDP IPCs.
+        "--disable-ipc-flooding-protection".into(),
     ]);
     if std::env::var_os("MINI_TEST_MUTE_AUDIO").is_some() { args.push("--mute-audio".into()); }
     if store == Store::Private {

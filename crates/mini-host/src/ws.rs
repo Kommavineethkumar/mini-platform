@@ -201,12 +201,130 @@ struct FrameAckMsg<'a> {
     generation: Option<u64>,
 }
 
+#[inline]
+fn take_quoted<'a>(cur: &mut &'a str) -> Option<&'a str> {
+    let b = cur.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'"' {
+            let s = &(*cur)[..i];
+            *cur = &(*cur)[i + 1..];
+            return Some(s);
+        }
+        if c == b'\\' {
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+#[inline]
+fn take_u64(cur: &mut &str) -> Option<u64> {
+    let b = cur.as_bytes();
+    let mut i = 0;
+    let mut v: u64 = 0;
+    while i < b.len() && b[i].is_ascii_digit() {
+        v = v.checked_mul(10)?.checked_add(u64::from(b[i] - b'0'))?;
+        i += 1;
+    }
+    if i == 0 {
+        return None;
+    }
+    *cur = &(*cur)[i..];
+    Some(v)
+}
+
+#[inline]
+fn take_f64(cur: &mut &str) -> Option<f64> {
+    let b = cur.as_bytes();
+    let mut i = 0;
+    // Fast integer path (99% of coordinates and sizes are whole numbers — avoids core::str::parse::<f64>!).
+    let neg = if !b.is_empty() && b[0] == b'-' {
+        i = 1;
+        true
+    } else {
+        false
+    };
+    let mut int_val: i64 = 0;
+    let start_digits = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        int_val = int_val.wrapping_mul(10).wrapping_add(i64::from(b[i] - b'0'));
+        i += 1;
+    }
+    if i > start_digits && (i - start_digits) <= 15 && (i >= b.len() || !matches!(b[i], b'.' | b'e' | b'E')) {
+        *cur = &(*cur)[i..];
+        return Some(if neg { -(int_val as f64) } else { int_val as f64 });
+    }
+    while i < b.len() && matches!(b[i], b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E') {
+        i += 1;
+    }
+    if i == 0 {
+        return None;
+    }
+    let v = (*cur)[..i].parse::<f64>().ok()?;
+    *cur = &(*cur)[i..];
+    Some(v)
+}
+
 fn frame_ack_ctl(t: &str) -> Option<(&str, u64, Option<u64>)> {
+    // Single-pass zero-allocation parser for SDK format: {"type":"frame.ack","id":"...","seq":N,"generation":G}
+    if let Some(mut cur) = t.strip_prefix(r#"{"type":"frame.ack","id":""#) {
+        if let Some(id) = take_quoted(&mut cur) {
+            if let Some(rest) = cur.strip_prefix(r#","seq":"#) {
+                cur = rest;
+                if let Some(seq) = take_u64(&mut cur) {
+                    if cur == "}" {
+                        return Some((id, seq, None));
+                    }
+                    if let Some(rest) = cur.strip_prefix(r#","generation":"#) {
+                        cur = rest;
+                        if let Some(g) = take_u64(&mut cur) {
+                            if cur == "}" {
+                                return Some((id, seq, Some(g)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if !t.contains("\"frame.ack\"") {
         return None;
     }
     let msg: FrameAckMsg<'_> = serde_json::from_str(t).ok()?;
     (msg.kind == "frame.ack").then_some((msg.id, msg.seq, msg.generation))
+}
+
+/// Single-pass zero-allocation parser for single-wheel `frame.input` WS messages emitted by `EventsSocket.sendFrameInput`.
+/// Returns `(id, view_instance, x, y, deltaX, deltaY, modifiers)`.
+fn frame_wheel_fast_ctl(t: &str) -> Option<(&str, Option<&str>, f64, f64, f64, f64, u64)> {
+    let mut cur = t.strip_prefix(r#"{"type":"frame.input","id":""#)?;
+    let id = take_quoted(&mut cur)?;
+    cur = cur.strip_prefix(r#","events":[{"type":"wheel","x":"#)?;
+    let x = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","y":"#)?;
+    let y = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","deltaX":"#)?;
+    let dx = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","deltaY":"#)?;
+    let dy = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","modifiers":"#)?;
+    let mods = take_u64(&mut cur)?;
+    cur = cur.strip_prefix("}]")?;
+    // Optional trailing ,"scroll":"..." and ,"viewInstance":"..."
+    if let Some(rest) = cur.strip_prefix(r#","scroll":""#) {
+        cur = rest;
+        let _ = take_quoted(&mut cur)?;
+    }
+    let vi = if let Some(rest) = cur.strip_prefix(r#","viewInstance":""#) {
+        cur = rest;
+        Some(take_quoted(&mut cur)?)
+    } else {
+        None
+    };
+    (cur == "}").then_some((id, vi, x, y, dx, dy, mods))
 }
 
 #[derive(serde::Deserialize)]
@@ -245,6 +363,37 @@ struct FrameBoundsMsg<'a> {
 }
 
 fn frame_bounds_ctl(t: &str) -> Option<(&str, (u32, u32), Option<f64>, Option<&str>)> {
+    // Single-pass zero-allocation parser for SDK format: {"type":"frame.bounds","id":"...","w":W,"h":H,"scale":S,"viewInstance":"..."}
+    if let Some(mut cur) = t.strip_prefix(r#"{"type":"frame.bounds","id":""#) {
+        if let Some(id) = take_quoted(&mut cur) {
+            if let Some(rest) = cur.strip_prefix(r#","w":"#) {
+                cur = rest;
+                if let Some(w) = take_f64(&mut cur) {
+                    if let Some(rest) = cur.strip_prefix(r#","h":"#) {
+                        cur = rest;
+                        if let Some(h) = take_f64(&mut cur) {
+                            let scale = if let Some(rest) = cur.strip_prefix(r#","scale":"#) {
+                                cur = rest;
+                                take_f64(&mut cur).filter(|s| s.is_finite() && *s > 0.0 && *s <= 8.0)
+                            } else {
+                                None
+                            };
+                            let vi = if let Some(rest) = cur.strip_prefix(r#","viewInstance":""#) {
+                                cur = rest;
+                                take_quoted(&mut cur)
+                            } else {
+                                None
+                            };
+                            if cur == "}" && w.is_finite() && h.is_finite() {
+                                let size = (w.round().clamp(1.0, 8192.0) as u32, h.round().clamp(1.0, 8192.0) as u32);
+                                return Some((id, size, scale, vi));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if !t.contains("\"frame.bounds\"") {
         return None;
     }
@@ -296,6 +445,12 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if let (Some(app), Some((id, seq, generation))) = (frame_app, frame_ack_ctl(&t)) {
                                 if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
                                     let _ = cr.frame_ack(id, app, seq, generation);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some((id, vi, x, y, dx, dy, mods))) = (frame_app, frame_wheel_fast_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.input_wheel_fast(id, app, vi, x, y, dx, dy, mods);
                                 }
                                 continue;
                             }
@@ -1385,5 +1540,52 @@ mod frame_tests {
         s.emit(frame(2, &data));
         assert!(rx.try_recv().unwrap().binary.is_some());
         host.stop().await.unwrap();
+    }
+
+    #[test]
+    fn bench_zero_alloc_ws_frame_control_parsers() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let ack = r#"{"type":"frame.ack","id":"cr_wv123456","seq":420,"generation":3}"#;
+        let bounds = r#"{"type":"frame.bounds","id":"cr_wv123456","w":1440,"h":900,"scale":2,"viewInstance":"pane-1"}"#;
+        let wheel = r#"{"type":"frame.input","id":"cr_wv123456","events":[{"type":"wheel","x":320,"y":240,"deltaX":0,"deltaY":60,"modifiers":0}],"viewInstance":"pane-1"}"#;
+
+        assert_eq!(frame_ack_ctl(ack), Some(("cr_wv123456", 420, Some(3))));
+        assert_eq!(frame_bounds_ctl(bounds), Some(("cr_wv123456", (1440, 900), Some(2.0), Some("pane-1"))));
+        assert_eq!(frame_wheel_fast_ctl(wheel), Some(("cr_wv123456", Some("pane-1"), 320.0, 240.0, 0.0, 60.0, 0)));
+
+        const N: u64 = 50_000;
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let m: FrameAckMsg<'_> = serde_json::from_str(black_box(ack)).unwrap();
+            black_box((m.id, m.seq, m.generation));
+        }
+        let old_ack_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(frame_ack_ctl(black_box(ack)).unwrap());
+        }
+        let new_ack_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let m: FrameInputMsg = serde_json::from_str(black_box(wheel)).unwrap();
+            black_box((m.id, m.events.len()));
+        }
+        let old_wheel_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(frame_wheel_fast_ctl(black_box(wheel)).unwrap());
+        }
+        let new_wheel_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        eprintln!(
+            "WS_CTL_BENCH | frame.ack: {old_ack_ns:.1} ns -> {new_ack_ns:.1} ns ({:.1}x) | frame.wheel: {old_wheel_ns:.1} ns -> {new_wheel_ns:.1} ns ({:.1}x)",
+            old_ack_ns / new_ack_ns.max(0.1),
+            old_wheel_ns / new_wheel_ns.max(0.1),
+        );
+        assert!(new_ack_ns < old_ack_ns);
+        assert!(new_wheel_ns < old_wheel_ns);
     }
 }
