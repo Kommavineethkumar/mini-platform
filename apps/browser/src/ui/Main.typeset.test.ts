@@ -122,3 +122,62 @@ it("opens the typeset article as pages when this device was last left on pages",
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset.paged .ts-pager")).not.toBeNull());
   await mini.kv.set(KV.readerPrefs, DEFAULT_READER);
 });
+
+it.each([false, true])("keeps the Find query while Escape belongs to the page number field (composing: %s)", async (composing) => {
+  // The fixture does not lay out CSS columns; give the reader measured dimensions so the page-number input is enabled.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.matches(".reader.typeset") ? 750 : 0; });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.matches(".reader.typeset") ? 600 : 0; });
+  render(null, root);
+  await mini.kv.set(KV.readerPrefs, { ...DEFAULT_READER, paged: true });
+  try {
+    await act(async () => { render(h(Main, {}), root); });
+    settings.value = { ...settings.peek(), labsTypeset: true };
+    vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+    await act(() => must(button("Reader mode"), "Reader mode button").click());
+    const jumpInput = () => must(root.querySelector<HTMLInputElement>(".ts-jump"), "page-number field");
+    const findInput = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+    await vi.waitFor(() => expect(jumpInput().disabled).toBe(false));
+
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true })); });
+    const find = must(findInput(), "find field");
+    await act(() => {
+      find.value = "Characters";
+      find.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 1"));
+
+    const jump = jumpInput();
+    const page = jump.placeholder;
+    const escape = (repeat = false) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, repeat });
+    jump.focus();
+    await act(() => {
+      if (composing) jump.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      jump.value = "1.5";
+      jump.dispatchEvent(new Event("input", { bubbles: true }));
+      if (!composing) jump.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    if (!composing) expect(jump.getAttribute("aria-invalid")).toBe("true");
+    const owned = escape(); // A renderer may omit isComposing even after compositionstart.
+    await act(() => { jump.dispatchEvent(owned); });
+    expect(findInput()).toBe(find);
+    expect(find.value).toBe("Characters");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 1");
+    expect(document.activeElement).toBe(jump);
+    expect(jump.placeholder).toBe(page);
+    expect(owned.defaultPrevented).toBe(!composing);
+    if (composing) {
+      expect(jump.value).toBe("1.5");
+      await act(() => { jump.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+      await act(() => { jump.dispatchEvent(escape()); });
+    }
+    expect(jump.value).toBe("");
+    expect(jump.hasAttribute("aria-invalid")).toBe(false);
+    await act(() => { jump.dispatchEvent(escape(true)); });
+    expect(findInput()).toBe(find);
+
+    await act(() => { jump.dispatchEvent(escape()); });
+    expect(findInput()).toBeNull();
+  } finally {
+    await mini.kv.set(KV.readerPrefs, DEFAULT_READER);
+  }
+});

@@ -493,9 +493,18 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           onCompositionStart={() => { jumpComposing.current = true; }}
           onCompositionEnd={(e) => { jumpComposing.current = false; editJump(e.currentTarget.value); }}
           onKeyDown={(e) => {
-            if (jumpComposing.current || e.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter") { e.preventDefault(); jump(e.currentTarget.value); }
-            else if (e.key === "Escape") editJump(null);
+            const composing = jumpComposing.current || e.isComposing || e.keyCode === 229;
+            if (e.key === "Escape") {
+              // Cancel the input method or this draft before Escape can close Find. A fresh Escape on an empty field passes on.
+              if (!composing && !e.currentTarget.value && !e.repeat) return;
+              e.stopPropagation();
+              if (!composing) {
+                e.preventDefault();
+                if (!e.repeat) editJump(null);
+              }
+              return;
+            }
+            if (!composing && e.key === "Enter") { e.preventDefault(); jump(e.currentTarget.value); }
           }} onBlur={() => { jumpComposing.current = false; editJump(null); }} />
         {railButton}
       </nav>}
