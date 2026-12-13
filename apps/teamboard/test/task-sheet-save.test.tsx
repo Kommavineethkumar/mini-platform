@@ -425,3 +425,28 @@ it.each([
   expect(request).toHaveBeenNthCalledWith(2, "POST", `/tasks/${reviewed.id}/${route}`, { expectedUpdatedAt: 41 });
   await vi.waitFor(() => expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ approvalStatus: status, updatedAt: 41 })));
 });
+
+it("retries loading assignable team bots without discarding task edits or assigning anything", async () => {
+  const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const task = { ...must(base.tasks[0]), assignee: null, assigneeLabel: null };
+  const data = { ...base, board: { ...base.board, personal: false }, tasks: [task] };
+  const botMembers = vi.fn().mockRejectedValueOnce(new Error("Bot directory temporarily unavailable"))
+    .mockResolvedValue([{ address: "bot:usr_fixture/release", name: "Release", mine: true }]);
+  const updateTask = vi.fn();
+  const api = { ...baseApi, comments: vi.fn(async () => []), botMembers, updateTask };
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={api} today="2026-12-12" meId="me" agents={[]}
+    onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
+  await act(() => { title.value = "Keep this task draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Bot directory temporarily unavailable"));
+  const retry = must(button("Retry team bots"));
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Bot directory temporarily unavailable"));
+  expect(title.value).toBe("Keep this task draft");
+  expect(botMembers).toHaveBeenCalledTimes(2);
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Assignee: Unassigned"]')).click());
+  expect([...document.querySelectorAll('[role="option"]')].map(el => el.textContent?.trim())).toContain("Bot: Release (yours)");
+  expect(updateTask).not.toHaveBeenCalled();
+});
