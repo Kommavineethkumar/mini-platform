@@ -187,11 +187,29 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   const composingText = useRef<HTMLTextAreaElement | null>(null);
+  const commentFocus = useRef<{ room: CanvasRoom; frame: ShapeId; source: Element | null }>();
+  const currentComment = (move: NonNullable<typeof commentFocus.current>) =>
+    feedbackOpen && move.room === room && move.frame === focus;
+  const startComment = (event: MouseEvent) => {
+    if (!room || !focus) return;
+    const doc = (event.currentTarget as HTMLButtonElement).ownerDocument;
+    commentFocus.current = { room, frame: focus, source: doc.activeElement };
+    commentOnFrame();
+  };
+  const closeFeedback = () => { commentFocus.current = undefined; setFeedbackOpen(false); };
+  const focusFromComment = (field: HTMLTextAreaElement) => {
+    const move = commentFocus.current;
+    if (!move || !currentComment(move)) return;
+    commentFocus.current = undefined;
+    const { activeElement, body } = field.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === move.source) field.focus({ preventScroll: true });
+  };
   const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId; source: EventTarget | null; composeRequest: number }>();
   const isInspectReply = (move: NonNullable<typeof inspectReply.current>) =>
     feedbackOpen && move.room === room && move.frame === focus && move.composeRequest === composeRequest;
   useLayoutEffect(() => {
     if (inspectReply.current && !isInspectReply(inspectReply.current)) inspectReply.current = undefined;
+    if (commentFocus.current && !currentComment(commentFocus.current)) commentFocus.current = undefined;
   });
   const focusFromInspect = (heading: HTMLSpanElement) => {
     const move = inspectReply.current;
@@ -248,9 +266,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
         <span class="group">
-          {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={commentOnFrame}>Comment</Button>}
+          {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={startComment}>Comment</Button>}
           {room && (
-            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => setFeedbackOpen(!feedbackOpen)}>
+            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => { if (feedbackOpen) closeFeedback(); else setFeedbackOpen(true); }}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}
@@ -376,7 +394,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
-            composeRequest={composeRequest} focusFromInspect={focusFromInspect} onShow={(id) => { if (id) showFrame(id); else setSelection([]); }} onClose={() => setFeedbackOpen(false)}
+            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showFrame(id); else setSelection([]); }} onClose={closeFeedback}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}

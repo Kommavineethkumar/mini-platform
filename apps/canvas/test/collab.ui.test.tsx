@@ -3452,6 +3452,40 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
   });
 
+  it.each(["reopens for reading", "moves focus after activation"])("does not replay Canvas comment focus when the user %s", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the exact frame", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    const start = must(commentButton(), "Comment on Frame 1");
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    start.focus();
+    await click(start);
+    const composer = () => field("Comment on Frame 1");
+    await waitFor(() => expect(document.activeElement).toBe(must(composer())));
+
+    await click(button("Close comments"));
+    await waitFor(() => expect(composer()).toBeNull());
+    const browse = must(host.querySelector<HTMLButtonElement>('button[aria-label^="Comments"]'), "Comments control");
+    await act(() => {
+      if (action === "reopens for reading") {
+        browse.focus();
+        browse.click();
+      } else {
+        start.focus();
+        start.click();
+        canvas().focus();
+      }
+    });
+    await waitFor(() => expect(composer()).toBeTruthy());
+    expect(document.activeElement).toBe(action === "reopens for reading" ? browse : canvas());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the exact frame");
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+  });
+
   it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
     const asha = await teammate();
     await twoFrames(asha);
