@@ -78,6 +78,9 @@ export function People() {
   const chart = useMemo(() => buildChart(people), [people]);
   const visible = (res.data ?? []).filter((m) => m.status !== "removed");
   const hasChart = !guest && dir.data !== null;
+  const listCount = (view === "list" || !hasChart) && res.data && !res.loading && !res.error
+    ? plural(visible.length, dq || role ? "matching person shown" : "person shown", dq || role ? "matching people shown" : "people shown")
+    : undefined;
   const open = people.find((p) => p.userId === openId) ?? null;
   const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople(), view === "network" ? netReload() : undefined]); };
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
@@ -132,7 +135,7 @@ export function People() {
 
   return (
     <Page>
-      <PageHead title="People" sub={res.data ? `${plural(visible.length, "person", "people")} in ${s.org.name}` : s.org.name}
+      <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
         right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
       {view === "network" && hasChart ? (
         <Async res={net} rows={6} isEmpty={(d) => !d || (d.people.length === 0 && d.bots.length === 0)}
