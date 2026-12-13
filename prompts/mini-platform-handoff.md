@@ -18336,3 +18336,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the private multi-line draft next to the latest shared text. Blur must not replace a teammate's update. Let the user choose Use board text or explicitly Apply my text; keep shape and room fences.
 
 **Verification:** Two-member synthetic relay reproduced draft loss. After the patch Use board made zero writes and Apply mine posted one exact change that the teammate saw. Forty-five focused tests and Canvas TypeScript passed; native or hosted Portal untested.
+
+## Prompt 2144: Confirm Browser saved packet notes are unchanged before copying
+
+**Status:** Verified on main (70dd6d81d). Not deployed.
+
+**Prompt:** Reread the exact private saved draft when the user chooses Copy saved notes. If another window replaced it, ask the user to find and review it again; don't copy stale or unseen content or write anything.
+
+**Verification:** The rendered baseline copied the old note. The fix copied once only after re-finding the replacement, with no stale clipboard write, draft mutation or Portal POST. All 67 focused tests and Browser TypeScript passed.
