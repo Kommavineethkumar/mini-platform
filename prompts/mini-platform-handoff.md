@@ -21552,3 +21552,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Decide whether an ordinary Start tab should remember its completed unsent query and provider when switching tabs. Reuse an existing per-tab draft owner if available; do not add persisted state. Keep the existing keyed Start view and focus/navigation behavior. Do not implement if the only safe option requires retaining private, agent, or different-profile state.
 
 **Acceptance:** In a rendered A→B→A fixture, retain only A’s eligible draft and provider, never transfer it to B, never submit or focus on return, exclude private and agent tabs, and clear on closing, replacing, leaving Start, or scope/pane/profile changes. No unfinished IME text or restart restore.
+
+## Prompt 2498: Preserve original clock times on date-only shared Schedule moves
+
+**Status:** Verified on main (6dbb1f1857312d7ff7a30a6001333d78e46c79eb). Not deployed.
+
+**Prompt:** For a same-audience one-off shared date move, keep the draft and explain when either preserved clock time doesn’t exist on the chosen date. Do not save a normalized hour. A valid date must retain the original clock and precision. Leave recurrence and permissions unchanged.
+
+**Verification:** Two America/New_York cases reproduced silent 02:30-to-03:30 normalization. All 135 focused offline tests and Schedule TypeScript passed, including one mock save with exact clocks on a valid date. No real Calendar operations or deployment.
