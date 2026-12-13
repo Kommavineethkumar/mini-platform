@@ -20879,8 +20879,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2428: Label an offline shared Notes Brief edit as queued rather than saved
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (9a24d7e1e). Not deployed.
 
 **Prompt:** Carry the existing SDK’s pending result through the normal Save action for an existing shared Brief section. Announce Queued for sync when the author only has a local pending copy, and keep Saved for a confirmed online result. Do not change storage, sync, permissions, publishing or rebroadcast, and do not infer acknowledgement from matching text.
+
+**Verification:** The baseline claimed Saved while an ordinary Brief edit was still pending. Two real SDK fixtures confirmed queued wording, no operation offline, and one delivery only after reconnect. Confirmed online wording remained unchanged. 71 offline checks and Notes typechecking passed; four opt-ins skipped, no live Portal.
 
 **Acceptance:** Edit a numbered section while one synthetic member is offline. Verify their exact pending text is retained, the other member still sees the older text, and the UI says Queued for sync, not Saved. Online same-section Save keeps the confirmed wording. No duplicate write.
