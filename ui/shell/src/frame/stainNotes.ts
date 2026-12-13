@@ -20,11 +20,17 @@
 // last told that very frame (a new document has been told nothing), and the lab is on when it reads the switch again. The press
 // forgets nothing. A Forget in the sheet first asks the Agent to forget the value for its site (`agent.stain.carried.forget.v1`,
 // state/stainKeptAsk.ts), then makes both relays ask the Agent again, so the value it no longer answers leaves.
+//
+// Round one hundred and one: the Agent's own memory sheet lists the values it put into Mini and forgets one, or all, in its
+// own storage (apps/agent/src/ui/StainWritten.tsx). The Agent's frame then posts `stain.forgot`, which carries nothing (no
+// value, no site). Heard only from an Agent frame, it makes both relays ask the Agent again, as a Forget in "What Stain kept"
+// does, so the forgotten value's marks leave the notes and files open in this window at once rather than when they next open.
+// The relays still read the switch and ask the Agent as the person, so the message can only make them read again.
 import type { MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
 import { agentCrossingOf } from "../state/seamsAgent";
-import { askStainKept, onStainForgot } from "../state/stainKeptAsk";
+import { askStainKept, onStainForgot, stainForgot } from "../state/stainKeptAsk";
 import { eventTaps } from "../state/store";
 import { framesOf, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 import { NOTES_APP } from "./kinNotes";
@@ -156,6 +162,34 @@ export function createStainShow(deps: StainShowDeps) {
   };
 }
 
+/** How long the shell gathers `stain.forgot` messages before the relays ask again (one ask for a burst). */
+export const FORGOT_HEARD_MS = 100;
+
+export interface StainForgotDeps {
+  /** Make the relays ask the Agent again (`stainForgot`, state/stainKeptAsk.ts). */
+  tell: () => void;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (t: unknown) => void;
+}
+
+/**
+ * The Agent's memory sheet forgot a value (`stain.forgot`, round one hundred and one): heard only from an Agent frame, and
+ * gathered for FORGOT_HEARD_MS so a burst asks once. Answers whether it was heard; `stop` drops a pending ask.
+ */
+export function createStainForgotHeard(deps: StainForgotDeps) {
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  let timer: unknown;
+  const heard = (ctx: Pick<FrameCtx, "appId">): boolean => {
+    if (ctx.appId !== AGENT_APP) return false;
+    if (timer !== undefined) clearTimer(timer);
+    timer = setTimer(() => { timer = undefined; deps.tell(); }, FORGOT_HEARD_MS);
+    return true;
+  };
+  const stop = () => { if (timer !== undefined) clearTimer(timer); timer = undefined; };
+  return { heard, stop };
+}
+
 let wired = false;
 let undo: (() => void) | null = null;
 
@@ -167,7 +201,12 @@ export function wireStainNotes(): void {
   // What each frame was last told (its document's own word): a press is answered only for one of these.
   const toldTo = new WeakMap<FrameCtx, readonly NoteStain[]>();
   const show = createStainShow({ toldTo: (c) => toldTo.get(c), readOn, open: (v) => { askStainKept(v.value, v.origin); } });
-  const stopShow = tapFrameMessages((ctx, msg) => { if (msg.type === "stain.show") void show(ctx, msg); });
+  // The Agent's memory sheet forgot a value: the relays ask again, as after a Forget in "What Stain kept".
+  const forgot = createStainForgotHeard({ tell: stainForgot });
+  const stopShow = tapFrameMessages((ctx, msg) => {
+    if (msg.type === "stain.show") void show(ctx, msg);
+    else if (msg.type === "stain.forgot") forgot.heard(ctx);
+  });
   const stops = STAIN_APPS.map(({ appId, app }) => {
     const relay = createStainNotes({
       appId,
@@ -188,7 +227,7 @@ export function wireStainNotes(): void {
     const stopForgot = onStainForgot(() => { void relay.refresh(); });
     return () => { eventTaps.delete(relay.tap); stop(); stopForgot(); };
   });
-  undo = () => { stopShow(); for (const stop of stops) stop(); };
+  undo = () => { stopShow(); forgot.stop(); for (const stop of stops) stop(); };
 }
 
 /** Test hook: stop following. */

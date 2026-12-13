@@ -8,6 +8,8 @@
 // Agent's own view: it only removes, in this workspace only, and nothing leaves Mini. A card or routing number is shown and
 // spoken by its kind with its last digits, never in full. After a Forget the keyboard goes to the next row's Forget, or the
 // one before it after the last row, or the sheet's Close once nothing is left; a polite status line says what went.
+// Round one hundred and one: a Forget that took something also tells Mini's window (the controller's `forgetStainWritten`,
+// ui/stainForgotTell.ts), so the value's marks leave the notes and files open in this window at once.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -128,7 +130,7 @@ export function StainWritten({ c }: { c: Controller }) {
         <>
           <div class="mem-sub">
             Kept on this device for 7 days for Stain (Labs). When a later chat reads one back from a note, a file, memory or a paste, it is marked
-            again with its site. Forget one and it is read back unmarked; a note or file already open keeps its marks until it opens again.
+            again with its site. Forget one and it is read back unmarked, and its marks leave the notes and files open in this window.
           </div>
           <ul class="mem-list">
             {rows.slice(0, SHOWN).map((r, i) => (

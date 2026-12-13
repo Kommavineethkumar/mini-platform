@@ -28,7 +28,8 @@ import { focusedId, layout, maxPanes } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { canOpenBeside, openKinBeside } from "./kinBeside";
+import { canOpenBeside, openKinBeside, openThreeBeside, threeBesideFor } from "./kinBeside";
+import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
@@ -474,7 +475,9 @@ const KIN_INDENT_MAX = 4;
  * under the list says how many are left out; that line is not an item, and every action still reaches only listed rows.
  * Beside it, "Show all 15" (`setKinAll`) lists the whole thread (`all`, `KinGraph.threadAll`, up to KIN_THREAD_ALL_MAX, the
  * line saying what even that leaves out) and becomes "Show fewer", which lists the capped thread again. It is reached by Tab,
- * not by the arrow keys, and keeps the keyboard across the press: it is the same button.
+ * not by the arrow keys, and keeps the keyboard across the press: it is the same button. When the row and two relatives
+ * listed are open rows of apps other than the Browser (a chat, the note its run made, the shell started from it), "Open 3 side
+ * by side" in the head (kinBeside.ts `openThreeBeside`) puts the three in three panes on the person's press, with Undo.
  */
 export function KinThread({ entry, list, more, all = false, here }: { entry: SbEntry; list: KinRelative[]; more: number; all?: boolean; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -525,6 +528,9 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   };
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);
+  // Round one hundred and two: the row and two relatives of apps other than the Browser (a chat, its note and its shell) in
+  // three panes at once, on the person's press, with Undo. The button stays, so the keyboard stays on it.
+  const three = threeBesideFor(entry, list);
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -585,6 +591,12 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack${stack.beside?.length ? `, with ${besideWords(stack.beside)} beside them` : ""}`}
             aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread${stack.beside?.length ? ` and open ${besideWords(stack.beside)} beside them` : ""}`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
             <Icon name="layers" size={12} />{stackLabel(stack)}
+          </button>
+        )}
+        {three && (
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side`}
+            aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
+            <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>
         )}
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>

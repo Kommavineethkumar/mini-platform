@@ -952,6 +952,9 @@ export type BridgeMessage =
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
   | { mini: 1; type: "stain.show"; value: string; origin: string }
+  // Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini. It carries nothing; the
+  // shell hears it only from an Agent frame, and its Notes and Editor relays then ask the Agent again (no permission).
+  | { mini: 1; type: "stain.forgot" }
   // Kin (labs, core setting `labs.kin`, round eighty-three): the person renamed a file or folder in Files' own Rename dialog. The
   // two workspace paths only; the shell reads it only from Files with the lab on, takes the workspace from the Files frame, and
   // says `command kin.moved {workspace, from, to}` to one Editor frame of that workspace, so its makers and Copy links follow.

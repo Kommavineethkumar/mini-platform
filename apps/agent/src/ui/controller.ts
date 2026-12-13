@@ -130,6 +130,7 @@ import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesRea
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
+import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { chatKinFrom } from "./sidebar";
@@ -281,6 +282,8 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** Stain (labs, round one hundred and one): how this view tells Mini's window that a value was forgotten (tests replace it). */
+  stainShellPost: ShellPost = postToShell;
   readonly memory: LazyMemoryEngine;
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
@@ -4453,12 +4456,16 @@ export class Controller {
    * agent put into Mini, the person's own press in the memory sheet. The same forget the shell's sheet asks of the worker
    * (core/stain-notes.ts), with no Undo: a later run that reads the value back from Mini no longer marks it. It only removes,
    * in this workspace only. Answers how many entries went; throws when storage fails.
+   *
+   * Round one hundred and one: once something went, with the lab on, the view tells Mini's window (`stain.forgot`, carrying
+   * nothing), so the Notes and Editor relays ask again and the value's marks leave the notes and files already open.
    */
   async forgetStainWritten(row?: { value: string; origin: string }): Promise<number> {
     const ws = this.mini.context?.workspace ?? "";
     const now = Date.now();
-    if (!row) return forgetAllCarriedIn(this.platform.store, ws, now);
-    return (await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin)).forgot;
+    const forgot = row ? (await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin)).forgot : await forgetAllCarriedIn(this.platform.store, ws, now);
+    if (forgot > 0 && stainOn(this.mini.settings)) tellStainForgot(this.stainShellPost);
+    return forgot;
   }
 
   /**

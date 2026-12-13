@@ -13,6 +13,8 @@
 // it, and a press picks it so the page can list them (each with its own Revoke there). The map itself never acts.
 // Round one hundred: on an installed app's map, an area taken back from any map says, while it stays out of reach, when it
 // was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
+// Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
+// app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
@@ -39,7 +41,8 @@ export interface CapabilityMapProps {
   recent?: readonly RecentRevoke[];
   /**
    * Installed: what each area taken back from a map says while it stays out of reach, by capability (touchTaken.ts): when it
-   * was taken back and whether the app heard it. Only shows.
+   * was taken back and whether the app heard it. Across your apps: which apps it was taken back from (`takenAcrossText`), on
+   * a lit tile or a dim one; a dim tile with it can be picked. Only shows.
    */
   taken?: Readonly<Record<string, string>>;
   /** Installed: when an agent last used each capability (activity log); a lit tile with an entry says so. */
@@ -82,6 +85,10 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");
+  // Across your apps: an area no app reaches now that was taken back from one can still be picked, to list what each heard.
+  const takenOf = (t: TouchTile): string | undefined =>
+    mode === "across" || (mode === "installed" && t.state !== "lit") ? props.taken?.[t.id] : undefined;
+  const anyTakenDim = mode === "across" && tiles.some((t) => t.state === "dim" && takenOf(t));
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
   // Round sixty-one: on an installed app's page, the access its recent update added (library/trialTouch.ts).
@@ -132,7 +139,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
                     return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
                       onPick={props.onPick} picked={props.picked === t.id} who={mode === "across" && t.state === "lit" ? who(t.id) : undefined}
                       recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
-                      taken={mode === "installed" && t.state !== "lit" ? props.taken?.[t.id] : undefined}
+                      taken={takenOf(t)}
                       lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined}
                       used={use && t.state === "lit" ? { state: useStateOf(t.id, use, since), text: useText(t.id, use, since), tip: opsText(use.byCap[t.id]) } : undefined} />;
                   })}
@@ -154,6 +161,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {mode === "installed" && anyLit && " Press a lit area to revoke it."}
+        {anyTakenDim && " Press an area that was taken back to see what each app heard."}
         {mode === "installed" && props.recent?.some((r) => r.onUndo && !tiles.some((t) => t.id === r.id && t.state === "lit")) && " Press a revoked area again to put it back."}
       </div>
     </section>
@@ -251,11 +259,13 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       </li>
     );
   }
-  const picks = mode === "across" && onPick && t.state === "lit";
+  const picks = mode === "across" && onPick && (t.state === "lit" || (t.state === "dim" && taken));
   if (picks) {
+    // A dim tile picked only for what was taken back says so to a screen reader; a lit one's status already says what a press does.
+    const why = t.state === "dim" ? <span class="sr-only"> Press to see what each app heard.</span> : null;
     return (
       <li class="cmap-cell" data-grid-cell>
-        <button type="button" {...attrs} data-grid-focus tabIndex={tabIndex} aria-pressed={Boolean(picked)} onClick={() => onPick?.(t.id)}>{body}</button>
+        <button type="button" {...attrs} data-taken={t.state === "dim" ? "" : undefined} data-grid-focus tabIndex={tabIndex} aria-pressed={Boolean(picked)} onClick={() => onPick?.(t.id)}>{body}{why}</button>
       </li>
     );
   }
