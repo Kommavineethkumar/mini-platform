@@ -19462,3 +19462,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a recipient refusal, let the sender recheck the project roster without resending. Keep the title, note and question, retire the old review, and require explicit recipient selection and review.
 
 **Verification:** One rendered recovery failure reproduced; 11 offline tests and full Agent scoped TypeScript passed; one opt-in live proof skipped. No real offer sent.
+
+## Prompt 2281: Only confirm a file copy with the exact returned receipt
+
+**Status:** Verified on main (d09f6fc8f). Not deployed.
+
+**Prompt:** Check the intended sibling path and UTF-8 bytes of the submitted draft. If the reply doesn’t match, keep the draft and ask the user to check the folder before retrying. Never silently retry the create.
+
+**Verification:** Wrong path and byte count each reproduced false success. Exact receipt confirms once; 26 focused Files tests and strict TypeScript passed.
