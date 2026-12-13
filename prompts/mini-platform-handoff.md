@@ -18344,3 +18344,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reread the exact private saved draft when the user chooses Copy saved notes. If another window replaced it, ask the user to find and review it again; don't copy stale or unseen content or write anything.
 
 **Verification:** The rendered baseline copied the old note. The fix copied once only after re-finding the replacement, with no stale clipboard write, draft mutation or Portal POST. All 67 focused tests and Browser TypeScript passed.
+
+## Prompt 2145: Schedule a team review from a Team Board task
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Prototype a default-off project Schedule action for an existing due Team Board task. Keep this separate from River’s private Plan here. In a project whose shared Schedule and task audience can be proven identical, let the organizer review the title, time and audience, then create one ordinary event carrying a bounded opaque project/task reference. A teammate opens that event and chooses Open task to see the exact original Board card. If audience equivalence cannot be established, stop the prototype rather than publish the link. Draft, cancel, and opening the task must not modify Team Board or widen access. No external calendar, invite, notifications or due-date changes.
+
+**Acceptance:** Use the existing Schedule reviewed-event UI harness and a synthetic two-member same-project room. Confirm zero writes before review, one event write on rapid confirm, zero Board writes, and that the second member opens only the exact reviewed task. A different project, removed access, and a deleted or restricted task must not navigate or reveal task details. Current Schedule overlays already provide exact task IDs; River only writes private blocks. No deployment in this experiment.
