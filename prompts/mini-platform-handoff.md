@@ -21069,8 +21069,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2447: Keep an inline Browser bookmark rename draft when saving cannot be confirmed
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (13a8a3d41). Not deployed.
 
 **Prompt:** Keep the exact name in the current inline bookmark or folder editor while its existing conditional save is pending, and leave it editable if the result is unconfirmed. Do not auto-resend on blur or a repeated key; do not overwrite a newer stored name or affect a replacement editor. Preserve existing Cancel, IME, conditional save and Undo rules. Do not claim an unconfirmed write failed.
+
+**Verification:** Four rendered regressions reproduced draft loss or unintended repeat. An unconfirmed inline rename now leaves the exact name copyable with explicit Discard and no automatic resend; normal confirmed save, verified Undo and exact stale protection are unchanged. 208 offline checks and Browser typechecking passed after re-pinning upstream. No native verification.
 
 **Acceptance:** Hold and refuse a synthetic inline rename, then confirm one original attempt, exact unsent text retained, no confirmed rename or Undo, and repeated key/blur causes no resend. Explicit Cancel or deliberate retry through the existing confirmed-current path works. Include a different editor and competing stored name control.
