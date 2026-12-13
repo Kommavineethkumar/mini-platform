@@ -17520,3 +17520,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the displayed rows and count to the current account, organisation and filters. Use a loading state, not old matches or a false empty result.
 
 **Verification:** 00384cea9; reproduced obsolete matches after typing a new query, then 11 focused mocks and strict Portal TypeScript passed. No real searches.
+
+## Prompt 2042: Reader shows the PDF’s authored page labels
+
+**Status:** Verified on main (d736c28fd). Not deployed.
+
+**Prompt:** Use authored labels in thumbnails, Page view and Find when available, but keep actual navigation tied to the physical page index. Fall back to numbers while metadata is unavailable.
+
+**Verification:** d736c28fd; reproduced Page 2 instead of Page ii; 74 focused tests and full Reader TypeScript passed. No real PDF or native run.
