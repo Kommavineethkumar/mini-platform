@@ -107,6 +107,26 @@ describe("with two engines", () => {
     expect(saveRule).not.toHaveBeenCalled();
   });
 
+  it("restores the focused lens preview when the pointer leaves the engine choices", async () => {
+    await panel();
+    await act(() => opt("Chromium").focus());
+    expect(document.activeElement).toBe(opt("Chromium"));
+    expect(say()).toContain("This tab reloads in Chromium");
+    await act(() => { opt("Built-in").dispatchEvent(new MouseEvent("mouseenter")); });
+    expect(say()).not.toContain("This tab reloads in Chromium");
+    await act(() => { root.querySelector(".lens-opts")!.dispatchEvent(new MouseEvent("mouseleave")); });
+    expect(document.activeElement).toBe(opt("Chromium"));
+    expect(say()).toContain("This tab reloads in Chromium");
+  });
+
+  it("clears a keyboard preview once focus leaves the engine choices", async () => {
+    await panel();
+    await act(() => opt("Chromium").focus());
+    expect(say()).toContain("This tab reloads in Chromium");
+    await act(() => root.querySelector<HTMLButtonElement>(".lens-foot button")!.focus());
+    expect(say()).toBe("Point at a lens to see what changes before you turn it.");
+  });
+
   it("does nothing on a press of the lens already in use", async () => {
     await panel();
     expect(opt("Built-in").getAttribute("aria-pressed")).toBe("true");

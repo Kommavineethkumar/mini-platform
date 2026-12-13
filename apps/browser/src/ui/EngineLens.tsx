@@ -34,8 +34,9 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   const options = lensOptions(list, view.here);
   const site = lensSite({ url: tab.url, private: tab.private, driving: driving(tab), engines: list });
   const held = driving(tab);
-  const [preview, setPreview] = useState<string | null>(null);
-  const shown = options.find((o) => o.id === preview);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const shown = options.find((o) => o.id === (hovered ?? focused));
   const host = view.remembered ?? siteOf(tab.url);
 
   const change = (): string => {
@@ -57,11 +58,12 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
     <div class="lens-panel" data-testid="lens-panel">
       <div class="sec-title">Engine lens</div>
       <p class="lens-why" data-testid="lens-why"><b>{view.name}.</b> {view.why}</p>
-      <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setPreview(null)}>
+      <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setHovered(null)}>
         {options.map((o) => (
           <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} aria-pressed={o.state === "here"} aria-describedby="lens-change"
             aria-disabled={held || (o.state !== "ready" && o.state !== "here")} data-state={o.state} title={o.note || `Turn to ${o.name}`}
-            onMouseEnter={() => setPreview(o.id)} onFocus={() => setPreview(o.id)} onClick={() => pick(o)}>
+            onMouseEnter={() => setHovered(o.id)} onFocus={() => { setHovered(null); setFocused(o.id); }}
+            onBlur={() => setFocused(null)} onClick={() => pick(o)}>
             <i class="lens-dot" aria-hidden="true" />
             <span>{o.name}</span>
             {o.state !== "ready" && <small>{o.state === "here" ? "This tab" : o.state === "download" ? "Not downloaded" : o.state === "busy" ? "Getting ready" : "Unavailable"}</small>}
