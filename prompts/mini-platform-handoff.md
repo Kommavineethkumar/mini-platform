@@ -17904,3 +17904,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer Retry counts within the open view when a read fails. Re-read only the same active pane and preserve existing unsupported and navigation behavior.
 
 **Verification:** Rendered baseline lacked retry; eight focused tests and full Browser TypeScript passed. No live browsing.
+
+## Prompt 2090: Show a retry when Agent Bot Studio cannot read run history
+
+**Status:** Verified on main (513d533b3). Not deployed.
+
+**Prompt:** Separate a failed run-history read from a genuinely empty history. Retry should only reload history, show rows for the selected bot, and never start a run.
+
+**Verification:** The rendered controller fixture reproduced the false loading/empty state. 49 focused tests and scoped Agent TypeScript passed. No live provider call.
