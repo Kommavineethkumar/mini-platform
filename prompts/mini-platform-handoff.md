@@ -21349,8 +21349,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2475: Keep Canvas Chat’s keyboard-selected mention tied to the same teammate
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (fad52ba8b). Not deployed.
 
 **Prompt:** Once the author explicitly highlights a mention by keyboard, follow that exact address through a roster reorder. If it disappears, bare Enter or Tab must not pick another person or send the draft. Allow a fresh query or explicit selection to continue. Leave ordinary no-suggestion typing, initial suggestions, Shift+Tab, Escape and IME unchanged.
+
+**Verification:** Twenty-seven Canvas Chat tests and TypeScript passed. The explicit keyboard choice follows its address across roster reorder. If it disappears, Enter and Tab neither substitute another person nor send the draft. Fresh deliberate selection still works. No real message or native testing.
 
 **Acceptance:** Render a fake roster, choose the second teammate, reorder and then remove the choice. Verify the exact original teammate is inserted only when present; if missing, the draft stays unchanged and no message is sent. Cover zero matches and a fresh deliberate choice. Run Canvas type checking.
