@@ -6,7 +6,7 @@ import { Badge, Button, Chip, ChipGroup, Dialog, Empty, EmptyPanel, ErrorNote, I
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
-import { AssignedAgentPlanReview } from "./AssignedAgentPlanReview";
+import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 import type { CompletionReference, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
@@ -243,12 +243,49 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const pendingReview = useRef<CompletionRequest | null>(null);
   const [refreshingCompletion, setRefreshingCompletion] = useState<CompletionRequest | null>(null);
   const completionRead = useRef<object | null>(null);
+  type FeedbackDiscard = { request: CompletionRequest; draft: symbol; focus: HTMLElement | null };
+  const planFeedbackDraft = useRef<ReadPlanFeedbackDraft>();
+  const [feedbackDiscard, paintFeedbackDiscard] = useState<FeedbackDiscard>();
+  const pendingFeedbackDiscard = useRef<FeedbackDiscard>();
+  const setFeedbackDiscard = (review?: FeedbackDiscard) => { pendingFeedbackDiscard.current = review; paintFeedbackDiscard(review); };
+  const feedbackDiscardHere = completion?.kind === "ready" && feedbackDiscard?.request === completion.request ? feedbackDiscard : undefined;
+  const keepFeedback = useRef<HTMLButtonElement>(null);
+  const returnToFeedback = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (feedbackDiscardHere) keepFeedback.current?.focus({ preventScroll: true });
+    else {
+      const focus = returnToFeedback.current;
+      returnToFeedback.current = null;
+      if (focus?.isConnected) focus.focus({ preventScroll: true });
+    }
+  }, [feedbackDiscardHere]);
   const planCompletion = completion?.kind === "ready" ? completion.snapshot.assignedPlanCompletion : undefined;
   const planCloseBlock = planCompletion?.status === "awaiting-publication" ? "Waiting for the author to publish the revised Agent plan."
     : planCompletion?.status === "awaiting-decision" ? "Sign off on the revised Agent plan before marking this task done."
     : planCompletion?.status === "changes-requested" ? "Changes to the revised Agent plan are still unresolved." : undefined;
   const staleReviewedView = useRef<{ api: typeof api; taskId: string; checkScope: unknown; reviewed: CompletionReview }>();
-  const closeCompletion = () => { pendingReview.current = null; completionRead.current = null; setRefreshingCompletion(null); setCompletion(null); };
+  const closeCompletion = () => {
+    pendingReview.current = null;
+    completionRead.current = null;
+    setFeedbackDiscard();
+    setRefreshingCompletion(null);
+    setCompletion(null);
+  };
+  const settleFeedbackDiscard = (review: FeedbackDiscard, discard: boolean) => {
+    if (pendingFeedbackDiscard.current !== review || pendingReview.current !== review.request) return;
+    if (discard && planFeedbackDraft.current?.() === review.draft) closeCompletion();
+    else { returnToFeedback.current = review.focus; setFeedbackDiscard(); }
+  };
+  const dismissCompletion = (request: CompletionRequest) => {
+    if (pendingReview.current !== request || liveBoardApi.current !== request.api) return;
+    const review = pendingFeedbackDiscard.current;
+    if (review?.request === request) { settleFeedbackDiscard(review, false); return; }
+    const draft = planFeedbackDraft.current?.();
+    if (draft === "composing") return;
+    if (!draft) { closeCompletion(); return; }
+    const focus = document.activeElement;
+    setFeedbackDiscard({ request, draft, focus: focus instanceof HTMLElement ? focus : null });
+  };
   const reviewedBefore = staleReviewedView.current;
   const compared = completion?.kind === "ready" && reviewedBefore?.api === api
     && reviewedBefore.taskId === completion.request.id
@@ -1255,8 +1292,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
       )}
       {completion && completion.request.api === api && (
-        <Dialog title="Review task before closing" width={480} onClose={closeCompletion}
-          footer={<><Button onClick={closeCompletion}>{completion.kind === "error" ? "Close" : "Cancel"}</Button>
+        <Dialog title="Review task before closing" width={480} onClose={() => dismissCompletion(completion.request)}
+          footer={feedbackDiscardHere ? <>
+            <span role="status">Discard unsent plan feedback?</span>
+            <button class="btn" ref={keepFeedback} type="button" onClick={() => settleFeedbackDiscard(feedbackDiscardHere, false)}>Keep editing</button>
+            <Button kind="danger" onClick={() => settleFeedbackDiscard(feedbackDiscardHere, true)}>Discard draft</Button>
+          </> : <><Button onClick={closeCompletion}>{completion.kind === "error" ? "Close" : "Cancel"}</Button>
             {completion.kind === "ready" && !planCloseBlock && <Button kind="primary"
               disabled={refreshingCompletion === completion.request} onClick={() => {
               const { request, snapshot } = completion;
@@ -1273,7 +1314,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             }}>Mark as done</Button>}</>}>
           {completion.kind === "loading" && <p class="gate-p" role="status">Loading the current task…</p>}
           {completion.kind === "error" && <ErrorNote error={completion.message} />}
-          {completion.kind === "ready" && <div class="gate">
+          {completion.kind === "ready" && <div class="gate" inert={feedbackDiscardHere ? true : undefined}>
             {planCompletion && <section aria-label="Assigned plan completion">
               <p class="gate-p" role="status">{planCloseBlock ?? "The revised Agent plan is signed off. Closing the task is separate."}</p>
               <Button disabled={refreshingCompletion === completion.request} onClick={() => {
@@ -1319,6 +1360,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
                   scope={{ account:ctx.account, workspace:ctx.workspace, project:ctx.project, reviewer:meId,
                     task:completion.request.id, workflow:completion.request.workflowRevision, revision:completion.snapshot.completionReviewedRevision }}
                   current={() => pendingReview.current === completion.request && liveBoardApi.current === api}
+                  feedbackDraft={planFeedbackDraft}
                   decideRevision={async (plan, revised, input) => {
                     const { request, snapshot } = completion;
                     if (pendingReview.current !== request || liveBoardApi.current !== api || !api.assignedRevisedPlanDecision)

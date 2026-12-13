@@ -7,6 +7,7 @@ import { RevisedPlanDecision } from "./RevisedPlanDecision";
 import { AgentPlanComparison } from "./AgentPlanComparison";
 
 export type PlanReviewScope = { account: string; workspace: string; project?: string | undefined; reviewer: string; task: string; workflow: string; revision: string };
+export type ReadPlanFeedbackDraft = () => symbol | "composing" | undefined;
 type Pending = { witness: string };
 type Decision = "busy" | "missing" | "check_failed" | "uncertain" | "signed" | "changes_uncertain" | "changes";
 const digest = async (value: unknown) => [...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value))))]
@@ -19,7 +20,7 @@ function exactText(expected: AssignedAgentReviewPlan, actual: AssignedAgentRevie
 }
 
 /** Reading a plan or a decision never approves it, sends feedback or moves the task. */
-export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, decideRevision, readSuccessor, decideSuccessor, scope, current }: {
+export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, decideRevision, readSuccessor, decideSuccessor, scope, current, feedbackDraft }: {
   read: () => Promise<AssignedAgentReviewPlan | null>;
   signoff: (method: "GET" | "POST", plan: AssignedAgentReviewPlan) => Promise<boolean>;
   changes: (method: "GET" | "POST", plan: AssignedAgentReviewPlan, feedback?: string) => Promise<string | null>;
@@ -28,12 +29,18 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
   readSuccessor?: (plan: AssignedAgentReviewPlan, parent: PublishedAgentRevision) => Promise<PublishedAgentSuccessor | null>;
   decideSuccessor?: (plan: AssignedAgentReviewPlan, successor: PublishedAgentSuccessor, input?: RevisedPlanChoice) => Promise<RevisedPlanChoice | null>;
   scope: PlanReviewScope; current: () => boolean;
+  feedbackDraft?: { current: ReadPlanFeedbackDraft | undefined };
 }) {
   const [state,setState] = useState<"idle" | "loading" | "absent" | "error" | AssignedAgentReviewPlan>("idle");
   const [decision,setDecision] = useState<Decision>("busy");
   const [feedback,showFeedback] = useState("");
   const currentFeedback = useRef("");
-  const setFeedback = (value: string) => { currentFeedback.current = value; showFeedback(value); };
+  const feedbackVersion = useRef(Symbol());
+  const setFeedback = (value: string) => {
+    if (value !== currentFeedback.current) feedbackVersion.current = Symbol();
+    currentFeedback.current = value;
+    showFeedback(value);
+  };
   const [revision,setRevision] = useState<"loading" | "absent" | "error" | PublishedAgentRevision>();
   const [successor,setSuccessor] = useState<"loading" | "absent" | "error" | PublishedAgentSuccessor>();
   const [editing,showEditing] = useState<symbol>();
@@ -46,6 +53,16 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
   const lock = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; },[]);
   const active = () => live.current && current();
+  useLayoutEffect(() => {
+    if (!feedbackDraft) return;
+    const read = () => {
+      if (!active() || lock.current || decision !== "missing" || !exactEdit.current) return;
+      if (composingNow.current) return "composing" as const;
+      if (currentFeedback.current) return feedbackVersion.current;
+    };
+    feedbackDraft.current = read;
+    return () => { if (feedbackDraft.current === read) feedbackDraft.current = undefined; };
+  });
   const keyFor = async (p: AssignedAgentReviewPlan) => `teamboard.plan-change:${await digest([
     scope.account,scope.workspace,scope.project ?? "",scope.reviewer,scope.task,scope.workflow,scope.revision,p.id,p.digest,
   ])}`;

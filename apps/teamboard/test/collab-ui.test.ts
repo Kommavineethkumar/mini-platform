@@ -45,6 +45,11 @@ const sdk = vi.hoisted(() => {
       visible: true,
       onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
       activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
+      request: vi.fn(async (method: string, path: string, body: unknown, options: { cache?: string }) => {
+        if (method !== "GET" || body !== undefined || options?.cache !== "no-store" ||
+            !/^\/api\/v1\/portal\/[^/]+\/tasks\/[^/]+\/comments$/.test(path)) throw new Error(`unexpected ${method} ${path}`);
+        return { comments: [] };
+      }),
       portal: { request: vi.fn() },
     },
   };
@@ -997,6 +1002,97 @@ it("checks the exact sign-off before allowing a reopened plan to be signed again
   await vi.waitFor(() => expect(document.body.textContent).toContain("Signed off on the text plan."));
   expect(button("Sign off on text plan")).toBeUndefined();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/sign-off"))).toEqual([]);
+});
+
+describe("unsent original Team Board plan feedback on passive close", () => {
+  async function openFeedback(id: string) {
+    await previewDone(id);
+    await act(() => must(button("Open Agent text plan")).click());
+    await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+    await act(() => must(button("Request changes to text plan")).click());
+    return must(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Plan change feedback"]'));
+  }
+
+  const review = () => document.querySelector('[role="dialog"][aria-label="Review task before closing"]');
+  const dismiss = async (way: "Escape" | "backdrop" | "header close", field: HTMLTextAreaElement) => {
+    if (way === "Escape") await key("Escape", field);
+    else if (way === "backdrop") await act(() => must(review()?.previousElementSibling as HTMLElement | undefined, "review backdrop").click());
+    else await act(() => must(review()?.querySelector<HTMLButtonElement>('.dh [aria-label="Close"]')).click());
+  };
+  const expectNoWrites = () => {
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    const workflowRevision = "workflow-feedback";
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: workflowRevision, requireExactReview: true };
+    tasks = [mk("feedback-a", "Review release", "review", 0), mk("feedback-b", "Review release", "review", 1)];
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      const [, id, tail] = /^tasks\/(feedback-[ab])(.*)$/.exec(path) ?? [];
+      if (method === "GET" && id) {
+        const reviewedRevision = (id === "feedback-a" ? "a" : "b").repeat(64);
+        if (!tail) return { task: structuredClone(tasks.find(task => task.id === id)), completionReviewedRevision: reviewedRevision,
+          completionAuthority: { workflowRevision, canComplete: true } };
+        if (tail === "/assigned-agent/review-plan") {
+          const output = `Plan for ${id}`;
+          return { taskId: id, workflowRevision, reviewedRevision, supportsChangeRequests: true,
+            plan: { id: `plan-${id}`, digest: createHash("sha256").update(output).digest("hex"), output } };
+        }
+        if (tail?.endsWith("/sign-off") || tail?.endsWith("/request-changes"))
+          throw new MiniApiError("not_found", "No decision recorded", 404);
+      }
+      return original(account, method, path, body);
+    });
+  });
+
+  it.each(["Escape", "backdrop", "header close"] as const)("keeps raw feedback after %s unless the reviewer explicitly discards it", async way => {
+    await mount();
+    const field = await openFeedback("feedback-a");
+    const text = "  Keep the release check.\nReview rollback.  ";
+    await act(() => {
+      field.focus();
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const reads = sdk.mini.portal.request.mock.calls.length;
+    const localWrites = sdk.mini.kv.set.mock.calls.length;
+    await dismiss(way, field);
+    expect(review()).not.toBeNull();
+    expect(review()?.textContent).toContain("Discard unsent plan feedback?");
+    expect(review()?.querySelector('textarea[aria-label="Plan change feedback"]')).toBe(field);
+    expect(field.value).toBe(text);
+    await act(() => must(button("Keep editing", must(review()))).click());
+    expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+    expect(field.value).toBe(text);
+    expect(document.activeElement).toBe(field);
+    expect(review()?.textContent).toContain("Plan for feedback-a");
+    expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+    expect(sdk.mini.kv.set).toHaveBeenCalledTimes(localWrites);
+    expectNoWrites();
+
+    await dismiss(way, field);
+    await act(() => must(button("Discard draft", must(review()))).click());
+    expect(review()).toBeNull();
+    const decoy = await openFeedback("feedback-b");
+    expect(review()?.textContent).toContain("Plan for feedback-b");
+    expect(decoy.value).toBe("");
+    expectNoWrites();
+  });
+
+  it("continues composing on a passive close and still closes a clean feedback review", async () => {
+    await mount();
+    const field = await openFeedback("feedback-a");
+    await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    await dismiss("backdrop", field);
+    expect(review()?.querySelector('textarea[aria-label="Plan change feedback"]')).toBe(field);
+    expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await dismiss("backdrop", field);
+    expect(review()).toBeNull();
+    expectNoWrites();
+  });
 });
 
 const assignedPlanFixture = process.env.MINI_P110_TEAMBOARD_FIXTURE;
