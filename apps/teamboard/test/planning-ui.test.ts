@@ -318,6 +318,75 @@ describe("milestones", () => {
     ]);
   });
 
+  it.each(["view button", "view shortcut"] as const)("protects an unsent column Quick Add draft on %s", async trigger => {
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
+      const value = await impl(account, method, path, body);
+      return method === "GET" && /\/board$/.test(path)
+        ? { ...value, board: { ...value.board, fields: [{ id:"customer", name:"Customer", type:"text", required:true }] } }
+        : value;
+    });
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const title = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    const customer = must(host.querySelector<HTMLInputElement>('[id="qa-To_do-customer"]'));
+    const rawTitle = trigger === "view shortcut" ? "" : "  Unsent customer review  ";
+    const rawCustomer = "  Acme research  ";
+    await type(title, rawTitle);
+    await type(customer, rawCustomer);
+    const tabs = () => must(host.querySelector('[role="tablist"][aria-label="View"]'));
+    const selected = () => tabs().querySelector('[aria-selected="true"]')?.textContent?.trim();
+    const review = () => host.querySelector('[aria-label="Switch view with an unsent task"]');
+    const target = trigger === "view button" ? "Timeline" : "Table";
+    const attempt = () => trigger === "view button" ? click(button(target, tabs())) : key("v");
+    const preferences = () => sdk.mini.kv.set.mock.calls.filter(([key]) => key === "teamboard.view.prj_1");
+    const mutations = () => seen().filter(r => r.method !== "GET");
+
+    await attempt();
+    expect(selected()).toBe("Board");
+    expect(review()?.textContent).toContain(`switch to ${target}`);
+    expect(title.value).toBe(rawTitle);
+    expect(customer.value).toBe(rawCustomer);
+    await click(button("Keep editing", must(review())));
+    expect(review()).toBeNull();
+    expect(host.querySelector('input[aria-label="New task in To do"]')).toBe(title);
+    expect(title.value).toBe(rawTitle);
+    expect(customer.value).toBe(rawCustomer);
+    expect(document.activeElement).toBe(title);
+    expect(preferences()).toEqual([]);
+
+    await attempt();
+    const stale = must(button("Discard and switch", must(review())));
+    const other = target === "Table" ? "Timeline" : "Table";
+    await click(button(other, tabs()));
+    expect(review()?.textContent).toContain(`switch to ${other}`);
+    await click(stale);
+    expect(selected()).toBe("Board");
+    expect(review()?.textContent).toContain(`switch to ${other}`);
+    await click(button("Keep editing", must(review())));
+
+    await attempt();
+    const changed = must(button("Discard and switch", must(review())));
+    await act(() => {
+      customer.value = "  A newer note  ";
+      customer.dispatchEvent(new Event("input", { bubbles:true }));
+      changed.click();
+    });
+    expect(selected()).toBe("Board");
+    expect(customer.value).toBe("  A newer note  ");
+    expect(title.value).toBe(rawTitle);
+    expect(preferences()).toEqual([]);
+    expect(mutations()).toEqual([]);
+
+    await attempt();
+    await click(button("Discard and switch", must(review())));
+    expect(selected()).toBe(target);
+    expect(review()).toBeNull();
+    expect(title.isConnected).toBe(false);
+    expect(preferences()).toEqual([["teamboard.view.prj_1", { view:target.toLowerCase(), sort:null }, ctx.workspace]]);
+    expect(mutations()).toEqual([]);
+  });
+
   it("does not click Add task through an unfinished Quick Add title", async () => {
     await mount();
     await click(byLabel("Add a task to To do", host));
