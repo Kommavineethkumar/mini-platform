@@ -18792,3 +18792,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not start admission while an input method is composing. On explicit Draft, bind the current completed instruction and current selected model/provider to the reviewed card before any asynchronous check.
 
 **Verification:** 41 offline Agent tests and scoped TypeScript passed. Two rendered regressions prove no early admission and the exact model with one synthetic text-only call, no tools, and no team send.
+
+## Prompt 2200: Show which required mini-app is blocking team onboarding
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a read-only readiness check for all effective required apps in the explicitly opened team workspace. Compare each requirement with the installed app Mini would actually open; label matched, missing, disabled, version mismatched, and unverified separately. A failed or malformed template read must not look like zero requirements. Show relevant existing Library or settings actions without installing, enabling, changing grants, or trusting a Portal mirror as a first-party release. This complements #2083’s single-app launch receipt; it is not another launch or automatic repair.
+
+**Acceptance:** Source gap: onboarding currently lists only installed required flags. Verify a healthy app plus a second missing, disabled, or wrong-version app; only the exact target workspace may paint a held result after switching to a same-name workspace. Verify malformed/unreadable template vs genuine empty set, and that readiness makes zero Portal or install writes. Source-only proposal; no implementation or deployment.
