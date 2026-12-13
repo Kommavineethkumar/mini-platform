@@ -19084,3 +19084,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recover a failed calendar open in the same workspace without closing the pane. Coalesce Retry clicks and ignore old controls or responses after the user switches workspaces.
 
 **Verification:** Same workspace recovers an existing teammate event, switching before the click starts no old request, and switching during a read closes the old room without repainting it. 60 focused tests and Schedule TypeScript passed; zero event writes.
+
+## Prompt 2235: Let Agent Navigator retry chat search without losing its scope
+
+**Status:** Verified on main (a97a8f5f8). Not deployed.
+
+**Prompt:** Distinguish a failed scoped chat search from genuine no matches. Keep the entered words and eligible chats for explicit Retry, and ignore old failures after a newer result.
+
+**Verification:** A failed synthetic read shows Retry; duplicate clicks cause one same-query scoped read. Genuine empty still reports no matches. 88 offline tests and Agent TypeScript passed on the exact post-PR #321 source. No actual chats, models or native runtime.
