@@ -21600,3 +21600,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the already selected run ID is known but the exact record is unavailable, say its details aren’t available. Keep the genuine no-run hint and loaded details unchanged. Do not infer a cause, show a different run, or add a read or action.
 
 **Verification:** Two intended false-empty regressions reproduced on baseline. Three focused offline renders and Agent TypeScript passed. No real provider, live action, or native verification.
+
+## Prompt 2504: Keep unsent Team Board Agent plan notes on accidental review dismissal
+
+**Status:** Verified on main (c02ad158dd20ee32d9406bb876c652810cb4a79e). Not deployed.
+
+**Prompt:** When Escape, backdrop or the close icon would silently discard typed, unsubmitted original-plan feedback, ask to keep editing or discard this exact draft. Preserve the text and focused field on Keep. Leave explicit Cancel, decisions, submission, permissions and task closure unchanged.
+
+**Verification:** Four intended offline regressions reproduced; 78 related tests and Team Board TypeScript passed. An unrelated existing Portal-resync test failed on both versions and was excluded, together with two disabled live tests. No real writes or actions.
