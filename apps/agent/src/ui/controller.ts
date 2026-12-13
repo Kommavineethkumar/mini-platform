@@ -131,6 +131,7 @@ import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, kept
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
 
@@ -7513,11 +7514,17 @@ export class Controller {
     return true;
   }
 
-  /** Open Terminal in the open chat's worktree (or workspace) folder. */
+  /**
+   * Open Terminal in the open chat's worktree (or workspace) folder. Kin (round ninety-three): the chat's own sidebar row goes
+   * along as `kinFrom` (`chatKinFrom`: none for an archived chat or one whose run may not share), so the new session's row
+   * reads "Opened from" the chat; the host stamps that the Agent asked.
+   */
   openTerminalHere() {
-    const wt = this.state.conv?.worktree;
+    const conv = this.state.conv;
+    const wt = conv?.worktree;
+    const kinFrom = chatKinFrom(conv, this.state.runs);
     try { this.mini.ui.openView({ app: "dev.mini.terminal", view: "main" } as never); } catch { /* outside the shell */ }
-    void Promise.resolve(this.mini.invoke("terminal.start.v1", { ...(wt ? { cwd: wt.path, name: wt.branch } : {}) })).catch((e: unknown) => this.set({ error: `Could not open a terminal: ${errMessage(e)}` }));
+    void Promise.resolve(this.mini.invoke("terminal.start.v1", { ...(wt ? { cwd: wt.path, name: wt.branch } : {}), ...(kinFrom ? { kinFrom } : {}) })).catch((e: unknown) => this.set({ error: `Could not open a terminal: ${errMessage(e)}` }));
   }
 
   /** Move a queued message up (-1) or down (1): the queue goes out from the top. */

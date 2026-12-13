@@ -3,7 +3,8 @@
 // This is deliberately not the voice controller. It never listens on its own, never hands text to the Agent, never writes the
 // history (`voice.recent`) and never sends audio anywhere: the only transcriber it accepts is one the host says runs on this device.
 // Everything it holds (clip, transcript, draft) is in memory, private to this view, and gone on cancel, publish or dispose.
-import { explainMic, MIC_TAKEN } from "../core/errors";
+import { DEBRIEF_TAKEN, HELD_LINE, MIC_CAP, nextTaken, type AccessWord, type MicTaken } from "../accessTaken";
+import { explainMic } from "../core/errors";
 import {
   addLine, buildDraft, buildPreview, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTitle,
   type Draft, type Member, type Preview, type PreviewItem, type Project,
@@ -16,7 +17,7 @@ export const MAX_DEBRIEF_MS = 5 * 60_000;
 export type DebriefPhase =
   | "idle" | "capturing" | "transcribing" | "transcribe_failed" | "draft" | "previewing" | "publishing" | "publish_failed" | "published" | "cancelled" | "failed";
 
-export interface DebriefError { kind: "mic" | "unsupported" | "transcribe" | "empty" | "publish" | "stale" | "blocked"; message: string }
+export interface DebriefError { kind: "mic" | "taken" | "unsupported" | "transcribe" | "empty" | "publish" | "stale" | "blocked"; message: string }
 
 export interface DebriefState {
   phase: DebriefPhase;
@@ -32,6 +33,8 @@ export interface DebriefState {
   published: { project: string; items: number } | null;
   /** Whether this device can turn a recording into text without sending it anywhere. */
   canTranscribeHere: boolean;
+  /** Set while the person has taken the microphone away on Mini's map (accessTaken.ts); cleared when it comes back. */
+  taken: MicTaken | null;
 }
 
 /** Everything the session needs from outside. The browser one is in platform/host.ts; tests pass fakes. */
@@ -67,7 +70,7 @@ export function explainPublish(e: unknown): DebriefError {
   return { kind: "publish", message: `${why} Nothing is lost: your draft is still here. Try sharing again.` };
 }
 
-const initial = (canTranscribeHere: boolean): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, projectPending: false, preview: null, sent: 0, published: null, canTranscribeHere });
+const initial = (canTranscribeHere: boolean, taken: MicTaken | null = null): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, projectPending: false, preview: null, sent: 0, published: null, canTranscribeHere, taken });
 
 export class DebriefSession {
   private s: DebriefState;
@@ -105,19 +108,24 @@ export class DebriefSession {
     if (this.opening || !["idle", "cancelled", "failed", "published"].includes(this.s.phase)) return;
     this.ledger.clear();
     const mine = ++this.token;
-    this.set({ ...initial(this.s.canTranscribeHere), phase: "idle" });
+    const taken = this.s.taken;
+    this.set({ ...initial(this.s.canTranscribeHere, taken), phase: "idle" });
     if (!this.p.canRecord()) { this.set({ phase: "failed", error: { kind: "unsupported", message: "This view can't record audio here. Type or paste what you want to hand off instead." } }); return; }
     let rec: Recording;
     this.opening = true;
     try { rec = await this.p.startRecording(); } catch (e) {
       this.opening = false;
-      if (mine === this.token) this.set({ phase: "failed", error: { kind: "mic", message: explainMic(e).message } });
+      if (mine !== this.token) return;
+      // Still taken: the banner already says why, so the press only adds that nothing was recorded.
+      if (this.s.taken) this.set({ phase: "failed", taken: { ...this.s.taken, held: true }, error: { kind: "taken", message: HELD_LINE } });
+      else this.set({ phase: "failed", error: { kind: "mic", message: explainMic(e).message } });
       return;
     }
     this.opening = false;
     if (mine !== this.token) { rec.cancel(); return; } // cancelled while the microphone was opening
     this.rec = rec;
-    this.set({ phase: "capturing", recordingSince: this.p.now() });
+    // The microphone opened, so it was allowed again some way the map did not announce: the banner goes.
+    this.set({ phase: "capturing", recordingSince: this.p.now(), taken: null });
     this.stopTimer = this.p.after(MAX_DEBRIEF_MS, () => { void this.stop(); });
   }
 
@@ -137,16 +145,34 @@ export class DebriefSession {
   }
 
   /**
-   * What it can touch (Labs): the person took Voice's microphone away on Mini's map while this debrief was recording (or
-   * opening the microphone). The recording is thrown away, never transcribed, and the view says why. A draft already made
-   * from an earlier recording is left alone.
+   * What it can touch (Labs): the person took Voice's microphone away on Mini's map. A recording that was running (or the
+   * microphone still opening) is thrown away, never transcribed: its tracks stop and the shell has already dropped the audio.
+   * What the person typed and a draft already made are left alone, and nothing else stops. The view shows one banner.
    */
   micTaken(): void {
-    if (this.s.phase !== "capturing" && !this.opening) return;
+    if (this.s.phase !== "capturing" && !this.opening) {
+      if (!this.s.taken) this.set({ taken: { stopped: false } });
+      return;
+    }
     ++this.token; // a microphone still opening is let go as soon as it answers
     this.opening = false;
     this.drop();
-    this.set({ phase: "failed", recordingSince: null, error: { kind: "mic", message: MIC_TAKEN.message } });
+    this.set({ phase: "failed", recordingSince: null, taken: { stopped: true }, error: { kind: "taken", message: DEBRIEF_TAKEN } });
+  }
+
+  /** The microphone was put back: the banner goes and Record works again. Nothing starts until the person presses it. */
+  micBack(): void {
+    if (!this.s.taken) return;
+    const said = this.s.error?.kind === "taken";
+    this.set({ taken: null, ...(said ? { error: null, ...(this.s.phase === "failed" ? { phase: "idle" as const } : {}) } : {}) });
+  }
+
+  /** The shell's access word (`mini.on("access")`): only the microphone is followed. */
+  access(change: AccessWord): void {
+    const was = this.s.taken ? [MIC_CAP] : [];
+    const now = nextTaken(was, change);
+    if (now.includes(MIC_CAP)) { if (change.lost.includes(MIC_CAP)) this.micTaken(); }
+    else if (was.length) this.micBack();
   }
 
   /** Try the transcription again with the recording we still hold. */
@@ -274,7 +300,7 @@ export class DebriefSession {
     ++this.token; // late results from an in-flight start / transcription are ignored
     this.drop();
     this.ledger.clear();
-    this.set({ ...initial(this.s.canTranscribeHere), phase: "cancelled" });
+    this.set({ ...initial(this.s.canTranscribeHere, this.s.taken), phase: "cancelled" });
   }
 
   dispose(): void { this.cancel(); this.listeners.clear(); }

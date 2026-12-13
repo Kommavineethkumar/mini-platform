@@ -156,7 +156,9 @@ describe("worktree threads and the Changes pane", () => {
     // Open a terminal in the worktree.
     await click(byLabel("Open a terminal here"));
     await settle();
-    expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
+    // Kin (round ninety-three): the chat's own row goes along, so the session joins the chat's thread.
+    expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login", kinFrom: c.state.conv?.id }]);
+    expect(c.state.conv?.id).toBeTruthy();
   });
 
   it("uses the current Include unstaged choice when committing before repaint", async () => {

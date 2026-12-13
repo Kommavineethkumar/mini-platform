@@ -138,7 +138,9 @@ describe("a debrief when the microphone is taken away", () => {
     expect(s.state.phase).toBe("capturing");
     s.micTaken();
     expect(s.state.phase).toBe("failed");
-    expect(s.state.error?.message).toBe(MIC_TAKEN.message);
+    // Round ninety-four: the debrief's own words, not the talk session's (test/access-taken.test.ts).
+    expect(s.state.error?.kind).toBe("taken");
+    expect(s.state.taken).toEqual({ stopped: true });
     expect(s.state.recordingSince).toBeNull();
     expect(log.cancelled).toBe(1);
     await s.stop(); // nothing left to stop
@@ -151,6 +153,7 @@ describe("a debrief when the microphone is taken away", () => {
     const s = new DebriefSession(platform(new Promise<Recording>((r) => { give = r; })));
     s.micTaken();
     expect(s.state.phase).toBe("idle");
+    s.micBack(); // round ninety-four: not recording, so only the banner was set; put it back before recording
     const started = s.start();
     s.micTaken();
     expect(s.state.phase).toBe("failed");

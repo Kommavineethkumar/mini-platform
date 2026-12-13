@@ -1,9 +1,10 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
 // Everything shown here lives in a DebriefSession, which holds it in memory only.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Pill, Spinner, Toggle } from "@mini/kit";
+import { Banner, Button, Pill, Spinner, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { AccessChange } from "@mini/types/accessChange";
+import { libraryTarget, micTakenBanner } from "../accessTaken";
 import type { Project } from "../core/debrief";
 import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
 
@@ -11,8 +12,9 @@ function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   const session = useMemo(() => new DebriefSession(platform), [platform]);
   const [state, setState] = useState<DebriefState>(session.state);
   useEffect(() => { setState(session.state); const off = session.subscribe(() => setState(session.state)); return () => { off(); session.dispose(); }; }, [session]);
-  // What it can touch (Labs): the shell says, only with that switch on, when the person took the microphone away on the map.
-  useEffect(() => mini.on("access", (c: AccessChange) => { if (c.lost.includes("device.microphone")) session.micTaken(); }), [session]);
+  // What it can touch (Labs): the shell says, only with that switch on, when the person took the microphone away on the map
+  // or put it back (accessTaken.ts).
+  useEffect(() => mini.on("access", (c: AccessChange) => session.access(c)), [session]);
   return [session, state];
 }
 
@@ -37,9 +39,18 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [rename, setRename] = useState({ from: "", to: "" });
   useEffect(() => { if (st.phase === "draft" && !projects) void s.listProjects().then(setProjects).catch(() => setProjects([])); }, [st.phase]);
   const d = st.draft;
+  const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
+  const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
   return (
     <div class="debrief" data-phase={st.phase}>
+      {taken && (
+        <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
+          attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
+          {taken.held ? <>{taken.held} {taken.body}</> : taken.body}
+        </Banner>
+      )}
+
       {st.phase === "capturing" && (
         <section class="vcard live" role="status" aria-live="polite">
           <Pill kind="danger" dot>Recording</Pill> <ElapsedTime since={st.recordingSince} />
@@ -50,7 +61,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
 
       {st.phase === "transcribing" && <section class="vcard" role="status"><Spinner /> Working on your debrief…</section>}
 
-      {st.error && (
+      {st.error && st.error.kind !== "taken" && (
         <section class="vcard err" role="alert">
           <p>{st.error.message}</p>
           {st.phase === "transcribe_failed" && st.canTranscribeHere && <Button onClick={() => void s.retryTranscription()}>Try again</Button>}

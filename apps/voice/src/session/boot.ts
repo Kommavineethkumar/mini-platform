@@ -5,14 +5,12 @@ import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { parseTalkMarks, TALK_MARKS_COMMAND } from "@mini/types/talkPoint";
 import type { AccessChange } from "@mini/types/accessChange";
 import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
+import { MIC_CAP as MICROPHONE } from "../accessTaken";
 import { VoiceController } from "../controller";
 import { readSettings } from "../core/settings";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { SessionProvider, type ActivityApi } from "./provider";
-
-/** The capability the map's Microphone tile stands for. */
-const MICROPHONE = "device.microphone";
 
 const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
 

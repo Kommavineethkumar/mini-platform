@@ -22,6 +22,7 @@ import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
+import { KIN_STARTED_KEY, keepStarted, readStarted, startedLinkOf, starterOf, withStarted, type StartedBy } from "./kinStarted";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
@@ -904,6 +905,31 @@ export function App() {
     window.addEventListener("pointercancel", up);
   };
 
+  // Kin (round ninety-three, src/kinStarted.ts): the row in another app each running session was started from, by session id.
+  const [started, setStartedState] = useState<Readonly<Record<string, StartedBy>>>({});
+  const startedRef = useRef(started);
+  const startedRead = useRef(false);
+  const setStarted = useCallback((next: Readonly<Record<string, StartedBy>>) => {
+    if (next === startedRef.current) return;
+    startedRef.current = next;
+    setStartedState(next);
+    void kvSet(KIN_STARTED_KEY, next);
+  }, []);
+  const noteStarted = useCallback((sid: string, by: StartedBy) => setStarted(withStarted(startedRef.current, sid, by)), [setStarted]);
+  const loadStarted = useCallback((raw: unknown) => {
+    startedRead.current = true;
+    // A link noted while the kept ones were read wins over a kept one for the same session.
+    const kept = readStarted(raw);
+    const merged = Object.entries(startedRef.current).reduce((acc, [sid, by]) => withStarted(acc, sid, by), kept);
+    startedRef.current = merged;
+    setStartedState(merged);
+  }, []);
+  // Once the sessions are known (and the kept links read), a session that is gone takes its link with it.
+  useEffect(() => {
+    if (sessions === null || !startedRead.current) return;
+    setStarted(keepStarted(startedRef.current, sessions.filter((v) => !v.ended).map((v) => v.id)));
+  }, [sessions, started, setStarted]);
+
   // ---- boot
   useEffect(() => {
     let dead = false, ready = false, initialized = false, initializing = false;
@@ -949,6 +975,8 @@ export function App() {
       initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
+      // Kin: which running sessions another app's screen started (ids only), so their rows keep saying so after a reload.
+      void kvGet<unknown>(KIN_STARTED_KEY).then((raw) => { if (!dead) loadStarted(raw); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
@@ -1044,10 +1072,13 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     if (screen.current) ro.observe(screen.current);
-    const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string; profile?: string; split?: "right" | "down"; name?: string } | undefined) => {
+    const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string; profile?: string; split?: "right" | "down"; name?: string; kinFrom?: unknown } | undefined, ctx) => {
       if (ptyTaken()) throw new Error("The Terminal can no longer run commands here. No session was started.");
+      // Kin: the row of another app's own screen that asked (the host stamps who), never from the data alone.
+      const by = starterOf(input?.kinFrom, ctx?.actor);
       const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");
+      if (by) noteStarted(id, by);
       return { sessionId: id };
     });
     const offClear = mini.handle("terminal.clear.v1", async () => {
@@ -1120,12 +1151,12 @@ export function App() {
 
   useEffect(() => {
     if (sessions === null || !mini.sidebar) return;
-    const entries = sidebarEntries(sessions, activeId, unseen);
+    const entries = sidebarEntries(sessions, activeId, unseen, (id) => startedLinkOf(started, id));
     const json = JSON.stringify(entries);
     if (json === published.current) return;
     published.current = json;
     mini.sidebar.set(entries).catch(() => { published.current = ""; });
-  }, [sessions, activeId, unseen]);
+  }, [sessions, activeId, unseen, started]);
   useEffect(() => {
     if (!mini.sidebar) return;
     const offs = [
