@@ -404,6 +404,17 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     return readPage;
   };
 
+  const [linkAttempt, setLinkAttempt] = useState(0);
+  const [linkFailure, setLinkFailure] = useState<{ focus: string; handle: ConversationHandle }>();
+  const retryableLink = useRef<typeof linkFailure>();
+  const retryLinkedMessage = () => {
+    if (!linkFailure || retryableLink.current !== linkFailure ||
+        focus !== linkFailure.focus || handle.current !== linkFailure.handle) return;
+    retryableLink.current = undefined;
+    setLinkFailure(undefined);
+    setLinkAttempt(n => n + 1);
+  };
+
   // A link to one message: page back until it is there (or the thread starts), then show it.
   useEffect(() => {
     const h = handle.current;
@@ -415,7 +426,13 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         if (!olderPage(oldestSeq(list))) break;
         const got = await loadOlder();
         if (!current || handle.current !== h) return;
-        if (!got || got === list) break;
+        if (!got) {
+          const failed = { focus, handle: h };
+          retryableLink.current = failed;
+          setLinkFailure(failed);
+          return;
+        }
+        if (got === list) break;
         list = got;
       }
       if (list.some((m) => !m.pending && m.id === focus)) {
@@ -430,8 +447,8 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       } else toast("That message is no longer in this conversation.", "error");
       onFocused();
     })();
-    return () => { current = false; };
-  }, [focus, status]);
+    return () => { current = false; retryableLink.current = undefined; };
+  }, [focus, status, linkAttempt]);
 
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
@@ -522,6 +539,9 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
           {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
         </ol>
       </div>
+      {status === "ready" && linkFailure?.focus === focus && <div class="msg-note" role="status">
+        Earlier messages could not be checked. <Button size="sm" onClick={retryLinkedMessage}>Retry linked message</Button>
+      </div>}
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
