@@ -19696,3 +19696,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Cancel must retire the exact form immediately. An old Propose control cannot create a proposal ID or request. Opening a new form still requires the current workspace, work order, and chosen ceiling.
 
 **Verification:** A rendered stale submission reproduced an unwanted ID; the fixed scenario starts no ID, check, or POST after Cancel and sends one deliberate valid synthetic proposal. The focused test and Portal TypeScript passed. Separate lost-reply fixture failed unchanged; no real proposal or payment.
+
+## Prompt 2305: Match Greek sigma forms in Agent Full output search
+
+**Status:** Verified on main (0c6af6b60). Not deployed.
+
+**Prompt:** A literal case-insensitive search for sigma should find uppercase, medial, and final forms while highlighting the exact original letters and jumping to the right line. Leave model tool regex and fallback behavior unchanged.
+
+**Verification:** Two rendered search failures reproduced. 32 focused checks and Agent TypeScript passed, including exact offsets around decomposed casing and model-tool compatibility; no real provider or tool run.
