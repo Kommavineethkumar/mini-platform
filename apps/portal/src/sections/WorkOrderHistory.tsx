@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
-import { getAccount, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
+import { getAccount, withFreshPortalReads, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
   type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
 import { fmtTime } from "../util";
 import { AssignmentIncoming } from "./AssignmentIncoming";
@@ -634,7 +634,7 @@ function SavedDelivery({ account, orderId }: { account: string; orderId: string 
   </section>;
 }
 function ExactDeliveryRevision({ account, orderId, number }: { account: string; orderId: string; number: number }) {
-  const {result, reload} = useScopedRead(account, JSON.stringify([orderId, number]), () => workOrderHistory.deliveryRevision(account, orderId, number),
+  const {result, reload} = useScopedRead(account, JSON.stringify([orderId, number]), () => withFreshPortalReads(() => workOrderHistory.deliveryRevision(account, orderId, number)),
     "This delivery revision is unavailable. Check the selected work order and your access.");
   const data = result?.data;
   const r = data?.revision;
