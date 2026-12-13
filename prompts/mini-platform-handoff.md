@@ -17728,3 +17728,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the wide grid grouping control, but omit it from the narrow date-ordered agenda where it has no effect.
 
 **Verification:** Shipped `addba2634`. Three focused rendered tests and strict Team Board TypeScript passed. Broader diagnostic had a separate cold lazy-Table mount timing failure; no broader pass claimed.
+
+## Prompt 2068: Recover Reader’s Continue reading list after a failed load
+
+**Status:** Verified on main (fa6ba7924). Not deployed.
+
+**Prompt:** Show a scoped, accessible retry that reloads the recent-PDF list without opening a PDF or issuing duplicate requests on a double-click.
+
+**Verification:** Shipped `fa6ba7924`. The rendered baseline lacked a retry alert; 52 focused tests and full Reader TypeScript passed. Synthetic read-only recovery, not native.
