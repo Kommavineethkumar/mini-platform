@@ -193,7 +193,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         announce("Draft kept on this device. Nothing was restored to the brief.");
       } else {
         const r = await session.save(edit.id, edit, edit.base);
-        if (r.ok) announce(r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
+        if (r.ok) announce(r.pending ? "Queued for sync." : r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
         else if (r.draft.reason === "denied") announce("Not saved: you can no longer edit this brief. Your text is kept as a draft on this device.");
         else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
         else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");

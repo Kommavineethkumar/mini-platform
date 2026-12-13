@@ -144,7 +144,7 @@ export type DraftStore = ReturnType<typeof draftStore>;
 
 // ---- The brief over a room ----
 
-export type SaveResult = { ok: true; merged: boolean } | { ok: false; draft: Draft };
+export type SaveResult = { ok: true; merged: boolean; pending?: true } | { ok: false; draft: Draft };
 
 const sameText = (a: Pick<Section, "heading" | "body">, b: Pick<Section, "heading" | "body">) => a.heading === b.heading && a.body === b.body;
 const shared = (e: { value: Section; seq: number; by: string } | undefined): Draft["theirs"] => (e ? { heading: e.value.heading, body: e.value.body, seq: e.seq, by: e.by } : null);
@@ -196,9 +196,10 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
     async save(id: string, next: Pick<Section, "heading" | "body">, base: Section | undefined): Promise<SaveResult> {
       const mine = { heading: next.heading.slice(0, MAX_HEADING), body: next.body };
       const cur = room.get(id);
-      if (cur && sameText(cur.value, mine)) return { ok: true, merged: false };
+      if (cur && sameText(cur.value, mine)) return { ok: true, merged: false, ...(base && cur.pending ? { pending: true } : {}) };
       try {
         let saved: Section;
+        let pending = false;
         if (!base) {
           saved = (await room.update(id, { id, ...mine }, { ifSeq: 0 })).value;
           await appendToOrder(id);
@@ -209,12 +210,16 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
         } else if (cur.pending) {
           // An earlier edit of this section still waits (offline): the room chains this one on that edit's base.
           await room.batch([{ op: "set", id, value: { id, ...mine }, base }]);
-          saved = room.get(id)?.value ?? { id, ...mine };
+          const projected = room.get(id);
+          saved = projected?.value ?? { id, ...mine };
+          pending = projected?.pending === true;
         } else {
           // Merges against what this device has seen; the portal merges again against anything it has not seen yet.
-          saved = (await room.patch(id, mine, base)).value;
+          const result = await room.patch(id, mine, base);
+          saved = result.value;
+          pending = result.pending === true;
         }
-        return { ok: true, merged: !sameText(saved, mine) };
+        return { ok: true, merged: !sameText(saved, mine), ...(pending ? { pending: true } : {}) };
       } catch (e) {
         const draft = await keep(id, mine, reason());
         if (draft) return { ok: false, draft };

@@ -143,6 +143,31 @@ describe("brief screen", () => {
     expect(portal.log).toHaveLength(before + 1);
   });
 
+  it.each([false, true])("announces the exact existing Brief edit outcome (offline: %s)", async offline => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    if (offline) {
+      ada.offline();
+      await vi.waitFor(() => expect(a.host.textContent).toContain("Offline: edits wait"));
+    }
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    await type(must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), "A revised pilot plan.");
+    await act(() => { button(a.host, "Save").click(); });
+    await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")).toBeNull());
+    expect(orderedSections(a.room())[0]?.body).toBe("A revised pilot plan.");
+    const said = () => [...a.host.querySelectorAll('[role="status"]')].map(el => el.textContent?.trim());
+    if (offline) {
+      expect(said()).toContain("Queued for sync.");
+      expect(said()).not.toContain("Saved.");
+      expect(portal.log).toHaveLength(before);
+      expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+      await ada.online();
+    } else expect(said()).toContain("Saved.");
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe("A revised pilot plan."));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("keeps composing brief text private even when the old Save or Cancel is clicked", async () => {
     const { ada, ben, portal } = await team();
     const a = await mount(ada), b = await mount(ben);
