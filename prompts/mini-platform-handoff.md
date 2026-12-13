@@ -19446,3 +19446,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the original draft value for the exact on-canvas text edit. Closing without a local change must not write a teammate’s newer label or delete a text shape they filled. Keep deliberate edits and new blank-shape cleanup.
 
 **Verification:** Two-member synthetic App relay reproduced both unwanted writes. Five selected collaboration checks plus 45 pointer and mindmap checks passed; full Canvas TypeScript passed. No live or native run.
+
+## Prompt 2279: Keep Home app listings tied to the selected Portal workspace
+
+**Status:** Verified on main (af800c9cc). Not deployed.
+
+**Prompt:** Key the required/suggested and Catalog read states to the selected account, organization and workspace. Switching must never leave the previous workspace’s app rows under the new selection; expose retry for the new read without changing data.
+
+**Verification:** Synthetic workspace switch showed wrong rows before the fix. Held read, failure, independent exact retries, zero writes and existing Home retry check passed; full Portal TypeScript passed.
