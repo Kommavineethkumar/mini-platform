@@ -19571,6 +19571,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Use two synthetic member profiles and a seeded older message. Open and locate that message and acknowledge only its mention after verified rendering. Changed account/workspace, unavailable conversation or message, denied access, or closed receiver leaves it unread and sends nothing. Test keyboard focus and retry without duplicate receipts; no real messages, broad conversation read mark, or access changes.
 
+**First implementation slice (proposed):** Start with a separate Inbox view for a single same-workspace channel mention. Pass only IDs and expected context through the existing view handoff. Resolve and focus the exact stored message using current membership and history visibility, without the regular Inbox composer, queued sends, or conversation read behavior. Keep the mention unread in this slice. Add the separate one-mention receipt only after verifying the receiving view and preserving the first read time on retries. Recheck the current Portal message/read contract before integrating.
+
 ## Prompt 2293: Create the right Notes starter without a second write
 
 **Status:** Verified on main (5dce33a31). Not deployed.
