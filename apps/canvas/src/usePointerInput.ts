@@ -74,20 +74,42 @@ export function usePointerInput(host: PointerHost): PointerApi {
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
   const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
-  const liveThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null }>({ last: 0, timer: null });
-  const sendLiveNow = () => {
-    if (liveThrottle.current.timer) { clearTimeout(liveThrottle.current.timer); liveThrottle.current.timer = null; }
-    liveThrottle.current.last = performance.now();
-    hostRef.current.roomRef.current?.setPresence({ live: liveOf(liveParts.current) });
+  const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
+    room: null, last: 0, timer: null,
+  });
+  const cancelLive = () => {
+    const live = liveThrottle.current;
+    if (live.timer !== null) { clearTimeout(live.timer); live.timer = null; }
   };
-  const sendLiveThrottled = () => {
+  const bindLive = () => {
+    const live = liveThrottle.current, room = hostRef.current.roomRef.current;
+    if (live.room !== room) {
+      cancelLive();
+      live.room = room;
+      live.last = 0;
+      liveParts.current = { drag: null, present: null };
+    }
+    return room;
+  };
+  const sendLiveNow = (room: CanvasRoom | null) => {
+    cancelLive();
+    if (!room || room !== bindLive()) return;
+    liveThrottle.current.last = performance.now();
+    room.setPresence({ live: liveOf(liveParts.current) });
+  };
+  const sendLiveThrottled = (room: CanvasRoom | null) => {
+    if (!room) return;
     const elapsed = performance.now() - liveThrottle.current.last;
-    if (elapsed >= CURSOR_THROTTLE_MS) { sendLiveNow(); return; }
-    if (!liveThrottle.current.timer) {
-      liveThrottle.current.timer = setTimeout(() => { liveThrottle.current.timer = null; sendLiveNow(); }, CURSOR_THROTTLE_MS - elapsed);
+    if (liveThrottle.current.last === 0 || elapsed >= CURSOR_THROTTLE_MS) { sendLiveNow(room); return; }
+    if (liveThrottle.current.timer === null) {
+      liveThrottle.current.timer = setTimeout(() => { liveThrottle.current.timer = null; sendLiveNow(room); }, CURSOR_THROTTLE_MS - elapsed);
     }
   };
-  const present = (state: PresentState | null) => { liveParts.current.present = state; sendLiveNow(); };
+  const present = (state: PresentState | null) => {
+    const room = bindLive();
+    liveParts.current.present = state;
+    sendLiveNow(room);
+  };
 
   const apply = (e: Effect) => {
     const { store, setSelection, setViewport, create, connect, moveBy, resizeTo } = hostRef.current;
@@ -95,11 +117,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "select": setSelection(e.ids); break;
       case "pan": setViewport(e.viewport); break;
       // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
-      case "live":
+      case "live": {
+        const room = bindLive();
         liveParts.current.drag = e.live ? { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } : null;
-        if (e.live) sendLiveThrottled();
-        else sendLiveNow();
+        if (e.live) sendLiveThrottled(room);
+        else sendLiveNow(room);
         break;
+      }
       case "create": create(e.kind, e.rect); break;
       case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
@@ -184,10 +208,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
       }
     }
   };
-  // A cursor still waiting to be sent has no board to go to.
+  // Neither pending cursor nor drag is still relevant after the hook closes.
   useEffect(() => () => {
     const ct = cursorThrottle.current;
     if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+    cancelLive();
   }, []);
 
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
