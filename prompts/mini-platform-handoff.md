@@ -19893,8 +19893,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2326: Don’t count apps already updating as finished by Library Update all
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (933d0b67b). Not deployed.
 
 **Prompt:** Make Library’s existing app update action return an outcome for the exact invocation. Update all should only count installs confirmed by its own requests, show apps already updating separately, and stop at the first real permission review. Keep single-app pending state, the exact offered versions, and existing failure/review behavior. No automatic additional update request and no package or deployment changes.
 
 **Acceptance:** Use the Library rendered fixture: start Browser separately and hold its Host reply, then choose Update all with Browser and Notes. Assert one request per app, complete Notes, and show only Notes updated in this batch and Browser already updating. Completing or refusing Browser later must not rewrite the batch result. Also retain the ordinary permission-review stop and confirmed failure controls. Use synthetic data only.
+
+**Verification:** 59 focused synthetic Library checks and full Shell TypeScript passed. The batch reports only its confirmed update and notes the already-running update separately; no live package install was tested.
