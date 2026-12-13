@@ -298,7 +298,7 @@ export interface StatusLine {
   tone: "info" | "warn" | "danger";
   text: string;
   /** The button beside it, if any. */
-  action?: "resume" | "retry" | "install" | "enable";
+  action?: "resume" | "retry" | "install" | "enable" | "allow";
   actionLabel?: string;
 }
 

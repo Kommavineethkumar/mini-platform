@@ -12,9 +12,11 @@
 //
 // Only words: nothing here grants, revokes, widens or puts anything back. It waits only on views; with no other window open,
 // or none with a view of the app, the toast waits at most `ACK_MS` more. The one thing a window does besides telling its
-// views: a lost microphone stops a recording it holds for that app (touchMic.ts), which only takes away what was taken away.
+// views: a lost microphone stops a recording it holds for that app (touchMic.ts), which only takes away what was taken away,
+// and its widgets of that app stop asking for what was lost (state/widgetsTaken.ts, round one hundred and nine).
 import { ACCESS_CHANGED, ACCESS_MAX, accessChange, parseAccessAnswer, type AccessChange } from "@mini/types/accessChange";
 import { labTouch } from "../state/labSignals";
+import { noteWidgetAccess } from "../state/widgetsTaken";
 import { stopMicOnLost } from "./touchMic";
 import { callFrame, framesOf } from "./bridge";
 
@@ -140,6 +142,7 @@ export async function onToldWord(v: unknown): Promise<boolean> {
   const word = readAccessWord(v);
   if (!word || !labTouch.peek()) return false;
   stopMicOnLost(word.appId, word.change.lost); // a recording this window holds for the app stops first, before its views hear why
+  noteWidgetAccess(word.appId, word.change); // this window's widgets of the app stop asking for what it lost, or ask again
   const tell = tellViewsHere(word.appId, word.change, word.ms);
   if (!tell) return false;
   post({ kind: "views", id: me, to: word.from, ask: word.ask });

@@ -11,7 +11,8 @@
 // Never a private row on either side. Round one hundred and two: three such rows at once (a chat, the note its run made and
 // the shell started from its folder), one press for the whole set, in three panes (`threeBesideFor`, `openThreeBeside`).
 // Round one hundred and five: the same from the palette for the row in front, without pulling its thread (`kinBesidePlan`,
-// `openKinBesidePlan`, run by `rooms.kinBeside` in `frame/roomsCommands.ts`).
+// `openKinBesidePlan`, run by `rooms.kinBeside` in `frame/roomsCommands.ts`). Round one hundred and eight: one of the three may
+// be a Browser tab in a Browser pane here (a chat, the tab its run found and the note it made), shown in the pane that holds it.
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -278,21 +279,35 @@ export function undoBesideStack(after: string): boolean {
 const walledHere = (r: KinRelative): boolean => labCustoms.peek() && !!r.room && r.room.id !== currentRoom.peek()?.id;
 
 /**
+ * The Browser pane in this window that holds the open tab `e` and can be a column, or undefined (round one hundred and eight).
+ * Only that pane: a new Browser view would not hold the tab, so a tab with none here is never one of the three.
+ */
+function tabPaneOf(e: SbEntry): ViewItem | undefined {
+  if (!isOpenTab(e) || !canPair(BROWSER_APP) || !e.ownerInstance) return undefined;
+  return appPanes(BROWSER_APP).find((i) => i.id === e.ownerInstance);
+}
+
+/** A row "Open 3 side by side" can show: an open row of an app other than the Browser, or an open tab in a Browser pane here. */
+const canBeOneOfThree = (e: SbEntry): boolean => (e.kind === "tab" ? !!tabPaneOf(e) : isOpenAppRow(e));
+
+/**
  * Kin round one hundred and two: the three rows "Open 3 side by side" would show on the thread `list` of `row` (left first,
  * `kinThreePlan`), or null when it is not offered: the lab is off, the window has no room for three panes, or the row and two
- * of its listed relatives are not open rows of apps other than the Browser that can be panes (never private, redacted, a
- * session no view published, or walled in another Room by Customs).
+ * of its listed relatives are not rows that can be panes (never private, redacted, a session no view published, or walled in
+ * another Room by Customs). Round one hundred and eight: one of the three may be an open Browser tab, only while a Browser
+ * pane in this window holds it, and never two tabs (two tabs go beside each other by Open beside or a stack).
  */
 export function threeBesideFor(row: SbEntry, list: readonly KinRelative[]): SbEntry[] | null {
   if (!labKin.peek() || maxPanes.peek() < KIN_THREE) return null;
-  // A tab is the Browser's row however its app is named: tabs go beside each other by Open beside or a stack.
-  return kinThreePlan(row, list, { canRow: (e) => e.kind !== "tab" && isOpenAppRow(e), walled: walledHere });
+  // A tab is the Browser's row however its app is named: `isOpenTab` asks for the Browser too.
+  return kinThreePlan(row, list, { canRow: canBeOneOfThree, once: (e) => e.kind === "tab", walled: walledHere });
 }
 
 /**
  * Put the three rows of `threeBesideFor(row, list)` side by side, left first, on the person's press: each in a pane of its own
  * app, the one that already holds it (the view that published it, or with Gravity the pane that says it shows it), else an
- * open pane of its app not taken by another of the three (those on screen first), else a new view of the app. Nothing closes:
+ * open pane of its app not taken by another of the three (those on screen first), else a new view of the app. A tab goes only
+ * in the Browser pane that holds it (round one hundred and eight), and is brought to the front there. Nothing closes:
  * a pane that leaves the screen stays a hidden column. One layout change, so Undo layout change steps it back, and a toast
  * offers Undo for ten seconds while those three panes are still the ones on screen. Each pane is asked to show its own row
  * only, once its frame is up, and focus stays with the row whose thread is shown. When the three panes are already on screen
@@ -308,7 +323,8 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
   const panes: ViewItem[] = [];
   for (const [i, e] of rows.entries()) {
     const o = own[i];
-    const pane = (o && !used.has(o.id) ? o : undefined) ?? appPanes(e.appId).find((p) => !held.has(p.id) && !used.has(p.id)) ?? newPane(e.appId);
+    const pane = e.kind === "tab" ? tabPaneOf(e)
+      : (o && !used.has(o.id) ? o : undefined) ?? appPanes(e.appId).find((p) => !held.has(p.id) && !used.has(p.id)) ?? newPane(e.appId);
     if (!pane || used.has(pane.id)) { announce(`${threeNames(rows)} cannot be shown side by side.`); return false; }
     used.add(pane.id);
     panes.push(pane);

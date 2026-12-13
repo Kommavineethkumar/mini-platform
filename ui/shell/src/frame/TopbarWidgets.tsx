@@ -10,6 +10,7 @@ import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
 
@@ -38,7 +39,9 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
     const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
     if (!app || !def || !st || st.status === "off" || !st.data) return [];
     const chip = topbarChip(audienceFilter(st.data, def.privacy, "topbar"), def.title);
-    return chip ? [{ w, def, chip, state: st.status }] : [];
+    // Round one hundred and nine: stopped because an area it needs was taken back; the chip keeps what it last showed.
+    const taken = widgetTakenBy(w);
+    return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "" }] : [];
   });
   if (!chips.length) return null;
   const at = Math.min(cur, chips.length - 1);
@@ -61,9 +64,9 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
 
   return (
     <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
-      {chips.map(({ w, def, chip, state }, i) => (
+      {chips.map(({ w, def, chip, state, note }, i) => (
         <button key={w.id} type="button" class="tb-st tb-wg" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
-          aria-label={chip.label} title={`${chip.label}${state === "stale" ? " (out of date)" : state === "paused" ? " (paused)" : state === "error" ? " (could not refresh)" : ""}`}
+          aria-label={`${chip.label}${note}`} title={`${chip.label}${note || (state === "stale" ? " (out of date)" : state === "paused" ? " (paused)" : state === "error" ? " (could not refresh)" : "")}`}
           aria-haspopup="menu" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
           onClick={() => go(w, def.detail)}
           onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}

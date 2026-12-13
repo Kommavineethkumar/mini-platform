@@ -158,9 +158,10 @@ describe("Open 3 side by side", () => {
     expect(politeText.value).toBe("The panes changed since, so nothing was put back.");
   });
 
-  it("is not offered from a thread with only two such rows, or for a tab", () => {
+  it("is not offered from a thread with only two such rows, or for a tab no Browser pane here holds", () => {
     // The note's thread lists the chat only (the shell is the chat's, a sibling, not on the note's thread).
     expect(threeBesideFor(NOTE, [relOf(CHAT, "from")])).toBeNull();
+    // Its Browser view "b" is not in this window (a tab in a Browser pane here can be one: rooms.kinBesideThreeTab.ui.test.ts).
     const tab: SbEntry = { appId: B, id: "t1", kind: "tab", title: "Ring buffers", ownerInstance: "b" };
     expect(threeBesideFor(CHAT, [relOf(NOTE, "to"), relOf(tab, "to", "opened")])).toBeNull();
     expect(threeBesideFor(tab, [relOf(CHAT, "from"), relOf(NOTE, "to")])).toBeNull();

@@ -21,6 +21,13 @@
 // seconds (longer while it has the keyboard, so it never goes from under it). Undo asks the Agent, with the lab on, to put the
 // value back, and the relay asks again only once it did, so the marks come back in the open note and file. A row's Forget for
 // that value, or Forget all, takes Undo away, since the value is forgotten again.
+// Round one hundred and seven: from Settings › Labs and from a press on a mark, the sheet asks the Agent, as the person and
+// with the lab on, which notes and files it put each shown value into (`readStainPlaces`, ../../state/stainPlaces.ts), and
+// shows them under the value's row (or, for a pressed value the list lacks, under the status line) as quiet Opens: "Open note
+// “Ferry refund”", "Open refund.md". A press opens that note or file beside what is in front with the routes Notes, the Editor
+// and Files already take, and the sheet closes so the person sees it; where it could not open, the status line says so and
+// the keyboard stays on the button. A Forget (a row's, Forget this value, Forget all) takes that value's Opens away, and an
+// Undo that brought the value back asks again. From a stained card the sheet shows none: the card stays a decision.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -31,6 +38,7 @@ import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
 import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
+import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placesAsks, placesKey, readStainPlaces, type PlacesAsk, type StainPlace } from "../../state/stainPlaces";
 
 type Kind = StainKept["kind"];
 
@@ -131,6 +139,25 @@ export function markValueOf(e: StainKept, focus: { value: string; origin: string
   return e.display !== null && e.kind !== "card" && e.kind !== "routing" ? e.display : undefined;
 }
 
+/** The words before a value's Opens (round one hundred and seven). */
+export const PLACES_LEAD = "The Agent put it in";
+
+/**
+ * A value's notes and files as quiet Opens (round one hundred and seven): each names what it opens ("Open note “Ferry
+ * refund”"), and its accessible name says where ("… in Notes", "… in Editor, at docs/refund.md").
+ */
+function PlacesLine({ places, busy, onOpen }: { places: readonly StainPlace[]; busy: boolean; onOpen: (p: StainPlace) => void }) {
+  return (
+    <div class="muted" data-stain-places style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)", padding: "0 var(--sp-3) var(--sp-2)" }}>
+      <span>{PLACES_LEAD}</span>
+      {places.map((p) => (
+        <LinkButton key={p.app === "notes" ? p.note : p.path} tone="muted" size="sm" class="stain-open-place" disabled={busy} label={placeLabel(p)}
+          title={p.app === "notes" ? undefined : p.path} onClick={() => onOpen(p)}>{placeButton(p)}</LinkButton>
+      ))}
+    </div>
+  );
+}
+
 /** The entries by site, in the order the host gave them (by site, then the latest seen first). */
 export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]][] {
   const out = new Map<string, StainKept[]>();
@@ -146,7 +173,13 @@ export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]]
  * The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. `scrim`: dim what is under it and
  * close on a press there (over an approval card, so nothing on the card can be pressed while the sheet is up).
  */
-export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLabOn }: { onClose: () => void; scrim?: boolean; focus?: { value: string; origin: string }; labOn?: () => Promise<boolean> }) {
+export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLabOn, places, openPlace = openStainPlace }: {
+  onClose: () => void; scrim?: boolean; focus?: { value: string; origin: string }; labOn?: () => Promise<boolean>;
+  /** Round one hundred and seven: reads which notes and files each value went into; absent (a card), none are shown. */
+  places?: (asks: readonly PlacesAsk[], labOnNow: () => Promise<boolean>) => Promise<Map<string, StainPlace[]>>;
+  /** Opens a note or file; true when it opened. */
+  openPlace?: (p: StainPlace) => boolean;
+}) {
   const load = useLoad(() => api.stainKept(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -198,6 +231,47 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
     if (!row) { setSaid(notKeptSaid(focus.origin)); return; }
     setFocusId(row.id);
   }, [load.data]);
+  // Round one hundred and seven: once the list is here, ask once which notes and files each row's value (the pressed one too)
+  // went into. A Forget takes that value's places away; an Undo that brought the pressed value back asks for it again.
+  const [placesBy, setPlacesBy] = useState<ReadonlyMap<string, StainPlace[]>>(new Map());
+  const placesAsked = useRef(false);
+  const askPlaces = (asks: readonly PlacesAsk[], merge: boolean) => {
+    if (!places || !asks.length) return;
+    void places(asks, labOn).then((got) => {
+      setPlacesBy((cur) => {
+        const next = new Map(merge ? cur : []);
+        for (const a of asks) next.delete(placesKey(a.value, a.origin));
+        for (const [k, v] of got) next.set(k, v);
+        return next;
+      });
+    }, () => {});
+  };
+  useEffect(() => {
+    if (!places || placesAsked.current || !load.data) return;
+    placesAsked.current = true;
+    const pressedRow = focus ? keptRowFor(load.data.entries, focus)?.id : undefined;
+    const rows = load.data.entries.map((e) => {
+      const value = markValueOf(e, focus, pressedRow);
+      return value ? { value, origin: e.site } : undefined;
+    });
+    askPlaces(placesAsks([focus, ...rows]), false);
+  }, [load.data]);
+  const dropPlaces = (value: string | undefined, origin: string) => {
+    if (!value) return;
+    setPlacesBy((cur) => {
+      if (!cur.has(placesKey(value, origin))) return cur;
+      const next = new Map(cur);
+      next.delete(placesKey(value, origin));
+      return next;
+    });
+  };
+  const onOpenPlace = (p: StainPlace) => {
+    if (busy) return;
+    if (openPlace(p)) { onClose(); return; }
+    setError(undefined);
+    setSaid(placeFailedSaid(p));
+  };
+
   useEffect(() => {
     if (!focusId) return;
     const el = box.current?.querySelector<HTMLElement>(`[data-stain-row="${CSS.escape(focusId)}"]`);
@@ -220,6 +294,9 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       // That Forget already asked the Agent for the pressed value: Forget this value is not offered beside it any more, and
       // an Undo of an earlier Forget this value goes, since the value is forgotten again.
       if (which === "all" || which.id === focusId) { setMark(undefined); setUndo(undefined); }
+      // The Agent was asked to forget the value too, so its notes and files are no longer offered.
+      if (which === "all") setPlacesBy(new Map());
+      else dropPlaces(markValueOf(which, focus, focusId), which.site);
       if (which === "all") {
         load.set({ entries: [], more: 0 });
         setSaid("Forgot everything Stain kept.");
@@ -255,6 +332,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         return;
       }
       setMark(undefined);
+      dropPlaces(mark.value, mark.origin);
       setSaid(markForgotSaid(mark.origin, mark.listed));
       // Undo takes its place, with the keyboard on it; with no id from the Agent there is nothing to undo.
       if (done.undo) {
@@ -281,6 +359,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       setUndo(undefined);
       if (done === "back") {
         setMark({ value: was.value, origin: was.origin, listed: was.listed });
+        askPlaces([{ value: was.value, origin: was.origin }], true);
         setSaid(markBackSaid(was.origin));
         askFocus("mark");
         return;
@@ -316,14 +395,21 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
               {rows.map((e) => {
                 const row = <ListRow key={e.id} title={keptTitle(e)} sub={keptSub(e, now)} selected={e.id === focusId}
                   right={<Button size="sm" class="stain-forget" disabled={busy} label={`Forget ${keptSpoken(e)}`} onClick={() => void forget(e)}>Forget</Button>} />;
+                const value = markValueOf(e, focus, focusId);
+                const at = value ? placesBy.get(placesKey(value, e.site)) : undefined;
+                const opens = at && <PlacesLine places={at} busy={busy} onOpen={onOpenPlace} />;
                 // The row a mark was pressed for: focusable so the keyboard lands on it (its words are read), and the current one.
-                return e.id === focusId ? <div key={e.id} data-stain-row={e.id} tabIndex={-1} aria-current="true">{row}</div> : row;
+                if (e.id === focusId) return <div key={e.id} data-stain-row={e.id} tabIndex={-1} aria-current="true">{row}{opens}</div>;
+                return opens ? <div key={e.id}>{row}{opens}</div> : row;
               })}
             </section>
           ))}
           {list.more > 0 && <div class="muted">And {list.more} more not shown. Forget all forgets them too.</div>}
           {error && !confirming && <ErrorNote error={error} />}
           <div role="status" class="muted" data-stain-kept-said>{said}</div>
+          {focus && !list.entries.some((e) => e.id === focusId) && placesBy.get(placesKey(focus.value, focus.origin)) && (
+            <PlacesLine places={placesBy.get(placesKey(focus.value, focus.origin)) ?? []} busy={busy} onOpen={onOpenPlace} />
+          )}
           {mark && (
             <div data-stain-mark-forget>
               <LinkButton tone="muted" size="sm" class="stain-forget-mark" disabled={busy} label={`Forget this value from ${mark.origin} in notes and files`} onClick={() => void forgetMark()}>Forget this value</LinkButton>
@@ -366,7 +452,7 @@ function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }
         : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</Button>}
       {quiet
         ? <Portal><div class="ac-kept-layer">{open && <StainKeptSheet scrim onClose={close} />}</div></Portal>
-        : open && <StainKeptSheet onClose={close} />}
+        : open && <StainKeptSheet onClose={close} places={readStainPlaces} />}
     </div>
   );
 }
@@ -391,5 +477,5 @@ export function StainKeptCardOpener({ onClose }: { onClose?: () => void }) {
 export function StainKeptAskSheet() {
   const ask = stainKeptAsk.value;
   if (!ask) return null;
-  return <StainKeptSheet key={ask.n} scrim focus={{ value: ask.value, origin: ask.origin }} onClose={closeStainKept} />;
+  return <StainKeptSheet key={ask.n} scrim focus={{ value: ask.value, origin: ask.origin }} onClose={closeStainKept} places={readStainPlaces} />;
 }

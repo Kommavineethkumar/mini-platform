@@ -27,7 +27,16 @@
 // ask, only in the workspace the forget ran in, and only with the lab on: restoring only marks more, it never washes. A
 // later forget of the same value, or Forget all, drops the matching records, so it can no longer be brought back. Nothing
 // leaves Mini.
+//
+// Round one hundred and seven: the places on the shell's "What Stain kept" sheet. Round one hundred and four keeps, beside a
+// value, the notes and files the Agent's own writes put it in (`spots`), but only the Agent's memory sheet showed them; the
+// shell's sheet (Settings › Labs, and the one a press on a mark opens) could not say which note or file a value went into.
+// Mini's own window now asks, as the person, with the read-only `agent.stain.places.v1 {values: [{value, origin}]}` (at most
+// `MAX_PLACES_ASKED`) and gets back, for each asked value that has any in this workspace, its places: a note by id and short
+// title, a file by its path relative to the workspace and the app that wrote it. Never a note's or a file's text, never
+// another workspace's, nothing while the lab is off, and every caller but the person is refused. Reads only.
 import { normalizeStain } from "./stain";
+import { amountOf, sameAmount } from "./stain-amount";
 import { MAX_SPOTS, STAIN_CARRY_KEY, cleanCarried, spotsOf, wentInto, type CarriedSpot, type CarriedStain } from "./stain-carry";
 import { updateKv } from "./store";
 import type { KvStore } from "./types";
@@ -283,4 +292,84 @@ export function writtenRows(list: readonly CarriedStain[], workspace: string): W
     if (e.at > row.at) row.at = e.at;
   }
   return [...rows.values()].sort((a, b) => b.at - a.at);
+}
+
+/** The action Mini's window reads a value's notes and files with (round one hundred and seven). */
+export const STAIN_PLACES_ACTION = "agent.stain.places.v1";
+/** The most values one ask may name: the sheet asks about the rows it shows and the pressed value. */
+export const MAX_PLACES_ASKED = 50;
+
+/** One value from one site Mini's window asks about. */
+export interface PlacesAsk {
+  value: string;
+  origin: string;
+}
+
+/** The notes and files one asked value went into, with the value and site exactly as they were asked. */
+export interface ValuePlaces {
+  value: string;
+  origin: string;
+  /** Newest first, once each, at most `MAX_SPOTS`. */
+  spots: CarriedSpot[];
+}
+
+/**
+ * The input of `agent.stain.places.v1`: `{ values }` alone, 1 to `MAX_PLACES_ASKED` items, each a value of 1 to 200
+ * characters (with something left once normalised) and a lower-case site, with no other key; undefined for anything else.
+ */
+export function placesInputOf(input: unknown): PlacesAsk[] | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const keys = Object.keys(input);
+  const values = (input as { values?: unknown }).values;
+  if (keys.length !== 1 || !Array.isArray(values) || values.length < 1 || values.length > MAX_PLACES_ASKED) return undefined;
+  const out: PlacesAsk[] = [];
+  for (const v of values) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    if (Object.keys(v).some((k) => k !== "value" && k !== "origin")) return undefined;
+    const { value, origin } = v as { value?: unknown; origin?: unknown };
+    if (typeof value !== "string" || typeof origin !== "string" || value.length > 200 || !SITE.test(origin) || !forgetKey(value)) return undefined;
+    out.push({ value, origin });
+  }
+  return out;
+}
+
+/**
+ * Whether a kept value is the asked one: compared as a forget compares them (normalised, case-blind, without spaces), or, for
+ * two amounts with a currency, by what they say ("EUR 22.00" is the kept "€22"), as the shell's sheet finds a row. Pure.
+ */
+export function sameKeptValue(kept: string, asked: string): boolean {
+  if (forgetKey(kept) === forgetKey(asked)) return true;
+  const a = amountOf(normalizeStain(kept));
+  const b = amountOf(normalizeStain(asked));
+  return !!a?.cur && !!b?.cur && sameAmount(a, b);
+}
+
+/**
+ * For each asked value and site (once each, in the order asked), the notes and files the Agent put it into in `workspace`:
+ * every kept row of that site whose value is the asked one, newest first, once each, at most `MAX_SPOTS`. Only values that
+ * have one are answered; memory, a paste and a value kept before round one hundred and four have none. Pure.
+ */
+export function placesFor(list: readonly CarriedStain[], workspace: string, asked: readonly PlacesAsk[]): ValuePlaces[] {
+  const rows = writtenRows(list, workspace).filter((r) => r.spots.length);
+  const out: ValuePlaces[] = [];
+  const seen = new Set<string>();
+  for (const a of asked) {
+    const key = `${a.value}\n${a.origin}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const spots = spotsOf(rows.filter((r) => r.origin === a.origin && sameKeptValue(r.value, a.value)).flatMap((r) => r.spots));
+    if (spots.length) out.push({ value: a.value, origin: a.origin, spots });
+  }
+  return out;
+}
+
+/** Read the places of the asked values in `workspace`. A failed read answers none: a missing place only shows less. */
+export async function readPlacesIn(kv: KvStore, workspace: string, now: number, asked: readonly PlacesAsk[]): Promise<ValuePlaces[]> {
+  let raw: unknown;
+  try {
+    raw = await kv.get(STAIN_CARRY_KEY);
+  } catch {
+    return [];
+  }
+  return placesFor(cleanCarried(raw, now), workspace, asked);
 }

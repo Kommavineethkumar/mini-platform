@@ -13,6 +13,7 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
+import { takenLibraryParams, takenWidgetText, widgetTakenBy } from "../../state/widgetsTaken";
 import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
@@ -54,7 +55,11 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const f = st?.data ? audienceFilter(st.data, def?.privacy, "sidebar") : null;
   // The filter needs an object to decide policy; this placeholder is never rendered.
   const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
-  const line = statusLine(st, widgetNow.value, app?.manifest.name);
+  // Round one hundred and nine: a widget that needs an area the person took back stopped asking; its line says so and why.
+  const taken = widgetTakenBy(w);
+  const line = taken
+    ? { tone: "warn" as const, text: takenWidgetText(taken, app?.manifest.name ?? "its app", st?.updatedAt, widgetNow.value), action: "allow" as const, actionLabel: "Open in Library" }
+    : statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const paused = pausedByAppOff(st);
@@ -70,6 +75,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     else if (line?.action === "retry") void readWidget(w, true);
     else if (line?.action === "install") openCore("widgets");
     else if (line?.action === "enable") openCore("library", `app/${w.app}`);
+    else if (line?.action === "allow") openCore("library", `app/${w.app}`, takenLibraryParams(w.app));
   };
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
@@ -88,7 +94,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         {paused ? (
           <div class="wv wv-empty" data-widget-paused>{title} is paused while {app?.manifest.name ?? "its app"} is off.</div>
         ) : st?.status === "off" || !st ? (
-          <div class="wv wv-empty">{st ? "" : "Loading"}</div>
+          <div class="wv wv-empty">{st ? "" : taken ? "Nothing was read before it stopped." : "Loading"}</div>
         ) : f?.level === "hidden" ? (
           <div class="wv wv-empty">Hidden while Mini is locked or presenting.</div>
         ) : drawn ? (
@@ -103,7 +109,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         {app && interactive && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && (
-        <div class={`sw-status ${line.tone}`} role="status">
+        <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
           <span class="t">{line.text}</span>
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
