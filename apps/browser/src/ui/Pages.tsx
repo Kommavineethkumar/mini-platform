@@ -2,7 +2,7 @@
 import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
@@ -432,6 +432,27 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const [choosing, setChoosing] = useState(false);
   const [confirm, paintConfirm] = useState<HistoryClearReview>();
   const activeConfirm = useRef<HistoryClearReview>();
+  const clearActions = useRef<HTMLDivElement>(null);
+  const confirmNote = useId();
+  type ClearStep = "clear" | "range" | "confirm";
+  const clearFocus = useRef<{ from: HTMLButtonElement; to: ClearStep; workspace: string | undefined }>();
+  const handoffFocus = (e: MouseEvent, to: ClearStep) => {
+    const from = e.currentTarget;
+    clearFocus.current = from instanceof HTMLButtonElement && from === document.activeElement
+      ? { from, to, workspace: mini.context?.workspace } : undefined;
+  };
+  useLayoutEffect(() => {
+    const focus = clearFocus.current;
+    clearFocus.current = undefined;
+    const active = document.activeElement;
+    const step = confirm ? "confirm" : choosing ? "range" : "clear";
+    if (!focus || focus.to !== step || focus.workspace !== mini.context?.workspace ||
+        (active !== focus.from && active !== document.body)) return;
+    // Focus the safe action in confirmation, never Delete.
+    const buttons = [...(clearActions.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    buttons.find(button => !button.disabled &&
+      (step !== "confirm" || button.getAttribute("aria-describedby") === confirmNote))?.focus({ preventScroll: true });
+  }, [choosing, confirm, confirmNote]);
   const setConfirm = (review?: HistoryClearReview) => {
     activeConfirm.current = review;
     paintConfirm(review);
@@ -469,12 +490,13 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
-  const review = (range: HistoryRange) => {
+  const review = (range: HistoryRange, e: MouseEvent) => {
     if (deleting.current || activeConfirm.current) return;
     const since = rangeStart(range);
     const host = hostHistory.value;
     // The page reads the host's newest 400: past that, the count is a floor (the deletion itself is not limited).
     const more = host.length >= 400 && (range === "all" || (host[0]?.visitedAt ?? 0) >= since);
+    handoffFocus(e, "confirm");
     setChoosing(false);
     setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(allHistory.value, since), more });
   };
@@ -518,10 +540,27 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     return out;
   }, [choosing, allHistory.value]);
   const headRight = confirm
-    ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more)}</span><Button size="sm" kind="danger" disabled={busy} onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void removeRange(confirm); }}>Delete</Button><Button size="sm" disabled={busy} onClick={() => { if (activeConfirm.current === confirm) setConfirm(); }}>Cancel</Button></span>
+    ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+        <span id={confirmNote} class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more)}</span>
+        <Button size="sm" kind="danger" disabled={busy}
+          onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void removeRange(confirm); }}>Delete</Button>
+        <Button size="sm" describedBy={confirmNote} disabled={busy} onClick={(e) => {
+          if (activeConfirm.current === confirm) { handoffFocus(e, "clear"); setConfirm(); }
+        }}>Cancel</Button>
+      </span>
     : choosing
-      ? <fieldset aria-label="Delete history from" style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", border: 0, margin: 0, padding: 0 }}><span class="muted">Delete:</span>{HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !rangeHasItems?.[r.value]} onClick={() => review(r.value)}>{r.label}</Button>)}<Button size="sm" kind="ghost" onClick={() => setChoosing(false)}>Cancel</Button></fieldset>
-      : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) { setDone(undefined); setChoosing(true); } }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
+      ? <fieldset aria-label="Delete history from" style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", border: 0, margin: 0, padding: 0 }}>
+          <span class="muted">Delete:</span>
+          {HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !rangeHasItems?.[r.value]} onClick={(e) => review(r.value, e)}>{r.label}</Button>)}
+          <Button size="sm" kind="ghost" onClick={(e) => { handoffFocus(e, "clear"); setChoosing(false); }}>Cancel</Button>
+        </fieldset>
+      : <Button size="sm" icon="trash" onClick={(e) => {
+          if (!deleting.current && !activeConfirm.current) {
+            handoffFocus(e, "range");
+            setDone(undefined);
+            setChoosing(true);
+          }
+        }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
   const historyWorkspace = mini.context?.workspace;
   const hostRead = hostHistoryStatus.value;
@@ -544,7 +583,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
-        right={headRight} />
+        right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
       {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => void undo(done)}>Undo</Button>}</p>}

@@ -1336,6 +1336,62 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
   }
 });
 
+describe("Clear history keyboard review", () => {
+  const row = { id: "keyboard-history", url: "https://history.fixture.invalid/", title: "Saved fixture visit", visitedAt: Date.now() - 2 * 86_400_000 };
+
+  it.each([
+    { stage: "open range picker", prefix: [], activate: "Clear history", target: "Everything" },
+    { stage: "open confirmation", prefix: ["Clear history"], activate: "Everything", target: "Cancel" },
+    { stage: "cancel range picker", prefix: ["Clear history"], activate: "Cancel", target: "Clear history" },
+    { stage: "cancel confirmation", prefix: ["Clear history", "Everything"], activate: "Cancel", target: "Clear history" },
+  ])("routes a focused control when you $stage without deleting history", async ({ prefix, activate, target }) => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) => {
+      if (method !== "GET" || !path.startsWith("/api/v1/history?")) throw new Error("Unexpected test write");
+      return { entries: [row] } as T;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+      await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+      for (const label of prefix) await act(() => must(btn(label), label).click());
+      const control = must(btn(activate), activate);
+      control.focus();
+      expect(document.activeElement === control).toBe(true);
+      await act(() => control.click());
+      const focused = must(btn(target), target);
+      expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+      expect(root.textContent).toContain(row.title);
+      expect(document.activeElement === focused).toBe(true);
+      if (target === "Cancel") {
+        const note = must(focused.getAttribute("aria-describedby"), "review description");
+        expect(document.getElementById(note)?.textContent).toContain("1");
+      }
+    } finally { write.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+  });
+
+  it("does not pull focus back after a deliberate move while replacing a History control", async () => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) => {
+      if (method !== "GET" || !path.startsWith("/api/v1/history?")) throw new Error("Unexpected test write");
+      return { entries: [row] } as T;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+      await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+      const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+      for (const label of ["Clear history", "Everything", "Cancel"]) {
+        const control = must(btn(label), label);
+        control.focus();
+        await act(() => { control.click(); search.focus(); });
+        expect(document.activeElement).toBe(search);
+      }
+      expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+    } finally { write.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+  });
+});
+
 it("keeps a History row’s saved page text until its deletion is confirmed", async () => {
   const { snapshots } = await import("../lookAgain");
   const key = "browser.history";
