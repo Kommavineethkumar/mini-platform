@@ -17624,3 +17624,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use Left, Right, Home and End to move between sidebar tabs while preserving their single keyboard tab stop. PDF navigation still works outside the tab strip.
 
 **Verification:** 875ffde96; reproduced a page turn from the sidebar, then 93 focused tests and full Reader TypeScript passed. No native or real document test.
+
+## Prompt 2055: Team Board custom tags wait for finished input
+
+**Status:** Verified on main (a5be8d64f). Not deployed.
+
+**Prompt:** Do not treat Enter or a comma used during text composition as a new custom tag. Accept the final chosen text only on a deliberate action.
+
+**Verification:** a5be8d64f; both premature tags reproduced, then 23 focused tests and strict Team Board TypeScript passed on the updated SDK and Kit. No live Save.
