@@ -21832,3 +21832,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the existing local day grouping. Label starts and continuation on the first day, all-day continuation in between, and the actual end on the final day. An exact midnight end must not create a next-day row. Keep other Agenda rows, clicks, recurrence, and event data unchanged.
 
 **Verification:** Two two-member offline fixtures reproduced ambiguous labels. All 327 applicable Schedule tests and full TypeScript passed in America/New_York; one opt-in Portal test skipped. No real requests, event changes, or deployment.
+
+## Prompt 2533: Hide Browser Bookmark counts until the current list is confirmed
+
+**Status:** Verified on main (02d3d2373e8d26e277474a0bb23bc4a2e4c40b5d). Not deployed.
+
+**Prompt:** While an existing saved-list read is pending or unavailable, do not show its heading or folder numbers as current. Keep cached rows, selected folder and typed filter visible. Restore the exact counts, including zero, once an existing Retry confirms the list.
+
+**Verification:** Cold and cached regressions reproduced misleading counts. All 243 related offline tests and full Browser TypeScript passed. The new cases made no writes or opens. No native verification or deployment.
