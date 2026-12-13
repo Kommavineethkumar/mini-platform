@@ -17640,3 +17640,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a read-only refresh for the exact open offer when no eligible teammate is listed. Keep the draft, don’t preselect anyone, and require separate confirmation to send.
 
 **Verification:** 377928faa; intended baseline failure, 27 focused mocks and full Agent TypeScript passed again on latest SDK/Kit; one installed Portal opt-in skipped.
+
+## Prompt 2057: Browser restores keyboard focus after closing a focused tab
+
+**Status:** Verified on main (76e83e427). Not deployed.
+
+**Prompt:** After a tab is confirmed removed, focus an active or remaining tab, or New tab if needed. Do not move focus away from another control the user chose.
+
+**Verification:** 76e83e427; reproduced focus loss, then 32 focused tests passed and full Browser TypeScript re-passed after Agent and SDK changes. No native test.
