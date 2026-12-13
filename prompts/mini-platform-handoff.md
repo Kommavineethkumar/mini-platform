@@ -21640,3 +21640,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the private and shared headings differ, say before the existing recovery choice that both texts are kept and only the shared heading survives. Associate the explanation with the button. Keep the same-heading and deleted-section flows and recovery behavior unchanged.
 
 **Verification:** Two heading cases reproduced ambiguous wording on baseline; the same-heading control, 79 applicable offline tests, and Notes TypeScript passed. Four opt-ins were skipped. The comparison alone did not write anything.
+
+## Prompt 2509: Separate missing Reader Contents from pending or unavailable bookmarks
+
+**Status:** Verified on main (eaf7839bd0c1aa7b722d6c473b18fec5b1f590cd). Not deployed.
+
+**Prompt:** In Reader Contents, distinguish a genuine empty outline from bookmarks still loading, a failed bookmark read, and unavailable heading extraction. Keep existing valid bookmark and heading links, navigation, Find and Reflow independent. Do not add reads or retries.
+
+**Verification:** Three full rendered false-empty cases failed before the fix. All 247 related offline checks and Reader TypeScript passed, including true-empty and existing generation controls. No native run or deployment.
