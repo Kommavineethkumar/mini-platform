@@ -750,13 +750,18 @@ export function Main() {
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage(source?: PageActionSource) {
     const t = activeTab.peek();
-    if (source && (t?.id !== source.tabId || !isCurrentPageActionSource(source))) { quietToast(pageActionChanged); return; }
+    const reviewed = source ?? (t ? capturePageActionSource(t.id) : undefined);
+    const current = () => !!reviewed && activeTab.peek()?.id === reviewed.tabId && isCurrentPageActionSource(reviewed);
+    if (source && !current()) { quietToast(pageActionChanged); return; }
     const data = shareData(t, t ? readerExcerpt(t.id, 2000) : undefined);
     if (!data) { if (t?.private) quietToast("Private pages are not shared with other apps."); return; }
     try {
       const res = await mini.intents.send({ intent: "share.url", data });
-      if (!res.ok && res.status === "error" && res.error) quietToast(res.error.message);
-    } catch (e) { quietToast((e as Error).message); }
+      if (res.ok || !current()) return;
+      if (res.status === "none") quietToast("No Mini app is available to share this page.");
+      else if (res.status === "denied") quietToast(res.error?.message ?? "Browser wasn’t allowed to share this page.");
+      else if (res.status === "error") quietToast(res.error?.message ?? "Browser couldn’t share this page.");
+    } catch (e) { if (current()) quietToast((e as Error).message); }
   }
   const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
   const ask = (q: string, article?: Article & { url: string }) => {
