@@ -19716,3 +19716,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A failed Host history read is not empty history. Keep already known visits, show loading and an honest read failure, and repeat only the exact history read on deliberate Retry. Leave deletion, Downloads, and recently closed tabs unchanged.
 
 **Verification:** Two rendered regressions reproduced. 133 focused checks and full Browser TypeScript passed with one opt-in skipped; existing fixture mocks now reflect read status. No real browsing or native run.
+
+## Prompt 2307: Show which exact Mini builds can complete a shared Portfolio review
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a read-only compatibility panel to Portal Pilot checks for one journey: open a shared Team Board Portfolio and mark it reviewed. P50 already rehearses exact mixed versions in `tools/e2e/portfolio-version-matrix.e2e.mjs`; today a pilot pass or a Portal capability flag does not say which Team Board package, Mini Host and Portal binaries worked together. Define a small rehearsal receipt keyed by the SHA-256 of all three builds and the named journey. Read only reviewed rehearsal evidence scoped to the active pilot workspace and explicitly selected build combination. Show **Review rehearsed**, **Opens, but review is blocked**, or **Not rehearsed**; name a specific update only when a rehearsed comparison proves it. Keep this separate from P89's capability probe and P405's package-install proof. Do not read teammates' devices or change offers or rollout eligibility.
+
+**Acceptance:** In two synthetic pilot workspaces, an ordinary member sees only their own workspace's evidence. The exact supported combination shows **Review rehearsed** and the existing packaged rehearsal completes the review; the rehearsed mixed combination opens the Portfolio but cannot mark it reviewed. Same version labels with different bytes show **Not rehearsed**. A delayed read after a workspace change never displays the old workspace’s evidence. Opening the panel causes zero installs, promotions, offer changes or review writes; only the separate synthetic rehearsal writes a review.
