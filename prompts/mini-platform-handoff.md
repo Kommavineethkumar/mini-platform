@@ -20769,8 +20769,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2417: Make the compact Browser tab strip faster to cross by keyboard
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (9d76eeca1). Not deployed.
 
 **Prompt:** Use one sequential tab-chip entry per compact Browser tab strip, with only the currently focused chip’s Close and audio controls in the sequence when available. Preserve exact-pane arrow navigation without activation, Enter/Space activation, all mouse controls, and a safe fallback when a focused candidate disappears. Do not steal focus from another pane or alter the sidebar.
+
+**Verification:** Three rendered regressions reproduced extra sequential stops. Compact strip now exposes one chip and its own controls to Tab, lets arrows explore without activation, and resets safely on exit or removal. All 205 affected checks and Browser typechecking passed. Synthetic DOM coverage, not native keyboard or assistive-technology testing.
 
 **Acceptance:** Render selected A, actionable B, and a different-pane decoy. Confirm entry via A and only its controls, arrow focus on B without selection changes, keyboard access to B’s own controls, and safe reset on disappearance/exit. Keep the other pane untouched. Distinguish DOM keyboard tests from native and assistive-technology testing.
