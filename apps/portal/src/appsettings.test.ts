@@ -288,6 +288,51 @@ describe("Portal app settings form", () => {
     expect(button("Advanced: edit as code").disabled).toBe(true);
   });
 
+  it("validates the latest JSON text before staging even before repaint", async () => {
+    await mount(true);
+    await act(() => button("Advanced: edit as code").click());
+    const code = field(10);
+    const type = (value: string) => {
+      code.value = value;
+      code.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => type('["previous"]'));
+    await act(() => { type('["unfinished"'); button("Use this code").click(); });
+    expect(field(10)).toBe(code);
+    expect(code.value).toBe('["unfinished"');
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    expect(root.textContent).not.toContain("Unsaved change");
+    await act(() => { type('["current"]'); button("Use this code").click(); });
+    expect(field(10)).toBeNull();
+    expect(root.textContent).toContain("Unsaved change");
+    await act(() => button("Advanced: edit as code").click());
+    expect(JSON.parse(field(10).value)).toEqual(["current"]);
+    expect(ui.put).not.toHaveBeenCalled();
+  });
+
+  it("does not stage a provisional JSON string during composition", async () => {
+    await mount(true);
+    await act(() => button("Advanced: edit as code").click());
+    const code = field(10);
+    await act(() => {
+      code.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      code.value = '["kana"]';
+      code.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Use this code").click();
+    });
+    expect(field(10)).toBe(code);
+    expect(root.textContent).not.toContain("Unsaved change");
+    await act(() => {
+      code.value = '["かな"]';
+      code.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      button("Use this code").click();
+    });
+    expect(field(10)).toBeNull();
+    await act(() => button("Advanced: edit as code").click());
+    expect(JSON.parse(field(10).value)).toEqual(["かな"]);
+    expect(ui.put).not.toHaveBeenCalled();
+  });
+
   it("locks text and open JSON controls while sending one set of app settings", async () => {
     await mount(true);
     await act(() => button("Advanced: edit as code").click());
