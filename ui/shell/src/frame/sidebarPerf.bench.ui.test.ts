@@ -240,31 +240,46 @@ describe("sidebar toggle & collapse performance benchmark", () => {
   });
 
   it("4. Cmd+S toggleSidebar() round-trip latency (20 toggles)", () => {
-    act(() => render(h(Frame, {}), root));
-    // Warmup
-    act(() => toggleSidebar());
-    act(() => toggleSidebar());
-
-    const TOGGLES = 20;
-    const t0 = performance.now();
-    for (let i = 0; i < TOGGLES; i++) {
+    sidebarToggleStyle.value = "instant";
+    try {
+      act(() => render(h(Frame, {}), root));
+      // Warmup
       act(() => toggleSidebar());
+      act(() => toggleSidebar());
+
+      const TOGGLES = 20;
+      const t0 = performance.now();
+      for (let i = 0; i < TOGGLES; i++) {
+        act(() => toggleSidebar());
+      }
+      const dtMs = performance.now() - t0;
+      console.log(`[BENCH] toggleSidebar() docked x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
+      expect(dtMs).toBeLessThan(5000);
+    } finally {
+      sidebarToggleStyle.value = "overlay";
     }
-    const dtMs = performance.now() - t0;
-    console.log(`[BENCH] toggleSidebar() docked x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
-    expect(dtMs).toBeLessThan(5000);
   });
 
-  it("5. Cmd+S pre-mounted Overlay toggleSidebar() latency (40 toggles, zero DOM remount)", () => {
+  it("5. Cmd+S zero-render Overlay toggleSidebar() latency (1000 raw + 40 act toggles, zero DOM remount)", () => {
     sidebarToggleStyle.value = "overlay";
     sidebarHidden.value = true;
     try {
       act(() => render(h(Frame, {}), root));
       const host = root.querySelector(".sb-overlay-host");
+      const scrim = root.querySelector(".sb-scrim.sb-scrim-clear");
       expect(host).not.toBeNull();
+      expect(scrim).not.toBeNull();
       // Warmup
       act(() => toggleSidebar());
       act(() => toggleSidebar());
+
+      // Raw 1,000-toggle burst (measures pure synchronous Cmd+S signal + direct DOM class/inert mutation, zero Preact renders)
+      const RAW = 1000;
+      const tRaw0 = performance.now();
+      for (let i = 0; i < RAW; i++) toggleSidebar();
+      const rawMs = performance.now() - tRaw0;
+      const rawUs = (rawMs * 1000) / RAW;
+      console.log(`[BENCH] toggleSidebar() zero-render Overlay raw x${RAW}: ${rawUs.toFixed(2)} µs/toggle (${rawMs.toFixed(2)} ms total)`);
 
       const TOGGLES = 40;
       const t0 = performance.now();
@@ -273,12 +288,14 @@ describe("sidebar toggle & collapse performance benchmark", () => {
       }
       const dtMs = performance.now() - t0;
       const usPerToggle = (dtMs * 1000) / TOGGLES;
-      console.log(`[BENCH] toggleSidebar() pre-mounted Overlay x${TOGGLES}: ${usPerToggle.toFixed(1)} µs/toggle (${(dtMs / TOGGLES).toFixed(3)} ms/toggle, ${dtMs.toFixed(2)} ms total)`);
-      // Same DOM node kept mounted across all 40 toggles (0 mount/unmount stalls).
+      console.log(`[BENCH] toggleSidebar() zero-render Overlay act() x${TOGGLES}: ${usPerToggle.toFixed(1)} µs/toggle (${(dtMs / TOGGLES).toFixed(3)} ms/toggle, ${dtMs.toFixed(2)} ms total)`);
+      // Exact same host & scrim DOM nodes kept mounted across all 1,040 toggles (0 mount/unmount stalls).
       expect(root.querySelector(".sb-overlay-host")).toBe(host);
-      expect(dtMs / TOGGLES).toBeLessThan(10);
+      expect(root.querySelector(".sb-scrim.sb-scrim-clear")).toBe(scrim);
+      expect(rawUs).toBeLessThan(500);
+      expect(dtMs / TOGGLES).toBeLessThan(2);
     } finally {
-      sidebarToggleStyle.value = "instant";
+      sidebarToggleStyle.value = "overlay";
     }
   });
 });

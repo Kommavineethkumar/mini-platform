@@ -102,11 +102,12 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(true);
     expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
-    expect(root.querySelector(".sb-scrim.sb-scrim-clear")).not.toBeNull();
-    // Third press closes the floating sheet
+    expect(root.querySelector(".sb-scrim.sb-scrim-clear.open")).not.toBeNull();
+    // Third press closes the floating sheet (same pre-mounted scrim stays in DOM, .open removed)
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(false);
+    expect(root.querySelector(".sb-scrim.sb-scrim-clear.open")).toBeNull();
   });
 
   it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding & fading smoothly and unfolds .tb-sb-slot via --sb-p", () => {

@@ -479,7 +479,14 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }),
     effect(() => { sidebarWidth.value; winW.value; requestPlace(260); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
-    effect(() => { occluded.value; requestPlace(160); }),
+    effect(() => {
+      occluded.value;
+      let hasSidebarHost = false;
+      for (const host of hosts.values()) {
+        if (host.cachedSide) { hasSidebarHost = true; break; }
+      }
+      if (hasSidebarHost) requestPlace(160);
+    }),
     // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
     effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(id); }),
     effect(() => { focusDimActive.value; focusDimmed.value; focusLit.value; focusOnePane.value; for (const [id, host] of hosts) markFocus(id, host.div); }),

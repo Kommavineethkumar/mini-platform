@@ -215,6 +215,7 @@ export function measureOverlays(root: ParentNode, active: Element | null, schedu
     if (active && el.contains(active)) focused = true;
   }
   const modal = [...root.querySelectorAll<HTMLElement>(OVERLAY_MODAL_SELECTOR)].some((el) => {
+    if (el.classList.contains("sb-scrim-clear") && !el.classList.contains("open")) return false;
     const b = el.getBoundingClientRect();
     return b.width > 0 && b.height > 0;
   });

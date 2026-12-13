@@ -451,7 +451,7 @@ export function Frame() {
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <MemoFrameLayer />
-      {!def && sidebarToggleStyle.value === "overlay" && mode === "hidden" && !peek ? (
+      {!def && sidebarToggleStyle.value === "overlay" && mode === "hidden" && sidebarHidden.value && !peek ? (
         <OverlaySidebarHost onPeekEnter={onOverlayPeekEnter} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
       ) : (
         !def && sidebarSheet.value && (mode !== "full") && (
@@ -471,29 +471,55 @@ const MemoFrameLayer = memo(FrameLayer);
 const MemoSheetSidebar = memo(function MemoSheetSidebar({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
   return <Sidebar sheet onPeekEnter={onPeekEnter} onPeekLeave={onPeekLeave} onPeekBlur={onPeekBlur} />;
 });
-function OverlaySidebarHost({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
-  const open = sidebarSheet.value;
-  // Keep macOS lifted occlusion alive through the full 190ms close slide so the sheet doesn't vanish mid-glide.
-  // Under Reduce Motion the CSS transition is 0ms, so release immediately.
-  const wasOpen = useRef(false);
+const OverlaySidebarHost = memo(function OverlaySidebarHost({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  // Direct signal-effect DOM toggle: 0 Preact renders, 0 VDOM diffs, 0 DOM mounts/unmounts per Cmd+S.
   useEffect(() => {
-    if (open) { wasOpen.current = true; return; }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    if (isReducedMotion()) return;
-    const release = occlude("sidebar-sheet");
-    const t = setTimeout(release, 220);
-    return () => { clearTimeout(t); release(); };
-  }, [open]);
+    let wasOpen = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let releaseHold: (() => void) | null = null;
+    const clearHold = () => {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (releaseHold) { releaseHold(); releaseHold = null; }
+    };
+    const stop = effect(() => {
+      const open = sidebarSheet.value;
+      const host = hostRef.current;
+      const scrim = scrimRef.current;
+      if (host) {
+        host.classList.toggle("open", open);
+        host.inert = !open;
+        if (open) host.removeAttribute("aria-hidden");
+        else host.setAttribute("aria-hidden", "true");
+      }
+      if (scrim) {
+        scrim.classList.toggle("open", open);
+      }
+      if (open) {
+        wasOpen = true;
+        clearHold();
+      } else if (wasOpen) {
+        wasOpen = false;
+        if (!isReducedMotion()) {
+          clearHold();
+          releaseHold = occlude("sidebar-sheet");
+          holdTimer = setTimeout(() => { holdTimer = null; if (releaseHold) { releaseHold(); releaseHold = null; } }, 220);
+        }
+      }
+    });
+    return () => { stop(); clearHold(); };
+  }, []);
+  const initialOpen = sidebarSheet.peek();
   return (
     <>
-      {open && <SidebarScrim clear />}
-      <div class={open ? "sb-overlay-host open" : "sb-overlay-host"} aria-hidden={!open ? "true" : undefined} {...({ inert: !open } as object)}>
+      <div ref={scrimRef} class={initialOpen ? "sb-scrim sb-scrim-clear open" : "sb-scrim sb-scrim-clear"} aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />
+      <div ref={hostRef} class={initialOpen ? "sb-overlay-host open" : "sb-overlay-host"} aria-hidden={!initialOpen ? "true" : undefined} {...({ inert: !initialOpen } as object)}>
         <MemoSheetSidebar onPeekEnter={onPeekEnter} onPeekLeave={onPeekLeave} onPeekBlur={onPeekBlur} />
       </div>
     </>
   );
-}
+});
 const StaticShellLayers = memo(function StaticShellLayers() {
   return (
     <>
