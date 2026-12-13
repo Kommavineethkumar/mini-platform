@@ -20806,3 +20806,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three targeted regressions reproduced a clipped payload and two premature view opens. Both Agent entry points now show a shorter-selection notice and send nothing for oversized selected text, with exact shorter and at-limit requests preserved. All 35 offline checks and scoped Agent typechecking passed; no system clipboard, real Notes save, or native test.
 
 **Acceptance:** With synthetic answer and report selections over the limit, check the actionable notice and zero Notes open requests. Reselect a shorter excerpt and assert one request with those exact characters. Confirm exact-limit capture and the no-selection whole-answer path still work.
+
+## Prompt 2421: Resume keyboard input after recovering a Canvas Workshop draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a contributor explicitly retries a failed local Drafts read in the Collect stage, resume their keyboard flow once it completes. Put focus in the enabled idea field for the same mounted participant and workshop only if the focused Retry was displaced and the person has not moved elsewhere. Keep recovered drafts private. Do not change vote loading, stored data, privacy, or add I/O.
+
+**Acceptance:** Use the existing two-participant synthetic draft-read failure fixture. Focus Retry, recover the exact draft and assert focus moves to the enabled idea field without a public write. Hold a second retry, move focus outside, resolve, and assert the outside control retains focus.
