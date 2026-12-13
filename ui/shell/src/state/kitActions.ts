@@ -179,7 +179,8 @@ export async function adoptKitUpdate(workspace: string, update: KitUpdate, still
   const current = previewKit(latest.body, workspace || "workspace", adoption.declined);
   if (current.status === "blocked") { toast(current.problems[0] ?? "This update cannot be applied here.", { icon: "warn" }); return false; }
   try {
-    if (activeWorkspaceId.value === workspace) {
+    const active = activeWorkspaceId.value === workspace;
+    if (active) {
       const recipe = kitAsRecipe(latest.body, "kit", "Kit", new Set([...plan.declinedApps, ...plan.missingOptional]));
       const r = savedLayoutFor(layout.value, recipe, bundleEnv());
       if (r.layout === layout.value) { toast("Nothing in this kit can be opened here.", { icon: "warn" }); return false; }
@@ -188,7 +189,9 @@ export async function adoptKitUpdate(workspace: string, update: KitUpdate, still
       await writeWorkspaceLayout(workspace, plan.layout);
     }
     remember(workspace, { ...adoption, version: latest.version, skippedVersion: undefined, adoptedAt: Date.now() });
-    toast(`Updated to version ${latest.version} of “${latest.name}”.`, { icon: "check" });
+    // The active layout's normal save runs later, independently of the adoption record.
+    if (active) toast(`Applied version ${latest.version} of “${latest.name}” in this window. Saving hasn’t been confirmed.`);
+    else toast(`Updated to version ${latest.version} of “${latest.name}”.`, { icon: "check" });
     return true;
   } catch (e) {
     failToast(e);
