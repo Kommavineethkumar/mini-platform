@@ -18990,3 +18990,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If another pane removes, recreates, or changes the pin during Remember this spot, refresh the sidebar and ask the user to review again rather than overwriting the newer pin.
 
 **Verification:** Three exact fixture races preserve the peer pin and its neighbor, report no false save, and allow a fresh save of current zoom and selection. 34 rendered/model tests and Canvas TypeScript passed; no live board or native app tested.
+
+## Prompt 2224: Bind pinned Playbook rehearsal actions to the exact check
+
+**Status:** Verified on main (b16cdf725). Not deployed.
+
+**Prompt:** An old pane cannot check or dismiss a newer rehearsal receipt after local status changes. Offer a read-only refresh before acting on the new receipt.
+
+**Verification:** Two isolated rendered regressions prove stale Check and Confirm leave the replacement alone. A deliberate refresh allows a fresh decision. 54 tests and Agent TypeScript passed, two opt-ins skipped; no live Portal or providers.
