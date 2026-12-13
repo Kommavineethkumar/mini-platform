@@ -22016,3 +22016,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the Browser document, consume repeated Ctrl/Cmd+Shift+T without reopening more tabs. Keep a second deliberate press working and leave menu and undo behavior unchanged.
 
 **Verification:** Both old-source modifier tests restored too many synthetic tabs. All 44 related offline tests and full Browser TypeScript passed. Shell and native shortcut ownership are separate; no deployed or native checks.
+
+## Prompt 2556: Ignore held Reopen keys in the Shell document
+
+**Status:** Verified on main (cb3369abf3b490a4cfb6010e21de37c8aebafafc). Not deployed.
+
+**Prompt:** When the exact focused Browser pane owns Reopen, consume held Ctrl/Cmd+Shift+T without forwarding more commands. Forward each deliberate press once; leave ordinary next-tab repeat handling unchanged.
+
+**Verification:** The old exact rendered Shell toolbar posted four commands for two deliberate presses plus two repeats; patched sends two to the intended test frame. One focused rendered check, 10 keyboard controls and full Shell TypeScript passed. Not a native menu, actual tab or deployment test.
