@@ -20994,3 +20994,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a deliberate Save a copy of a workspace PDF read in ranges, use the existing stat route for the exact current authorized path before reading and before handoff. Refuse confirmed size or known modification-time changes, keep the document open and advise reopening it. Do not call missing information a confirmed change or claim that equal metadata proves atomic content. Preserve generation cancellation, other source types, permissions and regular rendering.
 
 **Acceptance:** With a synthetic large PDF, replace its range data with a same-size different-stamp version before or during a held copy. Verify an actionable refusal and zero handoffs. Unchanged stamp/bytes still export and a closed or inaccessible scope cannot continue. Use no real files or download.
+
+## Prompt 2440: Show both headings when comparing a shared Notes Brief draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the existing Brief Compare draft dialog, show the exact local and shared section headings when they differ, with explicit untitled wording for a blank heading. Keep body diff, same-heading and deleted-section behavior, access and recovery choices unchanged. Comparison must perform no additional reads or writes.
+
+**Acceptance:** Create a synthetic two-member concurrent draft with different headings. Open comparison, verify both exact labeled headings and the existing body comparison, and assert zero new writes. Same-heading and missing shared section controls retain their existing behavior.
