@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Kv } from "@mini/sdk";
 import type { FeedbackRoom } from "./FeedbackPanel";
 import { MAX_COMMENT } from "./feedback";
@@ -51,6 +51,10 @@ export async function readRemovedFrameDrafts(
 export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const [text, setText] = useState("");
   const [ready, setReady] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const failedRead = useRef(false);
+  useLayoutEffect(() => () => { failedRead.current = false; }, []);
   const [sending, setSending] = useState<string>();
   const [confirmed, setConfirmed] = useState(false);
   const [cleanupFailed, setCleanupFailed] = useState(false);
@@ -71,6 +75,8 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
     // A new key (another frame, thread or writer) starts unread: until its own draft has loaded nothing can be typed or
     // saved, so text from the previous key can never be written under this one nor be replaced by a late read.
     loaded.current = false;
+    failedRead.current = false;
+    setReadFailed(false);
     confirmedId.current = undefined;
     setConfirmed(false);
     setCleanupFailed(false);
@@ -84,9 +90,20 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
       setRefused(draft?.refused === true);
       loaded.current = true;
       setReady(true);
-    }, () => { if (live) setProblem("This device could not read your saved draft."); });
+    }, () => {
+      if (!live) return;
+      failedRead.current = true;
+      setReadFailed(true);
+    });
     return () => { live = false; };
-  }, [kv, workspace, key]);
+  }, [kv, workspace, key, readAttempt]);
+
+  const retryRead = () => {
+    if (!failedRead.current || loaded.current) return;
+    failedRead.current = false;
+    setReadFailed(false);
+    setReadAttempt(n => n + 1);
+  };
 
   const replace = async (next: Draft | undefined) => {
     const swapped = await kv.compareExchange?.(key, current.current, next, workspace);
@@ -207,5 +224,5 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   };
 
   const canDiscard = ready && !!text && !sending && !saving && !discarding && current.current?.text === text;
-  return { text, ready, sending, saving, confirmed, cleanupFailed, retryCleanup, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding };
+  return { text, ready, readFailed, retryRead, sending, saving, confirmed, cleanupFailed, retryCleanup, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding };
 }

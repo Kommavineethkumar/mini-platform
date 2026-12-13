@@ -322,11 +322,14 @@ function SavedFeedbackComposer(p: {
     return () => { unsubscribe(); stop(); };
   }, [d.sending, d.confirmed, d.text, p.room, targetId, kind, p.me.id]);
   // The reply form can close without unsubscribing from delivery for the still-mounted thread.
-  if (p.visible === false || (p.copyLabel && (!d.ready || !d.text))) return null;
+  if (p.visible === false || (p.copyLabel && !d.readFailed && (!d.ready || !d.text))) return null;
   return <>
-    {d.problem && <ErrorNote error={d.problem} />}
+    {d.readFailed ? <>
+      <ErrorNote error="This device could not read your saved draft." />
+      <Button size="sm" kind="ghost" onClick={d.retryRead}>Retry reading saved draft</Button>
+    </> : d.problem && <ErrorNote error={d.problem} />}
     {p.copyLabel
-      ? <div class="chat-compose">
+      ? d.ready && <div class="chat-compose">
           <label class="chat-input">{p.copyLabel}<textarea class="inp" rows={2} value={d.text} readOnly /></label>
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
@@ -371,7 +374,7 @@ function SavedFeedbackComposer(p: {
     <p class="chat-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
-      : !d.ready ? "Reading your local draft…" : d.saving ? "Saving on this device…"
+      : !d.ready ? (d.readFailed ? "" : "Reading your local draft…") : d.saving ? "Saving on this device…"
         : d.refused ? "Portal refused this submission. Your draft is kept on this device and won't be retried automatically."
           : d.text && !d.problem ? "Draft saved on this device only." : ""}</p>
   </>;
