@@ -19841,11 +19841,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2320: Check an interrupted Portal project import without resubmitting
 
-**Status:** Proposed. Not implemented.
+**Status:** Unconfirmed-import warning verified on main (eeb2e3e14). Read-only receipt lookup remains proposed. Not deployed.
 
 **Prompt:** After an unconfirmed import response, keep the reviewed destination workspace, export ID and exact bundle digest available for a read-only check. Add an authenticated lookup of the existing receipt and require current permission to import into that workspace and view the resulting project. Report that the exact bundle was already imported here, not that this particular attempt or mapping succeeded. Show only the current project's identity, and distinguish no matching import confirmed from unable to check. Never submit an import, guess by name, or reveal identity mappings during the check.
 
 **Acceptance:** Extend the existing disposable two-Portal transfer fixture: confirm the exact project after a committed import with a lost response; when no receipt exists, do not imply the import did not run. A different digest, another workspace, and lost access cannot confirm the original project. Verify the read does not change project, task, artifact, or audit counts. Add rendered controls confirming no automatic retry and no reuse of the old destination after switching workspaces.
+
+**Verified UI slice:** If the response is unconfirmed, name the reviewed destination, keep the reviewed file, name and mappings, and require another explicit review before permitting the existing import action. Do not resend automatically. 33 focused tests and Portal TypeScript passed; the disposable live opt-in was skipped. No lookup endpoint or actual receipt check is implemented here.
 
 ## Prompt 2321: Measure what Mini frees after its last Chromium tab closes on Linux
 
