@@ -19033,6 +19033,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** With two same-name fixture workspaces and an admin-visible app/version that only workspace A can receive, A shows eligible and B shows unavailable. A release visibility change after preview prevents publication under a stale eligibility result, rather than claiming success. No downloads, installs or access grants. This is a source-backed proposal, not implemented.
 
+**Implementation boundary:** First add an admin-only read-only check for a pinned, non-bundled release and an exact org or workspace target. Use standard org membership and only the intended workspace grant; exclude personal listings and publisher, reviewer, or admin exceptions. Reuse the pure rollout rule for that target; do not call download authorization, which records an audit event. Report whether the target offers the release, not whether a particular person or device can install or launch it. Unpinned or bundled resolution and recipient-specific eligibility remain Unknown. Do not silently pin legacy rows.
+
+**Publish follow-up:** Reuse the check in versioned reviewed create/update transactions before writing; preserve already-recorded create receipts. Seed tests with ordinary-member template visibility, private catalog listings, pilot/nonpilot rollout and paused phases, and stale reviewed writes. A separate actual-member test can confirm the target preview with synthetic accounts; no live impersonation, grants, downloads, or installs.
+
 ## Prompt 2229: Export only the currently reviewed Portal project preview
 
 **Status:** Verified on main (176c96528). Not deployed.
