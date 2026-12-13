@@ -1828,3 +1828,42 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
 });
+
+it("distinguishes an unavailable milestone list from an empty list and retries only milestones", async () => {
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  let unavailable = true;
+  let items: object[] = [];
+  const reads = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/milestones")) {
+      reads();
+      if (unavailable) throw Error("Milestone list temporarily unavailable");
+      return { milestones: items };
+    }
+    return original(account, method, path, body);
+  });
+  await mount();
+  const boardReads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith("/board")).length;
+  await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Manage milestones"]')).click());
+  expect(host.textContent).toContain("Milestone list temporarily unavailable");
+  expect(host.textContent).not.toContain("No milestones yet.");
+  const previous = boardReads();
+  unavailable = false;
+  const retry = must([...host.querySelectorAll("button")].find(button => button.textContent === "Retry milestones"));
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No milestones yet."));
+  expect(host.textContent).not.toContain("Milestone list temporarily unavailable");
+  expect(boardReads()).toBe(previous);
+  expect(reads).toHaveBeenCalledTimes(2);
+  const refresh = () => act(() => {
+    for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+  });
+  items = [{ id: "release-shared", title: "Shared release", dueDate: null, status: "open" }];
+  await refresh();
+  await vi.waitFor(() => expect(host.querySelector(".ms-list")?.textContent).toContain("Shared release"));
+  unavailable = true;
+  await refresh();
+  await vi.waitFor(() => expect(host.textContent).toContain("Showing the last confirmed milestones."));
+  expect(host.querySelector(".ms-list")?.textContent).toContain("Shared release");
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});

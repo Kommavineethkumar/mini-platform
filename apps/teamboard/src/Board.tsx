@@ -223,6 +223,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [milestoneError, setMilestoneError] = useState<string | null>(null);
+  const [retryingMilestones, setRetryingMilestones] = useState(false);
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
@@ -296,6 +298,20 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [boardReadError, setBoardReadError] = useState<string | null>(null);
   const nextBoardRead = useRef(0);
   const publishedBoardRead = useRef(0);
+  const nextMilestoneRead = useRef(0);
+  const publishedMilestoneRead = useRef(0);
+  const milestoneRetry = useRef<typeof api>();
+  const readMilestones = useCallback(async () => {
+    const read = ++nextMilestoneRead.current;
+    try { return { read, items: await api.milestones(), error: null }; }
+    catch (e) { return { read, items: null, error: explain(e) || "Milestones are unavailable." }; }
+  }, [api]);
+  const publishMilestones = useCallback((result: Awaited<ReturnType<typeof readMilestones>>) => {
+    if (liveBoardApi.current !== api || result.read <= publishedMilestoneRead.current) return;
+    publishedMilestoneRead.current = result.read;
+    if (result.items !== null) setMilestones(result.items);
+    setMilestoneError(result.error);
+  }, [api]);
 
   const load = useCallback(async (silent = false) => {
     if (liveBoardApi.current !== api) return;
@@ -306,13 +322,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
       // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
-      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => null)]);
+      const [d, ms] = await Promise.all([api.board(), readMilestones()]);
       if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
       publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
-      if (ms !== null) setMilestones(ms);
+      publishMilestones(ms);
       setSyncedAt(Date.now());
       setBoardReadError(null);
       setError(null);
@@ -323,7 +339,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         setError(explain(e));
       }
     }
-  }, [api]);
+  }, [api, readMilestones, publishMilestones]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
   // A personal board's bot tasks run on this device (an organisation board's run on their owner's devices, never from here).
   const driving = useRef(false);
@@ -574,7 +590,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return "routed";
   };
 
-  const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
+  const reloadMilestones = () => readMilestones().then(publishMilestones);
+  const retryMilestones = async () => {
+    if (liveBoardApi.current !== api || milestoneRetry.current === api) return;
+    milestoneRetry.current = api;
+    setRetryingMilestones(true);
+    try { await reloadMilestones(); }
+    finally {
+      if (milestoneRetry.current === api) milestoneRetry.current = undefined;
+      if (liveBoardApi.current === api) setRetryingMilestones(false);
+    }
+  };
   /** A timeline bar dragged to another day: the task's due date moves there. */
   const reschedule = async (t: Task, due: string) => {
     if (!data || t.due === due) return;
@@ -1187,7 +1213,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
-        <MilestoneManager milestones={milestones} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
+        <MilestoneManager milestones={milestones} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
       )}
       {completion && completion.request.api === api && (

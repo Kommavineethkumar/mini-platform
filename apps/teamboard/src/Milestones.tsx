@@ -12,8 +12,8 @@ export { ProgressMark };
  * Milestones of the board, in one sheet: the list, and a form to add or change one. `focus` opens a milestone (or "new")
  * straight away, for a click on the timeline.
  */
-export function MilestoneManager({ milestones, tasks, doneColumn, api, canWrite, focus, onClose, onChanged, onOpenTask }: {
-  milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean; focus?: string | "new" | null;
+export function MilestoneManager({ milestones, readError, retrying, onRetry, tasks, doneColumn, api, canWrite, focus, onClose, onChanged, onOpenTask }: {
+  milestones: Milestone[]; readError?: string | null; retrying?: boolean; onRetry?: () => void; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean; focus?: string | "new" | null;
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
@@ -29,7 +29,11 @@ export function MilestoneManager({ milestones, tasks, doneColumn, api, canWrite,
     <Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
       footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => setEditing("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
-        {list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
+        {readError && <div>
+          <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
+          {onRetry && <Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
+        </div>}
+        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
