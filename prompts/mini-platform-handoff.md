@@ -17784,3 +17784,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the highlighted bot disappears while typing a comment, Enter and Tab must not tag the bot that takes its place. A fresh navigation choice still works and composition stays uninterrupted.
 
 **Verification:** Shipped `d806d2cba`. Two rendered Enter/Tab regressions reproduced before the fix; 52 focused tests and Canvas TypeScript passed. No real bot was tagged or contacted.
+
+## Prompt 2075: Refresh Portal Project Search when repeating the same query
+
+**Status:** Verified on main (2699de65e). Not deployed.
+
+**Prompt:** An explicit repeat of the same search should request current matches and show updated titles, not replay the previous cached list. Do not change handoff or access behavior.
+
+**Verification:** Shipped `2699de65e`. A mock regression reproduced only one request on baseline; four focused tests and strict scoped Portal TypeScript passed. No live search.
