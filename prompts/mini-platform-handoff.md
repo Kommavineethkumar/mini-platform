@@ -18484,3 +18484,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the account stays the same but its organization changes, dismiss the old private draft’s discard dialog. A stale confirm must not write; only a fresh review can discard the exact current draft.
 
 **Verification:** Two focused rendered tests and Portal TypeScript passed. The broad suite still had the same 14 previous failures; no hosted Portal requests.
+
+## Prompt 2162: Count every rapid Browser page zoom step
+
+**Status:** Verified on main (e4c929622). Not deployed.
+
+**Prompt:** Use current tab state rather than the last rendered value for More menu, keyboard and hosted toolbar zoom. Verify the exact tab and URL still match. Preserve bounds, reset and storage behavior.
+
+**Verification:** Three rendered controls dropped the second action before the fix. All 53 focused tests and full Browser TypeScript passed, including rapid and mixed steps; native zoom was not exercised.
