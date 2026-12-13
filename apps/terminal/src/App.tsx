@@ -496,7 +496,13 @@ export function App() {
       for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) s.ended = true; }
       setError(null);
       return ordered;
-    } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
+    } catch (e) {
+      if (asked >= refreshApplied.current) {
+        setError(explain(e));
+        setSessions((c) => c ?? []);
+      }
+      return null;
+    }
   }, [saveLayout, setEnded, setTabs]);
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
