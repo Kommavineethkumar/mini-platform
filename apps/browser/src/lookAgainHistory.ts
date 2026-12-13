@@ -121,13 +121,13 @@ export function cancelForgetHistoryRow(): void {
 }
 
 /**
- * Second press: forget what Mini kept of the asked page, in its profile, with its chips, offer, marks and notes. Checked again at
+ * Second press: forget what Mini kept of this exact review's page, in its profile, with its chips, offer, marks and notes. Checked again at
  * the press: the switch, the tab History is shown in, and that the site may still be kept (a site put on the never-store list
  * meanwhile was already forgotten). Answers whether it was forgotten.
  */
-export async function forgetHistoryRow(viewer: HistoryViewer): Promise<boolean> {
+export async function forgetHistoryRow(review: HistoryForget, viewer: HistoryViewer): Promise<boolean> {
   const f = historyForget.peek();
-  if (f?.state !== "ask") return false;
+  if (f !== review || f.state !== "ask") return false;
   const page = lookAgainOn.peek() && viewerMay(viewer) ? historyLookups([{ url: f.url, by: "you", ...(f.profile ? { profile: f.profile } : {}) }], neverHosts.peek(), 1)[0] : undefined;
   if (!page) { historyForget.value = null; return false; }
   historyForget.value = { ...f, state: "busy" };

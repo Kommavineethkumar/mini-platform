@@ -141,6 +141,27 @@ describe("forgetting a page from its History row", () => {
     expect(onOpenAtChange).not.toHaveBeenCalled();
   });
 
+  it("does not forget a newly reviewed page from the previous row’s confirmation", async () => {
+    await unseenChanges();
+    await show();
+    await click(must(forgetButton("Harbour story")));
+    const oldConfirm = button("Forget");
+    const nextReview = must(forgetButton("Other start"));
+    await act(() => {
+      nextReview.click();
+      oldConfirm.click();
+    });
+    await settle();
+    expect(await L.snapshots().read(STORY)).toBeDefined();
+    expect(await L.snapshots().read(OTHER)).toBeDefined();
+    expect(H.historyForget.peek()).toMatchObject({ url: OTHER, state: "ask" });
+
+    await click(button("Forget"));
+    await settle();
+    expect(await L.snapshots().read(OTHER)).toBeUndefined();
+    expect(await L.snapshots().read(STORY)).toBeDefined();
+  });
+
   it("Escape leaves the question", async () => {
     await unseenChanges();
     await show();
@@ -203,7 +224,7 @@ describe("forgetting a page from its History row", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false };
     await settle();
     H.historyForget.value = f;
-    expect(await H.forgetHistoryRow({ private: false, agent: false })).toBe(false);
+    expect(await H.forgetHistoryRow(must(f), { private: false, agent: false })).toBe(false);
     expect(await L.snapshots().read(STORY)).toBeDefined();
   });
 
