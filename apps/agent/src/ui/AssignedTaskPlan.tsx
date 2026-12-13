@@ -604,7 +604,9 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     const current = valid.current, record = pending, revision = sentRevision;
     const review = record?.reviewSend, saved = record?.planSave;
     if (!current() || running.current || !review || !saved || !sent || !revision || !hex64.test(revision)) return;
-    running.current = true; setBusy(true); setFeedback(undefined);
+    const previous = typeof feedback === "object" ? feedback : undefined;
+    running.current = true; setBusy(true);
+    if (!previous) setFeedback(undefined);
     try {
       const ref = assignedRef(mini, params);
       const me = await mini.portal.request<{ user?: { id?: string } }>(ref.account, "GET", "/me");
@@ -624,7 +626,10 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
         r.reviewedRevision !== revision || !Number.isSafeInteger(r.recordedAt) || r.recordedAt <= 0 || r.recordedAt > 8.64e15 ||
         typeof r.feedback !== "string" || !r.feedback.trim() || new TextEncoder().encode(r.feedback).length > 2000 ||
         [...r.feedback].some(ch => /\p{Cc}/u.test(ch) && ch !== "\n" && ch !== "\t")) throw new Error("Unexpected feedback.");
-      setFeedback({feedback:r.feedback,recordedAt:r.recordedAt});
+      if (previous && (r.recordedAt !== previous.recordedAt || r.feedback !== previous.feedback)) {
+        throw new Error("Reviewer feedback changed.");
+      }
+      setFeedback(previous ?? {feedback:r.feedback,recordedAt:r.recordedAt});
     } catch {
       if (current()) setFeedback("unverified");
     } finally { running.current = false; if (current()) setBusy(false); }
@@ -653,7 +658,9 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       <h3>Changes requested on this plan</h3>
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{feedback.feedback}</p>
     </div>}
-    {revisionEditor}
+    {revisionEditor && <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
+      {revisionEditor}
+    </fieldset>}
   </>;
   if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>

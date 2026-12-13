@@ -1449,3 +1449,58 @@ type PortalReply = {
   receipt: object;
   plan: { output: string };
 };
+
+it.each(["same", "changed", "failed"] as const)("guards unsent private revision text when refreshed feedback is %s", async outcome => {
+  const operationId = "d54f97e8-7414-4bad-9b06-49b017b225bb";
+  const digest = "a".repeat(64), reviewedTaskRevision = "b".repeat(64);
+  const receipt = { admissionId: "admitted", resultId: "result", previewDigest: "c".repeat(64), reviewerId: "bob",
+    workflowRevision: "workflow", reviewColumn: "review" };
+  let reads = 0;
+  let finish!: () => void;
+  const portal = vi.fn(async (_account: string, method: string, route: string) => {
+    if (method !== "GET") throw Error("Unexpected write");
+    if (route.endsWith("/review")) return { receipt, reviewedTaskRevision };
+    if (route === "/me") return { user: { id: seed.assigneeId } };
+    if (route.endsWith("/request-changes")) {
+      const refreshed = ++reads === 2;
+      if (refreshed) {
+        await new Promise<void>(resolve => { finish = resolve; });
+        if (outcome === "failed") throw Error("Portal unavailable");
+      }
+      return {kind:"text-plan-changes-requested", receipt:{ taskId:seed.taskId, resultId:receipt.resultId,
+        reviewerId:receipt.reviewerId, planDigest:digest, workflowRevision:receipt.workflowRevision,
+        reviewedRevision:reviewedTaskRevision, recordedAt:7, feedback:refreshed && outcome === "changed" ? "Changed feedback" : "Please add a verification step." }};
+    }
+    throw Error("Unexpected route " + route);
+  });
+  const f = fixture(seed, portal);
+  f.journal.set(`assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`,
+    {v:1, operationId, intentDigest:digest, planSave:{admissionId:receipt.admissionId,digest}, reviewSend:receipt});
+  await mount(f.mini, seed);
+  const click = async (name: string) => {
+    const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(async () => { button()?.click(); });
+  };
+  await click("Check sent plan");
+  await click("Check reviewer feedback");
+  await click("Write revised plan");
+  await instructions("Unsent revision text");
+  await click("Check reviewer feedback");
+  await vi.waitFor(() => expect(reads).toBe(2));
+  const during = root.querySelector("textarea");
+  expect(during?.value).toBe("Unsent revision text");
+  expect(during?.closest("fieldset")?.disabled).toBe(true);
+  await act(async () => finish());
+  if (outcome === "same") {
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.closest("fieldset")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe("Unsent revision text");
+  } else {
+    await waitText("Mini could not verify reviewer feedback for this exact plan.");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.textContent).not.toContain("Changed feedback");
+  }
+  expect(reads).toBe(2);
+  expect(portal.mock.calls.every(([,method]) => method === "GET")).toBe(true);
+  expect(f.complete).not.toHaveBeenCalled();
+});
