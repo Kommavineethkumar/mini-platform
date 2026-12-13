@@ -17944,3 +17944,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain the verified assignment and local planning instructions, distinguish failed from genuinely empty, and let Retry reload only the model catalog. Do not run a model, reload the card, or show a late reply in another workspace.
 
 **Verification:** Both new cases reproduced against the baseline. All 12 tests in the full assigned-task-plan suite and scoped TypeScript passed on the updated SDK. No native UI, real model run, or Portal mutation.
+
+## Prompt 2095: Offer retry when Agent cannot read worktree setup output
+
+**Status:** Verified on main (803aee784). Not deployed.
+
+**Prompt:** Show a failed log read separately from an empty log. Allow one pending read at a time and keep the setup status unchanged; retry must never start or stop setup.
+
+**Verification:** The rendered baseline interpreted a read rejection as no output. All 40 worktree tests and scoped Agent TypeScript passed with synthetic services.
