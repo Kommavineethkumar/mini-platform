@@ -32,7 +32,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
     const currentIndex = choices.findIndex((c) => sameIdentity(c, cursor.current));
     const start = currentIndex < 0 && e.key === "ArrowUp" ? 0 : currentIndex;
     const r = pickerKey({ index: start, open: true }, e.key, choices.length);
-    if (!r.handled) return;
+    if (!r.handled || (r.chose !== undefined && (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey))) return;
     e.preventDefault(); e.stopPropagation();
     if ((e.repeat && r.chose !== undefined) || (currentIndex < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;

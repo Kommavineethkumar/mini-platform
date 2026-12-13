@@ -150,6 +150,34 @@ it("chooses the profile reached by rapid navigation and Enter in the same turn",
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ["Command+2", "2", { metaKey: true }],
+  ["Control+2", "2", { ctrlKey: true }],
+  ["Alt+Enter", "Enter", { altKey: true }],
+  ["Shift+Space", " ", { shiftKey: true }],
+] as const)("leaves %s alone in the profile panel", async (_label, k, modifiers) => {
+  chooseNewTabIdentity.mockClear();
+  const onClose = vi.fn();
+  await show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose, onAdd: vi.fn(), onClear: vi.fn() }));
+  const list = listbox(document);
+  const reachedWindow = vi.fn();
+  window.addEventListener("keydown", reachedWindow);
+  const event = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...modifiers });
+  try {
+    await act(() => { list.dispatchEvent(event); });
+    expect(chooseNewTabIdentity).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-0");
+    expect(event.defaultPrevented).toBe(false);
+    expect(reachedWindow).toHaveBeenCalledExactlyOnceWith(event);
+  } finally {
+    window.removeEventListener("keydown", reachedWindow);
+  }
+  await key(list, "2");
+  expect(chooseNewTabIdentity).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it("does not change the default profile from a dismissed profile panel", async () => {
   chooseNewTabIdentity.mockClear();
   const onClose = vi.fn();
