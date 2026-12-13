@@ -19174,3 +19174,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On selecting a note, read the exact path from Portal rather than reusing its recently cached body. Retain the existing account/path guard and leave manual Refresh unchanged.
 
 **Verification:** In an offline Portal transport fixture, Back then reopening within the cache window shows the newer body and makes exactly two reads of the same note. 10 rendered tests and Portal TypeScript passed.
+
+## Prompt 2246: Retry only personal Schedule events without reopening the shared calendar
+
+**Status:** Verified on main (7d6761c59). Not deployed.
+
+**Prompt:** When Only me events fail and the team calendar is healthy, recover only the personal read. Keep the shared calendar and its editor intact; don't apply late personal results after switching workspaces.
+
+**Verification:** Synthetic double-click produces one personal read and zero team reopen or writes. The saved appointment and personal audience return, and a late old-scope room closes. 77 focused tests and Schedule TypeScript passed.
