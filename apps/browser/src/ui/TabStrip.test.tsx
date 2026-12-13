@@ -76,6 +76,88 @@ it("moves focus through this pane's tabs without activating them, and leaves mod
   expect(activate).toHaveBeenCalledExactlyOnceWith("b");
 });
 
+describe("TabStrip sequential focus", () => {
+  const strip = () => root.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]')!;
+  const stops = () => [...strip().querySelectorAll<HTMLElement>('[role="tab"], button')]
+    .filter(el => el.tabIndex === 0)
+    .map(el => el.dataset.tabId ?? el.getAttribute("aria-label"));
+  const press = (el: HTMLElement, key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("offers one chip and its controls in DOM order; arrows explore without selecting", async () => {
+    tabs.value = { tabs: [tab("a"), tab("other-pane"), tab("b", { muted: true })], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    owners.value = { "other-pane": { instance: "other-pane", at: Date.now() } };
+    await show();
+    expect(strip().querySelector('[data-tab-id="other-pane"]')).toBeNull();
+    expect(stops()).toEqual(["a", "Close A"]);
+
+    await act(() => { chip("a").focus(); expect(press(chip("a"), "ArrowRight")).toBe(true); });
+    expect(document.activeElement).toBe(chip("b"));
+    expect(stops()).toEqual(["b", "Unmute Tab", "Close B"]);
+    expect(chip("a").getAttribute("aria-selected")).toBe("true");
+    expect(chip("b").getAttribute("aria-selected")).toBe("false");
+    expect(activate).not.toHaveBeenCalled();
+
+    const audio = soundOf("b")!;
+    await act(() => audio.focus());
+    expect(document.activeElement).toBe(audio);
+    expect(stops()).toEqual(["b", "Unmute Tab", "Close B"]);
+    await act(() => audio.click());
+    expect(setTabMuted).toHaveBeenCalledExactlyOnceWith("b");
+    expect(activate).not.toHaveBeenCalled();
+    await act(() => { chip("b").focus(); expect(press(chip("b"), "Enter")).toBe(true); });
+    expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+    expect(root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')?.tabIndex).toBe(0);
+  });
+
+  it("returns the entry stop to the selected tab on exit without changing separate pane controls", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const otherPane = document.body.appendChild(document.createElement("section"));
+    const control = otherPane.appendChild(document.createElement("button"));
+    try {
+      const close = chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]')!;
+      await act(() => close.focus());
+      expect(stops()).toEqual(["b", "Close B"]);
+      await act(() => control.focus());
+      expect(stops()).toEqual(["a", "Close A"]);
+      expect(control.tabIndex).toBe(0);
+      expect(document.activeElement).toBe(control);
+      await act(() => close.click());
+      expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("b");
+      expect(document.activeElement).toBe(control);
+    } finally { otherPane.remove(); }
+  });
+
+  it("falls back to the first visible chip and forgets a focused candidate that leaves this pane", async () => {
+    const a = tab("a"), b = tab("b"), c = tab("c");
+    tabs.value = { tabs: [a, b, c], groups: [] };
+    await show();
+    expect(stops()).toEqual(["a", "Close A"]);
+    const old = chip("b");
+    await act(() => old.focus());
+    expect(stops()).toEqual(["b", "Close B"]);
+
+    await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; });
+    expect(old.isConnected).toBe(false);
+    expect(stops()).toEqual(["a", "Close A"]);
+    await act(() => { owners.value = {}; });
+    expect(stops()).toEqual(["a", "Close A"]);
+
+    const newTab = root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!;
+    await act(() => { chip("b").focus(); newTab.focus(); });
+    await act(() => { tabs.value = { tabs: [c], groups: [] }; });
+    expect(stops()).toEqual(["c", "Close C"]);
+    expect(document.activeElement).toBe(newTab);
+    expect(activate).not.toHaveBeenCalled();
+  });
+});
+
 describe("TabStrip keyboard activation", () => {
   it.each([
     { label: "Ctrl+Space", key: " ", ctrlKey: true },

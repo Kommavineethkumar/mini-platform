@@ -93,6 +93,13 @@ export const TabStrip = memo(function TabStrip() {
   const held = owners.value;
   const local = instanceId();
   const shown = tabs.value.tabs.filter((t) => shownInStrip(t, held, local, cur));
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const visibleFocusId = shown.find((t) => t.id === focusedId)?.id;
+  // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
+  const entryId = visibleFocusId ?? (shown.find((t) => t.id === cur) ?? shown[0])?.id;
+  useLayoutEffect(() => {
+    if (focusedId !== null && !visibleFocusId) setFocusedId(null);
+  }, [focusedId, visibleFocusId]);
   const mt = menu ? shown.find((t) => t.id === menu.id) : undefined;
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
@@ -122,9 +129,17 @@ export const TabStrip = memo(function TabStrip() {
   const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
   return (
     <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
-      <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
+      <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
+        onFocusIn={(e) => {
+          const chip = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="tab"][data-tab-id]') : null;
+          const id = chip?.dataset.tabId;
+          setFocusedId(id && currentStripTab(id) ? id : null);
+        }}
+        onFocusOut={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusedId(null);
+        }}>
         {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
-        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
+        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
@@ -142,9 +157,10 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
-const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
+  const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={0} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
@@ -170,9 +186,9 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
       {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
       {asking && <AskMark line={asking} />}
-      <MuteButton tab={t} />
+      <MuteButton tab={t} tabIndex={tabIndex} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" tabIndex={tabIndex} aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });
@@ -190,7 +206,7 @@ function AskMark({ line }: { line: string }) {
  * The tab's sound control. While the host has not confirmed a mute it shows the request as pending (the page may still
  * play); when the host refused it, it says so and a click asks again for the same state instead of toggling.
  */
-const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
+const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; tabIndex: 0 | -1 }) {
   // Per-tab computed signals isolate sound/mute updates to the single affected tab chip.
   const statusSig = useComputed(() => tabMuteStatus.value[t.id]);
   const audibleSig = useComputed(() => audible.value.has(t.id));
@@ -210,7 +226,7 @@ const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
   const verb = (muted: boolean) => (muted ? "mute" : "unmute");
   if (status?.state === "failed") {
     return (
-      <button ref={soundRef} type="button" class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
+      <button ref={soundRef} type="button" tabIndex={tabIndex} class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
         aria-label={`Couldn't ${verb(status.muted)} tab. Try again`} onClick={(e) => { e.stopPropagation(); void retryTabMute(t.id); }}>
         <Icon name="speaker" size={12} /><span aria-hidden="true">!</span>
       </button>
@@ -218,7 +234,7 @@ const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
   }
   const pending = status?.state === "pending";
   return (
-    <button ref={soundRef} type="button" class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
+    <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}>
       <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
     </button>
