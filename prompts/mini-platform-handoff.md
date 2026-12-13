@@ -18950,3 +18950,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the same open Plan, preserve the exact confirmed checkpoint receipt and its controls when the private preview closes or refreshes. A fresh preview needs a fresh recipient review. Clear the retained receipt on context change.
 
 **Verification:** 22 selected offline Agent tests and scoped TypeScript passed. No automatic send or receipt action; this does not persist across a Plan close or app restart.
+
+## Prompt 2219: Keep a Browser Peek tab without forcing a stale split
+
+**Status:** Verified on main (2082fbfc3). Not deployed.
+
+**Prompt:** After saving the preview, verify the original source tab is still selected and the kept preview still has the reviewed URL. If either changed, keep the ordinary tab but do not split it.
+
+**Verification:** 82 offline Browser tests and full TypeScript passed. Rendered tests reproduced a late split after another tab selection and after a preview navigation; ordinary explicit split remains covered.
