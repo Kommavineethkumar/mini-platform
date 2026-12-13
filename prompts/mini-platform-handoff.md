@@ -18958,3 +18958,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After saving the preview, verify the original source tab is still selected and the kept preview still has the reviewed URL. If either changed, keep the ordinary tab but do not split it.
 
 **Verification:** 82 offline Browser tests and full TypeScript passed. Rendered tests reproduced a late split after another tab selection and after a preview navigation; ordinary explicit split remains covered.
+
+## Prompt 2220: Keep recent Focus history visible until a retry succeeds
+
+**Status:** Verified on main (f885bf907). Not deployed.
+
+**Prompt:** Keep the last confirmed focus sessions when history fails to load, offer a retry beside them, and prevent late replies from another workspace from replacing them.
+
+**Verification:** A failed history refresh keeps the previous rows; retry reads only history, coalesces duplicate presses, and clears the message when newer rows arrive. All 40 rendered Focus tests and scoped TypeScript passed. No live accounts or native testing.
