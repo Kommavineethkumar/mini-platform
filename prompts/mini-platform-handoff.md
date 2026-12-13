@@ -21912,3 +21912,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let a delayed Reader rejection or non-article result settle only its existing request. Show the notification only if the owning exact tab is still active, without disturbing foreground notice behavior or successful background Reader results.
 
 **Verification:** Both wrong-tab notices reproduced on the old source. 60 related offline tests and Browser TypeScript passed, including foreground failures and return to successful background extraction. No real pages, native test or deployment.
+
+## Prompt 2543: Show when a Files checkpoint comparison is loading
+
+**Status:** Verified on main (d40e732bfd10a03eae66055db087d25ca75d8fd0). Not deployed.
+
+**Prompt:** Show a quiet loading status for the exact selected checkpoint comparison. An older result or refusal must not clear the current status. Clear it when the current comparison settles, Current file is chosen, or Rewind closes; leave Restore behavior unchanged.
+
+**Verification:** Four focused cases failed on the old source. 178 related offline tests and full Files TypeScript passed. Existing synthetic diff calls are unchanged; no test writes, native test or deployment.
