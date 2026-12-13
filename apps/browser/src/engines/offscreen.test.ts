@@ -162,8 +162,8 @@ describe("frame pump", () => {
   it("parses 120Hz binary wire frames with cached tab id and handles tab switches", async () => {
     const { encodeWireFrame, parseWireFrame } = await import("./frameWire");
     const payload = new Uint8Array(64 * 1024);
-    const bufA = encodeWireFrame({ id: "wv-tab-alpha", seq: 42, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload).buffer;
-    const bufB = encodeWireFrame({ id: "wv-tab-beta", seq: 43, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload).buffer;
+    const bufA = encodeWireFrame({ id: "wv-tab-alpha", seq: 42, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload);
+    const bufB = encodeWireFrame({ id: "wv-tab-beta", seq: 43, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload);
     const fA = parseWireFrame(bufA)!;
     expect(fA.id).toBe("wv-tab-alpha");
     expect(fA.seq).toBe(42);
@@ -189,7 +189,7 @@ describe("frame pump", () => {
     // 1. Verify MWF1 FLAG_SCROLL round-trip carries scrollX/scrollY without affecting image bytes.
     const img = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
     const wire = encodeWireFrame({ id: "wv-sc", seq: 10, mime: "image/jpeg", data: "", width: 1600, height: 1000, scale: 2, generation: 1, scrollX: 12.5, scrollY: 480.25 }, img);
-    const parsed = parseWireFrame(wire.buffer)!;
+    const parsed = parseWireFrame(wire)!;
     expect(parsed.scrollX).toBe(12.5);
     expect(parsed.scrollY).toBe(480.25);
     expect(Array.from(parsed.data as Uint8Array)).toEqual([0xff, 0xd8, 0xff, 0xd9]);
