@@ -579,10 +579,18 @@ describe("brief screen", () => {
     await act(() => { button(b.host, "Compare…").click(); });
     const compare = must(b.host.querySelector('[aria-label="Compare draft"]'));
     const headings = compare.querySelector('[aria-label="Heading differences"]');
-    if (current === mine) expect(headings).toBeNull();
+    if (current === mine) {
+      expect(headings).toBeNull();
+      expect(buttons(compare as HTMLElement, "Keep both texts")).toHaveLength(0);
+      expect(button(compare as HTMLElement, "Keep both").hasAttribute("aria-describedby")).toBe(false);
+    }
     else {
       expect([...must(headings).querySelectorAll("dt, dd")].map(row => row.textContent))
         .toEqual(["Your heading", mine, "Shared heading", current || "Untitled section"]);
+      const keepTexts = button(compare as HTMLElement, "Keep both texts");
+      const description = must(keepTexts.getAttribute("aria-describedby"), "description ID");
+      expect(compare.ownerDocument.getElementById(description)?.textContent).toContain("keeps only the shared heading");
+      expect(buttons(compare as HTMLElement, "Keep both")).toHaveLength(0);
     }
     expect(compare.textContent).toContain("Yours: My private section version.");
     expect(compare.textContent).toContain("Shared: Shared section version.");
