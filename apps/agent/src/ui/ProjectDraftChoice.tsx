@@ -6,11 +6,12 @@ export interface ProjectDraftReview { account: string; organisation: string; pro
 
 type ReadyReview = { destination: ProjectDraftReview };
 type ReviewView = { ready?: ReadyReview };
+type ReviewFailure = { message: string; retry?: ReviewView };
 
 export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentProjectDraft" | "prepareCurrentProjectDraft"> }) {
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<ReadyReview>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReviewFailure>();
   const [busy, setBusy] = useState(false);
   const viewer = useRef<ReviewView>();
   const confirming = useRef(false);
@@ -18,20 +19,20 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
   const close = () => {
     if (confirming.current) return;
     viewer.current = undefined;
-    setOpen(false); setReview(undefined); setError("");
+    setOpen(false); setReview(undefined); setError(undefined);
   };
-  const preview = async () => {
-    if (viewer.current) return;
+  const preview = async (previous?: ReviewView) => {
+    if (viewer.current !== previous || confirming.current) return;
     const view: ReviewView = {};
     viewer.current = view;
-    setOpen(true);
+    setOpen(true); setError(undefined);
     try {
       const next = await c.reviewCurrentProjectDraft();
       if (viewer.current !== view) return;
       if (next) { view.ready = { destination: next }; setReview(view.ready); }
-      else setError("This project is not available for the current draft. Nothing was sent.");
+      else setError({ message: "This project is not available for the current draft. Nothing was sent.", retry: view });
     } catch {
-      if (viewer.current === view) setError("Could not check the current project. Nothing was sent.");
+      if (viewer.current === view) setError({ message: "Could not check the current project. Nothing was sent.", retry: view });
     }
   };
   const confirm = async () => {
@@ -43,9 +44,9 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
       const ok = await c.prepareCurrentProjectDraft(review.destination);
       if (viewer.current !== view) return;
       if (ok) { setBusy(false); setOpen(false); setReview(undefined); viewer.current = undefined; }
-      else { setReview(undefined); setError("The destination or draft could not be confirmed. Your message was not sent."); }
+      else { setReview(undefined); setError({ message: "The destination or draft could not be confirmed. Your message was not sent." }); }
     } catch {
-      if (viewer.current === view) { setReview(undefined); setError("Could not prepare the project chat. Your message was not sent."); }
+      if (viewer.current === view) { setReview(undefined); setError({ message: "Could not prepare the project chat. Your message was not sent." }); }
     } finally {
       confirming.current = false;
       if (viewer.current === view) setBusy(false);
@@ -55,6 +56,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
     <Button size="sm" kind="ghost" icon="folder" onClick={() => void preview()}>Use current project…</Button>
     {open && <Dialog title="Use this project for the chat?" width={440} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button>
+        {error?.retry && <Button onClick={() => void preview(error.retry)}>Check project again</Button>}
         {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
       {!review && !error && <p role="status">Checking the current project…</p>}
       {review && <>
@@ -62,7 +64,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
         <p>Portal account: <strong>{review.destination.account}</strong></p>
         <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
       </>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error.message}</p>}
     </Dialog>}
   </>;
 }

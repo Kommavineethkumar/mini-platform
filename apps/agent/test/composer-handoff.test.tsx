@@ -390,6 +390,52 @@ it.each([false, true])("prepares the explicit project without reusing a canceled
   } finally { c.dispose(); }
 });
 
+it("retries an unreadable project preview in place without touching the unsent draft", async () => {
+  const { mini, requests } = stubMini();
+  const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
+  const read = vi.fn().mockRejectedValueOnce(new Error("Portal temporarily unavailable")).mockResolvedValue({
+    user: { id: "author", name: "Fixture Author" },
+    orgs: [{ id: "org", name: "Fixture Organisation", workspaces: [{ id: "workspace", projects: [
+      { id: "project", name: "Original project" }, { id: "updated", name: "Updated project" },
+    ] }] }],
+  });
+  const c = new Controller({ ...mini, context: scope, portal: { request: read } } as never, {
+    settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+    view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
+  } as never);
+  const prepare = vi.spyOn(c, "prepareCurrentProjectDraft");
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await c.load({ openLast: false });
+    await act(async () => { render(<View c={c} />, root); });
+    await act(async () => c.applyLaunch(parseLaunch({ prompt: "Keep this draft", page: { title: "Brief", url: "https://fixture.invalid/brief", text: "Selected draft passage." } })));
+    await settle(c);
+    const attachments = c.state.attachments;
+    await act(async () => { must(button("Use current project…")).click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check the current project. Nothing was sent."));
+    expect(button("Use this project")).toBeUndefined();
+    const retry = button("Check project again");
+    expect(retry).toBeDefined();
+    scope.project = "account/updated";
+    await act(async () => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture Organisation / Updated project"));
+    expect(root.textContent).not.toContain("Original project");
+    expect(read.mock.calls).toEqual([["account", "GET", "/me"], ["account", "GET", "/me"]]);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(c.state.conv).toBeUndefined();
+    expect(c.state.attachments).toEqual(attachments);
+    expect(root.querySelector("textarea")?.value).toBe("Keep this draft");
+
+    await act(async () => { must(button("Use this project")).click(); });
+    await settle(c);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(c.state.conv?.projectId).toBe("account/updated");
+    expect(c.state.attachments).toEqual(attachments);
+    expect(root.querySelector("textarea")?.value).toBe("Keep this draft");
+    expect(requests).toEqual([]);
+  } finally { await c.dispose(); }
+});
+
 it.each(["typing", "account switch", "Portal identity replacement"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
   const { mini, requests } = stubMini();
   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
