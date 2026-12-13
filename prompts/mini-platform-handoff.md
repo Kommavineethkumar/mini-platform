@@ -21656,3 +21656,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In an offline shared Agenda with no rows to show, say that current shared events can’t be confirmed. Keep cached matching rows and the query. Restore normal empty and no-match results when live. Leave personal Schedule and all actions unchanged.
 
 **Verification:** Two offline two-client fixtures reproduced misleading empty or no-match text. All 129 related checks and Schedule TypeScript passed. No added requests or real Calendar operations.
+
+## Prompt 2511: Match both Greek sigma forms in Browser History search
+
+**Status:** Verified on main (7912b079a10b8592e505d02263690feaf0890748). Not deployed.
+
+**Prompt:** Apply the same Greek sigma equivalence as Bookmarks to History matching. Preserve the exact titles and URLs displayed and stored, accents, partial matching, time order, filters and limits.
+
+**Verification:** Four intended missing-result cases failed before the fix. All 169 related offline tests and full Browser TypeScript passed. No navigation, writes, native run, or deployment.
