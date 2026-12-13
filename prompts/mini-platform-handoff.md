@@ -20371,9 +20371,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2377: Bind Agent’s budget Continue or Stop to the exact prompt shown
 
-**Status:** Proposed. Not implemented.
+**Status:** Active Agent budget card guard verified on main (402d4ad6e3877bae9d959455186c6dde24b45819). Not deployed.
 
 **Prompt:** Only show the ordinary composer budget card for the exact run belonging to the visibly open chat session. Carry the specific pending prompt identity into the explicit decision, not just Continue or Stop. Reject a stale click before dispatch when the current session, run or same-run prompt has changed; exact new choices settle once. This is a human-control fence only: do not change budgets, thresholds, access, approval requirements, routing, provider behavior, execution, or global handling of overlapping waiters. No automatic continuation.
+
+**Verification:** Four rendered mocked-budget tests and scoped Agent TypeScript passed after repinning to the current Agent source. An old or equal-looking replaced challenge cannot settle another waiter, and an exact explicit choice settles only its mocked waiter once. Token limits, execution, global overlap behavior, and provider routes were not changed or run.
 
 **Acceptance:** Seed harmless budget waits through the existing controller callback using synthetic sessions, without starting a run. Render A, switch to B or replace A’s prompt before repaint, and click A’s old Continue/Stop. The replacement never settles and A’s card is not shown in B. A fresh exact choice settles only its single mocked waiter once. No provider, tool, execution, native or live result.
 
