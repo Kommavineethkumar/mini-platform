@@ -1039,13 +1039,21 @@ export async function people(o: string): Promise<Person[] | null> {
   return out;
 }
 
-export async function invites(o: string): Promise<Invite[]> {
+export async function invites(o: string, targetAccount: string): Promise<{ rows: Invite[]; countKnown: boolean }> {
   const now = Date.now();
-  return asList<Invite>(await req("GET", `/orgs/${enc(o)}/invites`), "invites").map((i) => ({
+  const response = await readPortalReviewFresh<{ invites?: Invite[] } | Invite[]>(targetAccount, `/orgs/${enc(o)}/invites`);
+  const rows = Array.isArray(response) ? response : response?.invites;
+  if (!Array.isArray(rows) || rows.some(i => typeof i?.id !== "string" || !i.id || typeof i.email !== "string" || !i.email ||
+    typeof i.role !== "string" || (i.orgId !== undefined && i.orgId !== o))) {
+    throw new Error("Portal did not confirm the invitation list.");
+  }
+  const countKnown = new Set(rows.map(i => i.id)).size === rows.length &&
+    rows.every(i => ["pending", "revoked", "accepted", "expired"].includes(i.state ?? i.status ?? ""));
+  return { countKnown, rows: rows.map(i => ({
     ...i,
     workspaceIds: i.workspaceIds ?? [],
-    state: i.state ?? (i as any).status ?? (i.revokedAt ? "revoked" : i.acceptedAt ? "accepted" : i.expiresAt && i.expiresAt <= now ? "expired" : "pending"),
-  }));
+    state: i.state ?? i.status ?? (i.revokedAt ? "revoked" : i.acceptedAt ? "accepted" : i.expiresAt && i.expiresAt <= now ? "expired" : "pending"),
+  })) };
 }
 /** `projectIds` joins the recipient to those projects as a member on acceptance. */
 export interface InviteInput {

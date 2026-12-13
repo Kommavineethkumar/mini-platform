@@ -11,6 +11,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Members } from "./sections/Members";
+import { clearPortalGetCache } from "./portal";
 import { ConfirmHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 
@@ -19,13 +20,14 @@ const state = vi.hoisted(() => ({
   hold: new Map<string, (value: unknown) => void>(),
   roles: new Map<string, string>(),
   inviteStates: new Map<string, string>(),
+  inviteResponses: new Map<string, () => unknown>(),
   fixture: null as null | { org: string; call(method: string, path: string, body?: unknown): Promise<unknown> },
 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: state.roles.get(id) ?? "member", status: "active" });
-  return {
+  const host = {
     ...real,
     hostStatus: async () => ({ portals: [] }),
     mini: {
@@ -50,6 +52,8 @@ vi.mock("./host", async (orig) => {
           if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
           if (method === "GET" && u.pathname.endsWith("/invites")) {
             const org = u.pathname.split("/")[2];
+            const reply = state.inviteResponses.get(org);
+            if (reply) return reply();
             return { invites: [{ id: `${org}-invite`, email: "guest@example.test", role: "member", state: state.inviteStates.get(org) ?? "pending" }] };
           }
           if (method === "GET" && u.pathname.endsWith("/members")) {
@@ -68,6 +72,10 @@ vi.mock("./host", async (orig) => {
       },
     },
   };
+  return { ...host, mini: { ...host.mini, request: async (method: string, path: string, body?: unknown) => {
+    const [, , , , account, ...route] = path.split("/");
+    return host.mini.portal.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+  } } };
 });
 
 function need<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
@@ -95,15 +103,59 @@ function Harness() {
     s.nav.section === "audit" && h("p", {}, s.people.map((p) => p.email).join(",")));
 }
 beforeEach(() => {
+  clearPortalGetCache();
   state.requests.length = 0;
   state.hold.clear();
   state.roles.clear();
   state.inviteStates.clear();
+  state.inviteResponses.clear();
   state.fixture = null;
   document.body.append(root);
   act(() => render(h(Harness, {}), root));
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+it("shows checking or unconfirmed invitation status until Portal confirms the displayed count", async () => {
+  let finish!: (value: unknown) => void;
+  state.inviteResponses.set("alpha", () => new Promise(resolve => { finish = resolve; }));
+  await findText("Open members");
+  await click("Open members");
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  try {
+    await findText("Checking invitations…");
+    expect(root.textContent).not.toContain("0 invited");
+    expect(root.textContent).not.toContain("No pending invitations shown");
+  } finally {
+    await act(async () => finish({ invites: [{ id: "fixture-invite", email: "first@example.test", role: "member", state: "pending" }] }));
+  }
+  await findText("1 pending invitation shown");
+  expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(1);
+
+  state.inviteResponses.set("beta", () => ({ invites: null }));
+  await click("Switch org");
+  await findText("Couldn’t check invitations");
+  expect(root.textContent).not.toContain("1 pending invitation shown");
+  expect(root.textContent).not.toContain("No pending invitations shown");
+  expect(root.textContent).not.toContain("0 invited");
+  expect(state.requests.filter(r => r.path === "/orgs/beta/invites")).toHaveLength(1);
+  expect(state.requests.every(r => r.method === "GET")).toBe(true);
+});
+
+it("distinguishes an unavailable invitation list from a recognized empty list after Retry", async () => {
+  state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Invitation directory temporarily unavailable" }; });
+  await findText("Open members");
+  await click("Open members");
+  await findText("Couldn’t check invitations");
+  expect(root.textContent).not.toContain("No pending invitations shown");
+  await click("Invited");
+  await findText("Invitation directory temporarily unavailable");
+  state.inviteResponses.set("alpha", () => ({ invites: [] }));
+  await click("Try again");
+  await findText("No pending invitations shown");
+  await findText("No invitations");
+  expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(2);
+  expect(state.requests.every(r => r.method === "GET")).toBe(true);
+});
 
 it("does not fetch a roster at boot, pages Members, and loads complete options only on a picker view", async () => {
   await findText("Open members");
