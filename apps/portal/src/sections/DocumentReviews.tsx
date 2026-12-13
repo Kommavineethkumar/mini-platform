@@ -120,13 +120,15 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
           <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
-          {d.comments.map((n) => (
+          {d.comments.map((n, index) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>
               <div><b>{n.cites.text}</b></div>
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>
               {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: "var(--sp-25)" }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
-              <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openNote(n)}>Open in Reader</Button>
+              <Button size="sm" kind="ghost" disabled={opening}
+                label={`Open in Reader: note ${index + 1}, revision ${n.revision}, page ${n.anchor.page}`}
+                onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
           {notice && <p role="status" class="muted">{notice}</p>}

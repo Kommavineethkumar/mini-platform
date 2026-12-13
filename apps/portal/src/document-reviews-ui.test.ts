@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -26,11 +26,11 @@ vi.mock("./portal", async (orig) => {
     if (world.list === "unsupported") return null;
     return world.list === "empty" ? [] : [{ id: "drv_1", title: "Vendor plan", latestRevision: world.latestListed, comments: 0, onOlderRevisions: 0 }];
   },
-  documentReview: async (id: string) => world.useDetailCache ? actual.documentReview(id) : ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : [{
-    id: "note_1", revision: 2, body: "Fixture review note", author: { name: "Reviewer" }, outdated: false,
+  documentReview: async (id: string) => world.useDetailCache ? actual.documentReview(id) : ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : Array.from({ length: world.secondNote ? 2 : 1 }, (_, index) => ({
+    id: `note_${index + 1}`, revision: 2, body: "Fixture review note", author: { name: "Reviewer" }, outdated: false,
     anchor: { kind: "page", page: 1, quote: null }, onLatest: { revision: 2, state: "current", pages: [1] },
-    cites: { text: "rev 2, p. 1" }, reference: { reviewId: "drv_1", revision: 2, page: world.notePage, commentId: "note_1" }, replies: [],
-  }] }),
+    cites: { text: "rev 2, p. 1" }, reference: { reviewId: "drv_1", revision: 2, page: world.notePage, commentId: `note_${index + 1}` }, replies: [],
+  })) }),
   documentRevisionText: async () => {
     world.fallbackReads++;
     if (world.failFallback) throw new Error("Page text temporarily unavailable");
@@ -39,7 +39,7 @@ vi.mock("./portal", async (orig) => {
 }; });
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -112,6 +112,32 @@ it("does not open an older revision when Portal listed a newer document review",
   await vi.waitFor(() => expect(find("Open in Reader")).toBeDefined());
   await act(() => find("Open in Reader")?.click());
   expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 4, page: 1 } } }]);
+});
+
+it("names two same-page note actions separately from the document Reader action", async () => {
+  world.latestDetail = 3;
+  world.latestListed = 3;
+  world.notePage = 1;
+  world.secondNote = true;
+  document.body.append(root);
+  try {
+    const documentButton = await open();
+    expect(documentButton.textContent).toBe("Open in Reader");
+    const buttons = [...root.querySelectorAll("button")].filter(b => b.textContent === "Open in Reader");
+    expect(buttons.map(b => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Open in Reader", "Open in Reader: note 1, revision 2, page 1", "Open in Reader: note 2, revision 2, page 1",
+    ]);
+    expect(world.sent).toEqual([]);
+    expect(world.fallbackReads).toBe(0);
+    const second = buttons[2]!;
+    expect(second.type).toBe("button");
+    expect(second.tabIndex).toBe(0);
+    second.focus();
+    expect(document.activeElement).toBe(second);
+    await act(async () => { second.click(); });
+    expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 2, page: 1, commentId: "note_2" } } }]);
+    expect(world.fallbackReads).toBe(0);
+  } finally { root.remove(); }
 });
 
 it("does not open a Reader link that points away from the note’s displayed page", async () => {
