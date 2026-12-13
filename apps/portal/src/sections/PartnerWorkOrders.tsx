@@ -240,7 +240,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     setHistory(v => v && { ...v, proposals: v.proposals.map(p => p.requestId === expected.requestId ? { ...p, withdrawal: actual } : p) });
   }
   async function checkWithdrawal(expected: api.PartnerWithdrawalPreview) {
-    const next = await api.previewPartnerWithdrawal(account, org, expected.requestId);
+    const next = await api.withFreshPortalReads(() => api.previewPartnerWithdrawal(account, org, expected.requestId));
     if (!alive.current) return;
     const v = exactWithdrawal(next, expected.requestId, expected.recipient);
     if (v.revision !== expected.revision || v.digest !== expected.digest || (v.withdrawal === null && !v.canWithdraw)) {
