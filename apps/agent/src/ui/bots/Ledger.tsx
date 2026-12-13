@@ -46,25 +46,28 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   const canUseLedger = () => live.current && ledger !== undefined && currentLedger.current === ledger;
   const act = async (e: BotRunEntry, what: "load" | "dry" | "live", fn: () => Promise<string>) => {
     if (!canUseLedger() || pending.current || (what === "live" && running)) return;
+    const version = refreshVersion.current;
+    const current = () => live.current && (what !== "load" || refreshVersion.current === version);
     pending.current = true;
     setBusy(`${what}:${e.runId}`);
     setNote(undefined);
     try {
       const text = await fn();
-      if (!live.current) return;
+      if (!current()) return;
       setNote({ ok: true, text });
       setRev((n) => n + 1);
     } catch (err) {
-      if (live.current) setNote({ ok: false, text: errText(err) });
+      if (current()) setNote({ ok: false, text: errText(err) });
     } finally {
       pending.current = false;
       if (live.current) setBusy("");
     }
   };
   const load = (e: BotRunEntry) => act(e, "load", async () => {
+    const version = refreshVersion.current;
     const { input, exact } = await ledgerTestInput(c, conv, e.runId);
     const text = exact ? `Loaded the run from ${stampText(e.at)}.` : `Loaded the run from ${stampText(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
-    if (live.current) onLoad({ input, note: text });
+    if (live.current && refreshVersion.current === version) onLoad({ input, note: text });
     return text;
   });
   const h = ledger?.health;

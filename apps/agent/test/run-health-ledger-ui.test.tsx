@@ -54,6 +54,24 @@ describe("Run ledger rows", () => {
     expect(row("r_edit").textContent).toContain("edited during the run · $0.020");
   });
 
+  it("keeps the ledger open if it is refreshed while a Test Bench preview is being read", async () => {
+    const s = await h.setup();
+    await seedRun(s, "r_fixture", 1, false);
+    await h.open(s.c, s.scout, "runs");
+    let release: () => void = () => {};
+    const hold = new Promise<undefined>((resolve) => { release = () => resolve(undefined); });
+    const get = s.c.store.getRun.bind(s.c.store);
+    const read = vi.spyOn(s.c.store, "getRun").mockImplementation(id => id === "r_fixture" ? hold : get(id));
+    try {
+      await h.click(row("r_fixture").querySelector('button[aria-label^="Load into Test Bench"]'));
+      expect(read).toHaveBeenCalledWith("r_fixture");
+      await h.click(h.root().querySelector('button[aria-label="Refresh run ledger"]'));
+      release();
+      await h.settle();
+      expect(h.tabs().find(tab => tab.getAttribute("aria-selected") === "true")?.textContent).toContain("Activity");
+    } finally { release(); read.mockRestore(); }
+  });
+
   it("say nothing of a version when the run has no stamp or its stamp has none", async () => {
     const s = await h.setup();
     seedHistory(s.data, s.scout);
