@@ -126,6 +126,47 @@ describe("the cited report under the answer", () => {
     expect(mini.ui.toastError).toHaveBeenCalledWith("Notes could not be opened from here.");
   });
 
+  it.each(["a newer copy", "closing the report"] as const)("retires a failed report copy after %s", async when => {
+    const { c, mini } = await setup();
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const commandDescriptor = Object.getOwnPropertyDescriptor(document, "execCommand");
+    let clipboard = "Previous clipboard";
+    let reject!: (error: Error) => void;
+    const first = new Promise<void>((_resolve, rejectFirst) => { reject = rejectFirst; });
+    const writeText = vi.fn<(value: string) => Promise<void>>()
+      .mockReturnValueOnce(first).mockImplementation(async value => { clipboard = value; });
+    const fallback = vi.fn(() => {
+      clipboard = document.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value ?? clipboard;
+      return true;
+    });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    const old = run({ id: "old", segments: [{ type: "text", text: "Older report." }] });
+    const next = run({ id: "next", segments: [{ type: "text", text: "Newer report." }] });
+    const copies = () => [...root.querySelectorAll<HTMLButtonElement>(".research-report button")].filter(b => b.textContent === "Copy report");
+    try {
+      await act(() => render(<><RunBody run={old} c={c} /><RunBody run={next} c={c} /></>, root));
+      await act(() => { must(copies()[0]).click(); });
+      expect(writeText.mock.calls[0]?.[0]).toContain("Older report.");
+      if (when === "a newer copy") {
+        await act(async () => { must(copies()[1]).click(); });
+        expect(clipboard).toContain("Newer report.");
+      } else {
+        await act(() => render(null, root));
+      }
+      await act(async () => { reject(new Error("Clipboard temporarily unavailable")); await first.catch(() => undefined); });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(clipboard).toContain(when === "a newer copy" ? "Newer report." : "Previous clipboard");
+      expect(mini.ui.toast).toHaveBeenCalledTimes(when === "a newer copy" ? 1 : 0);
+      expect(mini.ui.toastError).not.toHaveBeenCalled();
+    } finally {
+      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      if (commandDescriptor) Object.defineProperty(document, "execCommand", commandDescriptor);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("keeps the source chips for a run that was not Research", async () => {
     const { c } = await setup();
     await act(() => render(<RunBody run={run({ research: false })} c={c} />, root));
