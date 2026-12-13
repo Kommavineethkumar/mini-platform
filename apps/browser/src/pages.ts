@@ -1064,13 +1064,13 @@ const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Sett
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
-  let b = off ? measureBox() : await measure();
-  const measured = !!b && b.w >= 2 && b.h >= 2;
+  const sampled = off ? measureBox() : await measure();
+  const measured = sampled && sampled.w >= 2 && sampled.h >= 2 ? sampled : null;
   // Hidden agent work needs a viewport even without a mounted pane. First show measures again.
-  if (!measured) b = { x: 0, y: 0, w: 1000, h: 700 };
+  const b = measured ?? { x: 0, y: 0, w: 1000, h: 700 };
   // Start active, uncovered native tabs visible immediately so WebKit launches at foreground QoS
   // instead of stalling load_url behind a hidden NSView until a later wv.show round-trip.
-  const startVisible = !replacing && !off && measured && visible.value && !cover.value && !ownHidden && !pendingNativeHides.size && activeTab.value?.id === tab.id;
+  const startVisible = !replacing && !off && measured !== null && visible.value && !cover.value && !ownHidden && !pendingNativeHides.size && activeTab.value?.id === tab.id;
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
