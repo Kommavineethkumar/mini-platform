@@ -450,3 +450,28 @@ it("retries loading assignable team bots without discarding task edits or assign
   expect([...document.querySelectorAll('[role="option"]')].map(el => el.textContent?.trim())).toContain("Bot: Release (yours)");
   expect(updateTask).not.toHaveBeenCalled();
 });
+
+it.each(["title", "notes"] as const)("waits for finished task %s before saving", async fieldName => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const input = must(root.querySelector<HTMLInputElement | HTMLTextAreaElement>(fieldName === "title" ? '[aria-label="Task title"]' : "#ts-notes"));
+  const dispatch = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
+  await act(() => { input.value = "設"; dispatch("input"); });
+  const save = must(button("Save"));
+  expect(save.disabled).toBe(false);
+  await act(() => { dispatch("compositionstart"); save.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  expect(save.disabled).toBe(true);
+  await act(() => { input.value = "設計レビュー"; dispatch("compositionend"); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(() => { save.click(); save.click(); });
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({ [fieldName]: "設計レビュー" }));
+});

@@ -91,7 +91,19 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [assignee, paintAssignee] = useState(assigneeValue(task));
   const currentAssignee = useRef(assignee);
   const setAssignee = (value: string) => { currentAssignee.current = value; paintAssignee(value); };
-  const draftReviewed = () => currentText.current.title === title && currentText.current.notes === notes && currentAssignee.current === assignee;
+  const composingTaskText = useRef(new Set<"title" | "notes">());
+  const [unfinishedTaskText, setUnfinishedTaskText] = useState(false);
+  const startTaskComposition = (field: "title" | "notes") => editDraft(() => {
+    composingTaskText.current.add(field);
+    setUnfinishedTaskText(true);
+  });
+  const finishTaskComposition = (field: "title" | "notes", value: string) => {
+    if (!composingTaskText.current.delete(field)) return;
+    setUnfinishedTaskText(composingTaskText.current.size > 0);
+    editDraft(() => { if (field === "title") setTitle(value); else setNotes(value); });
+  };
+  const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
+    currentText.current.notes === notes && currentAssignee.current === assignee;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -468,7 +480,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   return (
     <>
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
-        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} />}
+        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
+          onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
@@ -480,8 +493,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <span class="grow" />
               {run}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
-              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
+              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
@@ -630,7 +643,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             )}
             {decision && reviewOverdue({ labels: parseLabels(labels), notes }, today) && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
             <label class="lbl" for="ts-notes">Notes</label>
-            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))} />
+            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
+              onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", e.currentTarget.value)} />
           </div>
 
           {!data.board.personal && (isDecision(task)
