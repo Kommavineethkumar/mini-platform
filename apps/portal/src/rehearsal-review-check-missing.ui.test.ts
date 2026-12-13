@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { agentRehearsalConfig } from "@mini/types";
 import { AgentRehearsalReview } from "./sections/AgentRehearsalReview";
+import { clearPortalGetCache } from "./portal";
 
 const fx = vi.hoisted(() => ({ receipt: undefined as unknown, request: vi.fn() }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(),
@@ -62,5 +63,40 @@ it("keeps an uncertain review read-only if another window removed its local rece
     root.remove();
     fx.request.mockReset();
     fx.receipt = undefined;
+  }
+});
+
+it("keeps the current rehearsal page and retries the same cursor after an older page fails", async () => {
+  clearPortalGetCache("fixture");
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { id: "asr_latest", service: { id: "svc", name: "Latest collaboration rehearsal", revision: 2 }, decision: null, publishedAt: 1, otherWorkspaceName: "Engineering" };
+  const older = { ...row, id: "asr_older", service: { ...row.service, name: "Older collaboration rehearsal", revision: 1 } };
+  const olderReads: string[] = [];
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    if (!path.includes("before=")) return { rehearsals: [row], nextBefore: "fixture-page" };
+    olderReads.push(path);
+    if (olderReads.length === 1) throw { code: "network_error", status: 0, message: "Fixture older page unavailable" };
+    return { rehearsals: [older], nextBefore: null };
+  });
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Older rehearsals");
+  try {
+    await act(() => render(h(AgentRehearsalReview, { account: "fixture", person: "reviewer", workspace: "ops", workspaceName: "Operations", canReceive: true, onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(() => button()?.click());
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Fixture older page unavailable"));
+    expect(root.textContent).toContain("Latest collaboration rehearsal");
+    expect(button()?.disabled).toBe(false);
+    await act(() => button()?.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Older collaboration rehearsal"));
+    expect(root.textContent).not.toContain("Latest collaboration rehearsal");
+    expect(olderReads).toHaveLength(2);
+    expect(olderReads[0]).toContain("before=fixture-page");
+    expect(olderReads[1]).toBe(olderReads[0]);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    fx.request.mockReset();
   }
 });

@@ -328,7 +328,8 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     setOpened(undefined); setPrior(undefined); setFollowUp(undefined); editChoice(); setPending(undefined); setCheckUnknown(false); setCanDismiss(false); setReceiptReady(false);
   };
   const load = (target: RehearsalDirection, before?: string) => run(async () => {
-    setDirection(target); clear(); setPage(undefined);
+    setDirection(target); clear();
+    if (!before || target !== direction) setPage(undefined);
     const next = await agentRehearsals.list(account, workspace, target, before);
     if (current()) setPage(next);
   });
