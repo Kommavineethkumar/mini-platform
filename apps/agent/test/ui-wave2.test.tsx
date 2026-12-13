@@ -4023,6 +4023,43 @@ describe("other views hosted in Mini's shell repeat none of its chrome", () => {
     expect(titles).toHaveBeenLastCalledWith("Run", "Tidy my notes");
   });
 
+  it("run inspector: a delayed stored run cannot reopen the already-decided change set", async () => {
+    const { c, mini } = await setup();
+    const id = "finished-change-view";
+    const proposal: NonNullable<Run["changeSet"]>["proposal"] = {
+      id: "fixture-change-set", runId: id, createdAt: 1,
+      files: [{ path: "friendly-greeting.md", existed: true, before: "Hello", after: "Hi", beforeSha: "before", afterSha: "after",
+        diff: { path: "friendly-greeting.md", unified: "", additions: 1, deletions: 1, complete: true } }],
+    };
+    const waiting = run(id, { dryRun: true, changeSet: { proposal } });
+    const refused: Run = { ...waiting, changeSet: { proposal, record: {
+      id: proposal.id, runId: id, status: "rejected", atomic: false,
+      files: [{ path: "friendly-greeting.md", outcome: "untouched" }], written: [],
+      summary: "Declined the reviewed wording.", at: 12,
+    } } };
+    let finish!: (value: Run) => void;
+    const held = new Promise<Run>((resolve) => { finish = resolve; });
+    const read = vi.spyOn(c.store, "getRun").mockReturnValueOnce(held);
+    const decide = vi.spyOn(c, "decideRunChangeSet");
+    const invoke = vi.spyOn(mini, "invoke");
+    c.set({ runs: { ...c.state.runs, [id]: waiting } });
+    const card = () => need(root.querySelector('section[aria-label="Change set"]'), "change set");
+    try {
+      await act(() => render(<RunView c={c} runId={id} />, root));
+      await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(id));
+      expect(card().textContent).toContain("Not written yet");
+      await act(() => { c.set({ runs: { ...c.state.runs, [id]: refused } }); });
+      expect(card().textContent).toContain("Declined the reviewed wording.");
+      await act(async () => { finish(waiting); await held; });
+      expect(card().textContent).toContain("Declined the reviewed wording.");
+      expect(card().textContent).toContain("Untouched");
+      expect(card().textContent).not.toContain("Approve and write");
+      expect(read).toHaveBeenCalledExactlyOnceWith(id);
+      expect(decide).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+    } finally { finish(waiting); }
+  });
+
   it("run inspector: a change set decided in this window shows on the open, finished run without a reload (Prompt 27)", async () => {
     const { c } = await setup();
     // the controller already holds this finished run (it ran here, or the view's card was used before)
