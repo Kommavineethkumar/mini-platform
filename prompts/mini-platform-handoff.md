@@ -18152,3 +18152,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a read failure instead of a false empty sheet. Retry only the read, keep the selected tab, and leave export unavailable until the read succeeds.
 
 **Verification:** Rendered exact baseline showed a false empty state. All 19 focused Memory tests and scoped Agent TypeScript passed. No real memory accessed.
+
+## Prompt 2121: Show loading and retry in Browser Download Shelf
+
+**Status:** Verified on main (204416ee9). Not deployed.
+
+**Prompt:** Show loading or a read failure separately from an empty shelf. A deliberate retry reloads the list once even after a double-click, and never opens a download.
+
+**Verification:** Rendered baseline wrongly showed empty during a read. 66 Landing/Downloads tests and full Browser TypeScript passed, with one existing skip. No real downloads accessed.
