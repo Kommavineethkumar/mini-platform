@@ -27,7 +27,10 @@ export interface LooseThread {
   anchor: SbEntry;
   /** Every loose tab it gathers, the anchor first, at most `KIN_STACK_MAX`. */
   tabs: SbEntry[];
-  /** Where the thread starts, by name: the anchor itself, or the chat, tab or note it came from; null when nothing is known. */
+  /**
+   * Where the thread starts, by name: the anchor itself, or the chat, tab or note it came from (a row that has gone by the
+   * name `kinGraph` was given for it, round one hundred and eighty-nine); null when nothing is known.
+   */
   origin: string | null;
   /** Loose tabs on the same thread past the cap, which stay loose. */
   left: number;

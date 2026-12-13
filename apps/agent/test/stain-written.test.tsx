@@ -189,8 +189,8 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
     expect(document.activeElement).toBe(rows()[0]);
     expect(document.activeElement?.getAttribute("aria-label")).toContain("ops@harbourferries.example");
     expect(status()).toBe(`Forgot ${ADDR} from ${SITE}. It is no longer marked when read back. 2 are still kept.`);
-    // A forget from here keeps nothing for an Undo.
-    expect(data.get(STAIN_UNDO_KEY)).toBeUndefined();
+    // Round one hundred and eighty-five: a row's forget from here is kept for an Undo (stain-written-undo.test.tsx).
+    expect(Array.isArray(data.get(STAIN_UNDO_KEY))).toBe(true);
   });
 
   it.each(["one", "all"] as const)("does not say none remain after an unreadable saved-values check following Forget %s", async mode => {

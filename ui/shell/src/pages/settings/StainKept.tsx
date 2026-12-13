@@ -54,6 +54,12 @@
 // the same `placesAgain` ask, without waiting for the view to come back or for the 5 seconds; a burst asks once
 // (../../frame/useStainPlaces.ts `PLACES_FORGOT_MS`). While the view is hidden it asks nothing, and the next time the view
 // comes back it asks even within the 5 seconds. The word carries nothing, and the answer is laid as any answer asked again.
+// Round one hundred and ninety-one (round ninety-five's, one hundred and eighty-five's and one hundred and eighty-eight's gap
+// "an Undo for the shell's What Stain kept rows or its Forget all"): a row's Forget and Forget all are kept for an Undo by Mini's
+// own record (two minutes, in memory, only the latest) and by the Agent, and a quiet Undo shows under the status line for 10
+// seconds (longer while it has the keyboard, never from under it). Its press reads the Stain switch again and puts back what
+// went, in Mini's own record and then the Agent's marks, once; the rows come back with the keyboard on the row's Forget (the
+// first row's after Forget all). Only one Undo shows at a time: a later forget of any kind replaces it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -62,7 +68,9 @@ import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
-import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, onStainForgot, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
+import {
+  closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, onStainForgot, restoreKeptThenTell, restoreValueMarks, stainKeptAsk, stainLabOn,
+} from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
 import {
   PLACES_AGAIN_MS, keepShownOrder, openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces,
@@ -169,6 +177,32 @@ export function markValueOf(e: StainKept, focus: { value: string; origin: string
   return e.display !== null && e.kind !== "card" && e.kind !== "routing" ? e.display : undefined;
 }
 
+/** The id Mini's own record answered a forget with, for its Undo; undefined when it answered none or something else. */
+export function keptUndoIdOf(answer: unknown): string | undefined {
+  const undo = (answer as { undo?: unknown } | null | undefined)?.undo;
+  return typeof undo === "string" && /^sto_[0-9a-f]{32}$/.test(undo) ? undo : undefined;
+}
+
+/** How long the Undo of a row's Forget or Forget all stays, once it no longer has the keyboard (round one hundred and ninety-one). */
+export const KEPT_UNDO_MS = 10_000;
+
+/** The Undo's name: what it brings back (a card or routing number by its kind, never its digits). */
+export const keptUndoLabel = (which: StainKept | "all"): string =>
+  which === "all" ? "Undo: keep everything Stain kept again" : `Undo: keep ${keptSpoken(which)} again`;
+
+/** What the status line says once Undo brought a row back; `left` counts what Stain keeps now, the rows not shown included. */
+export const keptBackSaid = (e: StainKept, left: number): string => `Kept ${keptSpoken(e)} again. Stain keeps ${left}.`;
+
+/** What the status line says once Undo brought everything back. */
+export const keptBackAllSaid = (left: number): string => `Kept everything again. Stain keeps ${left}.`;
+
+/** What the status line says when Undo came too late (past two minutes, or a later forget replaced it). */
+export const keptGoneSaid = (which: StainKept | "all"): string =>
+  `It can no longer be undone. ${which === "all" ? "Everything stays forgotten." : "It stays forgotten."}`;
+
+/** What the status line says when Undo is pressed while the lab is off: nothing is asked or changed. */
+export const keptUndoLabOffSaid = "Stain is off, so nothing was kept again.";
+
 /** The words before a value's Opens (round one hundred and seven). */
 export const PLACES_LEAD = "The Agent put it in";
 
@@ -228,14 +262,15 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   // Forget this value, "undo" its Undo, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
   // focus restore (to the Forget all a confirmed forget has just disabled) and after a busy button is enabled again.
   const box = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; at: number | "mark" | "undo" | "row" }>({ n: 0, at: -1 });
-  const askFocus = (at: number | "mark" | "undo" | "row") => setFocusReq((x) => ({ n: x.n + 1, at }));
+  const [focusReq, setFocusReq] = useState<{ n: number; at: number | "mark" | "undo" | "row" | "kept-undo" }>({ n: 0, at: -1 });
+  const askFocus = (at: number | "mark" | "undo" | "row" | "kept-undo") => setFocusReq((x) => ({ n: x.n + 1, at }));
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
     const at = focusReq.at;
     const target = at === "mark" ? el?.querySelector<HTMLElement>("button.stain-forget-mark")
       : at === "undo" ? el?.querySelector<HTMLElement>("button.stain-undo-mark")
+      : at === "kept-undo" ? el?.querySelector<HTMLElement>("button.stain-undo-kept")
       : at === "row" ? el?.querySelector<HTMLElement>("[data-stain-row]")
       : at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("button.stain-forget")[at] : undefined;
     (target ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
@@ -258,6 +293,17 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
     }, MARK_UNDO_MS);
     return () => clearTimeout(t);
   }, [undo?.n, undo?.over]);
+  // Round one hundred and ninety-one: after a row's Forget or Forget all went through, its Undo, with Mini's own record's id and
+  // the Agent's (still on its way: it was not waited for). `over`: its 10 seconds are up, so it goes once it loses the keyboard.
+  const [keptUndo, setKeptUndo] = useState<{ id: string; agent: Promise<string | undefined>; what: StainKept | "all"; n: number; over?: true } | undefined>();
+  useEffect(() => {
+    if (!keptUndo || keptUndo.over) return;
+    const t = setTimeout(() => {
+      const held = document.activeElement?.classList.contains("stain-undo-kept") && box.current?.contains(document.activeElement);
+      setKeptUndo((u) => (u && u.n === keptUndo.n ? (held ? { ...u, over: true } : undefined) : u));
+    }, KEPT_UNDO_MS);
+    return () => clearTimeout(t);
+  }, [keptUndo?.n, keptUndo?.over]);
   const focusDone = useRef(false);
   useEffect(() => {
     if (!focus || focusDone.current || !load.data) return;
@@ -417,14 +463,18 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
     setBusy(true);
     setError(undefined);
     try {
-      await api.forgetStainKept(which === "all" ? "all" : { id: which.id });
+      const done = await api.forgetStainKept(which === "all" ? "all" : { id: which.id });
       // The marks come from the Agent's kept list: ask it to forget the value (or, for all, every value of this workspace)
       // too, then the relay asks again. Not awaited, and its failure is not shown: what the sheet forgot stands either way.
-      if (which === "all") void forgetAllMarksThenTell();
-      else void forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
+      const agent = which === "all" ? forgetAllMarksThenTell() : forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
       // That Forget already asked the Agent for the pressed value: Forget this value is not offered beside it any more, and
       // an Undo of an earlier Forget this value goes, since the value is forgotten again.
       if (which === "all" || which.id === focusId) { setMark(undefined); setUndo(undefined); }
+      // Round one hundred and ninety-one: its own Undo, when Mini's record kept it for one, takes the place of any earlier
+      // Undo (only the latest forget is kept).
+      const keptId = keptUndoIdOf(done);
+      if (keptId) setUndo(undefined);
+      setKeptUndo(keptId ? { id: keptId, agent, what: which, n: ++undoN.current } : undefined);
       // The Agent was asked to forget the value too, so its notes and files are no longer offered.
       if (which === "all") {
         askedFor.current.clear();
@@ -471,6 +521,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       setSaid(markForgotSaid(mark.origin, mark.listed));
       // Undo takes its place, with the keyboard on it; with no id from the Agent there is nothing to undo.
       if (done.undo) {
+        setKeptUndo(undefined);
         setUndo({ id: done.undo, ...mark, n: ++undoN.current });
         askFocus("undo");
       } else askFocus(mark.listed ? "row" : -1);
@@ -511,6 +562,45 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   // Undo whose time is up goes once the keyboard leaves it (never from under it).
   const undoBlur = () => { if (undo?.over && !busy) setUndo(undefined); };
 
+  // Round one hundred and ninety-one, Undo of a row's Forget or Forget all: Mini's own record is asked, with the lab on, then
+  // the Agent for its marks; the rows come back from a fresh read, with the keyboard on the row's Forget (the first row's
+  // after Forget all), and their notes and files are asked again.
+  const undoKept = async () => {
+    if (busy || !keptUndo) return;
+    setBusy(true);
+    setError(undefined);
+    const was = keptUndo;
+    try {
+      const done = await restoreKeptThenTell(was.id, was.agent, labOn);
+      setKeptUndo(undefined);
+      if (typeof done !== "number") {
+        setSaid(done === "off" ? keptUndoLabOffSaid : keptGoneSaid(was.what));
+        askFocus(list.entries.length ? 0 : -1);
+        return;
+      }
+      const fresh = await api.stainKept().catch(() => null);
+      const got = fresh ?? list;
+      if (fresh) load.set(fresh);
+      const left = got.entries.length + got.more;
+      setSaid(was.what === "all" ? keptBackAllSaid(left) : keptBackSaid(was.what, left));
+      const order = keptBySite(got.entries).flatMap(([, rows]) => rows);
+      const one = was.what === "all" ? undefined : was.what.id;
+      const back = one === undefined ? order : order.filter((e) => e.id === one);
+      const at = one === undefined ? 0 : order.findIndex((e) => e.id === one);
+      askFocus(order.length ? Math.max(at, 0) : -1);
+      askPlaces(placesAsks(back.map((e) => {
+        const value = markValueOf(e, focus, focusId);
+        return value ? { value, origin: e.site } : undefined;
+      })));
+    } catch (e) {
+      setError(`${was.what === "all" ? "Nothing was" : "It was not"} kept again. ${humanError(e)}`);
+      askFocus("kept-undo");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const keptUndoBlur = () => { if (keptUndo?.over && !busy) setKeptUndo(undefined); };
+
   const empty = !load.loading && !load.error && list.entries.length === 0;
   return (
     <>
@@ -542,6 +632,11 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
           {list.more > 0 && <div class="muted">And {list.more} more not shown. Forget all forgets them too.</div>}
           {error && !confirming && <ErrorNote error={error} />}
           <div role="status" class="muted" data-stain-kept-said>{said}</div>
+          {keptUndo && (
+            <div data-stain-kept-undo onFocusOut={keptUndoBlur}>
+              <LinkButton tone="muted" size="sm" class="stain-undo-kept" disabled={busy} label={keptUndoLabel(keptUndo.what)} onClick={() => void undoKept()}>Undo</LinkButton>
+            </div>
+          )}
           {focus && !list.entries.some((e) => e.id === focusId) && placesBy.get(placesKey(focus.value, focus.origin)) && (
             <PlacesLine places={placesBy.get(placesKey(focus.value, focus.origin)) ?? []} busy={busy} onOpen={onOpenPlace} />
           )}
@@ -559,7 +654,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       </Sheet>
       {confirming && (
         <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
-          sub="Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. This can't be undone."
+          sub="Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. You can undo it right after."
           onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
     </>

@@ -28,7 +28,7 @@ import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
-import { currentRoom, hiddenKinKeys, hideKin, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
+import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
@@ -459,7 +459,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
   // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
   // "Show kin" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
-  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value, hiddenKinKeys.value) : null;
+  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value, hiddenKinKeys.value, kinSeenNames.value) : null;
   const requestedKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   // The capped thread, or all of it after "Show all" (Rooms.tsx `KinThread`); the rows lit are those listed.
   const kinListed = requestedKey && graph ? kinThreadListed(graph, requestedKey, kinShowsAll(requestedKey)) : null;

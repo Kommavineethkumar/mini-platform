@@ -48,9 +48,28 @@
 // what went ("No longer kept: … 1 is still kept."), and where the keyboard was in a row that went it goes to the next row's
 // Forget, or the one before it, or the sheet's Close once nothing is left, as a Forget here does. A failure, an odd answer or
 // an older answer leaves the rows. Nothing is stored, written, sent or asked anew.
+// Round one hundred and eighty-five: Undo for a row's Forget. A Forget here had no way back short of the agent writing the
+// value into Mini again, so a press meant for the row beside it lost the value's marks for good. Now a row's Forget is kept
+// for an Undo as "Forget this value" from a mark is (round ninety-five: the Agent keeps what it removed on this device for two
+// minutes, at most 8 at once), and a quiet "Undo" shows beside the status line, named for what it brings back ("Undo: keep
+// refunds@… from harbourferries.example again"; a card or routing number by its kind). The keyboard still goes to the next
+// row's Forget, so a run of Forgets is as before. Undo stays 10 seconds, longer while it has the keyboard, and goes once the
+// keyboard leaves it after that, never from under it. Its press puts the entries back once (the controller's
+// `restoreStainWritten`), the row returns in its place with the keyboard on its Forget, the status line says so, and the
+// notes and files open in this window and the Agent's other views read again, so the marks come back. Too late (past the two
+// minutes, or forgotten again since) says so and moves the keyboard to the first row's Forget, else Close; a failure keeps
+// Undo with the keyboard on it. Forget all takes Undo away and keeps nothing for one. Restoring only marks more: nothing is
+// washed, nothing leaves Mini, and no permission changes.
+// Round one hundred and eighty-eight: Undo for Forget all. Forget all asked first, but once confirmed every value of the
+// workspace, its notes and files and its marks were gone for good, and it took the row's Undo away. Now Forget all is kept for
+// an Undo too, as one record of everything it took (the same two minutes on this device), and the same quiet Undo shows beside
+// the status line, named for what it brings back ("Undo: keep all 3 values again"). It behaves as a row's Undo does: 10 seconds,
+// longer while it has the keyboard; its press puts every entry back once, the rows return with the keyboard on the first row's
+// Forget, the status line says so ("Kept all 3 values again. They are marked when read back. 3 are still kept."), and Mini's
+// window and the Agent's other views read again. A later row's Forget or Forget all replaces it (only the latest is offered).
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { WrittenRow } from "../core/stain-notes";
+import { forgetKey, type WrittenRow } from "../core/stain-notes";
 import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
 import type { Controller } from "./controller";
@@ -207,6 +226,43 @@ export function writtenGoneSaid(gone: readonly Pick<WrittenRow, "value" | "origi
 /** What the status line says when storage would not forget. */
 export const WRITTEN_FAILED = "It was not forgotten. Storage is busy.";
 
+/** Round one hundred and eighty-five: how long Undo shows after a row's Forget, unless it has the keyboard. */
+export const WRITTEN_UNDO_MS = 10_000;
+
+/** Round one hundred and eighty-five: Undo's name: what it brings back, a card or routing number by its kind. */
+export const writtenUndoLabel = (row: Pick<WrittenRow, "value" | "origin">): string => `Undo: keep ${keptSpoken(row)} again`;
+
+/** Round one hundred and eighty-five: what the status line says once an Undo brought the value back (`left` now kept). */
+export function writtenBackSaid(row: Pick<WrittenRow, "value" | "origin">, left: number): string {
+  return `Kept ${keptSpoken(row)} again. It is marked when read back. ${keptSaid(left)}`;
+}
+
+/** Round one hundred and eighty-five: what the status line says when the forget can no longer be undone. */
+export const WRITTEN_UNDO_LATE = "It can no longer be undone. The value stays forgotten.";
+
+/** Round one hundred and eighty-five: what the status line says when storage would not put the value back. */
+export const WRITTEN_UNDO_FAILED = "It was not kept again. Storage is busy.";
+
+/** Round one hundred and eighty-eight: "1 value", "all 3 values", as Forget all's Undo and its status line name them. */
+const allSaid = (count: number) => (count === 1 ? "1 value" : `all ${count} values`);
+
+/** Round one hundred and eighty-eight: Forget all's Undo, named for how many values it brings back. */
+export const writtenUndoAllLabel = (count: number): string => `Undo: keep ${allSaid(count)} again`;
+
+/** Round one hundred and eighty-eight: what the status line says once Forget all's Undo brought `count` values back. */
+export function writtenBackAllSaid(count: number, left: number): string {
+  return `Kept ${allSaid(count)} again. ${count === 1 ? "It is" : "They are"} marked when read back. ${keptSaid(left)}`;
+}
+
+/** Round one hundred and eighty-eight: what the status line says when Forget all can no longer be undone. */
+export const WRITTEN_UNDO_ALL_LATE = "It can no longer be undone. The values stay forgotten.";
+
+/** Round one hundred and eighty-eight: what the status line says when storage would not put the values back. */
+export const WRITTEN_UNDO_ALL_FAILED = "They were not kept again. Storage is busy.";
+
+/** What an Undo brings back: one row's value (round one hundred and eighty-five), or every value Forget all took. */
+type WrittenUndo = { id: string; row: Pick<WrittenRow, "value" | "origin"> } | { id: string; all: number };
+
 const writtenScope = (c: Controller) => JSON.stringify([c.mini?.context?.account, c.mini?.context?.workspace]);
 
 export function StainWritten({ c }: { c: Controller }) {
@@ -246,6 +302,11 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const live = useRef<{ timer?: ReturnType<typeof setTimeout>; out: boolean; again: boolean }>({ out: false, again: false });
   const [confirming, setConfirming] = useState(false);
   const busy = useRef(false);
+  // Round one hundred and eighty-five: the last row Forget that can be undone (round one hundred and eighty-eight: or Forget
+  // all), its button, and whether its 10 seconds ran out while it had the keyboard (it goes once the keyboard leaves it).
+  const [undo, setUndo] = useState<WrittenUndo | undefined>();
+  const undoBtn = useRef<HTMLButtonElement>(null);
+  const undoDue = useRef(false);
   const box = useRef<HTMLElement>(null);
   // Where the keyboard goes next: the `at`-th row's Forget; -1 the sheet's Close (else this list's heading); -2 Forget all;
   // -3 the confirm's Cancel; -4 the read-only Retry.
@@ -465,6 +526,17 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     };
   }, [c, scope]);
 
+  // Round one hundred and eighty-five: Undo goes after 10 seconds, but never from under the keyboard.
+  useEffect(() => {
+    undoDue.current = false;
+    if (!undo) return;
+    const t = setTimeout(() => {
+      if (document.activeElement && document.activeElement === undoBtn.current) undoDue.current = true;
+      else setUndo(undefined);
+    }, WRITTEN_UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo]);
+
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
@@ -514,10 +586,15 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     busy.current = true;
     // Round one hundred and fifty-five: a read out for a run's keep began before this Forget, so its answer is dropped.
     ++listAsk.current;
+    let kept: string | undefined;
+    const count = shownRows.current.length;
     try {
-      await c.forgetStainWritten(row ? { value: row.value, origin: row.origin } : undefined);
+      await c.forgetStainWritten(row ? { value: row.value, origin: row.origin } : undefined, (id) => { kept = id; });
       if (!current()) return;
       setConfirming(false);
+      // Round one hundred and eighty-five: a row's Forget offers Undo (the latest only). Round one hundred and eighty-eight:
+      // Forget all offers its own, in place of a row's.
+      setUndo(!kept ? undefined : row ? { id: kept, row: { value: row.value, origin: row.origin } } : { id: kept, all: count });
       const left = await read(row ? at : -1);
       if (current()) setSaid(left ? writtenForgotSaid(row, left.length) : "The Forget request finished.");
     } catch {
@@ -525,6 +602,44 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
         setConfirming(false);
         setSaid(WRITTEN_FAILED);
         askFocus(row ? at : -2);
+      }
+    } finally { busy.current = false; }
+  };
+
+  /**
+   * Round one hundred and eighty-five: Undo a row's Forget. Once the value came back the list is read again and the keyboard goes
+   * to its row's Forget; too late, to the first row's Forget, else Close; a failure keeps Undo with the keyboard on it. Round one
+   * hundred and eighty-eight: Forget all's Undo the same way, with the keyboard on the first row's Forget once they came back.
+   */
+  const restore = async () => {
+    const u = undo;
+    if (!u || !current() || busy.current || typeof c.restoreStainWritten !== "function") return;
+    busy.current = true;
+    ++listAsk.current;
+    try {
+      const back = await c.restoreStainWritten(u.id);
+      if (!current()) return;
+      setUndo(undefined);
+      if (back > 0) {
+        const left = await read();
+        if (!current()) return;
+        if ("all" in u) {
+          askFocus(left?.length ? 0 : -1);
+          setSaid(left ? writtenBackAllSaid(u.all, left.length) : "The Undo request finished.");
+          return;
+        }
+        const want = forgetKey(u.row.value);
+        const at = (left ?? []).slice(0, SHOWN).findIndex((r) => r.origin === u.row.origin && forgetKey(r.value) === want);
+        askFocus(at >= 0 ? at : -1);
+        setSaid(left ? writtenBackSaid(u.row, left.length) : "The Undo request finished.");
+      } else {
+        setSaid("all" in u ? WRITTEN_UNDO_ALL_LATE : WRITTEN_UNDO_LATE);
+        askFocus(shownRows.current.length ? 0 : -1);
+      }
+    } catch {
+      if (current()) {
+        setSaid("all" in u ? WRITTEN_UNDO_ALL_FAILED : WRITTEN_UNDO_FAILED);
+        undoBtn.current?.focus();
       }
     } finally { busy.current = false; }
   };
@@ -591,8 +706,24 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
         <p role="alert">Mini could not read which values are still kept.</p>
         <Button size="sm" disabled={retrying} onClick={() => void retry()}>Retry saved values</Button>
       </>}
-      <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }} data-stain-written-said>
-        {said}
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+        <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }} data-stain-written-said>
+          {said}
+        </div>
+        {undo && (
+          // The kit's ghost button look, as a plain button so it can keep its own ref and hear the keyboard leave it.
+          <button
+            type="button"
+            ref={undoBtn}
+            class="btn ghost sm"
+            aria-label={"all" in undo ? writtenUndoAllLabel(undo.all) : writtenUndoLabel(undo.row)}
+            onBlur={() => { if (undoDue.current) setUndo(undefined); }}
+            onClick={() => void restore()}
+            data-stain-written-undo
+          >
+            Undo
+          </button>
+        )}
       </div>
     </section>
   );

@@ -750,8 +750,13 @@ export const api = {
     try { return await req<StainKeptList>("GET", "/api/v1/trust/stain-origins"); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
-  /** Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). */
-  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true } : { id: which.id }),
+  /**
+   * Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). Asked with `undo: true`
+   * (round one hundred and ninety-one): the host keeps what went for two minutes and answers the id `restoreStainKept` takes.
+   */
+  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number; undo?: string }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true, undo: true } : { id: which.id, undo: true }),
+  /** Undo a forget by the id `forgetStainKept` answered: how many entries came back, 0 when it can no longer be undone. */
+  restoreStainKept: (undo: string) => req<{ restored: number }>("POST", "/api/v1/trust/stain-origins/restore", { undo }),
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
     try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }

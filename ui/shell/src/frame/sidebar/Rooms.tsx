@@ -15,7 +15,7 @@ import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
 import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  hiddenKinKeys, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
+  hiddenKinKeys, kinSeenNames, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
 import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
@@ -35,6 +35,7 @@ import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
+import { foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
@@ -91,7 +92,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
   // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
   const kinOn = labKin.value;
-  const graph: KinGraph | null = kinOn ? kinGraph(live, list, hiddenKinKeys.value) : null;
+  // Round one hundred and eighty-six: a relative that has gone is called by the title it had when last seen (state/kinSeen.ts).
+  const graph: KinGraph | null = kinOn ? kinGraph(live, list, hiddenKinKeys.value, kinSeenNames.value) : null;
   const requestedKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed,
   // until "Show all" lists the whole of it (up to KIN_THREAD_ALL_MAX).
@@ -566,6 +568,8 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? where : ""].filter(Boolean);
     const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
+    const page = foundPageOf(r);
+    const site = page ? foundPageSite(page) : "";
     return (
       <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
         <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
@@ -590,6 +594,14 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           <button type="button" class="rm-kin-beside rm-kin-open" title={`Open ${kinName(r)} in Notes`} aria-label={`Open ${kinName(r)} in Notes`}
             onClick={(ev) => { void openNote(ev.currentTarget); }}>
             <Icon name="note" size={13} />
+          </button>
+        )}
+        {page && (
+          // Round one hundred and ninety-two: a page an Agent run cited. The row itself opens its chat, so the page is reached
+          // here: the tab that shows it is brought forward, or it opens in the Browser (kinFoundPage.ts), on the person's press.
+          <button type="button" class="rm-kin-beside rm-kin-page" title={site ? `${foundPageWords(kinName(r))} (${site})` : foundPageWords(kinName(r))}
+            aria-label={foundPageWords(kinName(r))} onClick={() => { openFoundPage(r, kinName(r)); }}>
+            <Icon name="globe" size={13} />
           </button>
         )}
         {elsewhere?.window && r.entry && (

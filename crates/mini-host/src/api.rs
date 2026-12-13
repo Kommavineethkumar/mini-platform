@@ -145,6 +145,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/stain-stats", get(stain_stats))
         .route("/trust/stain-origins", get(stain_origins_list))
         .route("/trust/stain-origins/forget", post(stain_origins_forget))
+        .route("/trust/stain-origins/restore", post(stain_origins_restore))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -2142,28 +2143,61 @@ async fn stain_origins_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Val
     .await?)
 }
 
-/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}` (Labs "Stain"): the person forgets one entry the list gave,
-/// in every run that kept it, or everything, and the host's database is written to match → `{forgotten}`. Logs
+/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}`, each with `undo: true` or without it (Labs "Stain"): the
+/// person forgets one entry the list gave, in every run that kept it, or everything, and the host's database is written to
+/// match → `{forgotten}`. With `undo: true` (round one hundred and ninety-one) what went is kept in memory for two minutes
+/// and its id answered too (`{forgotten, undo}`), for `.../restore`; only the latest forget is kept. Logs
 /// `trust.stain_forgotten` with counts only. Shell only, as the list; `not_found` with the lab off or for an id that names
-/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of the two.
+/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of these.
 async fn stain_origins_forget(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}.").with_detail(json!({ "reason": "bad_request" })));
+    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}, with undo: true or without it.").with_detail(json!({ "reason": "bad_request" })));
     let o = b.as_object().ok_or_else(bad)?;
     let id = match (o.get("id"), o.get("all")) {
         (Some(Value::String(id)), None) if !id.is_empty() && id.len() <= 64 => Some(id.clone()),
         (None, Some(Value::Bool(true))) => None,
         _ => return Err(bad()),
     };
-    if o.len() != 1 {
+    let undo = match o.get("undo") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return Err(bad()),
+    };
+    if o.len() != 1 + usize::from(undo) {
         return Err(bad());
     }
     ok(off_worker(move || {
         let all = id.is_none();
-        let n = crate::stain_origins::forget_kept(&s, id.as_deref())?;
+        let (n, kept) = crate::stain_origins::forget_kept_undo(&s, id.as_deref(), undo)?;
         let summary = if all { "Forgot everything Stain kept from web pages" } else { "Forgot one thing Stain kept from a web page" };
         s.log(&Actor::User, None, "trust.stain_forgotten", None, summary, "ok", json!({ "all": all, "count": n }), None, None);
-        Ok(json!({ "forgotten": n }))
+        Ok(match kept {
+            Some(undo) => json!({ "forgotten": n, "undo": undo }),
+            None => json!({ "forgotten": n }),
+        })
+    })
+    .await?)
+}
+
+/// `POST /api/v1/trust/stain-origins/restore {undo}` (Labs "Stain", round one hundred and ninety-one): the Undo beside a
+/// forget in What Stain kept puts back what that forget took out (the id its `undo: true` answered), once, within two
+/// minutes, and the database is written to match → `{restored}`, how many listed entries came back (0 when it can no
+/// longer be undone). It only marks more. Logs `trust.stain_restored` with counts only. Shell only, as the list;
+/// `not_found` with the lab off, `invalid_input` (`reason: "bad_request"`) unless the body is exactly `{undo}`.
+async fn stain_origins_restore(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let bad = || ApiError(MiniError::invalid("Send {undo}, the id a forget answered.").with_detail(json!({ "reason": "bad_request" })));
+    let o = b.as_object().ok_or_else(bad)?;
+    let undo = match o.get("undo") {
+        Some(Value::String(u)) if o.len() == 1 && crate::stain_origins::undo_id_ok(u) => u.clone(),
+        _ => return Err(bad()),
+    };
+    ok(off_worker(move || {
+        let n = crate::stain_origins::restore_kept(&s, &undo)?;
+        if n > 0 {
+            s.log(&Actor::User, None, "trust.stain_restored", None, "Kept again what Stain had forgotten from web pages", "ok", json!({ "count": n }), None, None);
+        }
+        Ok(json!({ "restored": n }))
     })
     .await?)
 }

@@ -98,7 +98,7 @@ it("a Forget that went through is heard (the relay asks again), a failed one is 
   expect(heard).toHaveBeenCalledTimes(1);
   // The Agent was asked to forget the pressed mark's own value for its site (once, after the sheet's forget went through).
   expect(invoke).toHaveBeenCalledTimes(1);
-  expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "pay@harbourferries.example", origin: "harbourferries.example" } });
+  expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "pay@harbourferries.example", origin: "harbourferries.example", undo: true } });
   stop();
 });
 
@@ -114,7 +114,7 @@ it("a Forget whose Agent ask fails still stands, says nothing more, and is still
     await flush();
     act(() => document.querySelector<HTMLButtonElement>('[data-stain-row="b1"] button.stain-forget')?.click());
     await flush();
-    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "EUR 22.00", origin: "harbourferries.example" } });
+    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "EUR 22.00", origin: "harbourferries.example", undo: true } });
     expect(document.querySelector('[data-stain-row="b1"]')).toBeNull();
     expect(said()).toMatch(/^Forgot /);
     expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
@@ -160,7 +160,7 @@ it("Forget all asks the Agent for all after the sheet forgot, silent on failure,
     await confirmAll();
     expect(forgetKept).toHaveBeenLastCalledWith("all");
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true } });
+    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true, undo: true } });
     expect(said()).toBe("Forgot everything Stain kept.");
     expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
     expect(heard).toHaveBeenCalledTimes(1);

@@ -20,6 +20,12 @@
 // it asking every time. Each rewind shows as a tick the person can forgive (it counts as clean again; nothing widens by it).
 // Replay (labs): a row's rewinds also offer "See it in Replay" for each run they came from (up to three, newest first), which
 // opens the Agent at that run; it only opens a view, and the Agent says why when it can't.
+// Round one hundred and eighty-seven: a search that finds nothing in the list on screen says what the other list holds for it
+// ("Nothing under Yeses matches “notes”. 2 blocks do.") with Show blocks (or Show yeses), and Clear search when neither has one.
+// Round one hundred and ninety: the Sort list also offers Last used where the host counts uses: the most recently used lines
+// first, those not used yet after them, each row then showing "Used 3 times, last 2 Dec" (or "Not used yet").
+// Round one hundred and ninety-three: a Source list beside Sort (spec 6.11 "filter by source") shows only the lines whose source
+// chip reads, say, Task; it shows only when the list holds two sources or more, and says so when the pick has nothing here.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
@@ -36,10 +42,11 @@ import {
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
-  viewLines, wasShortened,
-  type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type Struck,
+  searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
+  SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
+  type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
 } from "./trustLogic";
-import { KIND_TITLE, RISK_WORD, kindOf, vouchVerb, type TrustLine } from "../../state/trustModel";
+import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
@@ -62,8 +69,6 @@ function openReplayRun(run: string): void {
 /** Where the keyboard goes once a row's action is done, beyond the row and its controls (see `askFocus`). */
 type FocusMore = { first?: string; among?: string[]; onRow?: boolean };
 type FocusReq = { n: number; id: string; want: string[]; order: string[] } & FocusMore;
-
-const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
 export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
@@ -93,6 +98,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const [view, setView] = useState<LedgerView>("yes");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LedgerSort>("expiry");
+  const [source, setSource] = useState<SourceFilter>("all");
   const [said, setSaid] = useState("");
   const [adding, setAdding] = useState(false);
   const [noLines, setNoLines] = useState(false);
@@ -116,7 +122,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();
   const all = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf)), [trust.data, rules, struck]);
-  const shown = viewLines(all, view, query, sort, now);
+  // Last used needs the host's counts; an older host's lines built from rules have none, so its ledger keeps Ends soonest.
+  const sortBy: LedgerSort = sort === "used" && !fromHost ? "expiry" : sort;
+  const shown = viewLines(all, view, query, sortBy, now, source);
+  // Round one hundred and ninety-three: the Source list, offered only when this list holds two sources or more (or one is picked).
+  const sources = sourceOptions(all, view, source, now);
+  const pickedLabel = source === "all" ? "" : sourceLabel(all, view, source, now);
+  // Round one hundred and eighty-seven: a search that finds nothing here says what it finds in the other list, one press away.
+  // With a source picked, the empty list offers Show all sources first instead.
+  const elsewhere = shown.length === 0 && source === "all" ? searchElsewhere(all, view, query, now) : undefined;
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
   const seen = useRef<TrustLine[] | undefined>(undefined);
   useEffect(() => {
@@ -139,6 +153,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const linked = linkedLine(l, Date.now());
     setView(linked.view);
     setQuery("");
+    setSource("all");
     setDetails((d) => new Set(d).add(l.id));
     setLit(l.id);
     setSaid(linked.said);
@@ -163,6 +178,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const ids = new Set(found.map((l) => ledgerRowId(l.id)));
     setView("yes");
     setQuery("");
+    setSource("all");
     setAreaLit(new Set(found.map((l) => l.id)));
     setSaid(areaLinesSaid(found, focusAreas.areas.length, Date.now()));
     setTimeout(() => {
@@ -175,6 +191,27 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const t = setTimeout(() => setAreaLit(new Set()), AREA_LIT_MS);
     return () => clearTimeout(t);
   }, [areaLit]);
+  // A new sort only reorders what is shown; Last used says how it reads, and any other sort leaves the status line quiet.
+  const pickSort = (next: LedgerSort) => {
+    setSort(next);
+    setSaid(next === "used" ? usedSortSaid(viewLines(all, view, query, "used", now, source), view) : "");
+  };
+  // A source only narrows what is shown, and says how many lines it leaves; All sources says the list is whole again.
+  const pickSource = (next: SourceFilter) => {
+    setSource(next);
+    const label = next === "all" ? "" : sourceLabel(all, view, next, now);
+    setSaid(sourceSaid(viewLines(all, view, query, sortBy, now, next).length, view, next, label));
+  };
+  // The press beside a picked source that has nothing here: every source again, the search kept, the keyboard on the first row
+  // now shown, else on what the empty list now offers, else the search field (the Source list may go with the pick).
+  const showAllSources = () => {
+    pickSource("all");
+    setTimeout(() => {
+      const box = bar.current?.parentElement;
+      const to = box?.querySelector<HTMLElement>("li.tl-row:not(.static)") ?? box?.querySelector<HTMLElement>(".tl-elsewhere button");
+      (to ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
+    }, 0);
+  };
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
   // Where the keyboard goes after a row's control is pressed: the first of `want` on the row, else its menu, else the row
@@ -207,6 +244,17 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(ledgerRowId(x)), null);
     (near ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
   }, [focusReq.n, trust.loading, all]);
+  // The press beside a search that found nothing here: to the other list, the keyboard on its first row (the button goes with
+  // the words), or, when neither list has a match, the search cleared and the keyboard back in the search field.
+  const showElsewhere = (e: SearchElsewhere) => {
+    setSaid(searchElsewhereSaid(e));
+    if (e.count) setView(e.view); else setQuery("");
+    setTimeout(() => {
+      const box = bar.current?.parentElement;
+      const to = e.count ? box?.querySelector<HTMLElement>("li.tl-row:not(.static)") : bar.current?.querySelector<HTMLElement>("input");
+      (to ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
+    }, 0);
+  };
   // While a row's action runs its buttons are disabled, which can drop the focus to the page: the row holds it meanwhile.
   const pending = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -392,7 +440,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       <div class="tl-bar" ref={bar}>
         <Segmented label="Show" value={view} onChange={setView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
         <Field ariaLabel="Search the ledger" value={query} onInput={setQuery} placeholder="Search" icon="search" />
-        <Select ariaLabel="Sort" value={sort} onChange={setSort} options={[{ value: "expiry", label: "Ends soonest" }, { value: "newest", label: "Newest" }]} />
+        <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />
+        {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
         {canAdd && (
           <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
             <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
@@ -424,9 +473,23 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           onAnswered={(text) => { setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
       )}
       {trust.loading && trust.data === undefined && !trust.error ? <Loading rows={2} /> : shown.length === 0 ? (
-        view === "yes" && !query
+        view === "yes" && !query && source === "all"
           ? <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
-          : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
+          : source !== "all"
+            ? (
+              <div class="tl-elsewhere" role="status">
+                <span class="muted">{sourceEmptyText(view, pickedLabel, query)}</span>
+                <Button size="sm" onClick={showAllSources}>{SOURCE_ALL_BUTTON}</Button>
+              </div>
+            )
+          : elsewhere
+            ? (
+              <div class="tl-elsewhere" role="status">
+                <span class="muted">{searchElsewhereText(elsewhere)}</span>
+                <Button size="sm" onClick={() => showElsewhere(elsewhere)}>{searchElsewhereButton(elsewhere)}</Button>
+              </div>
+            )
+            : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
         <div class="tl-groups">
           {groups.map((g) => (
@@ -459,13 +522,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                         </div>
                       )}
                       <div class="tl-chips">
-                        <span class="tl-chip">{l.source === "vouch" && l.vouch && vouchVerb(l.vouch) === "Washed" ? "Wash" : SOURCE_WORD[l.source]}</span>
+                        <span class="tl-chip">{sourceChip(l)}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
                         {l.source === "vouch" && <span class="tl-chip">{l.scope?.label || "This send only"}</span>}
                         {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}
                         {l.via === "mcp" && <span class="tl-chip">via MCP</span>}
                         <span class="tl-chip">{l.whereLabel}</span>
                         <span class="tl-chip">Given {new Date(l.givenAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
+                        {sortBy === "used" && <span class="tl-chip tl-used">{usedText(l)}</span>}
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
                       </div>
                       {details.has(l.id) && (
@@ -513,7 +577,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           ))}
         </div>
       )}
-      {view === "yes" && fromHost && !query && (
+      {view === "yes" && fromHost && !query && source === "all" && (
         <section class="tl-static" aria-label="Pi">
           <h4 class="tl-who">Pi</h4>
           <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>

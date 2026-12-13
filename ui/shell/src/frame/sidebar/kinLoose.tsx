@@ -7,6 +7,11 @@
 // or thread. Nothing goes to the Browser and nothing is stored. The palette offers the same sets too, one row each in the
 // tray's order, in any layout (`looseOffersNow`, `looseOfferLabels`, frame/roomsCommands.ts `kinLoosePaletteCommands`), and
 // the Rooms hallway draws those same sets as these lines (Rooms.tsx).
+// Round one hundred and eighty-nine: a set whose thread starts at a row that has gone (a tab closed a minute ago, a shell that
+// ended) is named by the title that row had when the sidebar last showed it (state/roomsStore.ts `kinSeenNames`, round one
+// hundred and eighty-six), on the line, its Stack and Not now words and the palette's row, as a pulled thread names it. Only
+// on screen: Tidy's prompt still lists the sets by tab id only, and nothing named is sent, stored or put on a toast. While
+// someone else may be looking (locked, Presenting, Glance-safe) no noted name is used and the set reads "from one thread".
 // With Kin off: nothing.
 import { signal } from "@preact/signals";
 import { Icon } from "@mini/kit";
@@ -14,7 +19,7 @@ import { announce } from "../../state/announce";
 import { kinTidyLines, looseThreadWords, looseThreads, type LooseThread } from "../../state/kinLoose";
 import { labKin } from "../../state/labs";
 import { kinGraph } from "../../state/rooms";
-import { kinShown, rooms, toggleKin } from "../../state/roomsStore";
+import { kinSeenNames, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { entries, now, sidebarLayoutEntries } from "../../state/sidebar";
 import { keyOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
@@ -23,7 +28,10 @@ import { STACK_UNDO_MS, stackTabs } from "./kinStack";
 /** Offers the person said "Not now" to, by the anchor's key, for this session. */
 export const looseNotNow = signal<ReadonlySet<string>>(new Set());
 
-/** The sets of loose tabs that came from one another, as offered now (none with Kin off). */
+/**
+ * The sets of loose tabs that came from one another, as offered now (none with Kin off). Tidy's prompt reads them by tab id
+ * only, so a gone row's noted name is not looked up here.
+ */
 export function looseThreadsNow(loose: readonly SbEntry[]): LooseThread[] {
   if (!labKin.peek()) return [];
   return looseThreads(loose, kinGraph(entries.peek(), rooms.peek()));
@@ -45,7 +53,7 @@ export function looseOffersNow(): LooseThread[] {
   const { loose } = pilesOf(present(sidebarLayoutEntries.value, now.value));
   if (loose.length < 2) return [];
   const hidden = looseNotNow.value;
-  return looseThreads(loose, kinGraph(entries.value, rooms.value)).filter((t) => !hidden.has(t.id));
+  return looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value)).filter((t) => !hidden.has(t.id));
 }
 
 /**
@@ -98,7 +106,7 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
 }) {
   if (!labKin.value) return null;
   const hidden = looseNotNow.value;
-  const threads = (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value))).filter((t) => !hidden.has(t.id));
+  const threads = (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
   if (!threads.length) return null;
   /** The offer goes once pressed: the keyboard moves to the next offer (after Not now) or to the bar above (`home`). */
   const focusAfter = (from: EventTarget | null, nextOffer: boolean) => {
