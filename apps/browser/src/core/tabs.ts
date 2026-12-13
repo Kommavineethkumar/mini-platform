@@ -90,7 +90,7 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -163,6 +163,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const tab: Tab = {
         id: a.id, url: a.url, title: historyTitle(a.title ?? ""), group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
+        ...(a.muted === true && !a.private && !a.agent ? { muted: true } : {}),
         ...(a.pinned && !a.private && !a.agent && isTabHome(a.home) ? { home: a.home } : {}),
         ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),

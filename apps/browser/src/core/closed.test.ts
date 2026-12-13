@@ -110,3 +110,19 @@ describe("the person's yes to using their own tabs, per run", () => {
     expect(prune(g, 2000)).toEqual(g);
   });
 });
+
+it("stores only literal muted intent for an eligible closed tab", () => {
+  const base = closedEntry(tab(), groups, undefined, 1);
+  expect(base).not.toHaveProperty("muted");
+  expect(closedEntry(tab({ muted: false }), groups, undefined, 1)).toEqual(base);
+  expect(closedEntry(tab({ muted: true, private: true }), groups, undefined, 1)).toBeNull();
+  expect(closedEntry(tab({ muted: true, agent: true }), groups, undefined, 1)).toBeNull();
+  expect(closedEntry(tab({ muted: true }), groups, undefined, 1)).toEqual({ ...base, muted: true });
+});
+
+it("reads closed mute intent without treating legacy or malformed values as muted", () => {
+  const base = { url: "https://quiet.fixture.invalid/", title: "Fixture", closedAt: 1 };
+  expect(readClosed([base, { ...base, muted: false }, { ...base, muted: "true" }, { ...base, muted: 1 }]))
+    .toEqual([base, base, base, base]);
+  expect(readClosed([{ ...base, muted: true }])).toEqual([{ ...base, muted: true }]);
+});

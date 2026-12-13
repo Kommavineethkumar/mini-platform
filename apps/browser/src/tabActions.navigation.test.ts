@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "./mini";
-import { owners } from "./pages";
+import { owners, setTabMuted } from "./pages";
 import { boot, dispatch, tabs } from "./state";
-import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs, undoCloseTab, windowTab } from "./tabActions";
+import { activate, closeTab, newTab, openTab, reopenClosed, reopenClosedTab, splitTab, switchableTabs, undoCloseTab, windowTab } from "./tabActions";
 import { OWNER_TTL } from "./core/ownership";
 import { KV, type TabsState } from "./core/types";
 import { handleSidebarCommand } from "./sidebar";
@@ -192,4 +192,48 @@ it.each([
   expect(tabs.peek().tabs.find(t => t.id === blank)?.zoom).toBeUndefined();
   expect(await browser.mini.kv.get(KV.siteZoom)).toEqual(sitePreference);
   expect([...write.mock.calls, ...swap.mock.calls].some(([k]) => k === KV.siteZoom)).toBe(false);
+});
+
+it("keeps the colliding live tab unchanged when replaying the closed mute intent", async () => {
+  const url = "https://quiet.fixture.invalid/";
+  const id = await openTab(url);
+  await setTabMuted(id, true);
+  expect(await closeTab(id)).toBe(true);
+  const saved = await browser.mini.kv.get<TabsState>(KV.tabs);
+  if (!saved) throw new Error("Expected fixture tab storage");
+  const sibling = { id, url, title: "New live fixture tab", private: false, agent: false, pinned: false, openedAt: 1, lastActive: 1, muted: false };
+  const cap = browser.mini.cap.bind(browser.mini);
+  let injected = false;
+  const compare = vi.spyOn(browser.mini, "cap").mockImplementation(async (name, op, args) => {
+    if (name !== "storage.kv" || op !== "compareExchange" || !args || typeof args !== "object" ||
+        !("key" in args) || args.key !== KV.tabs || !("replacement" in args) || !("expected" in args)) {
+      return cap(name, op, args);
+    }
+    if (!injected) {
+      injected = true;
+      await browser.mini.kv.set(KV.tabs, { ...saved, tabs: [...saved.tabs, sibling], rev: saved.rev + 1 });
+    }
+    const request = args as { expected: { value: unknown }; replacement: { value: unknown } };
+    const live = await browser.mini.kv.get<TabsState>(KV.tabs);
+    if (JSON.stringify(live) !== JSON.stringify(request.expected.value)) return { swapped: false };
+    await browser.mini.kv.set(KV.tabs, request.replacement.value);
+    return { swapped: true };
+  });
+  try {
+    const [reopened] = await reopenClosed();
+    expect(injected).toBe(true);
+    expect(reopened?.id).toBeDefined();
+    expect(reopened?.id).not.toBe(id);
+    expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject(sibling);
+    const stored = await browser.mini.kv.get<TabsState>(KV.tabs);
+    expect(stored?.tabs.find(t => t.id === id)).toMatchObject(sibling);
+    expect(stored?.tabs.find(t => t.id === reopened?.id)).toMatchObject({ url, muted: true });
+  } finally { compare.mockRestore(); }
+});
+
+it("reopens an older closed tab entry without adding mute intent", async () => {
+  const id = "t_fixture_legacy_unmuted";
+  await browser.mini.kv.set(KV.closed, [{ tabId: id, url: "https://quiet.fixture.invalid/", title: "Old fixture", closedAt: Date.now() }]);
+  expect((await reopenClosedTab())?.tabId).toBe(id);
+  expect(tabs.peek().tabs.find(t => t.id === id)).not.toHaveProperty("muted");
 });
