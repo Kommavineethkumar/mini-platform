@@ -470,11 +470,11 @@ export function App() {
               try {
                 const activeIdentity = await getScope();
                 if (!isCurrent()) return;
-                if (activeIdentity?.author !== identity.author) {
-                  if (revision === draftRevision.current) setForm(empty);
-                  throw new Error("The signed-in person changed.");
-                }
+                if (activeIdentity?.author !== identity.author) throw new Error("The signed-in person changed.");
               } catch (e) {
+                // The post was already recorded. Clear only that unchanged draft, but don't
+                // show its contents or publish a snapshot when the reader cannot be verified.
+                if (isCurrent() && revision === draftRevision.current) setForm(empty);
                 throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
               }
             }
