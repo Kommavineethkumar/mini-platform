@@ -21528,3 +21528,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the Edit team draft on Escape, backdrop, or Close if it has changes or text composition in progress. Explain how to save or explicitly cancel. Close a clean form normally and preserve deliberate Cancel, save behavior, and permissions.
 
 **Verification:** A test-only cache fix restored the 36 existing tests. The new draft regression then failed against old product and passed with the fix; 37 rendered tests and scoped Portal TypeScript passed. The new test made no patch calls.
+
+## Prompt 2495: Keep keyboard focus when closing Bot Profile version details
+
+**Status:** Verified on main (9c34d489dfd18c537050dad52adf6e6488c6f57f). Not deployed.
+
+**Prompt:** When the focused inline Close is activated, return focus to the same version’s existing disclosure button. If focus is elsewhere, leave it there. Do not restore a version, change profile settings, or add a read or tab stop.
+
+**Verification:** The exact row regression failed on baseline. Two focused offline cases and Agent TypeScript passed; 28 other tests were not run in this slice. No real settings or restore action.
