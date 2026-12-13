@@ -17576,3 +17576,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recover focus only if it is still on the document body and the original tab remains active. Continue to show the failure without moving focus away from a newer control.
 
 **Verification:** 28cef5188; reproduced stolen focus, then 14 focused tests and full Browser TypeScript passed on the latest inputs. No real site or native test.
+
+## Prompt 2049: Portal Gateway compares only the requested Agent run
+
+**Status:** Verified on main (3cc20a263). Not deployed.
+
+**Prompt:** Reject a result for a different run, explain the mismatch and allow an explicit retry. Only show a comparison and success notice if the returned run matches.
+
+**Verification:** 3cc20a263; reproduced a wrong-run display, then 20 mock tests and strict Portal TypeScript passed. Two live opt-ins skipped; no provider or usage requests.
