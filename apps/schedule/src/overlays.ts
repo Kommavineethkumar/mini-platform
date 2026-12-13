@@ -82,22 +82,26 @@ export function dueMinuteOf(due: string): number | undefined {
 
 /**
  * Open tasks of the board that have a due date, as all-day items. `out` is what `teamboard.tasks.list.v1` answers:
- * `{ board: { columns }, tasks }`. The last column is where finished work sits (as in Check-ins), so those are left out.
+ * `{ board: { columns, doneColumn? }, tasks }`. Leave out finished work by configured column, or the last column for older boards.
  * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
   const r = rec(out);
   if (!r || !Array.isArray(r.tasks)) return null;
-  const columns = Array.isArray(rec(r.board)?.columns) ? (rec(r.board)!.columns as unknown[]) : [];
-  const done = rec(columns[columns.length - 1]);
-  const doneNames = [str(done?.id), str(done?.name)].filter(Boolean).map((s) => s.toLowerCase());
+  const board = rec(r.board);
+  const columns = Array.isArray(board?.columns) ? board.columns : [];
+  const configured = str(board?.doneColumn);
+  const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
+  const doneId = (configured || str(done?.id)).toLowerCase();
+  const doneName = str(done?.name).toLowerCase();
   return r.tasks.flatMap((x): OverlayItem[] => {
     const t = rec(x);
     const id = t && str(t.id), title = t && oneLine(str(t.title));
     const due = t ? /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1] : undefined;
     if (!t || !id || !title || !due || dayFromKey(due) === null) return [];
-    const column = (str(t.columnId) || str(t.column)).toLowerCase();
-    if (column && doneNames.includes(column)) return [];
+    const columnId = str(t.columnId).toLowerCase();
+    const column = str(t.column).toLowerCase();
+    if (columnId ? columnId === doneId : column && (column === doneId || column === doneName)) return [];
     const dueMinute = dueMinuteOf(str(t.due));
     return [{ id: `board:${id}`, source: "board", title, day: due, ...(dueMinute !== undefined ? { dueMinute } : {}), detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
   });

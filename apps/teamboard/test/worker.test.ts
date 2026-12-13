@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker, { capClient, viaOf } from "../src/worker";
+import type { BoardData } from "../src/core";
 import manifest from "../manifest.json";
 import { ME, PRIYA, fakePortal } from "./fake-portal";
 
@@ -176,6 +177,26 @@ describe("teamboard.tasks.list.v1", () => {
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
     expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
     expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+  });
+
+  it("includes only the configured completion column from the review workflow in list results", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    const fromPortal = ctx.cap.bind(ctx);
+    const cap: typeof ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      const reply = await fromPortal<{ status: number; body: BoardData }>(capability, op, args);
+      const board = {
+        ...reply.body.board,
+        columns: [...reply.body.board.columns, { id: "follow-up", name: "Follow-up" }],
+        reviewWorkflow: { reviewColumn: "review", doneColumn: "done", reviewerId: PRIYA.id, revision: "rv-fixture" },
+      };
+      return { ...reply, body: { ...reply.body, board } } as T;
+    };
+    const output = await list({}, { ...ctx, cap });
+    expect(output.board).toMatchObject({ doneColumn: "done" });
+    expect(output.board.columns.at(-1)?.id).toBe("follow-up");
+    expect(output.board).not.toHaveProperty("reviewWorkflow");
+    expect(p.calls).toEqual([{ method: "GET", path: "projects/prj_1/board", body: undefined }]);
   });
 
   it("filters by assignee words, by name, by column and label", async () => {

@@ -19,7 +19,7 @@ import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[] }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string }; tasks: SlimTask[] };
   };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -244,7 +244,9 @@ export default defineWorker<Actions>({
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
       .map((t: Task) => slimTask(t, data.board.columns, 600, defs, data.people));
-    return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns }, tasks };
+    const doneColumn = data.board.reviewWorkflow?.doneColumn;
+    return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
+      ...(doneColumn ? { doneColumn } : {}) }, tasks };
   },
 
   async "teamboard.fields.list.v1"(_input, ctx) {
