@@ -170,6 +170,36 @@ describe("jotting a note", () => {
     expect(sources.createJot).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["shortcut", "button"] as const)("waits for committed jot text before saving by %s", async via => {
+    await mount();
+    const area = field();
+    const chord = (over: KeyboardEventInit = {}) => new KeyboardEvent("keydown", {
+      key:"Enter", ctrlKey:true, bubbles:true, cancelable:true, ...over,
+    });
+    await act(() => area.dispatchEvent(new Event("compositionstart", {bubbles:true})));
+    await type("とちゅう");
+    await act(() => {
+      if (via === "shortcut") area.dispatchEvent(chord({isComposing:true}));
+      else saveButton().click();
+    });
+    expect(sources.createJot).not.toHaveBeenCalled();
+    await act(() => {
+      area.form?.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
+      area.dispatchEvent(chord());
+    });
+    expect(sources.createJot).not.toHaveBeenCalled();
+    await act(() => {
+      area.value = "途中ではない";
+      area.dispatchEvent(new Event("compositionend", {bubbles:true}));
+      area.dispatchEvent(chord({repeat:true}));
+    });
+    expect(field().value).toBe("途中ではない");
+    expect(sources.createJot).not.toHaveBeenCalled();
+    await click(saveButton());
+    expect(sources.createJot).toHaveBeenCalledExactlyOnceWith(
+      {text:"途中ではない", kind:"note", url:README, sourceTitle:"Mini README"}, "local:ws_1");
+  });
+
   it("keeps the words and says why when the save fails", async () => {
     sources.createJot.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await mount();
