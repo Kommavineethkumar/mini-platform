@@ -832,6 +832,21 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
   const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
 
+  it("names each folder picker for its own bookmark", async () => {
+    await seed();
+    const ferry = must(q<HTMLSelectElement>('select[aria-label="Folder for Ferry timetable"]'), "Ferry folder picker");
+    const docs = must(q<HTMLSelectElement>('select[aria-label="Folder for Team docs"]'), "Docs folder picker");
+    expect(ferry.value).toBe("f1");
+    expect(docs.value).toBe("f2");
+    await act(async () => {
+      ferry.value = "f2";
+      ferry.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(S.bookmarks.value.items.map(x => [x.id, x.folder])).toEqual([["b1", "f2"], ["b2", "f2"]]);
+    });
+  });
+
   it("renames a bookmark in place: the name opens selected, Enter saves, Undo puts it back", async () => {
     await seed();
     await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());

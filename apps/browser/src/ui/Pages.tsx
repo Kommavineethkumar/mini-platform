@@ -684,7 +684,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
-                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
+                <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>
