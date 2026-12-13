@@ -21356,3 +21356,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Twenty-seven Canvas Chat tests and TypeScript passed. The explicit keyboard choice follows its address across roster reorder. If it disappears, Enter and Tab neither substitute another person nor send the draft. Fresh deliberate selection still works. No real message or native testing.
 
 **Acceptance:** Render a fake roster, choose the second teammate, reorder and then remove the choice. Verify the exact original teammate is inserted only when present; if missing, the draft stays unchanged and no message is sent. Cover zero matches and a fresh deliberate choice. Run Canvas type checking.
+
+## Prompt 2476: Distinguish a declined Reader handoff from an unconfirmed delivery
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Reader opens an app handoff; it cannot confirm a note was saved. Say when the exact handoff was declined without blaming a particular app. For uncertain delivery, suggest checking the chosen app before trying again. Keep pending Requests, cancellation, success, document scope and dispatch unchanged.
+
+**Acceptance:** Use only a fake intent controller. Verify declined, uncertain, pending, cancellation and success feedback, and exactly one original handoff call in each case. Do not resend or change any payload. Run Reader type checking.
