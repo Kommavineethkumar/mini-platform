@@ -391,7 +391,15 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
   const missing = res.error && api.isMissingRoute(res.error);
   const after = async () => { await res.reload(); await onChanged(); };
 
-  const toggle = (m: Milestone) => wrap(() => run({ done: m.status === "closed" ? `Reopened ${m.title}` : `Closed ${m.title}` }, () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }), after));
+  const toggling = useRef(false);
+  const toggle = async (m: Milestone) => {
+    if (signal.aborted || toggling.current) return;
+    toggling.current = true;
+    try {
+      await wrap(() => run({ signal, done: m.status === "closed" ? `Reopened ${m.title}` : `Closed ${m.title}` },
+        () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }), after));
+    } finally { toggling.current = false; }
+  };
   const remove = async (m: Milestone) => {
     if (!(await confirmDialog({ title: `Delete ${m.title}?`, body: `${m.totalTasks ? `Its ${plural(m.totalTasks, "task")} stay on the board without a milestone. ` : ""}This cannot be undone.`, confirmLabel: "Delete milestone", signal })) || signal.aborted) return;
     await run({ done: `Deleted ${m.title}` }, () => api.deleteMilestone(m.id), after);
