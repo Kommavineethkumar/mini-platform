@@ -31,7 +31,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const reviewing = useMemo(() => new Set<string>(), [api]);
   const [, updateReviewStatus] = useState(0);
   const busy = reviewing.has(id);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [needsRefresh, paintNeedsRefresh] = useState(false);
+  const reviewNeedsRefresh = useRef(false);
+  const setNeedsRefresh = (value: boolean) => { reviewNeedsRefresh.current = value; paintNeedsRefresh(value); };
   const readGeneration = useRef(0);
   const denied = useMemo(() => new Set<string>(), [api]);
   const current = useRef({ api, id });
@@ -56,6 +58,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       if (isCurrent()) { denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false); }
     } catch (e) {
       if (!isCurrent()) return;
+      setNeedsRefresh(true);
       if (accessUnavailable(e)) {
         denied.add(portfolio);
         setData(null);
@@ -103,7 +106,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || denied.has(id) || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    if (!id || denied.has(id) || reviewing.has(id) || reviewNeedsRefresh.current || !stillHere() || data?.portfolio.id !== id || !version) return;
     reviewing.add(id);
     updateReviewStatus(n => n + 1);
     try {

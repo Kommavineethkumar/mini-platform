@@ -425,3 +425,43 @@ it("refreshes a confirmed empty portfolio list when a teammate shares access", a
     root.remove();
   }
 });
+
+it("requires a fresh portfolio read before marking the previous view reviewed after a read failure", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+  const data = (version: string): PortfolioData => ({
+    portfolio: { id:"review", name:"Portfolio with commitments", leadUserId:"lead" },
+    view:"lead", items:[], projects:[], dependencies:[], reviewVersion:version,
+  });
+  let eligible = true;
+  let revision = "old-reviewed";
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { review: { id: "saved" } };
+    if (path === "orgs/org/portfolios") return { portfolios: [{ id:"review", name:"Portfolio with commitments", role:"lead" }] };
+    if (path === "portfolios/review" && !eligible) throw Error("Could not confirm current portfolio");
+    if (path === "portfolios/review") return data(revision);
+    throw Error("Unexpected request " + path);
+  });
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await act(() => render(<Portfolio ctx={{ account:"fixture", org:"fixture/org", workspace:"fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+    const stale = button("Mark reviewed");
+    eligible = false;
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not confirm current portfolio"));
+    expect(root.textContent).toContain("Portfolio with commitments");
+    expect(button("Mark reviewed")?.disabled).toBe(true);
+    await act(() => stale?.click());
+    expect(writes()).toEqual([]);
+    eligible = true;
+    revision = "current-reviewed";
+    await act(() => button("Refresh portfolio")?.click());
+    await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+    await act(() => button("Mark reviewed")?.click());
+    expect(writes()).toEqual([["fixture", "POST", "portfolios/review/reviews", { reviewVersion:"current-reviewed" }]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
