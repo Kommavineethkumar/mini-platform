@@ -63,7 +63,7 @@ import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
-import { parseSlash, skillAttachment, usable as usableSkills } from "../core/skills";
+import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
@@ -1192,6 +1192,22 @@ export class Controller {
     if (!this.platform.listSkills) return undefined;
     try {
       return await this.platform.listSkills(context);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Metadata in the Host's saved skill list, not a fresh Portal check or permission to resume the run. */
+  async readSavedRunSkills(context: RunContext): Promise<SkillInfo[] | undefined> {
+    if (!context.workspace) return undefined;
+    try {
+      // Unlike the Composer's optional suggestions, a failed read cannot mean a known-empty list for a receipt.
+      const result = await this.mini.cap<unknown>("actions.invoke", "skills", skillContext(context));
+      const rows = Array.isArray(result) ? result : (result as { skills?: unknown } | null)?.skills;
+      if (!Array.isArray(rows)) return undefined;
+      const skills = asSkills(rows);
+      if (skills.length !== rows.length || rows.some((row, i) => row.version !== undefined && row.version !== skills[i]?.version)) return undefined;
+      return skills;
     } catch {
       return undefined;
     }

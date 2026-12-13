@@ -167,24 +167,36 @@ const STATUS_PILL: Partial<Record<RunSkillStatus, { kind: "warn" | "danger" | "n
 };
 
 /**
- * The skills that governed the run, with the version each had when the run used it. The recorded version is never
- * replaced: a skill republished since shows as superseded, one whose version is no longer live as retracted.
+ * The skills that governed the run. Keep the original version and compare it only against a readable saved list
+ * for the original workspace/project; this is not a fresh Portal check or a Resume decision.
  */
 function RunSkills({ c, run }: { c: Controller; run: Run }) {
-  const [current, setCurrent] = useState<SkillInfo[] | undefined | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void c.currentSkillsFor(run.skillsContext).then((list) => {
-      if (alive) setCurrent(list);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [c, run.id]);
   const list = sortedRunSkills(run.skills);
+  const workspace = run.skillsContext?.workspace;
+  const project = run.skillsContext?.project;
+  const canCheck = !!workspace && list.some((sk) => sk.version !== undefined);
+  const active = c.mini.context;
+  const scope = JSON.stringify([run.id, workspace, project, active?.account, active?.org, active?.workspace, active?.project]);
+  const [stored, setStored] = useState<{ scope: string; controller: Controller; list: SkillInfo[] | undefined }>();
+  const [attempt, setAttempt] = useState(0);
+  const result = stored?.scope === scope && stored.controller === c ? stored : undefined;
+  const current = !canCheck ? undefined : result ? result.list : null;
+  useEffect(() => {
+    if (!workspace || !canCheck) return;
+    let alive = true;
+    setStored(undefined);
+    void c.readSavedRunSkills({ workspace, project }).then((saved) => {
+      if (alive) setStored({ scope, controller: c, list: saved });
+    });
+    return () => { alive = false; };
+  }, [c, scope, workspace, project, canCheck, attempt]);
   return (
     <>
       <div class="cap">Skills used</div>
+      {canCheck && current === undefined && <div>
+        <span class="muted" role="status">Could not read the saved skill list. The recorded versions are unchanged.</span>{" "}
+        <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry skill versions</Button>
+      </div>}
       <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {list.map((sk) => {
           const status = current === null ? undefined : runSkillStatus(sk, current);
