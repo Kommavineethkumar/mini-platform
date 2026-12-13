@@ -18662,3 +18662,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a scoped Retry after a failed device read of kept drafts. Keep the shared brief visible, coalesce retry clicks, and restore the exact draft privately without posting or reopening.
 
 **Verification:** 44 rendered Notes tests and strict TypeScript passed; four opt-ins skipped. Two synthetic teammates verified the private text stayed visible only to its author, with no shared operation.
+
+## Prompt 2184: Keep a teammate’s newer task update in Schedule
+
+**Status:** Verified on main (990a35e66). Not deployed.
+
+**Prompt:** Share request freshness across periodic overlay and chip refreshes so an older Team Board response cannot roll back task wording in Week or River. Continue applying independent Focus results and leave shared records alone.
+
+**Verification:** 88 scoped Schedule tests and full TypeScript passed. Three rendered races failed before the fix and pass now; zero shared writes. This is not the separate #2145 linked-review event.
