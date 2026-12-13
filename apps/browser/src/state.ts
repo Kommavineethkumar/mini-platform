@@ -420,16 +420,24 @@ export async function loadHistory() {
 }
 
 let hostHistoryRead = 0;
+export const hostHistoryStatus = signal<{ workspace: string | undefined; kind: "loading" | "unavailable" }>();
 
 /** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
 export async function loadHostHistory() {
   const workspace = mini.context?.workspace;
   const read = ++hostHistoryRead;
+  const pending = { workspace, kind: "loading" as const };
+  hostHistoryStatus.value = pending;
+  const current = () => read === hostHistoryRead && workspace === mini.context?.workspace;
   try {
     const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`);
-    if (read !== hostHistoryRead || workspace !== mini.context?.workspace) return;
+    if (!current()) return;
     hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
-  } catch { /* standalone, locked or an older host */ }
+  } catch {
+    if (current()) hostHistoryStatus.value = { workspace, kind: "unavailable" };
+  } finally {
+    if (hostHistoryStatus.peek() === pending) hostHistoryStatus.value = undefined;
+  }
 }
 
 function requireHistoryWorkspace(workspace: string | undefined) {

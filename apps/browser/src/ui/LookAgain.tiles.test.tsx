@@ -18,9 +18,9 @@ const allHistory = signal<HistoryEntry[]>([]);
 const bookmarks = signal<{ items: { id: string; url: string; title: string; folder?: string }[]; folders: { id: string; name: string }[] }>({ items: [], folders: [] });
 vi.mock("../state", () => ({
   settings, tabs, ready, history, allHistory, bookmarks, bm: () => bookmarks.value,
-  clearHistory: async () => true, loadHostHistory: async () => {}, mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
+  clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
-vi.mock("../mini", () => ({ mini: { kv: { get: async () => true, set: async () => {} } } }));
+vi.mock("../mini", () => ({ mini: { on: () => () => {}, kv: { get: async () => true, set: async () => {} } } }));
 vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
 
 const { StartPage, BookmarksPage } = await import("./Pages");

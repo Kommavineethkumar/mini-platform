@@ -15,7 +15,7 @@ import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
@@ -511,7 +511,16 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       ? <fieldset aria-label="Delete history from" style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", border: 0, margin: 0, padding: 0 }}><span class="muted">Delete:</span>{HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !rangeHasItems?.[r.value]} onClick={() => review(r.value)}>{r.label}</Button>)}<Button size="sm" kind="ghost" onClick={() => setChoosing(false)}>Cancel</Button></fieldset>
       : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) { setDone(undefined); setChoosing(true); } }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
-  useEffect(() => { void loadHostHistory(); }, []);
+  const historyWorkspace = mini.context?.workspace;
+  const hostRead = hostHistoryStatus.value;
+  const status = hostRead?.workspace === historyWorkspace ? hostRead?.kind : undefined;
+  useLayoutEffect(() => { void loadHostHistory(); }, [historyWorkspace]);
+  const retryHistory = () => {
+    const failed = hostHistoryStatus.peek();
+    if (failed?.kind === "unavailable" && failed.workspace === historyWorkspace && mini.context?.workspace === historyWorkspace) {
+      void loadHostHistory();
+    }
+  };
   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   // Look again: one local read per page shown, afresh each time the page is shown.
@@ -528,11 +537,16 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       {busy && <p role="status">Deleting history…</p>}
       {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo, done.workspace); }}>Undo</Button>}</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
+      {status === "loading" && <p role="status">Loading saved history…</p>}
+      {status === "unavailable" && <div>
+        <p role="alert">Browser couldn’t load Mini’s saved history.</p>
+        <Button size="sm" onClick={retryHistory}>Retry history</Button>
+      </div>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
       </div>
-      {!rows.length && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
+      {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
