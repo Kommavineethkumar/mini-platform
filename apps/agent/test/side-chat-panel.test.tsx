@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SideAnswer } from "../src/core/side-chat";
@@ -97,6 +98,53 @@ describe("the side chat panel", () => {
     await type("q");
     expect((root.querySelector('[role="alert"]') as HTMLElement).textContent).toBe("No key");
   });
+
+  it.each(["composition event", "legacy key code", "composing flag"] as const)(
+    "keeps the Side Question draft when Escape belongs to the %s",
+    async (signal) => {
+      const askAside = vi.fn(async (): Promise<SideAnswer> => ({ ok: true, text: "Fixture answer" }));
+      const closed = vi.fn(), bubbled = vi.fn();
+      function Panel() {
+        const [open, setOpen] = useState(true);
+        return <div onKeyDown={bubbled}>
+          {open && <SideChat c={{ askAside }} onClose={() => { closed(); setOpen(false); }} />}
+        </div>;
+      }
+      await act(() => render(<Panel />, root));
+      const box = root.querySelector("textarea")!;
+      const escape = (options: KeyboardEventInit = {}, legacy = false) => {
+        const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+        if (legacy) Object.defineProperty(event, "keyCode", { value: 229 });
+        box.dispatchEvent(event);
+        return event;
+      };
+      const partial = "どこを確認";
+      await act(() => {
+        box.value = partial;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        if (signal === "composition event") box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      });
+      let imeEscape: KeyboardEvent | undefined;
+      await act(() => { imeEscape = escape({ isComposing: signal === "composing flag" }, signal === "legacy key code"); });
+      expect(closed).not.toHaveBeenCalled();
+      expect(root.querySelector("textarea")).toBe(box);
+      expect(document.activeElement).toBe(box);
+      expect(box.value).toBe(partial);
+      expect(imeEscape?.defaultPrevented).toBe(false);
+      expect(bubbled).not.toHaveBeenCalled();
+      expect(askAside).not.toHaveBeenCalled();
+
+      await act(() => {
+        if (signal === "composition event") box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+        escape({ repeat: true });
+      });
+      expect(closed).not.toHaveBeenCalled();
+      await act(() => { escape(); });
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(root.querySelector("textarea")).toBeNull();
+      expect(askAside).not.toHaveBeenCalled();
+    },
+  );
 
   it("stops a question in flight when it closes, and closes on Escape", async () => {
     let signal: AbortSignal | undefined;
