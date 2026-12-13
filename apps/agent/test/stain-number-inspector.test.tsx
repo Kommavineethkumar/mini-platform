@@ -2,7 +2,8 @@
 // Round two hundred and thirty: the Agent's Inspector, the run inspector, Replay and the Changes pane's file row show a
 // card or routing number masked wherever they show a step's input, output, title, path or diff (text, titles, accessible
 // names and what Copy copies for a person to read), before any cut. What a step sends, replays, restores or stages, and a
-// command copied to run again, keep the value as written. The thread's step rows are as they were.
+// command copied to run again, keep the value as written. (The thread's step rows mask too since round two hundred and
+// thirty-six: test/stain-number-thread.test.tsx.)
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,7 +105,7 @@ describe("a step row in the Inspector and the run inspector", () => {
     expect(step).toEqual(PAY);
   });
 
-  it("masks a failed step's error, and stays as written in the thread", async () => {
+  it("masks a failed step's error, and stays as written in a row drawn on its own", async () => {
     const failed = { ...structuredClone(PAY), status: "error", error: "Declined: card 4242 4242 4242 4242" } as Step;
     await act(() => render(<NumbersMasked.Provider value={true}><StepRow step={failed} /></NumbersMasked.Provider>, root));
     expect(must(root.querySelector(".step-err")).textContent).toBe("Declined: card •••• 4242");

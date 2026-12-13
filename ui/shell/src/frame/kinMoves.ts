@@ -17,10 +17,20 @@
 // another app asks for through the action is not seen: its answer goes to that caller only, and the host tells the shell
 // nothing but an activity row without paths. And the moves kept for an Editor that is not open yet live in this window's
 // local storage (`KEPT_MOVES_KEY`), paths only, while Kin is on, so a reload of Mini's window keeps them; Kin off removes it.
+//
+// Round two hundred and thirty-seven: the Agent's found rows follow the person's renames too. A file an Agent run wrote is
+// listed under its chat by name and opens in the Editor from its row (apps/agent/src/ui/sidebar.ts), but after the person
+// renamed it in Files the row kept the old name and its press said the file was gone. Now each rename passed on here is also
+// told, as it is heard, to every ready Agent frame of the same workspace: `command labs.kin.moved {workspace, from, path, at}`
+// (`KIN_AGENT_MOVED_COMMAND`), the two paths, the workspace and when this window heard it, nothing else. The window keeps them
+// in memory only (`heardForAgent`, never on disk; at most MAX_PENDING_MOVES per workspace and MAX_PENDING_WORKSPACES), so an
+// Agent frame that gets ready later, or that is shown another workspace, is told that workspace's, oldest first; the Agent
+// keeps each once (apps/agent/src/ui/kinMovedHeard.ts). Only while Kin is on: off, nothing is told and what was heard is
+// dropped. A reload of Mini's window forgets them.
 import { effect } from "@preact/signals";
 import { labKin, labsKnown } from "../state/labSignals";
 import { movedPath } from "../state/bridgeMsg";
-import { framesOf, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
+import { framesOf, onFrameContext, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 
 /** The Files app (its manifest id): the only sender. */
 export const FILES_APP = "dev.mini.files";
@@ -36,14 +46,24 @@ export const MAX_PENDING_WORKSPACES = 20;
 export const KEPT_MOVES_KEY = "mini.kin.moves.v1";
 /** Files' own rename action, whose answer is `{path, from}` (apps/files/src/worker.ts). */
 export const FILES_RENAME_ACTION = "files.rename.v1";
+/** Round two hundred and thirty-seven: the Agent app (its manifest id), told of the renames for its found rows. */
+export const AGENT_APP = "dev.mini.agent";
+/** The command the Agent listens for (apps/agent/src/ui/kinMovedHeard.ts `KIN_MOVED_COMMAND`). */
+export const KIN_AGENT_MOVED_COMMAND = "labs.kin.moved";
 
 export interface KinMove { workspace: string; from: string; to: string }
+/** A rename as the Agent is told it: with when this window heard it (unix ms). */
+export interface HeardKinMove extends KinMove { at: number }
 
 const workspaceOf = (ctx: FrameCtx): string => ctx.context?.workspace ?? "";
 const message = (m: KinMove) => ({ type: "command", name: KIN_MOVED_COMMAND, args: { workspace: m.workspace, from: m.from, to: m.to } });
 
 let pending: KinMove[] = [];
 let undo: (() => void) | null = null;
+/** Round two hundred and thirty-seven: the renames heard while Kin is on, for the Agent's frames; in memory only. */
+let heardForAgent: HeardKinMove[] = [];
+/** The workspace each Agent frame was last told the renames of (a ready, or a `context` this window posted it). */
+const agentToldIn = new WeakMap<FrameCtx, string>();
 
 /** A workspace id as the shell keeps it: a non-empty string of at most 4096 characters. */
 const workspaceOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096;
@@ -53,11 +73,11 @@ const moveOk = (m: unknown): m is KinMove => {
 };
 
 /** `moves` with at most MAX_PENDING_MOVES per workspace and MAX_PENDING_WORKSPACES workspaces, the newest kept, in order. */
-export function boundMoves(moves: readonly KinMove[]): KinMove[] {
+export function boundMoves<T extends KinMove>(moves: readonly T[]): T[] {
   const count = new Map<string, number>();
-  const out: KinMove[] = [];
+  const out: T[] = [];
   for (let i = moves.length - 1; i >= 0; i--) {
-    const m = moves[i] as KinMove;
+    const m = moves[i] as T;
     const n = count.get(m.workspace) ?? 0;
     if (n >= MAX_PENDING_MOVES || (n === 0 && count.size >= MAX_PENDING_WORKSPACES)) continue;
     count.set(m.workspace, n + 1);
@@ -92,8 +112,29 @@ function keep(next: KinMove[]): void {
 /** One ready Editor frame of `workspace` (the first), or undefined. One frame only, so the records move once. */
 const editorIn = (workspace: string): FrameCtx | undefined => framesOf(EDITOR_APP).find((c) => c.ready && workspaceOf(c) === workspace);
 
-/** Pass a move to an Editor of its workspace, or keep it until one is ready. */
-function pass(move: KinMove): void {
+/** Round two hundred and thirty-seven: the Agent's command for a heard rename: two paths, the workspace and when. Pure. */
+export const agentMovedCommand = (m: HeardKinMove) =>
+  ({ type: "command", name: KIN_AGENT_MOVED_COMMAND, args: { workspace: m.workspace, from: m.from, path: m.to, at: m.at } });
+
+/** Tell `ctx`, an Agent frame, the renames heard in `workspace`, oldest first. */
+function tellAgent(ctx: FrameCtx, workspace: string): void {
+  agentToldIn.set(ctx, workspace);
+  for (const m of heardForAgent) if (m.workspace === workspace) post(ctx, agentMovedCommand(m));
+}
+
+/** Round two hundred and thirty-seven: keep a heard rename for the Agent and tell its ready frames of that workspace now. */
+function passToAgents(move: KinMove, at: number): void {
+  if (!workspaceOk(move.workspace)) return;
+  const heard: HeardKinMove = { workspace: move.workspace, from: move.from, to: move.to, at };
+  heardForAgent = boundMoves([...heardForAgent, heard]);
+  for (const c of framesOf(AGENT_APP)) {
+    if (c.ready && (agentToldIn.get(c) ?? workspaceOf(c)) === move.workspace) post(c, agentMovedCommand(heard));
+  }
+}
+
+/** Pass a move to an Editor of its workspace, or keep it until one is ready; and to the Agent's frames (round 237). */
+function pass(move: KinMove, at = Date.now()): void {
+  passToAgents(move, at);
   const editor = editorIn(move.workspace);
   if (editor) { post(editor, message(move)); return; }
   keep([...pending, move]);
@@ -129,7 +170,7 @@ export function wireKinMoves(): void {
   try { pending = readKeptMoves(localStorage.getItem(KEPT_MOVES_KEY)); } catch { pending = []; }
   const stopOff = effect(() => {
     if (!labsKnown.value) return; // the core settings are not read yet: "off" would only mean "not known"
-    if (!labKin.value) { if (pending.length) pending = []; store(); return; }
+    if (!labKin.value) { if (pending.length) pending = []; heardForAgent = []; store(); return; }
     // On: an Editor already ready hears what was kept for its workspace.
     for (const c of framesOf(EDITOR_APP)) if (c.ready) deliver(c);
   });
@@ -143,15 +184,32 @@ export function wireKinMoves(): void {
     if (!labKin.peek()) { if (labsKnown.peek()) keep([]); return; }
     deliver(ctx);
   });
-  undo = () => { stopOff(); stopTap(); stopReady(); };
+  // Round two hundred and thirty-seven: a new Agent document hears the renames of its workspace, oldest first.
+  const stopAgentReady = onFrameReady((ctx) => {
+    if (ctx.appId !== AGENT_APP) return;
+    agentToldIn.delete(ctx);
+    if (!labKin.peek() || !heardForAgent.length) return;
+    tellAgent(ctx, workspaceOf(ctx));
+  });
+  // An Agent frame shown another workspace while it stays open hears that workspace's.
+  const stopAgentContext = onFrameContext((ctx, context) => {
+    if (ctx.appId !== AGENT_APP || !ctx.ready || !labKin.peek()) return;
+    const workspace = context && typeof context === "object" ? (context as { workspace?: unknown }).workspace : undefined;
+    if (!workspaceOk(workspace) || agentToldIn.get(ctx) === workspace) return;
+    tellAgent(ctx, workspace);
+  });
+  undo = () => { stopOff(); stopTap(); stopReady(); stopAgentReady(); stopAgentContext(); };
 }
 
 /** Test hook: the moves kept for an Editor that is not ready yet. */
 export const pendingMovesForTest = (): readonly KinMove[] => pending;
+/** Test hook (round 237): the renames kept in memory for the Agent's frames. */
+export const heardForAgentForTest = (): readonly HeardKinMove[] => heardForAgent;
 
 /** Test hook: stop passing moves on and forget what was kept. */
 export function resetKinMovesForTest(): void {
   undo?.();
   undo = null;
   pending = [];
+  heardForAgent = [];
 }

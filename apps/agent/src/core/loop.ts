@@ -2559,6 +2559,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         ...(roleSpec ? { role: roleSpec.id } : {}),
         ...(inp.thinking ? { thinking: inp.thinking } : {}),
         ...(tokenBudget ? { tokenBudget } : {}),
+        // Kin, round two hundred and forty: a sub-agent in a git worktree of its own wrote another checkout's files, so the
+        // sidebar's found rows (ui/sidebar.ts `subRuns`) leave them out.
+        ...(inp.isolation === "worktree" ? { isolation: "worktree" } : {}),
       },
       mode: childMode,
       maxSteps: childMaxSteps,

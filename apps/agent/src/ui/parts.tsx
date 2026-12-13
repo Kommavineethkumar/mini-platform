@@ -24,7 +24,7 @@ import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine,
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
-import { NumbersMasked, linesMasked, shownMasked, valueMasked } from "./numbersShown";
+import { NumbersMasked, childMasked, linesMasked, shownMasked, valueMasked } from "./numbersShown";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -177,9 +177,9 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
  * close, and pressing it again after a failed fetch tries once more.
  *
  * `masked` (round two hundred and thirty-three): the viewer shows the output, its matching lines and what Copy copies with
- * each card or routing number masked, as the row it opens from does. It follows the row: in the thread, where a step row
- * shows its title, input and result as written, the viewer shows the output as stored, since masking it there would hide
- * nothing the row above it does not show and would leave no place to read or copy the whole output as written.
+ * each card or routing number masked, as the row it opens from does. It follows the row: since round two hundred and
+ * thirty-six the thread's rows are masked too, so the viewer is masked wherever a row opens it; the output as stored, and
+ * what is exported, keep it as written.
  */
 interface OutputNoteProps { step: Step; shown: number; c?: Controller; masked?: boolean }
 
@@ -370,11 +370,13 @@ export function markCut(text: string, max: number): string {
  * What a finished sub-task reported, as one line: the whole report when the step keeps it (the stylesheet ends the line
  * at the column's edge with an ellipsis), else the step's summary, whose cut is marked so it never ends mid-word.
  */
-function subReport(step: Step): string {
+function subReport(step: Step, masked?: boolean): string {
+  // Masked (round two hundred and thirty-six), a card or routing number in the report is masked before the line is cut.
+  const shown = (text: string) => (masked ? shownMasked(text) : text);
   const full = (step.output as { report?: unknown } | null | undefined)?.report;
-  if (typeof full === "string" && full.trim()) return withoutEngineIds(childLine(full.replace(READ_ONLY_NOTE, "")));
+  if (typeof full === "string" && full.trim()) return withoutEngineIds(childLine(shown(full.replace(READ_ONLY_NOTE, ""))));
   if (!step.summary) return "";
-  return withoutEngineIds(childLine(markCut(step.summary.replace(/^\d+ steps? · /, ""), STEP_REPORT_CHARS)));
+  return withoutEngineIds(childLine(markCut(shown(step.summary.replace(/^\d+ steps? · /, "")), STEP_REPORT_CHARS)));
 }
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
@@ -416,7 +418,9 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const unavailable = !canRead || (failedRead?.c === c && failedRead?.scope === scope);
   const visibleState = unconfirmed ? undefined : state;
   const going = unfinished && !unconfirmed;
-  const name = sub?.title ?? step.title;
+  // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), its name and report are too.
+  const masked = useContext(NumbersMasked);
+  const name = masked ? shownMasked(sub?.title ?? step.title) : sub?.title ?? step.title;
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   // Counts a screen reader still reads; on screen they wait behind Open trace.
@@ -432,7 +436,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
-  const said = state === "done" ? subReport(step) : "";
+  const said = state === "done" ? subReport(step, masked) : "";
   return (
     <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
@@ -495,8 +499,13 @@ export function childLine(text: string | undefined): string {
 }
 
 /** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
-function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; stepId: string; c?: Controller; rootId?: string }) {
+function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChild; stepId: string; c?: Controller; rootId?: string }) {
+  // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), its task, report, last action
+  // and error are too (round two hundred and thirty-nine), before the report is cut; the child itself is unchanged.
+  const masked = useContext(NumbersMasked);
+  const child = masked ? childMasked(given) : given;
   const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
+  const subError = masked && sub?.error ? shownMasked(sub.error) : sub?.error;
   useEffect(() => {
     if (child.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(child.subRunId);
   }, [child.subRunId, !!sub]);
@@ -531,7 +540,7 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
         {tokens > 0 && <span class="fan-tok">{kTokens(tokens)} tokens</span>}
       </div>
       {child.status === "error"
-        ? <div class="fan-report error">{childLine(child.summary ?? sub?.error) || "The sub-agent failed."}</div>
+        ? <div class="fan-report error">{childLine(child.summary ?? subError) || "The sub-agent failed."}</div>
         : report ? <div class="fan-report">{report}</div>
         : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
       {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
@@ -717,6 +726,12 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   );
 }
 
+/**
+ * A step as a row names it where card and routing numbers are masked (`NumbersMasked`): its title and its input masked
+ * (`shownMasked`, `valueMasked`), so a sub-agent's task is cut on a word after masking. The step given is never changed.
+ */
+export const namedMasked = (step: Step): Step => ({ ...step, title: shownMasked(step.title), input: valueMasked(step.input) });
+
 export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -735,9 +750,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   const nested = !compact && !fanout && family === "subagent";
   // Round two hundred and thirty: in the Inspector and the run inspector, the row's title, line and error, and its input
   // and output below, show a card or routing number masked; the step itself is unchanged. The title is masked before a
-  // sub-agent's task is cut on a word.
+  // sub-agent's task is cut on a word. Round two hundred and thirty-six: in the thread too (`StepsBlock`).
   const masked = useContext(NumbersMasked);
-  const named = masked ? { ...step, title: shownMasked(step.title), input: valueMasked(step.input) } : step;
+  const named = masked ? namedMasked(step) : step;
   const title = step.status === "waiting" ? (asking ? `Asking you: ${named.title}` : `Wants to: ${named.title}`) : nested ? subTaskOnly(named) : subTaskTitle(named);
   // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
   const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
@@ -885,7 +900,11 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const failed = steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
   const running = live && !open ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
+  // inspector do (`NumbersMasked`): the head's live line, every row's title, line and error, its input, output and diff,
+  // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
   return (
+    <NumbersMasked.Provider value={true}>
     <div class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
         <div class="steps-head">
@@ -899,7 +918,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             <span class="steps-sum">
               <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
-              {running && <>{" "}<span class="steps-now">· {subTaskTitle(running)}</span></>}
+              {running && <>{" "}<span class="steps-now">· {subTaskTitle(namedMasked(running))}</span></>}
             </span>
           </button>
           {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
@@ -910,6 +929,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
+    </NumbersMasked.Provider>
   );
 }
 

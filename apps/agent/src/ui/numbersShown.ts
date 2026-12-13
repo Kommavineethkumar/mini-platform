@@ -4,10 +4,12 @@
 // the value as written.
 import { createContext } from "preact";
 import { digitsMasked, numberMasked, numbersMasked } from "../core/stain-number";
+import type { FanoutChild } from "../core/types";
 
 /**
- * Whether the steps drawn below show card and routing numbers masked: on in the Inspector and the run inspector, off (as
- * before) elsewhere. A step row (parts.tsx `StepRow`) reads it for its title, line, error, input and output.
+ * Whether the steps drawn below show card and routing numbers masked: on in the Inspector, the run inspector and (round two
+ * hundred and thirty-six) the thread's steps (parts.tsx `StepsBlock`), off for a step row drawn outside them. A step row
+ * (parts.tsx `StepRow`) reads it for its title, line, error, input and output, and a sub-agent's card for its name and report.
  */
 export const NumbersMasked = createContext(false);
 
@@ -48,6 +50,21 @@ export function piecesMasked(text: string | undefined, cut: { start?: boolean; e
   if (cut.start) lines[0] = edgeHidden(lines[0] ?? "", false);
   if (cut.end) lines[last] = edgeHidden(lines[last] ?? "", true);
   return lines.join("\n");
+}
+
+/**
+ * Round two hundred and thirty-nine: a parallel fan-out's child (or a crew member, Labs: Crew) as its card shows it where
+ * numbers are masked: a copy with its task, report and last action masked (`numbersMasked`), so a card number in them is
+ * masked before the card cuts the task to a title or the report to a few lines. The child given is never changed, and the
+ * task the child was sent and its stored report stay as written.
+ */
+export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "lastAction">>(child: T): T {
+  return {
+    ...child,
+    task: numbersMasked(child.task),
+    ...(child.summary === undefined ? {} : { summary: numbersMasked(child.summary) }),
+    ...(child.lastAction === undefined ? {} : { lastAction: numbersMasked(child.lastAction) }),
+  };
 }
 
 const plain = (v: object) => {
