@@ -6,6 +6,7 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { StepDiff } from "../core/types";
 import { copyText } from "./copy";
+import { digitsMasked, numbersMasked } from "../core/stain-number";
 
 export type DiffRowKind = "hunk" | "add" | "del" | "ctx" | "meta";
 export interface DiffRow {
@@ -70,6 +71,23 @@ export function parseUnified(unified: string): DiffRow[] {
 
 const CONTEXT = 3;
 
+/**
+ * Round two hundred and twenty-one: a line of a unified diff as the request card copies it, a card or routing number in its
+ * text masked in place (`digitsMasked`) after its `+`, `-` or space, so a line that is only a routing number is read as one.
+ */
+export function unifiedLineMasked(line: string): string {
+  return /^[+\- ]/.test(line) ? `${line.charAt(0)}${digitsMasked(line.slice(1))}` : digitsMasked(line);
+}
+
+/**
+ * Round two hundred and twenty-one: the rows as the request card shows them, every changed, context and note line with a
+ * card or routing number's digits hidden in place (`digitsMasked`); hunk headers, kinds and line numbers as they are, so
+ * the diff keeps its rows and its alignment. Only for what is shown: the diff the call writes is never read through this.
+ */
+export function rowsMasked(rows: readonly DiffRow[]): DiffRow[] {
+  return rows.map((r) => (r.kind === "hunk" ? r : { ...r, text: digitsMasked(r.text) }));
+}
+
 /** Rows from the text before and after, when there is no unified diff: what both share at the ends is context. */
 export function rowsFromText(before: string | undefined, after: string): DiffRow[] {
   const b = before ? lines(before) : [];
@@ -123,8 +141,15 @@ const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", colo
 /**
  * `onOpenInEditor` (given where there is a controller to open the Editor through) puts "Open in Editor" on the file
  * header and on every hunk header, which opens the file at that hunk's first line.
+ *
+ * `maskNumbers` (round two hundred and twenty-one; the Agent's request card, where the diff is what the call would write):
+ * a card or routing number the shared rule finds (core/stain-number.ts) is masked wherever the view shows one, in the
+ * lines (digits hidden in place, `rowsMasked`), the file's name and path, their titles and accessible names, and what Copy
+ * copies, so the rows, their numbers and their alignment stay as they are. The path given to Open in Editor, the comment
+ * excerpts, the hunk a Stage hunk names and the diff itself are unchanged. Round two hundred and twenty-four: also a step's
+ * diff in the thread once it ran (parts.tsx `EditView`) and the Changes pane (ChangesPane.tsx).
  */
-export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk" }: { hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void }) {
+export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk", maskNumbers }: { hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void; maskNumbers?: boolean }) {
   type CommentDraft = Omit<LineComment, "text">;
   const [draft, showComment] = useState<CommentDraft>();
   const activeComment = useRef<CommentDraft>();
@@ -141,19 +166,23 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
   const [expanded, setExpanded] = useState(!!defaultExpanded);
   const canOpen = !!onOpenInEditor && !!diff.path;
   const rows = diffRows(diff);
+  const textRows = maskNumbers ? rowsMasked(rows) : rows;
   const additions = typeof diff.additions === "number" ? diff.additions : rows.filter((r) => r.kind === "add").length;
   const deletions = typeof diff.deletions === "number" ? diff.deletions : rows.filter((r) => r.kind === "del").length;
   const long = rows.length > collapsedLines;
-  const shown = long && !expanded ? rows.slice(0, collapsedLines) : rows;
-  const name = diff.title || diff.path || "Untitled";
-  const copy = diff.unified?.trim() ? diff.unified : diff.afterText ?? "";
+  const shown = long && !expanded ? textRows.slice(0, collapsedLines) : textRows;
+  const said = (t: string) => (maskNumbers ? numbersMasked(t) : t);
+  const name = said(diff.title || diff.path || "Untitled");
+  const path = diff.path ? said(diff.path) : diff.path;
+  const rawCopy = diff.unified?.trim() ? diff.unified : diff.afterText ?? "";
+  const copy = !maskNumbers ? rawCopy : rawCopy.split("\n").map(diff.unified?.trim() ? unifiedLineMasked : digitsMasked).join("\n");
   return (
     <div class="diff" role="group" aria-label={`Changes to ${name}: ${additions} added, ${deletions} removed`}
       style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", background: "var(--raised)", overflow: "hidden", minWidth: 0 }}>
       <div class="diff-head" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-15) 5px var(--sp-25)", borderBottom: rows.length ? "1px solid var(--hair)" : undefined, background: "var(--wash)", minWidth: 0 }}>
         <Icon name="file" size={13} color="var(--muted)" />
-        <span class="diff-path" title={diff.path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
-          {name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {diff.path}</span>}
+        <span class="diff-path" title={path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
+          {name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {path}</span>}
         </span>
         {diff.complete === false && <Pill kind="warn">Partial diff</Pill>}
         {diff.isNew && <Pill kind="ok">New</Pill>}
@@ -186,8 +215,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   </tr>
                 ) : (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
-                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
+                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, rows[i]?.text ?? r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, rows[i]?.text ?? r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}

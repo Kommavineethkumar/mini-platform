@@ -14,6 +14,7 @@ import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords,
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
 import { foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
 import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
+import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -131,6 +132,21 @@ export function runKinLooseCommand(name: string): boolean {
   return true;
 }
 /**
+ * Kin, round two hundred and twenty-two: `list` with the found row the sidebar's focus was on as the palette opened put first,
+ * when it opens as `kind` (kinFoundFocus.ts `heldFoundRow`), whether or not its chat is in front; listed once.
+ */
+function withHeld(list: SbEntry[], live: readonly SbEntry[], kind: FoundKind): SbEntry[] {
+  const h = heldFoundRow(live);
+  if (!h || foundKindOf(h) !== kind) return list;
+  const k = keyOf(h);
+  return [h, ...list.filter((e) => keyOf(e) !== k)];
+}
+/** Whether a found row's link of one of `rels` names the chat in front of the focused pane ("this chat"), rather than another ("its chat"). */
+function ofFrontChat(e: SbEntry, rels: readonly string[]): boolean {
+  const chat = frontEntryOf(layout.value, focusedId.value, roomEntries.value, maxPanes.value as Mode);
+  return !!chat && (e.from ?? []).some((l) => rels.includes(l.rel) && l.id === chat.id && (l.appId ?? e.appId) === chat.appId);
+}
+/**
  * Kin, round one hundred and ninety-eight: "Open Durable queues in the Browser" for each page the chat in front cited (the
  * found rows under it), in any sidebar layout, as the found row's own menu offers it. Empty with the lab off, or when what
  * is in front is not a live, non-private chat of Mini's Agent.
@@ -138,7 +154,7 @@ export function runKinLooseCommand(name: string): boolean {
 export function kinPageTargets(): SbEntry[] {
   if (!labKin.value) return [];
   const live = roomEntries.value;
-  return foundPagesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+  return withHeld(foundPagesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live), live, "page");
 }
 /** Names of the palette's cited-page rows start with this, then the found row's own id. */
 export const KIN_PAGE_PREFIX = "rooms.kinPage:";
@@ -154,7 +170,7 @@ export function kinPagePaletteCommands(): PaletteRow[] {
     const name = kinPageName(e);
     const title = typeof e.title === "string" ? e.title.toLowerCase().split(/\s+/).filter(Boolean) : [];
     rows.push({
-      name, title: m.words, sub: m.site ? `A page this chat cited, on ${m.site}` : "A page this chat cited",
+      name, title: m.words, sub: `A page ${ofFrontChat(e, ["found"]) ? "this" : "its"} chat cited${m.site ? `, on ${m.site}` : ""}`,
       keywords: ["kin", "related", "cited", "source", "page", "link", "found", "browser", "open", ...(m.site ? [m.site] : []), ...title],
       icon: "globe", available: () => kinPageTargets().some((x) => kinPageName(x) === name),
     });
@@ -167,8 +183,9 @@ export function kinPagePaletteCommands(): PaletteRow[] {
  */
 export function runKinPageCommand(name: string): boolean {
   if (!name.startsWith(KIN_PAGE_PREFIX)) return false;
-  close();
+  // Looked for before the palette closes, while the row its opening found in the sidebar is still held.
   const e = kinPageTargets().find((x) => kinPageName(x) === name);
+  close();
   const m = e ? foundPageMenu(e) : null;
   return m ? m.open() : false;
 }
@@ -180,7 +197,7 @@ export function runKinPageCommand(name: string): boolean {
 export function kinFileTargets(): SbEntry[] {
   if (!labKin.value) return [];
   const live = roomEntries.value;
-  return foundFilesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+  return withHeld(foundFilesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live), live, "file");
 }
 /** Names of the palette's found-file rows start with this, then the found row's own id. */
 export const KIN_FILE_PREFIX = "rooms.kinFile:";
@@ -198,7 +215,7 @@ export function kinFilePaletteCommands(): PaletteRow[] {
     const words = m.name.toLowerCase().split(/\s+/).filter(Boolean);
     const parts = words.flatMap((w) => w.split(/[._-]+/)).filter((w) => w.length > 1 && !words.includes(w));
     rows.push({
-      name, title: m.words, sub: m.made ? "A file this chat made" : "A file this chat changed",
+      name, title: m.words, sub: `A file ${ofFrontChat(e, ["made", "found"]) ? "this" : "its"} chat ${m.made ? "made" : "changed"}`,
       keywords: ["kin", "related", "file", "found", "made", "changed", "wrote", "editor", "open", "code", ...words, ...parts],
       icon: "file", available: () => kinFileTargets().some((x) => kinFileName(x) === name),
     });
@@ -211,8 +228,9 @@ export function kinFilePaletteCommands(): PaletteRow[] {
  */
 export function runKinFileCommand(name: string): boolean {
   if (!name.startsWith(KIN_FILE_PREFIX)) return false;
-  close();
+  // Looked for before the palette closes, while the row its opening found in the sidebar is still held.
   const e = kinFileTargets().find((x) => kinFileName(x) === name);
+  close();
   const m = e ? foundFileMenu(e) : null;
   if (!m) return false;
   void m.open();
@@ -226,7 +244,7 @@ export function runKinFileCommand(name: string): boolean {
 export function kinNoteTargets(): SbEntry[] {
   if (!labKin.value) return [];
   const live = roomEntries.value;
-  return foundNotesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+  return withHeld(foundNotesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live), live, "note");
 }
 /** Names of the palette's found-note rows start with this, then the found row's own id. */
 export const KIN_NOTE_PREFIX = "rooms.kinNote:";
@@ -242,7 +260,7 @@ export function kinNotePaletteCommands(): PaletteRow[] {
     const name = kinNoteName(e);
     const words = m.name.toLowerCase().split(/\s+/).filter(Boolean);
     rows.push({
-      name, title: m.words, sub: m.made ? "A note this chat made" : "A note this chat changed",
+      name, title: m.words, sub: `A note ${ofFrontChat(e, ["made", "found"]) ? "this" : "its"} chat ${m.made ? "made" : "changed"}`,
       keywords: ["kin", "related", "note", "notes", "found", "made", "changed", "wrote", "open", ...words],
       icon: "note", available: () => kinNoteTargets().some((x) => kinNoteName(x) === name),
     });
@@ -255,12 +273,27 @@ export function kinNotePaletteCommands(): PaletteRow[] {
  */
 export function runKinNoteCommand(name: string): boolean {
   if (!name.startsWith(KIN_NOTE_PREFIX)) return false;
-  close();
+  // Looked for before the palette closes, while the row its opening found in the sidebar is still held.
   const e = kinNoteTargets().find((x) => kinNoteName(x) === name);
+  close();
   const m = e ? foundNoteMenu(e) : null;
   if (!m) return false;
   void m.open();
   return true;
+}
+/**
+ * Kin, round two hundred and twenty-two: the palette name of the open action of the found row the sidebar's focus was on as the
+ * palette opened (a cited page, a file or a note), while the palette lists it; null with the lab off or none held. The palette
+ * leads with that row while nothing is typed (Palette.tsx, "From the sidebar").
+ */
+export function kinFocusName(): string | null {
+  if (!labKin.value) return null;
+  const h = heldFoundRow(roomEntries.value);
+  const kind = h ? foundKindOf(h) : null;
+  if (!h || !kind) return null;
+  const k = keyOf(h);
+  const [targets, nameOf] = kind === "page" ? [kinPageTargets, kinPageName] : kind === "file" ? [kinFileTargets, kinFileName] : [kinNoteTargets, kinNoteName];
+  return targets().some((e) => keyOf(e) === k) ? nameOf(h) : null;
 }
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {

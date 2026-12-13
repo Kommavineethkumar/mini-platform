@@ -14,7 +14,8 @@ import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { decideRefusal, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { decideRefusal, detailMasked, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { numbersMasked } from "../../state/stainNumber";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
 import { RequestStainPlaces } from "./RequestStainPlaces";
@@ -142,7 +143,7 @@ function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: 
       <RowLead r={r} names={names} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
-        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
+        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{numbersMasked(r.summary)}</span>
         {stain && <StainHint text={stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>
           {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
@@ -161,7 +162,9 @@ const fullDay = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hou
 function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string) => void }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
-  const dv = detailView(r.detail);
+  // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
+  // masked (`numbersMasked`, `detailMasked`); the request, its limits and its decision use the request as it is.
+  const dv = detailView(detailMasked(r.detail));
   const nodes = chain(r, names);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
@@ -194,7 +197,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
-            <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
+            <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{numbersMasked(r.summary)}</h2>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>

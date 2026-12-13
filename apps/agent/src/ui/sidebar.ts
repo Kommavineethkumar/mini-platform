@@ -3,6 +3,7 @@
 import type { Mini, SidebarEntry } from "@mini/sdk";
 import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
+import { followRename, renameOf, workspacePath } from "../core/stain-carry";
 import { noteOf, writtenSpotOf } from "../core/stain-copies";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, FileRecord, Run } from "../core/types";
@@ -129,13 +130,62 @@ function noteEvent(step: FoundRun["steps"][number] | undefined): { id: string; t
   return typeof raw === "string" && /^n_[a-z0-9]{1,40}$/.test(raw) ? { id: raw, there: a === "notes.restore.v1" } : undefined;
 }
 
-/** What one run wrote, as rows in its record order: its file records (made or changed), then the notes it changed. */
-function writtenSpots(run: FoundRun): FoundSpot[] {
+/**
+ * Kin, round two hundred and nineteen: where a file a run wrote is now, after the renames the chat's runs made since. Answers
+ * the path as written when nothing moved it, the path it has now when a later step renamed it (or a folder holding it), and
+ * undefined when a run that may not share renamed it: that run's new name stays in that run, so the row goes.
+ */
+type FollowPath = (run: FoundRun, at: number, path: string) => string | undefined;
+
+/** A rename one of a chat's runs made, in the order the chat's runs ran (`order`) and, inside its run, when it started. */
+interface FoundMove { order: number; at: number; from: string; to: string; shares: boolean }
+
+/**
+ * Kin, round two hundred and nineteen: the renames a chat's runs `chain` (oldest first, the newest run last) made with Files'
+ * own `files.rename.v1` (a step that ran, not simulated; `renameOf` reads its answer), as a `FollowPath`. A file record
+ * follows each rename made after it was written: a later step of its own run, or any step of a newer run, in order (a file
+ * renamed twice ends at its last name; a folder renamed takes the files inside it along, `followRename`). Only workspace
+ * paths are followed (`workspacePath`, the paths Files and the Editor name); a run this view does not hold is not read. Pure.
+ */
+function followMoves(chain: readonly FoundRun[]): FollowPath {
+  const order = new Map(chain.map((r, i) => [r.id, i] as const));
+  const moves: FoundMove[] = [];
+  chain.forEach((r, i) => {
+    for (const step of r.steps ?? []) {
+      if (step?.kind !== "tool" || step.status !== "ok" || step.simulated || !step.action) continue;
+      const m = renameOf(step.action, step.output);
+      if (m) moves.push({ order: i, at: step.startedAt ?? 0, from: m.from, to: m.to, shares: runMayShare(r) });
+    }
+  });
+  return (run, at, path) => {
+    const k = order.get(run.id);
+    const start = workspacePath(path);
+    if (k === undefined || !start || !moves.length) return path;
+    let now = start;
+    for (const m of moves) {
+      if (m.order < k || (m.order === k && m.at < at)) continue;
+      const next = followRename(now, m.from, m.to);
+      if (next === now) continue;
+      if (!m.shares) return undefined;
+      now = next;
+    }
+    return now === start ? path : now;
+  };
+}
+
+/**
+ * What one run wrote, as rows in its record order: its file records (made or changed), then the notes it changed. With
+ * `follow` (round two hundred and nineteen), a file a later step renamed is named and opened where it is now.
+ */
+function writtenSpots(run: FoundRun, follow?: FollowPath): FoundSpot[] {
   const out: FoundSpot[] = [];
   (run.files ?? []).forEach((f, i) => {
-    const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
-    const path = foundFilePath(f);
+    const written = foundFilePath(f);
+    const path = written && follow ? follow(run, f.at, written) : written;
+    // Renamed by a run that may not share: its new name is not shown, and the old one no longer opens anything.
+    if (written && !path) return;
+    const name = path && path !== written ? path.split("/").pop()?.trim() : f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     const note = path ? undefined : foundNoteId(f);
     if (name) out.push({ run, key: `f${i}`, title: name, rel: f.existed === false ? "made" : "found", opens: path ? "file" : note ? "note" : false, ...(note ? { note } : {}), ...(path ? { path } : {}) });
   });
@@ -164,13 +214,16 @@ function pageSpots(run: FoundRun): FoundSpot[] {
  * files written at a path), the newest run first, then the pages the newest run cited, then (round two hundred and sixteen)
  * the pages the older runs cited, the newest run first. Nothing when the newest run is not held or may not share; an older
  * run that may not share carries nothing. Each note, file and page once, named by the newest run that touched it; a note the
- * chat's later steps moved to Trash or deleted is left out (until a later step restored it). Pure.
+ * chat's later steps moved to Trash or deleted is left out (until a later step restored it). A file a later step of the chat's
+ * runs renamed is named, matched and opened by its name now (round two hundred and nineteen, `followMoves`). Pure.
  */
 function foundSpots(chatId: string, run: FoundRun | undefined, older: readonly FoundRun[] = []): FoundSpot[] {
   if (!run || run.conversationId !== chatId || !runMayShare(run)) return [];
   const runs = olderRuns(chatId, run, older);
-  const out: FoundSpot[] = writtenSpots(run);
-  if (out.length < MAX_FOUND) out.push(...olderWritten(run, runs, MAX_FOUND - out.length));
+  // Round two hundred and nineteen: a file the chat's runs renamed since it was written is listed by its name now.
+  const follow = followMoves([...runs].reverse().concat(run));
+  const out: FoundSpot[] = writtenSpots(run, follow);
+  if (out.length < MAX_FOUND) out.push(...olderWritten(run, runs, MAX_FOUND - out.length, follow));
   const pages = pageSpots(run);
   out.push(...pages);
   if (out.length < MAX_FOUND) out.push(...olderPages(pages, runs, MAX_FOUND - out.length));
@@ -193,7 +246,7 @@ function olderRuns(chatId: string, newest: FoundRun, older: readonly FoundRun[])
  * Each row keeps its own run and place (`f<n>` for a record, `u<n>` for a note it changed), so it reads back from that run
  * (`foundNoteOf`, `foundFileOf`). Pure.
  */
-function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number): FoundSpot[] {
+function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number, follow?: FollowPath): FoundSpot[] {
   if (room <= 0) return [];
   // Whether each note is still there after the chat's newest step on it, filled from the newest run back.
   const there = new Map<string, boolean>();
@@ -206,7 +259,7 @@ function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number)
   hear(newest);
   // Notes and files the newest run names itself (made or changed) are its rows already.
   const named = new Set<string>();
-  for (const s of writtenSpots(newest)) {
+  for (const s of writtenSpots(newest, follow)) {
     if (s.note) named.add(`n:${s.note}`);
     if (s.path) named.add(`f:${s.path}`);
   }
@@ -215,7 +268,7 @@ function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number)
     if (out.length >= room) break;
     hear(r);
     if (!runMayShare(r)) continue;
-    for (const s of writtenSpots(r)) {
+    for (const s of writtenSpots(r, follow)) {
       if (out.length >= room) break;
       const key = s.path ? `f:${s.path}` : s.note ? `n:${s.note}` : undefined;
       if (!key || named.has(key) || (s.note && there.get(s.note) === false)) continue;

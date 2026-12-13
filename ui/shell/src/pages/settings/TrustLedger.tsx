@@ -29,6 +29,10 @@
 // Round one hundred and ninety-nine: `forApp` narrows the whole ledger to the lines that reach one app (trustForApp.ts), for the
 // sheet a pane opens (frame/PaneTrustSheet.tsx, spec 6.11). Every control works as here; Add a line and the Pi row stay in the
 // whole ledger, since neither belongs to one app.
+// Round two hundred and twenty: the Sort and Source picks are remembered per place (Settings, or a pane's sheet) for the
+// session, in memory only (trustPick.ts). A remembered source opens only where Yeses holds a line of it, and then says so.
+// Round two hundred and twenty-three: while a search has matches, the summary line counts them, struck and ended ones named
+// ("3 yeses match “notes”, 1 of them struck."), and the words for what the other list holds name them too.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
@@ -41,11 +45,11 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
+  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailHits, detailOnlyText, detailRows, disconnectTarget, matchesOnlyInDetails, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
-  scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
+  scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
 } from "./trustLogic";
@@ -54,6 +58,7 @@ import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
+import { ledgerPlace, openingSource, rememberPick, rememberedPick } from "./trustPick";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
@@ -105,8 +110,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   const [view, setView] = useState<LedgerView>("yes");
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<LedgerSort>("expiry");
-  const [source, setSource] = useState<SourceFilter>("all");
+  // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only).
+  const place = ledgerPlace(forApp);
+  const [opened] = useState(() => rememberedPick(place));
+  const [sort, setSort] = useState<LedgerSort>(opened.sort);
+  const [source, setSource] = useState<SourceFilter>(opened.source);
   const [said, setSaid] = useState("");
   const [adding, setAdding] = useState(false);
   const [noLines, setNoLines] = useState(false);
@@ -143,6 +151,16 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Round one hundred and eighty-seven: a search that finds nothing here says what it finds in the other list, one press away.
   // With a source picked, the empty list offers Show all sources first instead.
   const elsewhere = shown.length === 0 && source === "all" ? searchElsewhere(all, view, query, now, sortBy) : undefined;
+  // Round two hundred and twenty-three: while a search has matches, the summary line counts them and says how many are struck
+  // or ended ("3 yeses match “notes”, 1 of them struck."); those rows already come after the live ones in the sort picked.
+  const searching = !!query.trim() && shown.length > 0;
+  // Round two hundred and twenty-six: the search also reads what a row's Details shows. A row it finds only there has its Details
+  // open while the search stands, with the rows that hold the words marked, so the person sees why it is listed. Hide details
+  // shuts it for this search; a new search, or none, leaves only the Details the person opened.
+  const searchKey = query.trim().toLowerCase();
+  const detailOnly = new Set(searchKey ? shown.filter((l) => matchesOnlyInDetails(l, searchKey, now, sortBy)).map((l) => l.id) : []);
+  const [shut, setShut] = useState<{ q: string; ids: ReadonlySet<string> }>({ q: "", ids: new Set() });
+  const detailsOpen = (id: string): boolean => details.has(id) || (detailOnly.has(id) && !(shut.q === searchKey && shut.ids.has(id)));
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
   const seen = useRef<TrustLine[] | undefined>(undefined);
   useEffect(() => {
@@ -151,6 +169,18 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     seen.current = all;
     if (drops.length) setSaid(drops.join(" "));
   }, [all]);
+  // A remembered source is checked once the lines are read: kept, and said in the status line, while Yeses holds a line of it;
+  // else the ledger opens with every source. A link to a line or to an app's areas says its own words (and clears the source
+  // when it finds what it names), so the remembered source is then kept quietly.
+  const sourceChecked = useRef(opened.source === "all");
+  useEffect(() => {
+    if (sourceChecked.current || trust.loading) return;
+    sourceChecked.current = true;
+    const keep = openingSource(all, opened.source, Date.now());
+    if (keep === "all") { setSource("all"); return; }
+    if (focusLine || focusAreas) return;
+    setSaid(sourceSaid(viewLines(all, "yes", "", sortBy, Date.now(), keep).length, "yes", keep, sourceLabel(all, "yes", keep, Date.now())));
+  }, [trust.loading, all]);
   const groups = groupLines(shown);
   // The line a link named: shown in its view with its details open, scrolled to and focused, once per link.
   const [lit, setLit] = useState<string | undefined>();
@@ -206,11 +236,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // A new sort only reorders what is shown; Last used says how it reads, and any other sort leaves the status line quiet.
   const pickSort = (next: LedgerSort) => {
     setSort(next);
+    rememberPick(place, { sort: next });
     setSaid(next === "used" ? usedSortSaid(viewLines(all, view, query, "used", now, source), view) : "");
   };
   // A source only narrows what is shown, and says how many lines it leaves; All sources says the list is whole again.
   const pickSource = (next: SourceFilter) => {
+    sourceChecked.current = true;
     setSource(next);
+    rememberPick(place, { source: next });
     const label = next === "all" ? "" : sourceLabel(all, view, next, now);
     setSaid(sourceSaid(viewLines(all, view, query, sortBy, now, next).length, view, next, label));
   };
@@ -423,7 +456,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     downloadText(exportName(at, ext), text, ext === "json" ? "application/json" : "text/csv");
     setSaid(`Exported ${lines.length} ${lines.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
   };
-  const toggleDetails = (id: string) => setDetails((d) => { const n = new Set(d); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleDetails = (id: string) => {
+    const open = detailsOpen(id);
+    setDetails((d) => { const n = new Set(d); if (open) n.delete(id); else n.add(id); return n; });
+    if (detailOnly.has(id)) setShut((x) => {
+      const ids = new Set(x.q === searchKey ? x.ids : []);
+      if (open) ids.add(id); else ids.delete(id);
+      return { q: searchKey, ids };
+    });
+  };
   // Renew on a line the leash took back to asking is the proposal card (spec 6.12): focus moves to it in the strip.
   const focusCard = (id: string) => {
     const el = document.getElementById(leashCardId(id));
@@ -438,7 +479,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const target = disconnectTarget(l);
     // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
     if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting({ ...target, from: l.id }) });
-    items.push({ text: details.has(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
+    items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
     return items;
   };
 
@@ -467,7 +508,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
       )}
-      <div class="tl-summary muted">{view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`}</div>
+      <div class="tl-summary muted">{searching
+        ? `${searchMatchText(shown, view, query)}${detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
+        : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`}</div>
       {view === "yes" && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
@@ -544,11 +587,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                         {sortBy === "used" && <span class="tl-chip tl-used">{usedText(l)}</span>}
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
                       </div>
-                      {details.has(l.id) && (
+                      {detailsOpen(l.id) && (() => { const hits = new Set(detailHits(l, searchKey, now)); return (
                         <dl class="tl-details" aria-label={`Details: ${l.sentence}`}>
-                          {detailRows(l, now).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                          {detailRows(l, now).map(([k, v]) => <div key={k} class={hits.has(k) ? "hit" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
                         </dl>
-                      )}
+                      ); })()}
                       {renewing?.id === l.id && (
                         <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy}
                           onRenew={(confirm) => renew(l, confirm)} onCancel={() => { setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"]); }} />

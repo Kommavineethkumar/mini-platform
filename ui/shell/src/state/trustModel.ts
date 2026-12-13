@@ -4,7 +4,7 @@
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
-import { cardMasked, numberKind } from "./stainNumber";
+import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -260,7 +260,7 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
       // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
       if (opts.bound) {
         const label = opts.harness ? "Allow for this conversation"
-          : opts.boundIsSite ? `Allow ${opts.bound} for this task` : `Allow for this task, ${middleEllipsis(opts.bound, 40)} only`;
+          : opts.boundIsSite ? `Allow ${numbersMasked(opts.bound)} for this task` : `Allow for this task, ${middleEllipsis(numbersMasked(opts.bound), 40)} only`;
         out.push({ id: "task", decision: opts.boundIsSite ? "allow_task_site" : "allow_task_where", label, bound: opts.bound });
       }
     } else if (cell.includes("T")) {
@@ -293,6 +293,29 @@ export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
 export const SECRET_HIDDEN = "(looks like a secret, hidden)";
 /** A value for a cell or a preview: never a secret. */
 export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRET_HIDDEN : text);
+
+/**
+ * Round two hundred and twenty-one: a value from the call as the card shows it, never a secret, and a card or routing number
+ * masked (./stainNumber.ts `numbersMasked`), always before it is cut (`middleEllipsis`), so a cut never leaves a part of one.
+ * Only for what is shown: what the call sends is never read through this.
+ */
+export const shownText = (text: string): string => numbersMasked(safeText(text));
+
+/** Several lines with a card or routing number masked in each (`numbersMasked`), so a line that is only a routing number is read as one. */
+export const linesMasked = (text: string): string => text.split("\n").map(numbersMasked).join("\n");
+
+/**
+ * Round two hundred and twenty-one: a request's detail as the review dialog's "Request details" and the Requests page show
+ * it, every string in it (each line) and every whole number with a card or routing number masked (`numbersMasked`,
+ * `numberMasked`), at any depth, keys and shape as they are. Only for what is shown: the request is never read through this.
+ */
+export function detailMasked(v: unknown, depth = 0): unknown {
+  if (typeof v === "string") return linesMasked(v);
+  if (typeof v === "number") return Number.isInteger(v) ? numberMasked(String(v)) ?? v : v;
+  if (!v || typeof v !== "object" || depth > 32) return v;
+  if (Array.isArray(v)) return v.map((x) => detailMasked(x, depth + 1));
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, detailMasked(x, depth + 1)]));
+}
 
 /** A name with mixed scripts or a punycode label: shown raw and flagged (spec 5.5 rule 4). */
 export function isMixedScript(host: string): boolean {
@@ -380,7 +403,7 @@ function sizeWords(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const cell = (text: string, sub?: string, extra: Partial<CardCell> = {}, max = 40): CardCell => ({ text: middleEllipsis(safeText(text), max), ...(sub ? { sub: middleEllipsis(safeText(sub), 80) } : {}), source: "mini", ...extra });
+const cell = (text: string, sub?: string, extra: Partial<CardCell> = {}, max = 40): CardCell => ({ text: middleEllipsis(shownText(text), max), ...(sub ? { sub: middleEllipsis(shownText(sub), 80) } : {}), source: "mini", ...extra });
 const undoCell = (state: UndoState, text: string, sub?: string, extra: Partial<UndoCell> = {}): UndoCell => ({ ...cell(text, sub), state, ...extra });
 const NO_UNDO = (sub = "Mini can't tell what this changes"): UndoCell => undoCell("no", "Can't be undone", sub, { unknown: true });
 
@@ -401,10 +424,10 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   const s = seenOf(r);
   const place = s.where && s.where !== "*" ? s.where : undefined;
   return {
-    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(r.summary || "Allow an action", 60),
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || "Allow an action"), 60),
     who: whoOf(r, s.app),
     what: cell(r.summary || "An action", undefined, { unknown: !r.summary }),
-    where: place ? cell(s.app ? `${s.app} · ${place}` : place) : cell(s.app ?? "Not shown", undefined, { unknown: true }),
+    where: place ? cell(s.app ? `${s.app} · ${numbersMasked(place)}` : place) : cell(s.app ?? "Not shown", undefined, { unknown: true }),
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: NO_UNDO(),
     offers: offersFor("other", r.risk, { task: !!r.task }),
@@ -678,7 +701,7 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
   if (host) {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
     const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
-    const card: ApprovalCard = { ...host, risk, flags, ...(stain ? { stain } : {}) };
+    const card: ApprovalCard = { ...hostShown(host), risk, flags, ...(stain ? { stain } : {}) };
     return { ...card, offers: narrowHostOffers(card, risk) };
   }
   const kind = kindOf(r);
@@ -686,6 +709,26 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
   if (!stain) return card;
   const flags: CardFlag[] = card.flags.includes("stained") ? card.flags : [...card.flags, "stained"];
   return { ...card, flags, stain, offers: withPrimary(card.offers.filter((o) => o.id === "once" || o.id === "deny")) };
+}
+
+/** A host cell as the card shows it (`numbersMasked`): the host already cut it, so only what it kept can be masked. */
+function cellShown<C extends CardCell>(c: C): C {
+  return { ...c, text: numbersMasked(c.text), ...(typeof c.sub === "string" ? { sub: numbersMasked(c.sub) } : {}) };
+}
+
+/**
+ * Round two hundred and twenty-one: a host-built card as the review dialog, the toasts and the island show it, its title,
+ * four cells, because line and preview with every card or routing number masked (`numbersMasked`; the preview line by line).
+ * The host's offers, flags, stain and bind are as it sent them; the request and its decision are never changed.
+ */
+function hostShown(c: ApprovalCard): ApprovalCard {
+  return {
+    ...c,
+    title: numbersMasked(c.title),
+    what: cellShown(c.what), where: cellShown(c.where), cost: cellShown(c.cost), undo: cellShown(c.undo),
+    ...(c.because && typeof c.because.text === "string" ? { because: { ...c.because, text: numbersMasked(c.because.text) } } : {}),
+    ...(c.preview && typeof c.preview.text === "string" ? { preview: { ...c.preview, text: linesMasked(c.preview.text) } } : {}),
+  };
 }
 
 function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
@@ -696,7 +739,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   let blocked: string | undefined;
   let mapped: Risk | undefined;
   let what = cell(r.summary || KIND_TITLE[kind]);
-  let where: CardCell = cell(s.where && s.where !== "*" ? `${App} · ${s.where}` : App, undefined, s.where ? {} : { unknown: true });
+  // Round two hundred and twenty-one: each value from the call is masked on its own before it joins other words (a routing
+  // number is read only as a whole value) and before any cut (`shownText`); the request itself is never changed.
+  let where: CardCell = cell(s.where && s.where !== "*" ? `${App} · ${numbersMasked(s.where)}` : App, undefined, s.where ? {} : { unknown: true });
   let cost = cell("Free");
   let undo: UndoCell = NO_UNDO();
   let bound: string | undefined;
@@ -713,8 +758,8 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       const n = s.to?.length ?? 0;
       if (n) {
         const first = s.to![0];
-        where = cell(`${App} · ${middleEllipsis(first, 32)}${n > 1 ? ` +${n - 1} others` : ""}`, undefined, {}, 60);
-        if (n > 1) preview = { kind: "list", text: s.to!.map(safeText).join("\n") };
+        where = cell(`${App} · ${middleEllipsis(shownText(first), 32)}${n > 1 ? ` +${n - 1} others` : ""}`, undefined, {}, 60);
+        if (n > 1) preview = { kind: "list", text: (s.to ?? []).map(shownText).join("\n") };
       } else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
       undo = undoCell("no", "Can't be undone", "It leaves your Mac");
       mapped = "medium";
@@ -723,7 +768,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     case "pay": {
       if (!s.amount) { blocked = "Mini won't let anything spend without a stated amount."; cost = cell("Amount not stated", undefined, { unknown: true }); }
       else cost = cell(s.amount);
-      what = cell(s.amount ? `Pay ${s.amount}` : "Pay");
+      what = cell(s.amount ? `Pay ${numbersMasked(s.amount)}` : "Pay");
       where = cell(s.host ? `${App} · ${s.host}` : App, undefined, s.host ? {} : { unknown: true });
       undo = undoCell("partly", "Refund request only");
       mapped = "high";
@@ -732,7 +777,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     case "delete": {
       what = cell(s.count !== undefined ? `Delete ${s.count} ${s.count === 1 ? "item" : "items"}` : r.summary || "Delete");
       const place = s.path ?? (s.where && s.where !== "*" ? s.where : undefined);
-      if (place) where = cell(`${App} · ${middleEllipsis(place, 40)}`, undefined, {}, 60);
+      if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
       else { where = cell(`${App} · place not shown`, undefined, { unknown: true }); narrow = true; }
       if (s.count === undefined && !s.path) narrow = true;
       undo = undoCell("no", "Can't be undone");
@@ -743,7 +788,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "edit": {
       const place = s.path ? s.path.replace(/\/[^/]*$/, "") || s.path : s.where && s.where !== "*" ? s.where : undefined;
-      if (place) where = cell(`${App} · ${middleEllipsis(place, 40)}`, undefined, {}, 60);
+      if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
       undo = undoCell("partly", "Rewind may restore it", "Mini can't see a checkpoint from here");
       const readish = riskClassOf("edit", wordsOf(r.action ?? "")) === "read";
       if (readish) undo = undoCell("readonly", "Read only");
@@ -752,10 +797,10 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "run": {
       mapped = commandRisk(s.command);
-      what = cell(s.command ? `Run: ${s.command}` : "Run a command", undefined, s.command ? {} : { unknown: true });
-      if (s.command) preview = { kind: "command", text: visibleControls(safeText(s.command)) };
+      what = cell(s.command ? `Run: ${linesMasked(s.command)}` : "Run a command", undefined, s.command ? {} : { unknown: true });
+      if (s.command) preview = { kind: "command", text: visibleControls(linesMasked(safeText(s.command))) };
       if (/(^|\s|;|&&|\|)sudo\s/.test(` ${s.command ?? ""}`)) flags.push("sudo");
-      where = cell(`Terminal · ${s.cwd ?? "folder not shown"}`, "On this Mac", s.cwd ? {} : { unknown: true });
+      where = cell(`Terminal · ${s.cwd ? numbersMasked(s.cwd) : "folder not shown"}`, "On this Mac", s.cwd ? {} : { unknown: true });
       if (!s.command) narrow = true;
       undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this Mac");
       break;
@@ -777,7 +822,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "share": {
       const target = s.host ?? s.to?.[0] ?? (s.where && s.where !== "*" ? s.where : undefined);
-      if (target) where = cell(`${App} · ${middleEllipsis(target, 40)}`, undefined, {}, 60);
+      if (target) where = cell(`${App} · ${middleEllipsis(shownText(target), 40)}`, undefined, {}, 60);
       else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
       // An unknown size is once only (spec 5.6 Share, "Unknown size").
       if (s.bytes !== undefined) cost = cell(sizeWords(s.bytes), "Sends data off this Mac");
@@ -795,7 +840,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "guest": {
       const place = s.where && s.where !== "*" ? s.where : undefined;
-      where = cell(place ? `${App} · ${place}` : App, undefined, place ? {} : { unknown: true }, 60);
+      where = cell(place ? `${App} · ${numbersMasked(place)}` : App, undefined, place ? {} : { unknown: true }, 60);
       undo = undoCell("undoable", "Closes when the task ends", "Revoke any time");
       const who = whoOf(r);
       const prefix = r.action?.split(".")[0];
@@ -827,7 +872,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   const offers = offersFor(kind, risk, { flags, blocked: !!blocked, bound: narrow ? undefined : bound, boundIsSite, task: !!r.task && !narrow });
   return {
     v: 1, kind, risk, riskClass: riskClassOf(kind, wordsOf(r.action ?? "")),
-    title: middleEllipsis(safeText(r.summary || KIND_TITLE[kind]), 60),
+    title: middleEllipsis(shownText(r.summary || KIND_TITLE[kind]), 60),
     who: whoOf(r, s.app), what, where, cost, undo,
     ...(preview ? { preview } : {}),
     offers: narrow ? offers.filter((o) => o.id === "once" || o.id === "deny") : offers,

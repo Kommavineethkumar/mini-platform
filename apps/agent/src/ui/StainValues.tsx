@@ -16,6 +16,10 @@
 // seconds wait while it has the focus; Undo only marks the value again, so the wait lengthens no press and no grant. A card
 // or routing number is spoken by its kind, never by its bullets or digits.
 //
+// Round two hundred and eighteen: a card or routing number is shown masked wherever this card shows a value, a title or the
+// page text, in text, titles and names alike (`stainShown`, `vouchWordsShown`); what the call sends, what a vouch keeps and
+// what the controller checks still use the value as written.
+//
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers; the one write it
 // can make is the person's own press of "Swap in the note too", inside Mini, which sends nothing out.
@@ -23,7 +27,8 @@ import { Button } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAX_COPIES, MAX_COPIES_ALL, NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
-import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
+import { digitsHidden, numbersMasked, type HiddenSpan } from "../core/stain-number";
+import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type SourceWord, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
 import { keptKind, keptShown } from "./StainKeptList";
@@ -83,6 +88,69 @@ const MOVE: Record<string, (i: number, n: number) => number> = {
 };
 
 /**
+ * Round two hundred and eighteen: the page text's words as the Vouch panel shows them, with every card number in the text
+ * and the value's own words, when the value is a card or routing number, kept in place but their digits hidden save the
+ * last four (or three) (`digitsHidden`): `•••• •••• •••• 4242`. The words themselves are what a tick picks, as before.
+ */
+export function vouchWordsShown(words: readonly SourceWord[], value: string): string[] {
+  const at: number[] = [];
+  let text = "";
+  words.forEach((w, i) => {
+    if (i) text += " ";
+    at.push(text.length);
+    text += w.word;
+  });
+  const own = words.flatMap((w, i) => (w.value ? [i] : []));
+  const kind = keptKind(value);
+  const first = own[0];
+  const last = own[own.length - 1];
+  const also: HiddenSpan[] = [];
+  if (kind && first !== undefined && last !== undefined) {
+    also.push({ index: at[first] ?? 0, end: (at[last] ?? 0) + (words[last]?.word.length ?? 0), keep: kind === "card" ? 4 : 3 });
+  }
+  const hide = digitsHidden(text, also);
+  return words.map((w, i) => {
+    if (!hide.size) return w.word;
+    let o = at[i] ?? 0;
+    let out = "";
+    for (const ch of w.word) {
+      out += hide.has(o) ? "•" : ch;
+      o += ch.length;
+    }
+    return out;
+  });
+}
+
+/**
+ * What the Vouch panel asks the person to find: a card or routing number by its kind and last digits ("the card number
+ * ending 4242"), as the row shows it; anything else as the row shows it (`stainShown`).
+ */
+function vouchFind(value: string) {
+  const kind = keptKind(value);
+  const shown = stainShown(value);
+  return kind ? <>the <code class="stain-val">{shown.replace(/^./, (x) => x.toLowerCase())}</code></> : <code class="stain-val">{shown}</code>;
+}
+
+/**
+ * The words (by place) a selection covers some of: a word whose text a selected range overlaps by at least one character,
+ * so a drag that stops at the edge of the next word does not take it.
+ */
+function coveredWords(sel: Selection, buttons: readonly HTMLButtonElement[]): number[] {
+  const ranges = Array.from({ length: sel.rangeCount }, (_, k) => sel.getRangeAt(k));
+  return buttons.flatMap((b, i) => {
+    const doc = b.ownerDocument;
+    const own = doc.createRange();
+    own.selectNodeContents(b);
+    // the range starts before the word ends, and ends after it starts
+    return ranges.some((r) => r.compareBoundaryPoints(Range.END_TO_START, own) < 0 && r.compareBoundaryPoints(Range.START_TO_END, own) > 0) ? [i] : [];
+  });
+}
+
+/** A word with hidden digits as it is spoken: "hidden digits", then what is left of it ("hidden digits 4242"). */
+const hiddenSpoken = (shown: string): string | undefined =>
+  shown.includes("•") ? shown.replace(/(?:•+[\s._/\-\u2010-\u2015\u2212]*)+/gu, "hidden digits ").trim() : undefined;
+
+/**
  * Vouch from the source: the value's page text, as the agent read it, with each word a toggle. The person ticks the exact
  * words of the value (or drags across them); only then, and after a short wait, can they say "I wrote this" or "I checked
  * this". No page text left means no vouch.
@@ -94,6 +162,7 @@ function VouchPanel({ item, spoken, onVouch, onCancel }: { item: StainItemView; 
   const [focus, setFocus] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const words = useMemo(() => (item.page ? sourceWords(item.page) : []), [item.page]);
+  const shownWords = useMemo(() => vouchWordsShown(words, item.value), [words, item.value]);
   useEffect(() => {
     const t = setTimeout(() => setArmed(true), VOUCH_ARM_MS);
     return () => clearTimeout(t);
@@ -127,7 +196,9 @@ function VouchPanel({ item, spoken, onVouch, onCancel }: { item: StainItemView; 
     const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
     const text = sel?.toString() ?? "";
     if (!text.trim() || !sel?.anchorNode || !box.current?.contains(sel.anchorNode)) return;
-    if (vouchPicked(item, text)) {
+    // Hidden digits are not the page's: the words a drag across them covers are picked by where they are, as ticks would be.
+    const across = text.includes("•") ? tickedText(words, coveredWords(sel, [...box.current.querySelectorAll<HTMLButtonElement>("button.stain-word")])) : undefined;
+    if ((across !== undefined && vouchPicked(item, across)) || vouchPicked(item, text)) {
       setDragged(undefined);
       setTicked(words.flatMap((w, i) => (w.value ? [i] : [])));
     } else setDragged(text);
@@ -140,14 +211,15 @@ function VouchPanel({ item, spoken, onVouch, onCancel }: { item: StainItemView; 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
     <div class="stain-vouch" role="group" aria-label={`Vouch for ${spoken}`}>
-      <span>Find <code class="stain-val">{item.value}</code> in the text from {item.origin}:</span>
+      <span>Find {vouchFind(item.value)} in the text from {item.origin}:</span>
       {/* biome-ignore lint/a11y/useSemanticElements: the page text as a roving-tabindex group of word buttons, not a form; a fieldset brings a form's box and disabled semantics */}
       <div class="stain-src" ref={box} role="group" aria-label={`Page text from ${item.origin}`} onKeyDown={onKey} onMouseUp={onDrag}>
         {words.map((w, i) => (
           <Fragment key={i}>
             {i > 0 && " "}
             <button type="button" class="stain-word" aria-pressed={ticked.includes(i)} tabIndex={i === focus ? 0 : -1}
-              onFocus={() => setFocus(i)} onClick={() => toggle(i)}>{w.word}</button>
+              aria-label={hiddenSpoken(shownWords[i] ?? w.word)}
+              onFocus={() => setFocus(i)} onClick={() => toggle(i)}>{shownWords[i] ?? w.word}</button>
           </Fragment>
         ))}
       </div>
@@ -169,8 +241,8 @@ function VouchPanel({ item, spoken, onVouch, onCancel }: { item: StainItemView; 
 function SwapMenu({ item, choices, onPick, onCancel }: { item: StainItemView; choices: string[]; onPick: (to: string) => void; onCancel: () => void }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="stain-swap" role="group" aria-label={`Swap ${item.value} for one of your addresses`}>
-      <span>Send to one of yours instead of <code class="stain-val">{item.value}</code>:</span>
+    <div class="stain-swap" role="group" aria-label={`Swap ${stainShown(item.value)} for one of your addresses`}>
+      <span>Send to one of yours instead of <code class="stain-val">{stainShown(item.value)}</code>:</span>
       <div class="stain-acts">
         {choices.map((to) => <Button key={to} size="sm" label={`Swap for ${to}`} onClick={() => onPick(to)}>{to}</Button>)}
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
@@ -194,10 +266,11 @@ const dragHasAddress = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].incl
  */
 function DropValue({ item, drop, onChoose }: { item: StainItemView; drop: DropTarget; onChoose: () => void }) {
   const [over, setOver] = useState(false);
+  const shown = stainShown(item.value);
   return (
-    <button type="button" class={`stain-val stain-drop${drop.held ? " armed" : ""}${over ? " over" : ""}`} title={item.value}
+    <button type="button" class={`stain-val stain-drop${drop.held ? " armed" : ""}${over ? " over" : ""}`} title={shown}
       aria-keyshortcuts="W"
-      aria-label={drop.held ? `Drop ${drop.held} on ${item.value}` : `${item.value}, marked. Choose one of your addresses for it`}
+      aria-label={drop.held ? `Drop ${drop.held} on ${shown}` : `${shown}, marked. Choose one of your addresses for it`}
       onClick={() => (drop.held ? drop.onDrop(drop.held) : onChoose())}
       onKeyDown={(e) => {
         if ((e.key === "w" || e.key === "W") && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onChoose(); }
@@ -215,7 +288,7 @@ function DropValue({ item, drop, onChoose }: { item: StainItemView; drop: DropTa
         if (!to) return;
         e.preventDefault();
         drop.onDrop(to);
-      }}>{item.value}</button>
+      }}>{shown}</button>
   );
 }
 
@@ -270,6 +343,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
   const [sweeping, setSweeping] = useState(false);
   const [, redraw] = useState(0);
   const key = item.key;
+  const shown = stainShown(item.value);
   // Every place at once: offered after a swap here, with two or more places a press can reach; Undo everywhere for 10 seconds.
   const sweep = hasSweepCtl(c) && key && swappedHere ? c.stainEverywhere(runId, stepId, key) : undefined;
   const swept = hasSweepCtl(c) && key && request ? c.stainSweepOf(request, key) : undefined;
@@ -325,10 +399,10 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
           return (
             <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}${clean ? " clean" : ""}`}>
               <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
-              <span class="stain-copy-line">{copyLine(cp, n?.rec?.to ?? f?.rec?.to)}</span>
+              <span class="stain-copy-line">{numbersMasked(copyLine(cp, n?.rec?.to ?? f?.rec?.to))}</span>
               {drawn(cp) && (
                 <Button size="sm" kind="ghost" class="stain-copy-show"
-                  label={cp.how === "waiting" ? `Show that send: ${cp.title}` : `Show the step that wrote it: ${cp.title}, in ${cp.app}`}
+                  label={cp.how === "waiting" ? `Show that send: ${numbersMasked(cp.title)}` : `Show the step that wrote it: ${numbersMasked(cp.title)}, in ${cp.app}`}
                   onClick={() => {
                     setSaid("");
                     if (!showStep(cp)) setSaid("That step is not shown in this chat now.");
@@ -337,7 +411,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                 </Button>
               )}
               {to && (
-                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${to} in ${cp.title} too`}
+                <Button size="sm" kind="ghost" label={`Swap ${shown} for ${to} in ${numbersMasked(cp.title)} too`}
                   onClick={() => {
                     setSaid("");
                     void c.swapStainThere(runId, stepId, key, cp).then((ok) =>
@@ -347,7 +421,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                 </Button>
               )}
               {n?.offer && hasNoteCtl(c) && (
-                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${n.offer.to} in the note too`}
+                <Button size="sm" kind="ghost" label={`Swap ${shown} for ${n.offer.to} in the note too`}
                   onClick={() => {
                     setSaid("");
                     void c.swapStainInNote(runId, stepId, key, cp).then((r) => setSaid(r.said));
@@ -356,7 +430,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                 </Button>
               )}
               {canUndo && n?.rec && hasNoteCtl(c) && (
-                <Button size="sm" kind="ghost" label={`Undo: put ${item.value} back in the note`}
+                <Button size="sm" kind="ghost" label={`Undo: put ${shown} back in the note`}
                   onClick={() => {
                     setSaid("");
                     void c.undoStainInNote(n.note, key).then((r) => setSaid(r.said));
@@ -365,7 +439,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                 </Button>
               )}
               {f?.offer && hasFileCtl(c) && (
-                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${f.offer.to} in the file too`}
+                <Button size="sm" kind="ghost" label={`Swap ${shown} for ${f.offer.to} in the file too`}
                   onClick={() => {
                     setSaid("");
                     void c.swapStainInFile(runId, stepId, key, cp).then((r) => setSaid(r.said));
@@ -374,7 +448,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                 </Button>
               )}
               {canUndoFile && f?.rec && hasFileCtl(c) && (
-                <Button size="sm" kind="ghost" label={`Undo: put ${item.value} back in the file`}
+                <Button size="sm" kind="ghost" label={`Undo: put ${shown} back in the file`}
                   onClick={() => {
                     setSaid("");
                     void c.undoStainInFile(f.path, key).then((r) => setSaid(r.said));
@@ -407,8 +481,8 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
           {sweep && (
             <Button size="sm" disabled={sweeping}
               label={more > 0
-                ? `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places; ${unlisted}`
-                : `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places`}
+                ? `Swap ${shown} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places; ${unlisted}`
+                : `Swap ${shown} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places`}
               onClick={() => {
                 if (!key) return;
                 setSaid("");
@@ -419,7 +493,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
             </Button>
           )}
           {swept && sweptUntil && Date.now() < sweptUntil && (
-            <Button size="sm" kind="ghost" disabled={sweeping} label={`Undo everywhere: put ${item.value} back in every place`}
+            <Button size="sm" kind="ghost" disabled={sweeping} label={`Undo everywhere: put ${shown} back in every place`}
               onClick={() => {
                 if (!key) return;
                 setSaid("");
@@ -452,7 +526,17 @@ export function stainSpoken(i: Pick<StainItemView, "value" | "origin">): string 
   const kind = /^\[REDACTED[-_ ]PAN\]$/i.test(i.value.trim()) ? "card" : keptKind(i.value);
   if (kind === "card") return `a card number from ${i.origin}`;
   if (kind === "routing") return `a routing number from ${i.origin}`;
-  return i.value;
+  // Round two hundred and eighteen: a card number inside other words is spoken masked.
+  return numbersMasked(i.value);
+}
+
+/**
+ * Round two hundred and eighteen: a value as the card shows it, in text and titles: a card or routing number by its kind
+ * and last digits ("Card number ending 4242", `keptShown`), a card number inside other words as `•••• 4242`
+ * (`numbersMasked`), anything else as written.
+ */
+export function stainShown(value: string): string {
+  return keptKind(value) ? keptShown(value) : numbersMasked(value);
 }
 
 /** The places in a row the keyboard can be sent to, by class; the row's own line takes it when nothing else is there. */
@@ -511,6 +595,7 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
   });
   const key = item.key;
   const spoken = stainSpoken(item);
+  const shown = stainShown(item.value);
   const swaps = request ? c.stainSwapsOf(request) : [];
   const swappedTo = request && key ? swaps.find((s) => s.from === key)?.to : undefined;
   // Undo swap: only while the step waits (`request` is the waiting request); it puts back every swap on this send.
@@ -520,7 +605,7 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
         const n = swaps.length;
         void c.unswapStain(runId, stepId).then((ok) => {
           if (!ok) { setUnswapSaid("The swap was not undone. Nothing changed."); ask("unswap"); return; }
-          say(n > 1 ? `Put ${n} addresses back on this send. Mini still asks you to allow it.` : `Put ${item.value} back on this send. Mini still asks you to allow it.`);
+          say(n > 1 ? `Put ${n} addresses back on this send. Mini still asks you to allow it.` : `Put ${shown} back on this send. Mini still asks you to allow it.`);
           ask("swap", "drop", "vouch");
         });
       }
@@ -576,8 +661,9 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
       <span class="stain-body">
         {drop && onDrop && !swappedTo
           ? <DropValue item={item} drop={{ held: drop.held, onDrop }} onChoose={() => choose("drop")} />
-          // Round two hundred and fifteen: a card or routing number by its kind and last digits, however the call separates them.
-          : <code class="stain-val" title={keptShown(item.value)}>{keptShown(item.value)}</code>}
+          // Round two hundred and fifteen: a card or routing number by its kind and last digits, however the call separates them;
+          // round two hundred and eighteen: a card number inside other words masked there (`stainShown`).
+          : <code class="stain-val" title={shown}>{shown}</code>}
         <span class="stain-line" tabIndex={-1}>{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
         {swappedTo && unswapSaid && <span class="stain-line" role="status">{unswapSaid}</span>}
       </span>
@@ -587,7 +673,7 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
           {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" class="stain-vouch-open" label={`Vouch for ${spoken}`} expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
           {choices.length > 0 && <Button size="sm" kind="ghost" class="stain-swap-open" expanded={swapping} onClick={() => choose("button")}>Swap for…</Button>}
           {unswap && (
-            <Button size="sm" kind="ghost" class="stain-unswap" label={swaps.length > 1 ? `Undo all ${swaps.length} swaps on this send` : `Undo swap: put ${item.value} back on this send`} onClick={unswap}>
+            <Button size="sm" kind="ghost" class="stain-unswap" label={swaps.length > 1 ? `Undo all ${swaps.length} swaps on this send` : `Undo swap: put ${shown} back on this send`} onClick={unswap}>
               {swaps.length > 1 ? "Undo swaps" : "Undo swap"}
             </Button>
           )}
@@ -603,8 +689,8 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
             // The opener holds the focus while the host answers; then Undo swap, or the opener again with what went wrong.
             ask(...opener(from));
             void c.swapStain(runId, stepId, key, to).then((ok) => {
-              if (ok) { say(`Swapped ${item.value} for ${to} on this send. Mini still asks you to allow it.`); ask("unswap"); }
-              else { say(`${item.value} was not swapped. Nothing changed.`); ask(...opener(from)); }
+              if (ok) { say(`Swapped ${shown} for ${to} on this send. Mini still asks you to allow it.`); ask("unswap"); }
+              else { say(`${shown} was not swapped. Nothing changed.`); ask(...opener(from)); }
             });
           }} />
       )}
@@ -651,7 +737,7 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
       onDrop: (to) => {
         setHeld(undefined);
         return c.dropStain(runId, step.id, key, to).then((ok) => {
-          setSaid(ok ? `Swapped ${i.value} for ${to} on this send. Mini still asks you to allow it.` : `${i.value} was not swapped. Nothing changed.`);
+          setSaid(ok ? `Swapped ${stainShown(i.value)} for ${to} on this send. Mini still asks you to allow it.` : `${stainShown(i.value)} was not swapped. Nothing changed.`);
           return ok;
         });
       },

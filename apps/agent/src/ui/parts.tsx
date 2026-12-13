@@ -285,15 +285,17 @@ function McpView({ step }: { step: Step }) {
   );
 }
 
+// Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
+// card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
 function EditView({ step, c }: { step: Step; c?: Controller }) {
   const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
-  if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} />;
+  if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
   if (content === undefined) return <GenericView step={step} />;
   const isNew = /\.create\b/.test(shortAction(step.action));
   const path = firstStr(i, "path");
-  return <DiffView diff={{ path: path ?? firstStr(i, "title", "name") ?? step.title, afterText: content, ...(isNew ? { isNew: true } : {}) }} onOpenInEditor={path ? open : undefined} />;
+  return <DiffView diff={{ path: path ?? firstStr(i, "title", "name") ?? step.title, afterText: content, ...(isNew ? { isNew: true } : {}) }} onOpenInEditor={path ? open : undefined} maskNumbers />;
 }
 
 function GenericView({ step }: { step: Step }) {

@@ -8,6 +8,8 @@ import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
 import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
+import { openedByOfParams } from "./core/kinOpened";
+import { APP_ID } from "./widgets";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -137,8 +139,11 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
       && (profile === undefined || (t.profile ?? null) === profile));
   if (!tab) {
     if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
-      if (profile === undefined) await openTab(params.url);
-      else await openTab(params.url, { profile });
+      // Kin (round two hundred and twenty-five): the row the params name as stamped by Mini (`kinFrom: { id, appId }`), such
+      // as the Agent chat a cited page was found by, is kept on the new tab, so the tab joins that row's thread. Ids only.
+      const openedBy = openedByOfParams(params, APP_ID);
+      if (profile === undefined) await (openedBy ? openTab(params.url, { openedBy }) : openTab(params.url));
+      else await openTab(params.url, { profile, ...(openedBy ? { openedBy } : {}) });
     }
     return;
   }

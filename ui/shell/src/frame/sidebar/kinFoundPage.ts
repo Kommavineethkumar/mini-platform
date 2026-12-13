@@ -9,8 +9,8 @@
 //
 // Only a live `found:` row of Mini's Agent that is not private (its own mark, a redacted stand-in, or its app's declaration),
 // with a web address; never a file the run made or changed (that row carries no path), never another app's row. A tab that
-// is private or a stand-in is never the one brought forward. Nothing is stored, sent to an app or asked; the new tab carries
-// no Kin link (the Browser trusts a link only from the app the host stamps). Pure helpers plus one press, tested in
+// is private or a stand-in is never the one brought forward. Nothing is stored, sent to an app or asked; the new tab carried
+// no Kin link until round two hundred and twenty-five (below). Pure helpers plus one press, tested in
 // rooms.kinFoundPage.ui.test.ts.
 //
 // Round one hundred and ninety-five: the same press in the found row's own menu (right-click, the context menu key or
@@ -21,12 +21,20 @@
 // Round one hundred and ninety-eight: the same press from the palette (⌘K), for the pages the chat in front cited,
 // `foundPagesOf` (frame/roomsCommands.ts lists one row each). Same rules, plus the chat itself must be a live, non-private chat
 // of Mini's Agent; tested in rooms.kinFoundPagePalette.ui.test.ts.
+//
+// Round two hundred and twenty-five: a page the press opens joins its chat's thread. The new tab used to carry no Kin link, so
+// it read as unrelated, away from the chat that cited it. Now, when the page opens in Mini's own Browser, the press names the
+// chat it was found by (`foundChatOf`: a live chat of Mini's Agent nobody hides) as the row it was opened from, in the view
+// params the shell stamps (`kinFrom: { id, appId }`, ids only), and the Browser keeps it on the tab (apps/browser/src/
+// viewHandoff.ts, core/kinOpened.ts `openedByOfParams`), which then reads "opened from it" under the chat. Never for a
+// private, stand-in or missing chat, never to another browser app, never on a private tab (the Browser drops it there), and
+// a tab brought forward keeps what it had. Tested in rooms.kinFoundPageJoins.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { pageKey } from "../../state/gravityResurface";
 import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { surfaceAppFor } from "../../state/layoutModeModel";
-import { openUrl } from "../../state/openUrl";
+import { openUrl, type OpenedFrom } from "../../state/openUrl";
 import type { KinRelative } from "../../state/rooms";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -82,6 +90,20 @@ export function foundPageSite(url: string): string {
 }
 
 /**
+ * The chat a found page was found by, as the row a tab opened from it names (round two hundred and twenty-five): the chat its
+ * `found` link names, only while that chat is a live row of Mini's Agent that nobody hides (its own mark, a stand-in, or its
+ * app's declaration), else null. Ids only.
+ */
+export function foundChatOf(e: SbEntry, rows: readonly SbEntry[] = entries.peek()): OpenedFrom | null {
+  for (const l of e.from ?? []) {
+    if (l.rel !== "found" || (l.appId ?? e.appId) !== AGENT_APP) continue;
+    const chat = rows.find((c) => c.appId === AGENT_APP && c.kind === "chat" && c.id === l.id);
+    if (chat && !hidden(chat)) return { appId: AGENT_APP, id: chat.id };
+  }
+  return null;
+}
+
+/**
  * The person pressed "Open … in the Browser" on a found page: bring forward the tab that shows it, or open it. `name` is what
  * the thread calls it. Says what happened in the polite status line. False when the relative is not a found page (any more).
  */
@@ -95,7 +117,9 @@ export function openFoundPage(r: Pick<KinRelative, "entry" | "private">, name: s
     return true;
   }
   const mini = inMiniBrowser();
-  if (!openUrl(url, BROWSER_APP)) return false;
+  // Only Mini's own Browser keeps the chat on the new tab; the system's browser or another app gets the address alone.
+  const from = r.entry && appById.peek().get(BROWSER_APP)?.enabled ? foundChatOf(r.entry) : null;
+  if (!(from ? openUrl(url, BROWSER_APP, from) : openUrl(url, BROWSER_APP))) return false;
   announce(mini ? `Opened ${name} in the Browser.` : `Opened ${name} in your web browser.`);
   return true;
 }
