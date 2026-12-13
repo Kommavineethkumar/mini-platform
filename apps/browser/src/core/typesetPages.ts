@@ -99,10 +99,18 @@ export function pageLabel(page: number, count: number, perView: number): string 
   return second > first ? `Pages ${first}–${second} of ${count}` : `Page ${first} of ${count}`;
 }
 
+// Match PDF Reader's Arabic-Indic, Persian, Devanagari and fullwidth page digits.
+const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
+
 /** The page someone typed into the jump box (from 1), as the first page of its view; null when it is not a page number. */
 export function jumpPage(typed: string, count: number, perView: number): number | null {
-  const n = Number.parseInt(typed.trim(), 10);
-  if (!Number.isFinite(n) || String(n) !== typed.trim()) return null;
+  const digits = typed.trim().replace(/[^0-9]/gu, (digit) => {
+    const code = digit.codePointAt(0) ?? 0;
+    const zero = PAGE_ZEROES.find(base => code >= base && code < base + 10);
+    return zero === undefined ? digit : String(code - zero);
+  });
+  const n = Number.parseInt(digits, 10);
+  if (!Number.isFinite(n) || String(n) !== digits) return null;
   return viewStart(Math.max(1, Math.min(count, n)) - 1, perView, count);
 }
 
