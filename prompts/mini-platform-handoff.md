@@ -21488,3 +21488,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an accepted retry removes the focused button, move focus directly to the existing comparison heading. Do not add a tab stop, move unfocused activation, or pull focus back on completion. Keep the comparison, selection, and read behavior unchanged.
 
 **Verification:** Two focus-loss regressions reproduced on baseline; six targeted renders and Agent TypeScript passed. An unrelated mocked fixture was excluded. No real provider or native run.
+
+## Prompt 2490: Keep a changed bookmark from being removed by an old toolbar dialog
+
+**Status:** Verified on main (3a2898a26ac1a06bfe6229f962721080af567b75). Not deployed.
+
+**Prompt:** Reject Remove when the bookmark no longer matches the exact row and scope originally reviewed. Keep the draft visible, ask for a fresh review, and do not show success. Keep the existing compare-and-swap retry and allow one deliberate fresh removal.
+
+**Verification:** Six intended regressions reproduced on baseline, including a concurrent update. 223 offline Browser tests and full Browser TypeScript passed. No real bookmark deletion, native check or deployment.
