@@ -6,7 +6,7 @@ import { effect } from "@preact/signals";
 import { Grip } from "./sidebar/Grip";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
-import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
+import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
 import { occlusionReasons } from "../state/occlusion";
 
@@ -154,6 +154,7 @@ for (const width of [1000, 799]) {
 
 for (const width of [800, 1099, 1100]) {
   it(`restores the docked sidebar without opening a sheet at ${width}px`, () => {
+    hideSidebarOnCollapse.value = false;
     act(() => { sidebarHidden.value = true; winW.value = width; });
     act(() => toggleSidebar());
     expect(sidebarHidden.value).toBe(false); expect(sidebarSheet.value).toBe(false);

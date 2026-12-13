@@ -11,7 +11,7 @@ import { textSizePref } from "../state/looks";
 import { Frame } from "./Frame";
 import { COMMANDS, PALETTE_COMMANDS, runCommand } from "./commands";
 import { api } from "../api/client";
-import { apps, contexts, layout, motionPref, openView, paletteOpen, resolvedTheme, setTheme, shortcutsOpen, sidebarCollapsed, sidebarTint, themePref, winW } from "../state/store";
+import { apps, contexts, layout, motionPref, openView, paletteOpen, resolvedTheme, setTheme, shortcutsOpen, sidebarCollapsed, sidebarHidden, sidebarTint, themePref, winW } from "../state/store";
 import { phase, resetLayoutEditForTests } from "../state/layoutEdit";
 import { protection } from "../state/lock";
 import { occlusionReasons } from "../state/occlusion";
@@ -50,7 +50,7 @@ beforeEach(() => {
   setAppearanceDepsForTests({ save });
   apps.value = [];
   contexts.value = { local: [{ id: "w1", name: "Personal" }], accounts: [], active: { workspace: "w1" } } as never;
-  winW.value = 1400; sidebarCollapsed.value = false;
+  winW.value = 1400; sidebarCollapsed.value = false; sidebarHidden.value = false;
   root = document.createElement("div"); document.body.appendChild(root);
   opener = document.createElement("button"); opener.textContent = "opener"; document.body.appendChild(opener); opener.focus();
   act(() => render(h(Frame, {}), root));
@@ -181,7 +181,7 @@ describe("the controls", () => {
     act(() => byText('[aria-label="Sidebar layout"] button', "Day").click());
     expect(sidebarLayout.value).toBe("day");
     act(() => byText('[aria-label="Sidebar"] button', "Collapsed").click());
-    expect(sidebarCollapsed.value).toBe(true);
+    expect(sidebarHidden.value).toBe(true);
     act(() => buttons('[aria-label="Sidebar colour"] [role="radio"]').find((b) => b.getAttribute("aria-label") === "Green")!.click());
     expect(sidebarTint.value).toBe("green");
     expect(must(panel()).querySelector('[aria-label="Sidebar transparency"]')).toBeNull(); // only where Settings shows it (macOS vibrancy)

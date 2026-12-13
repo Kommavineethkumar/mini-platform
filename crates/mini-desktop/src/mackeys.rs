@@ -246,6 +246,7 @@ mod tests {
         let cmd = FLAG_COMMAND;
         // All Apps (Cmd+Shift+A), Close Window (Cmd+W), the palette (Cmd+K), Quit (Cmd+Q): never offered to the page first.
         assert!(!is_edit_chord("A", cmd | FLAG_SHIFT));
+        assert!(!is_edit_chord("s", cmd)); // Toggle Sidebar, even inside an app.
         assert!(!is_edit_chord("w", cmd));
         assert!(!is_edit_chord("k", cmd));
         assert!(!is_edit_chord("q", cmd));

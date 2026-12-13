@@ -179,6 +179,17 @@ export const dragging = signal<string | null>(null);
 export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
+export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
+
+/** Keep the preferred collapse behavior separate from the current position, including a manual drag to hide. */
+export function setSidebarCollapsed(collapsed: boolean) {
+  batch(() => {
+    sidebarSheet.value = false;
+    sidebarHidden.value = collapsed && hideSidebarOnCollapse.peek();
+    sidebarCollapsed.value = collapsed && !hideSidebarOnCollapse.peek();
+  });
+}
+
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
 /**
  * Settings › Appearance › Top bar (SET-09): which of the band's own entries show, kept on this device like the sidebar's
@@ -215,7 +226,11 @@ export type SidebarMode = "full" | "rail" | "hidden";
  *  One pane at a time, Rooms and the sidebar as sheets, the commands fan. Never on with the lab off. */
 export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, width: winW.value }));
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => {
+  if (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value) return "hidden";
+  if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
+  return sidebarCollapsed.value ? "rail" : "full";
+});
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 /** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
@@ -2335,6 +2350,7 @@ startAppLookBridge(resolvedTheme);
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
+effect(() => { ls.set("mini.hideSidebarOnCollapse", hideSidebarOnCollapse.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
 effect(() => { ls.set(resumePreference, resumeStripEnabled.value); });
 effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });

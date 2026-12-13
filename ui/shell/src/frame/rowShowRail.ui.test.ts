@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { apps, focusedId, layout, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
+import { apps, focusedId, layout, hideSidebarOnCollapse, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
 import { rowShow, sidebarEntries } from "../state/sidebar";
 import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -19,7 +19,7 @@ const show = (next: Partial<typeof DEFAULT_ROW_SHOW>) => act(() => { rowShow.val
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [] } } as never];
-  winW.value = 1000; sidebarCollapsed.value = false; sidebarSheet.value = false;
+  hideSidebarOnCollapse.value = false; winW.value = 1000; sidebarCollapsed.value = false; sidebarSheet.value = false;
   layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
   sidebarEntries.value = [{ appId: "browser", id: "a", kind: "tab", title: "Rail tab", state: { active: true, unread: true, audible: true, agent: true } }];
   rowShow.value = DEFAULT_ROW_SHOW;

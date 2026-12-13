@@ -300,7 +300,7 @@ describe("pointing mode", () => {
     expect(panelName()).toBe("Sidebar settings");
     act(() => { tab("sidebar", "Collapsed").click(); });
     await settle();
-    expect(sidebarCollapsed.value).toBe(true);
+    expect(sidebarHidden.value).toBe(true);
     expect(panel()).not.toBeNull();
     expect(pointUndo.value).toHaveLength(1);
     act(() => { undo().click(); });

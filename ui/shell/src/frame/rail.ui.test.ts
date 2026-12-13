@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { Frame } from "./Frame";
-import { apps, focusedId, layout, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
+import { apps, focusedId, layout, hideSidebarOnCollapse, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
 import { sidebarEntries } from "../state/sidebar";
 import { occlusionReasons } from "../state/occlusion";
 import { sidebarCommand } from "./sidebar/commands";
@@ -13,7 +13,7 @@ vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewB
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
 let root: HTMLElement;
 beforeEach(() => {
-  vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [] } } as never]; winW.value = 1000; sidebarCollapsed.value = false; sidebarSheet.value = false;
+  vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [] } } as never]; hideSidebarOnCollapse.value = false; winW.value = 1000; sidebarCollapsed.value = false; sidebarSheet.value = false;
   layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
   sidebarEntries.value = [{ appId: "browser", id: "a", kind: "tab", title: "Rail tab", state: { active: true } }];
   root = document.createElement("div"); document.body.appendChild(root);

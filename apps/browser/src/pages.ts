@@ -204,6 +204,14 @@ export function setContainer(el: HTMLElement | null) {
   scheduleBounds();
 }
 
+// The shell already places the iframe once per animation frame. Use its new rect immediately
+// instead of painting a frame with the previous page position. sync() coalesces in-flight changes.
+export function onShellRect() {
+  if (boundsRaf) cancelAnimationFrame(boundsRaf);
+  boundsRaf = 0;
+  void applyBounds();
+}
+
 let boundsRaf = 0;
 export function scheduleBounds() {
   if (boundsRaf) return;
