@@ -19804,3 +19804,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add an explicit Return action for the assigned teammate when they accepted an Agent plan but haven't prepared or started its continuation. Record the return on the existing Portal handoff and let the original sender reopen that exact saved plan for local review. Preserve the acceptance history. Do not run anything, reoffer the plan automatically, or treat an unknown start outcome as not started.
 
 **Acceptance:** On two disposable teammate sessions, Alice offers a parked plan and Bob accepts then explicitly returns it. Reopening after restart shows one durable return and keeps acceptance history; a repeat click does not create another transition. Alice gets the exact local plan back in review, with no automatic run or reoffer. Cover prepared, confirmed-started, and unknown-start cases as no-return controls. Use existing Portal and Agent fixtures without provider calls.
+
+## Prompt 2317: Prove a teammate can resume shared work after a desktop update
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a native continuity rehearsal for an ordinary Portal teammate updating Mini on a disposable visible Ubuntu desktop. Use a documented compatible, checksum-pinned pair of Mini desktop builds and unchanged Portal and Team Board builds. On the old Mini, sign in, open a shared task, then quit normally. Update only that client through the supported Debian package path and launch Mini from the app menu using the same OS account and profile. Reopen the exact shared task without enrolling, reconnecting or approving permissions again.
+
+**Acceptance:** Record both Mini package checksums, verified client versions, Team Board and Portal build IDs, and browser/display surface. The original teammate reopens the same account/workspace/task and posts one uniquely identifiable comment; a teammate on the unchanged client sees it once on that exact task, with the same author, and a similarly named decoy remains unchanged. This tests continuity, not push delivery, rollback or new enrollment. If no compatible candidate pair or visible isolated desktop is available, mark it unverified rather than substituting a headless restart.
