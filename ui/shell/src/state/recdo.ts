@@ -14,6 +14,7 @@
 // address or a name typed into a "title", "query" or similar field, starts as an input; everything else starts fixed. A value that
 // appears inside a longer one (a vendor inside a note's title) is linked, so one input fills both.
 import { humanize } from "./schema";
+import { cardNumbersIn, luhn, numberKind } from "./stainNumber";
 
 export const RECIPES_APP = "dev.mini.recipes";
 export const BROWSER_APPS: readonly string[] = ["dev.mini.browser", "dev.mini.browser-chromium"];
@@ -56,17 +57,23 @@ const SENSITIVE_KEY = /pass(word|wd|code|phrase)?$|^pass|password|passcode|^pin$
 /** Formats a schema uses for such a field. */
 const SENSITIVE_FORMAT = /password|secret|card|credit|payment|otp|one.?time|cvc|cvv|pin/i;
 
-/** True when the digits (spaces and dashes ignored) pass the Luhn check of a card number. */
+/**
+ * True when the digits (spaces and dashes ignored) pass the Luhn check of a card number, or (round two hundred and fifteen)
+ * when the whole value is a card number by Stain's rule (./stainNumber.ts `numberKind`): written with dots, slashes,
+ * underscores, fullwidth signs or mixed separators, it is never kept, as one with spaces is not.
+ */
 export function looksLikeCardNumber(v: string): boolean {
   const d = v.replace(/[\s-]/g, "");
-  if (!/^\d{13,19}$/.test(d)) return false;
-  let sum = 0;
-  for (let i = 0; i < d.length; i++) {
-    let n = Number(d[d.length - 1 - i]);
-    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
-    sum += n;
-  }
-  return sum % 10 === 0;
+  return (/^\d{13,19}$/.test(d) && luhn(d)) || numberKind(v) === "card";
+}
+
+/**
+ * Does a text hold a card number anywhere in it: a run of digits, spaces or dashes that reads as one (as the bar's answers,
+ * words, fills and previews have always looked), or (round two hundred and fifteen) any card number Stain's rule finds in
+ * text (./stainNumber.ts `cardNumbersIn`), however its digits are separated.
+ */
+export function hasCardNumberIn(s: string): boolean {
+  return (s.match(/\d[\d -]{11,22}\d/g) ?? []).some(looksLikeCardNumber) || cardNumbersIn(s).length > 0;
 }
 
 /** Is this field one a recording must never keep? By its key, its schema, or a value that is plainly a card number. */

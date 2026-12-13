@@ -630,7 +630,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
             {[...lines.values()].map(({ mark, n }) => (
               <li key={mark.line} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
                 <span style={{ flex: 1 }}>{markWords(mark)} · {n} call{n === 1 ? "" : "s"}</span>
-                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in Settings</Button>
+                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in the Trust ledger</Button>
               </li>
             ))}
           </ul>

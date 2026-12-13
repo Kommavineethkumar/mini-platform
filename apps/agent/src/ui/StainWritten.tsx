@@ -94,7 +94,7 @@ import { forgetKey, type WrittenRow } from "../core/stain-notes";
 import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
 import type { Controller } from "./controller";
-import { keptKind, keptSpoken } from "./StainKeptList";
+import { keptKind, keptShown, keptSpoken } from "./StainKeptList";
 import type { CarriedSpot } from "../core/stain-carry";
 import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid, spotTrashSaid } from "./stainSpot";
 
@@ -256,13 +256,12 @@ const wellFormed = (answer: readonly unknown[]): WrittenRow[] => answer.filter((
   !!r && typeof r === "object" && typeof (r as WrittenRow).value === "string" && typeof (r as WrittenRow).origin === "string" &&
   Array.isArray((r as WrittenRow).spots) && Array.isArray((r as WrittenRow).places) && typeof (r as WrittenRow).at === "number");
 
-/** The value as the row shows it: a card or routing number by its kind and last digits, anything else as written. */
+/**
+ * The value as the row shows it: a card or routing number by its kind and last digits, anything else as written (`keptShown`;
+ * round two hundred and twelve: however the number's digits are separated).
+ */
 export function writtenShown(value: string): string {
-  const kind = keptKind(value);
-  const digits = value.replace(/\D/g, "");
-  if (kind === "card") return `Card number ending ${digits.slice(-4)}`;
-  if (kind === "routing") return `Routing number ending ${digits.slice(-3)}`;
-  return value;
+  return keptShown(value);
 }
 
 /** An app the value went into, in words: memory and a paste are not apps. */

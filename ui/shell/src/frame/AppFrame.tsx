@@ -11,6 +11,7 @@ import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { activeContext, closeView, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
+import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
@@ -605,6 +606,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // Dashboard, which answers through the same path as the Requests page; the person still presses on the card.
             const inPlace = answerInPlace(a.id, msg.view, params as Record<string, unknown> | undefined, pendingRequests.peek(), Date.now());
             if (inPlace) reviewRequestId.value = inPlace;
+            // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
+            // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
+            else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.

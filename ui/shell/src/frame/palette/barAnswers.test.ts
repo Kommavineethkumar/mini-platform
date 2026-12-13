@@ -28,6 +28,14 @@ describe("answerOf: what an action answered, in words", () => {
     expect(answerOf("  ")).toBeNull();
     expect(answerOf({ message: "Card 4242 4242 4242 4242 saved" })).toBeNull();
     expect(answerOf("4242-4242-4242-4242")).toBeNull();
+    // Round two hundred and fifteen: however its digits are separated, in a message, a field or a list's titles.
+    for (const v of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242_4242_4242_4242", "4242 4242-4242.4242"]) {
+      expect(answerOf({ message: `Card ${v} saved` }), v).toBeNull();
+      expect(answerOf(v), v).toBeNull();
+      expect(answerOf({ status: "ok", note: v }), v).toBeNull();
+      expect(answerOf({ notes: [{ title: "Ring buffers" }, { title: `Card ${v}` }] })?.lines, v).toEqual(["Ring buffers"]);
+    }
+    expect(answerOf({ message: "Sailing on 10.12.2026 at 10.30" })?.text).toBe("Sailing on 10.12.2026 at 10.30");
     // A field named like a secret is left out; the rest still reads.
     expect(answerOf({ token: "abc123", user: "vinny" })?.text).toBe("user: vinny");
     expect(answerOf({ token: "abc123" })).toBeNull();

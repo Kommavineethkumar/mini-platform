@@ -9,7 +9,7 @@
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { hasCardNumberIn, isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
 import { formatRelativeTime } from "./system";
 
 export const UNDO_PREFIX = "undo:";
@@ -51,10 +51,14 @@ function lineOf(v: unknown): string | null {
   return chars.length > UNDO_LINE_MAX ? `${chars.slice(0, UNDO_LINE_MAX - 1).join("").trimEnd()}…` : t;
 }
 
-/** Does any key in this value name a secret, or any string in it read as a card number? */
+/**
+ * Does any key in this value name a secret, or any string in it read as a card number? Round two hundred and fifteen: a
+ * string that holds one anywhere in it too (`hasCardNumberIn`, as the Agent's Replay reads the same hint), however its
+ * digits are separated.
+ */
 function holdsSecret(v: unknown, depth = 0): boolean {
   if (depth > 5) return true;
-  if (typeof v === "string") return looksLikeCardNumber(v);
+  if (typeof v === "string") return looksLikeCardNumber(v) || hasCardNumberIn(v);
   if (Array.isArray(v)) return v.some((x) => holdsSecret(x, depth + 1));
   if (isObj(v)) return Object.entries(v).some(([k, x]) => isSensitiveField(k, undefined, x) || holdsSecret(x, depth + 1));
   return false;

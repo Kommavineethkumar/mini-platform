@@ -48,9 +48,14 @@ describe("an action's undo hint", () => {
   it("is no undo when malformed, too large or holding a secret", () => {
     for (const out of [null, "done", { undo: "notes.delete.v1" }, { undo: { action: "" } }, { undo: { action: "has space" } }, { undo: { action: "a.b", input: [1] } },
       { undo: { action: "a.b", input: { text: "x".repeat(UNDO_INPUT_MAX) } } }, { undo: { action: "a.b", input: { password: "hunter2" } } },
-      { undo: { action: "a.b", input: { nested: { apiToken: "t" } } } }, { undo: { action: "a.b", input: { card: "4111 1111 1111 1111" } } }]) {
+      { undo: { action: "a.b", input: { nested: { apiToken: "t" } } } }, { undo: { action: "a.b", input: { card: "4111 1111 1111 1111" } } },
+      // Round two hundred and fifteen: a card number however its digits are separated, under any key.
+      { undo: { action: "a.b", input: { note: "4242.4242.4242.4242" } } }, { undo: { action: "a.b", input: { list: ["4242/4242/4242/4242"] } } },
+      { undo: { action: "a.b", input: { note: "4242 4242-4242.4242" } } }, { undo: { action: "a.b", input: { note: "Paid with 4242_4242_4242_4242 today" } } }]) {
       expect(undoOf(out)).toBeNull();
     }
+    // A date, an address or a version in the input still leaves the undo.
+    for (const note of ["On 10.12.2026 at 10.30", "192.168.1.1", "10.0.19045.4291"]) expect(undoOf({ undo: { action: "a.b", input: { note } } }), note).not.toBeNull();
   });
 });
 

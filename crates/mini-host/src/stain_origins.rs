@@ -5,9 +5,9 @@
 //! account numbers (IBANs that pass their check, kept as `DE89370400440532013000`), its phone numbers (the
 //! international `+` form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or
 //! `4155550132`), its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
-//! and length, kept only as a hash of their digits, see [`card_token`]) and its bank routing numbers (a US ABA routing
-//! number that passes its check, nine digits in one or in three groups of three such as `021-000-021` or
-//! `021.000.021`, or a UK sort code, each only where a label such as "routing number" or "sort code" introduces it, kept only as a hash of their
+//! and length, in one or in groups split by spaces, hyphens, dots, slashes or underscores, alone or mixed, kept only as a
+//! hash of their digits, see [`card_token`]) and its bank routing numbers (a US ABA routing number that passes its check,
+//! nine digits in one or in three groups of three such as `021-000-021`, `021.000.021` or `021/000/021`, or a UK sort code, each only where a label such as "routing number" or "sort code" introduces it, kept only as a hash of their
 //! digits, see [`routing_token`]) with the site they came from, per run.
 //! When the same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher
 //! stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own
@@ -2245,7 +2245,13 @@ fn card_groups(lens: &[usize]) -> bool {
     }
 }
 
-/// The one separator between a card number's groups ([`card_at`]).
+/// A separator a card or routing number field may hold between its digits, besides white space: a hyphen, a dot, a slash
+/// or an underscore ([`card_field`], [`routing_field`]; fullwidth ones are folded first).
+fn is_number_sep(c: char) -> bool {
+    matches!(c, '-' | '.' | '/' | '_')
+}
+
+/// A separator between a card number's groups ([`card_at`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CardSep {
     /// A single space, no-break space or thin space.
@@ -2254,18 +2260,22 @@ enum CardSep {
     Hyphen,
     /// A single dot (a fullwidth dot is folded to one first).
     Dot,
+    /// A single slash or underscore (fullwidth ones are folded first).
+    Other,
 }
 
 /// The card number whose digits start at byte `i` of `t` (folded, see [`fold_lookalikes`]), as `(end, digits)`: written all
-/// in one or in groups ([`card_groups`]) with one separator between two groups, single spaces (or a no-break or thin
-/// space), single hyphens or single dots (fullwidth dots are folded to ASCII first), the same all along; not glued to a
-/// letter, a digit, `_`, `/` or `+` before it, nor to a `,` `.` or `-` that joins it to more digits before it; and after
-/// it, not glued to a letter, a digit, `_`, `/` or `%`, nor to a `,` `.` or `-` followed by a digit. Numbers grouped with
-/// spaces may stop after any group, so a number followed by its expiry (`4242 4242 4242 4242 12/28`) is read; the longest
-/// card number ([`card_valid`]) is taken. Numbers grouped with hyphens or dots run to their last group, so a fifth group
-/// or a dot and more digits after it (`4242.4242.4242.4242.5`) make it none. Written with dots (`4242.4242.4242.4242`), it
-/// may not follow a dot (`x.4242.4242.4242.4242`) nor be followed by a `-` or `+` and a letter or digit (a version's tag,
-/// `4242.4242.4242.4242-rc1`); a sentence's full stop after it is fine.
+/// in one or in groups ([`card_groups`]) with one separator between two groups: a single space (or a no-break or thin
+/// space), hyphen, dot, slash or underscore (fullwidth ones are folded to ASCII first), the same all along or mixed (round
+/// two hundred and twelve: `4242/4242/4242/4242`, `4242_4242_4242_4242`, `4242 4242-4242.4242`); not glued to a letter, a
+/// digit, `_`, `/` or `+` before it, nor to a `,` `.` or `-` that joins it to more digits before it; and after it, not
+/// glued to a letter, a digit, `_`, `/` or `%`, nor to a `,` `.` or `-` followed by a digit. A number may stop after any
+/// group a space follows, so a number followed by its expiry (`4242 4242 4242 4242 12/28`) is read; the longest card
+/// number ([`card_valid`]) is taken. Otherwise it runs to its last group, so a fifth group or a separator and more digits
+/// after it (`4242.4242.4242.4242.5`) make it none. With a dot in it (`4242.4242.4242.4242`), it may not follow a dot
+/// (`x.4242.4242.4242.4242`) nor be followed by a `-` or `+` and a letter or digit (a version's tag,
+/// `4242.4242.4242.4242-rc1`); a sentence's full stop after it is fine. The group lengths, the issuer's prefix and length
+/// and the Luhn check keep dates, phone numbers and version strings out, however they are separated.
 fn card_at(t: &str, i: usize) -> Option<(usize, String)> {
     let b = t.as_bytes();
     if !b.get(i).is_some_and(u8::is_ascii_digit) {
@@ -2282,8 +2292,8 @@ fn card_at(t: &str, i: usize) -> Option<(usize, String)> {
     let mut lens: Vec<usize> = Vec::new();
     // (digits so far, groups so far, byte where it ends) at each place the number may stop.
     let mut cuts: Vec<(usize, usize, usize)> = Vec::new();
-    // The separator, once read: a space (or a no-break or thin space), a hyphen or a dot.
-    let mut sep_of: Option<CardSep> = None;
+    // Whether a dot split two of its groups.
+    let mut dotted = false;
     let mut j = i;
     loop {
         let s = j;
@@ -2300,21 +2310,21 @@ fn card_at(t: &str, i: usize) -> Option<(usize, String)> {
             c if is_gap(c) => Some(CardSep::Space),
             '-' => Some(CardSep::Hyphen),
             '.' => Some(CardSep::Dot),
+            '/' | '_' => Some(CardSep::Other),
             _ => None,
         });
         let more = next.is_some_and(|c| b.get(j + c.len_utf8()).is_some_and(u8::is_ascii_digit));
         match sep {
-            Some(sp) if more && sep_of.is_none_or(|x| x == sp) => {
+            Some(sp) if more => {
                 // Written with dots, it may not follow a dot (`pkg.4242.4242.4242.4242`).
                 if sp == CardSep::Dot && t[..i].ends_with('.') {
                     return None;
                 }
-                // Another group follows: a number spaced in groups may stop here (a hyphen or a dot would join it to more
-                // digits).
+                // Another group follows: a number may stop before a space (any other separator joins it to more digits).
                 if sp == CardSep::Space {
                     cuts.push((digits.len(), lens.len(), j));
                 }
-                sep_of = Some(sp);
+                dotted |= sp == CardSep::Dot;
                 j += next.map_or(1, char::len_utf8);
             }
             _ => {
@@ -2323,7 +2333,7 @@ fn card_at(t: &str, i: usize) -> Option<(usize, String)> {
                 let glued = match first {
                     Some(c) if c.is_alphanumeric() || matches!(c, '_' | '/' | '%') => true,
                     // A version's tag after a dotted number (`4242.4242.4242.4242-rc1`, `4242.4242.4242.4242+build`).
-                    Some('-' | '+') if sep_of == Some(CardSep::Dot) => second.is_some_and(char::is_alphanumeric),
+                    Some('-' | '+') if dotted => second.is_some_and(char::is_alphanumeric),
                     Some(',' | '.' | '-') => second.is_some_and(|c| c.is_ascii_digit()),
                     _ => false,
                 };
@@ -2417,11 +2427,12 @@ fn card_key(key: &str, beside_card: bool) -> bool {
         || ["card", "cardnumber", "cardno", "cardnum", "ccnumber", "ccnum", "ccno", "primaryaccountnumber"].iter().any(|end| k.ends_with(end))
 }
 
-/// The card number of one card field's value, however spaced: look-alikes read as ASCII, spaces, dashes and dots taken
-/// out, then a card number ([`card_valid`]) as a whole; or a whole JSON number that is one.
+/// The card number of one card field's value, however spaced: look-alikes read as ASCII, spaces, dashes, dots, slashes and
+/// underscores taken out (round two hundred and twelve: slashes and underscores too), then a card number ([`card_valid`])
+/// as a whole; or a whole JSON number that is one.
 fn card_field(v: &Value) -> Option<String> {
     let d = match v {
-        Value::String(s) if s.len() <= 100 => fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || matches!(c, '-' | '.'))).collect::<String>(),
+        Value::String(s) if s.len() <= 100 => fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || is_number_sep(*c))).collect::<String>(),
         Value::Number(n) => n.as_u64()?.to_string(),
         _ => return None,
     };
@@ -2612,8 +2623,9 @@ fn routing_glued_after(t: &str, j: usize) -> bool {
 
 /// The US ABA routing number whose digits start at byte `i` of `t` (folded), as `(end, digits)`: a run of exactly nine
 /// digits, never part of a longer run or glued to one ([`routing_glued_before`], [`routing_glued_after`]), or three groups
-/// of three digits written as [`three_groups_at`] reads them with dots allowed (`021-000-021`, `021 000 021`,
-/// `021.000.021`); either way it passes [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
+/// of three digits written as [`three_groups_at`] reads them with dots, slashes, underscores and mixed separators allowed
+/// (`021-000-021`, `021 000 021`, `021.000.021`; round two hundred and twelve: `021/000/021`, `021_000_021`,
+/// `021.000-021`); either way it passes [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
 fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
     let b = t.as_bytes();
     let mut j = i;
@@ -2625,30 +2637,46 @@ fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
             let d = &t[i..j];
             aba_valid(d).then(|| (j, d.to_string()))
         }
-        3 => three_groups_at(t, i, 3, true).filter(|(_, d)| aba_valid(d)),
+        3 => three_groups_at(t, i, 3, Seps::Wide).filter(|(_, d)| aba_valid(d)),
         _ => None,
     }
 }
 
+/// Which separators [`three_groups_at`] reads between its groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seps {
+    /// Single hyphens, single spaces (or a no-break or thin space) or single dots, the same both times (a UK sort code).
+    Same,
+    /// Also single slashes and underscores, and the two may differ (a US ABA routing number, round two hundred and twelve).
+    Wide,
+}
+
 /// Three groups of exactly `width` digits starting at byte `i` of `t` (folded), as `(end, their digits run together)`: one
-/// separator between them, single hyphens or single spaces (or a no-break or thin space), or single dots where `dots`,
-/// the same both times (`20-00-00`, `021 000 021`, `021.000.021`); never glued to more digits before or after
-/// ([`routing_glued_before`], [`routing_glued_after`]), nor followed by the same separator and another digit (a fourth
-/// group). Written with dots, it may not follow a dot (`pkg.021.000.021`) nor be followed by a `-` or `+` and a letter or
+/// separator between them, single hyphens, single spaces (or a no-break or thin space) or single dots, the same both times
+/// (`20-00-00`, `021 000 021`, `021.000.021`), or with [`Seps::Wide`] also single slashes and underscores, the two
+/// separators alike or not (`021/000/021`, `021_000-021`); never glued to more digits before or after
+/// ([`routing_glued_before`], [`routing_glued_after`]), nor followed by a separator it used and another digit (a fourth
+/// group). With a dot in it, it may not follow a dot (`pkg.021.000.021`) nor be followed by a `-` or `+` and a letter or
 /// digit (a version's tag, `021.000.021-rc1`, `021.000.021+build`); a sentence's full stop after it is fine.
-fn three_groups_at(t: &str, i: usize, width: usize, dots: bool) -> Option<(usize, String)> {
+fn three_groups_at(t: &str, i: usize, width: usize, seps: Seps) -> Option<(usize, String)> {
     let b = t.as_bytes();
     let group = |j: usize| (j..j + width).all(|k| b.get(k).is_some_and(u8::is_ascii_digit));
+    let is_sep = |c: char| c == '-' || c == '.' || is_gap(c) || (seps == Seps::Wide && matches!(c, '/' | '_'));
     if routing_glued_before(t, i) || !group(i) {
         return None;
     }
-    let sep = t[i + width..].chars().next().filter(|c| *c == '-' || is_gap(*c) || (dots && *c == '.'))?;
-    if sep == '.' && t[..i].ends_with('.') {
+    let sep1 = t[i + width..].chars().next().filter(|c| is_sep(*c))?;
+    let g2 = i + width + sep1.len_utf8();
+    if !group(g2) {
         return None;
     }
-    let w = sep.len_utf8();
-    let (g2, g3) = (i + width + w, i + 2 * (width + w));
-    if !group(g2) || !t[g2 + width..].starts_with(sep) || !group(g3) {
+    let sep2 = t[g2 + width..].chars().next().filter(|c| is_sep(*c) && (seps == Seps::Wide || *c == sep1))?;
+    let g3 = g2 + width + sep2.len_utf8();
+    if !group(g3) {
+        return None;
+    }
+    let dotted = sep1 == '.' || sep2 == '.';
+    if dotted && t[..i].ends_with('.') {
         return None;
     }
     let end = g3 + width;
@@ -2656,11 +2684,11 @@ fn three_groups_at(t: &str, i: usize, width: usize, dots: bool) -> Option<(usize
         return None;
     }
     let mut rest = t[end..].chars();
-    if rest.next() == Some(sep) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
+    if rest.next().is_some_and(|c| c == sep1 || c == sep2) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
         return None;
     }
     let mut rest = t[end..].chars();
-    if sep == '.' && matches!(rest.next(), Some('-' | '+')) && rest.next().is_some_and(char::is_alphanumeric) {
+    if dotted && matches!(rest.next(), Some('-' | '+')) && rest.next().is_some_and(char::is_alphanumeric) {
         return None;
     }
     Some((end, format!("{}{}{}", &t[i..i + width], &t[g2..g2 + width], &t[g3..g3 + width])))
@@ -2674,7 +2702,7 @@ fn three_groups_at(t: &str, i: usize, width: usize, dots: bool) -> Option<(usize
 /// label right before it ([`sort_code_label_right_before`]), so a date such as `12.03.24` after other words (`Sort code
 /// changed on 12.03.24`) is none.
 fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
-    let (end, d) = three_groups_at(t, i, 2, true).filter(|(_, d)| sort_code_valid(d))?;
+    let (end, d) = three_groups_at(t, i, 2, Seps::Same).filter(|(_, d)| sort_code_valid(d))?;
     let dotted = t[i + 2..].starts_with('.');
     (!dotted || sort_code_label_right_before(t, i)).then_some((end, d))
 }
@@ -2716,7 +2744,7 @@ fn sort_code_label_right_before(t: &str, start: usize) -> bool {
 }
 
 /// Every routing number of `t` (folded), as its digits, in the order found: a US ABA routing number ([`aba_at`]: nine
-/// digits in one, or in three groups of three split by hyphens, spaces or dots) that a routing label introduces, and a UK sort code ([`sort_code_at`]: three
+/// digits in one, or in three groups of three split by hyphens, spaces, dots, slashes or underscores) that a routing label introduces, and a UK sort code ([`sort_code_at`]: three
 /// pairs split by hyphens, spaces or, with the label right before them, dots) that
 /// a sort code label introduces ([`routing_labelled`], measured to the first group); except where its digits fall in an amount, an IBAN or a phone number the same text holds. A
 /// number with no label near it is never one, so an order number, a zip code or a date is not.
@@ -2792,14 +2820,15 @@ fn routing_key(key: &str) -> (bool, bool) {
     (aba, k.contains("sortcode"))
 }
 
-/// The routing number of one routing field's value, however spaced: look-alikes read as ASCII, spaces, dashes and dots
-/// taken out, then a US ABA routing number ([`aba_valid`]) where `aba`, or a UK sort code's six digits where `sort`; or a
-/// whole JSON number that is one (with its leading zeros, which a number drops, put back).
+/// The routing number of one routing field's value, however spaced: look-alikes read as ASCII, spaces, dashes, dots,
+/// slashes and underscores taken out (round two hundred and twelve: slashes and underscores too), then a US ABA routing
+/// number ([`aba_valid`]) where `aba`, or a UK sort code's six digits where `sort`; or a whole JSON number that is one
+/// (with its leading zeros, which a number drops, put back).
 fn routing_field(v: &Value, aba: bool, sort: bool) -> Option<String> {
     let ok = |d: &str| (aba && aba_valid(d)) || (sort && sort_code_valid(d));
     match v {
         Value::String(s) if s.len() <= 100 => {
-            let d = fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || matches!(c, '-' | '.'))).collect::<String>();
+            let d = fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || is_number_sep(*c))).collect::<String>();
             ok(&d).then_some(d)
         }
         Value::Number(n) => {
@@ -4484,6 +4513,18 @@ mod tests {
             ("pay with ４２４２．４２４２．４２４２．４２４２ today", "4242424242424242"),
             ("(4242.4242.4242.4242)", "4242424242424242"),
             ("4242.4242.4242.4242, exp 12/28", "4242424242424242"),
+            // round two hundred and twelve: split by single slashes or underscores, or by separators that change
+            ("Card 4242/4242/4242/4242 on file", "4242424242424242"),
+            ("card_no 4242_4242_4242_4242.", "4242424242424242"),
+            ("Amex 3782/822463/10005", "378282246310005"),
+            ("Mastercard ５５５５／５５５５／５５５５／４４４４", "5555555555554444"),
+            ("Card 4242 4242-4242 4242", "4242424242424242"),
+            ("Card 4242.4242-4242.4242", "4242424242424242"),
+            ("Card 4242.4242 4242.4242", "4242424242424242"),
+            ("Card 4242 4242.4242.4242", "4242424242424242"),
+            ("Card 4242-4242.4242-4242", "4242424242424242"),
+            ("Card 4242/4242 4242_4242", "4242424242424242"),
+            ("4242/4242/4242/4242 12/28", "4242424242424242"),
         ] {
             assert_eq!(cards(text), vec![want.to_string()], "{text}");
         }
@@ -4513,13 +4554,13 @@ mod tests {
             "4242424242424242.5",
             "9-4242424242424242",
             "4242424242424242%",
-            // groups that are not how a card is printed, or a separator that changes
+            // groups that are not how a card is printed, or a fifth group (round two hundred and twelve: a separator that
+            // changes is a card number now, see above)
             "4242 42424242 4242",
-            "4242 4242-4242 4242",
             "4242-4242-4242-4242-1",
             // dotted groups after a dot, a digit or a letter, followed by a fifth group or more digits, with a version's
-            // tag, mixed or doubled separators, uneven groups, failing Luhn, glued to letters; a version number, an
-            // address and dates are not either
+            // tag, doubled separators, uneven groups, failing Luhn, glued to letters; a version number, an address and
+            // dates are not either
             "x.4242.4242.4242.4242",
             "pkg.4242.4242.4242.4242",
             "1.4242.4242.4242.4242",
@@ -4529,10 +4570,6 @@ mod tests {
             "4242.4242.4242.4242.4242",
             "4242.4242.4242.4242-rc1",
             "4242.4242.4242.4242+build",
-            "4242.4242-4242.4242",
-            "4242.4242 4242.4242",
-            "4242 4242.4242.4242",
-            "4242-4242.4242-4242",
             "4242..4242..4242..4242",
             "4242.42424242.4242",
             "42.4242.4242.4242.42",
@@ -4540,6 +4577,24 @@ mod tests {
             "Version 1.2.3.4",
             "Server 10.0.0.1 and 192.168.1.1",
             "Updated 2024.12.10 and 10.12.2024",
+            // groups split by slashes or underscores after a slash, an underscore or a letter, followed by a fifth group or
+            // a letter, doubled, uneven or failing Luhn; paths, dates and versions written with them are not either
+            "/4242/4242/4242/4242",
+            "path/4242/4242/4242/4242",
+            "ref_4242_4242_4242_4242",
+            "4242/4242/4242/4242/5",
+            "4242/4242/4242/4242/x",
+            "4242_4242_4242_4242_v2",
+            "4242//4242//4242//4242",
+            "4242__4242__4242__4242",
+            "4242/42424242/4242",
+            "4242/4242/4242/4243",
+            "4242_4242_4242_4241",
+            "2026/12/10 2026/12/11",
+            "10/12/2026 10/12/2026",
+            "2024-01-15 2024-02-16",
+            "Version 1.2.3.4/5.6.7.8",
+            "build_2024_12_10_1234",
             // dates, times, a phone number, prices
             "2026-12-10 10:12:2026 10/12/2026",
             "Call +44 20 7946 0958",
@@ -4603,8 +4658,22 @@ mod tests {
             // written with single dots, in any string as in a card field
             json!({ "text": "Please charge 4242.4242.4242.4242." }),
             json!({ "card": "4242．4242．4242．4242" }),
+            // round two hundred and twelve: split by slashes, underscores or mixed separators, in any string as in a card field
+            json!({ "text": "Please charge 4242/4242/4242/4242." }),
+            json!({ "text": "card 4242_4242_4242_4242" }),
+            json!({ "text": "mixed 4242.4242-4242.4242" }),
+            json!({ "card": "4242/4242/4242/4242" }),
+            json!({ "cardNumber": "4242_4242-4242.4242" }),
         ] {
             assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
+        }
+        // Round two hundred and twelve: a page that writes it with slashes, underscores or mixed separators stains it
+        // however the call writes it.
+        for (r, text) in [("sl", "Company card: 4242/4242/4242/4242."), ("us", "card_number 4242_4242_4242_4242"), ("mx", "Card 4242 4242-4242.4242")] {
+            note_action_output(st, &run(r), Some(r), &page(text, &[]));
+            for input in [json!({ "card": "4242 4242 4242 4242" }), json!({ "text": "charge 4242.4242.4242.4242" }), json!({ "cardNumber": "4242/4242/4242/4242" })] {
+                assert_eq!(found3(st, &run(r), Some(r), &input), vec!["news.example"], "{text}: {input}");
+            }
         }
         // A page that writes it with dots stains it however the call writes it.
         note_action_output(st, &run("d"), Some("d"), &page("Company card: 4242.4242.4242.4242.", &[]));
@@ -4623,7 +4692,8 @@ mod tests {
             json!({ "card": "4242424242424242X" }),
             json!({ "text": "order 4242424242424242abc" }),
             json!({ "text": "build 4242.4242.4242.4242.5" }),
-            json!({ "text": "mixed 4242.4242-4242.4242" }),
+            json!({ "text": "path /4242/4242/4242/4242" }),
+            json!({ "card": "4242/4242/4242/4241" }),
         ] {
             assert!(found3(st, &run("r"), Some("r"), &input).is_empty(), "{input}");
         }
@@ -4712,6 +4782,14 @@ mod tests {
             ("ABA 026.009.593 for wires", "026009593"),
             ("RTN: 011.000.015", "011000015"),
             ("Routing 021\u{ff0e}000\u{ff0e}021", "021000021"),
+            // round two hundred and twelve: split by single slashes or underscores, or by two separators that differ
+            ("Routing 021/000/021", "021000021"),
+            ("ABA: 026_009_593", "026009593"),
+            ("Routing 021\u{ff0f}000\u{ff0f}021", "021000021"),
+            ("Routing 021-000 021", "021000021"),
+            ("Routing 021.000-021", "021000021"),
+            ("Routing 021-000.021", "021000021"),
+            ("Routing number: 021/000_021.", "021000021"),
             // a UK sort code, with dashes or spaces
             ("Sort code: 20-00-00, account 12345678", "200000"),
             ("sort code 40 47 84", "404784"),
@@ -4759,11 +4837,11 @@ mod tests {
             "Routing 021000021abc",
             "Routing 9-021000021",
             "Routing 021000021.5",
-            // a US routing number in groups with no label, mixed or wrong separators, uneven groups, a fourth group,
-            // glued, failing its check, or inside an amount
+            // a US routing number in groups with no label, doubled or wrong separators, uneven groups, a fourth group,
+            // glued, failing its check, or inside an amount (round two hundred and twelve: two separators that differ make
+            // one now, see above)
             "021-000-021",
             "Order 021-000-021",
-            "Routing 021-000 021",
             "Routing 021--000--021",
             "Routing 0210-000-21",
             "Routing 021-000-021-5",
@@ -4773,12 +4851,10 @@ mod tests {
             "Routing 021-000-021abc",
             "Routing 021-000-022",
             "Routing fee €021 000 021",
-            // dotted groups with no label, mixed or doubled separators, failing the check, an address, a fourth group or
-            // more digits glued on, after a dot or a letter, with a version's tag, a date, a dotted sort code, an amount
+            // dotted groups with no label, doubled separators, failing the check, an address, a fourth group or more digits
+            // glued on, after a dot or a letter, with a version's tag, a date, a dotted sort code, an amount
             "021.000.021",
             "Version 021.000.021",
-            "Routing 021.000-021",
-            "Routing 021-000.021",
             "Routing 021..000..021",
             "Routing 021.000.022",
             "Routing table 192.168.001.010",
@@ -4793,6 +4869,24 @@ mod tests {
             "Routing changed 2024.12.10",
             "Routing as of 10.12.2024",
             "Routing fee €021.000.021",
+            // round two hundred and twelve: groups split by slashes or underscores with no label, doubled, glued to a path or
+            // a name, with a fourth group, failing the check, or a date
+            "021/000/021",
+            "Order 021_000_021",
+            "Routing 021//000//021",
+            "Routing /021/000/021",
+            "Routing path/021/000/021",
+            "Routing x_021_000_021",
+            "Routing 021/000/021/5",
+            "Routing 021/000/021/x",
+            "Routing 021_000_021_v2",
+            "Routing 021/000/022",
+            "Routing as of 10/12/2024",
+            "Routing changed 2024/12/10",
+            // a sort code stays as it was: slashes and underscores, like a date, make none
+            "Sort code 12/34/56",
+            "Sort code changed 12/03/24",
+            "Sort code 12_34_56",
             // a dotted sort code with another word or sign between its label and it (a date after other words), with no
             // label or the wrong one, mixed or doubled separators, a fourth group, after a dot, a digit or a letter, with a
             // version's tag, uneven groups, all zero
@@ -4900,8 +4994,18 @@ mod tests {
             json!({ "sortCode": "20-00-00" }),
             json!({ "bank": { "sort_code": "200000" } }),
             json!({ "text": "sort code 20 00 00" }),
+            // round two hundred and twelve: split by slashes, underscores or mixed separators, labelled or in a field
+            json!({ "text": "routing 021/000/021" }),
+            json!({ "text": "ABA 021_000-021" }),
+            json!({ "routing": "021/000/021" }),
+            json!({ "routingNumber": "021_000.021" }),
         ] {
             assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
+        }
+        // Round two hundred and twelve: a page that writes it with slashes stains it however the call writes it.
+        note_action_output(st, &run("w"), Some("w"), &page("ACH routing: 021/000/021", &[]));
+        for input in [json!({ "routing": "021000021" }), json!({ "text": "routing 021.000.021" })] {
+            assert_eq!(found3(st, &run("w"), Some("w"), &input), vec!["news.example"], "{input}");
         }
         // A page that writes it in groups stains it however the call writes it, where a label or a field says what it is.
         note_action_output(st, &run("g"), Some("g"), &page("ACH routing: 021-000-021", &[]));

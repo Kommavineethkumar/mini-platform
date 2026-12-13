@@ -13,7 +13,7 @@ import { signal } from "@preact/signals";
 import { actionPreviewOf, type ActionInfo } from "@mini/types";
 import { BAR_PREVIEW_LIMITS, barPreviewValue, type BarPreviewValue } from "@mini/types/barPreview";
 import type { PaletteItem } from "../../state/rank";
-import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
 import { frameById, handleCentrally, post } from "../bridge";
 import { rowAction } from "./appPreview";
 import type { BarUndo } from "./barUndo";
@@ -22,7 +22,6 @@ import type { BarUndo } from "./barUndo";
 export interface PanePreviewAsk { actionId: string; appId: string; input: Record<string, BarPreviewValue> }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const hasCard = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).some(looksLikeCardNumber);
 
 /**
  * The dry run to ask the pane for, or null when this row gets none: not an action row, another app's action, no declared
@@ -60,7 +59,7 @@ function askOf(a: ActionInfo, values: Readonly<Record<string, unknown>>, paneApp
     if (isSensitiveField(k, props[k], raw)) return null;
     const v = barPreviewValue(asNumber(props[k], raw));
     if (v === undefined) { if (dropUnplain && typeof raw === "object") continue; return null; }
-    if (typeof v === "string" && hasCard(v)) return null;
+    if (typeof v === "string" && hasCardNumberIn(v)) return null;
     input[k] = v;
   }
   if (Object.keys(input).length > BAR_PREVIEW_LIMITS.keys) return null;

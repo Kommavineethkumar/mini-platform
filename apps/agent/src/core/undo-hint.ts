@@ -3,6 +3,7 @@
 // it with `undoOf` (ui/shell/src/frame/palette/barUndo.ts); Replay reads the same hint from a step's kept answer, with the
 // same limits, so a step with no kept file copy can still be taken back by the app that made it (core/replay-inverse.ts).
 // Pure: it only reads the answer it is given.
+import { cardNumbersIn, luhn } from "./stain-number";
 
 /** The largest undo input kept, as JSON (the contract's 8 KB). */
 export const UNDO_INPUT_MAX = 8 * 1024;
@@ -33,19 +34,16 @@ function lineOf(v: unknown): string | null {
   return chars.length > UNDO_LINE_MAX ? `${chars.slice(0, UNDO_LINE_MAX - 1).join("").trimEnd()}…` : t;
 }
 
-/** 13 to 19 digits (spaces and dashes allowed) that pass the Luhn check. */
+/**
+ * 13 to 19 digits (spaces and dashes allowed) that pass the Luhn check, or (round two hundred and fifteen) any card number
+ * the Stain rule finds in text (core/stain-number.ts `cardNumbersIn`): one written with dots, slashes, underscores,
+ * fullwidth signs or mixed separators voids the hint as one with spaces does.
+ */
 function looksLikeCardNumber(s: string): boolean {
   for (const m of s.matchAll(/\d(?:[ -]?\d){12,18}/g)) {
-    const digits = m[0].replace(/\D/g, "");
-    let sum = 0;
-    for (let i = 0; i < digits.length; i++) {
-      let d = Number(digits[digits.length - 1 - i]);
-      if (i % 2) { d *= 2; if (d > 9) d -= 9; }
-      sum += d;
-    }
-    if (sum % 10 === 0) return true;
+    if (luhn(m[0].replace(/\D/g, ""))) return true;
   }
-  return false;
+  return cardNumbersIn(s).length > 0;
 }
 
 function holdsSecret(v: unknown, depth = 0): boolean {

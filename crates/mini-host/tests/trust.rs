@@ -1011,6 +1011,17 @@ async fn the_host_stains_a_payment_with_a_card_number_the_run_read_on_a_page_by_
     t.runs("work.read.v1", release, "run_rc").await;
     let r = t.invoke("work.pay.v1", pay("4242424242424242"), "run_rc").await;
     assert!(stain_of(r).await.is_null(), "a version is no card number");
+    // Round two hundred and twelve: so does a page that writes it with slashes, underscores or mixed separators, and the
+    // card still names it by its last four only.
+    for (run, text) in [("run_sl", "Pay with the company card 4242/4242/4242/4242."), ("run_us", "card_no 4242_4242_4242_4242"), ("run_mx", "Card 4242 4242-4242.4242")] {
+        t.runs("work.read.v1", json!({"url": "https://expenses-help.example/booking", "page": text}), run).await;
+        let r = t.invoke("work.pay.v1", pay("4242.4242.4242.4242"), run).await;
+        assert_eq!(stain_of(r).await["values"], json!([mark("card", "•••• 4242", "card", "expenses-help.example")]), "{text}");
+    }
+    let path = json!({"url": "https://expenses-help.example/files", "page": "Saved under /4242/4242/4242/4242/x."});
+    t.runs("work.read.v1", path, "run_path").await;
+    let r = t.invoke("work.pay.v1", pay("4242424242424242"), "run_path").await;
+    assert!(stain_of(r).await.is_null(), "a path is no card number");
 
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();
@@ -1099,6 +1110,11 @@ async fn the_host_stains_a_payment_to_a_routing_number_the_run_read_on_a_page_by
     t.runs("work.read.v1", release, "run_rc").await;
     let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_rc").await;
     assert!(stain_of(r).await.is_null(), "a version is no routing number");
+    // Round two hundred and twelve: so does one that writes it with slashes ("ABA 021/000/021"), sent with underscores.
+    let slashed = json!({"url": "https://payroll-help.example/wires", "page": "Wires: ABA 021/000/021."});
+    t.runs("work.read.v1", slashed, "run_sl").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021_000_021"})), "run_sl").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("routing", "•••••• 021", "routing", "payroll-help.example")]));
     // A sort code written with single dots right after its label ("sort code: 12.34.56.") stains a payment to it; a date
     // after other words ("Sort code changed on 12.03.24.") is no sort code.
     let uk = json!({"url": "https://payroll-help.example/uk", "page": "UK staff: sort code: 12.34.56."});

@@ -575,7 +575,7 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
   if (denial) {
     const w = denialWords(denial, { canRetry: !!o.retry });
     const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
-    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); openCore("settings", t.section, t); } }
+    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); if (!ledgerLinkInPane(t)) openCore("settings", t.section, t); } }
       : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
     return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
       icon: "warn",
@@ -597,9 +597,19 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
  *  Each only shows a page or reconnects; the person makes any change there. */
 export const runKindFix: KindFixRunner = (fix) => {
   if (fix.id === "reload") { location.reload(); return; }
-  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}), ...(fix.line ? { line: fix.line } : {}) }); return; }
+  if (fix.id === "settings") {
+    const params = { section: fix.section, ...(fix.row ? { row: fix.row } : {}), ...(fix.line ? { line: fix.line } : {}) };
+    if (!ledgerLinkInPane(params)) openCore("settings", fix.section, params);
+    return;
+  }
   if (fix.id === "library") openCore("library", `app/${fix.appId}`, { appId: fix.appId });
 };
+/** Round two hundred and seventeen (TRUST-SPEC.md 6.11): a link the shell itself draws to one Trust ledger line (a refusal's
+ *  toast, or a refusal's card through `runKindFix`) opens the ledger's sheet over the pane whose app the line reaches, when it
+ *  can; false leaves it to Settings › Trust as before. Set by the frame (frame/PaneTouch.tsx `wireLedgerLinks`), so the store
+ *  imports nothing from the frame; until then, and in a page's own tests, every link opens Settings. */
+let ledgerLinkInPane: (params: Record<string, unknown>) => boolean = () => false;
+export function setLedgerLinkOpener(open: (params: Record<string, unknown>) => boolean): void { ledgerLinkInPane = open; }
 /** Let error cards and toasts run Kind failures fixes (called once by the frame). */
 export function wireKindFixes(): void { setKindFixRunner(runKindFix); }
 

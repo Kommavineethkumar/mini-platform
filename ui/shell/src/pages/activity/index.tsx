@@ -14,6 +14,7 @@ import { labCopyCall, labPremended } from "../../state/labSignals";
 import { isWindowCall } from "../../state/windowCalls";
 import { copyCallLine, toggleCalls, useCallsShown } from "../../frame/callView";
 import { SHOW_CALLS_KEY } from "../../frame/palette/callToggle";
+import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { activityCall, callOrigin, type KnownAction } from "./calls";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
@@ -221,8 +222,9 @@ export function ActivityPage(props: PageProps) {
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
             </div>
           )}
+          {/* Round two hundred and seventeen: the card's link to one Trust line opens the pane's ledger sheet when it can. */}
           {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
-            onOpen={(line, to) => props.navigate("settings", denialTarget({ line, to }))} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
+            onOpen={(line, to) => { const at = denialTarget({ line, to }); openLedgerLinkOr(at, () => props.navigate("settings", at)); }} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
           {why && (
             <ErrorCard title="Why it did not work" level={3} tone={why.tone}
               happened={why.happened} safe={why.safe} todo={why.todo}
