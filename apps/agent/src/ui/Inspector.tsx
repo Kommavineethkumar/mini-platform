@@ -278,6 +278,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
           onRun={() => void c.runTaskGraph(graph).catch(fail)}
           onStop={() => c.stopTaskGraph(graph.id)}
           onInspect={() => c.inspectTaskGraph(graph.id)}
+          recoveryScope={c.mini}
           onDecide={(id, d) => void c.decideTaskGraphNode(id, d, graph).catch(fail)}
           onRetry={(id) => void c.retryTaskGraphNode(id, graph).catch(fail)}
           onPark={(id) => void c.parkTaskGraphForHandoff(graph, id).catch(fail)}

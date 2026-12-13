@@ -7,8 +7,9 @@
 // "Waits on …" line and its own actions; arrow keys move between boxes. "List" shows the same nodes as one column, for
 // narrow panes and screen readers. Both views offer the same actions through the same callbacks.
 import { Button, Icon, Pill, Segmented } from "@mini/kit";
+import type { Mini } from "@mini/sdk";
 import { Fragment, type ComponentChildren, type JSX } from "preact";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { canInspectGraphRecovery, canRetryNode, describeNode, handoffReview, readyNodes, statusWord, summarizeGraph, waitsOn, type GraphNode, type GraphRecovery, type NodeStatus, type TaskGraph } from "../core/task-graph";
 import { layoutGraph, stepLayout } from "./taskGraphLayout";
 
@@ -34,6 +35,7 @@ export interface TaskGraphCardProps {
   onRun?: () => void;
   onStop?: () => void;
   onInspect?: () => Promise<GraphRecovery>;
+  recoveryScope?: Pick<Mini, "context" | "on">;
   onDecide?: (nodeId: string, decision: "approve" | "reject") => void;
   onRetry?: (nodeId: string) => void;
   onPark?: (nodeId: string) => void;
@@ -56,7 +58,7 @@ interface NodeActions {
   onPark?: (nodeId: string) => void;
 }
 
-export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, onDecide, onRetry, onPark, onReturnToReview, handoffOffer }: TaskGraphCardProps) {
+export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, recoveryScope, onDecide, onRetry, onPark, onReturnToReview, handoffOffer }: TaskGraphCardProps) {
   const sum = summarizeGraph(graph);
   const otherOwns = !!graph.owner && !running;
   const recoveryAvailable = canInspectGraphRecovery(graph);
@@ -87,7 +89,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
       {otherOwns && <p role="status" style={meta}>{staleOwner
         ? "The previous pane stopped reporting. Check what it did before starting any new work."
         : "Running in another pane. You can follow its progress here."}</p>}
-      {inspectable && onInspect && <RecoveryCheck key={JSON.stringify([graph.id, graph.owner?.token, graph.updatedAt])} inspect={onInspect} />}
+      {inspectable && onInspect && <RecoveryCheck key={JSON.stringify([graph.id, graph.owner?.token, graph.updatedAt])} inspect={onInspect} mini={recoveryScope} />}
       <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "var(--sp-05) var(--sp-25)", fontSize: "var(--fs-meta)" }}>
         {glance.filter(([, nodes]) => nodes.length > 0).map(([label, nodes]) => (
           <Fragment key={label}>
@@ -198,26 +200,54 @@ const EVIDENCE: Record<GraphRecovery["steps"][number]["evidence"], string> = {
   no_start_record: "No start was recorded",
 };
 
-function RecoveryCheck({ inspect }: { inspect: () => Promise<GraphRecovery> }) {
-  const [report, setReport] = useState<GraphRecovery>();
+function recoveryScopeKey(mini: TaskGraphCardProps["recoveryScope"]): string {
+  const context = mini?.context;
+  return JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
+}
+
+function RecoveryCheck({ inspect, mini }: { inspect: () => Promise<GraphRecovery>; mini?: TaskGraphCardProps["recoveryScope"] }) {
+  const scope = recoveryScopeKey(mini);
+  const [saved, setSaved] = useState<{ scope: string; report?: GraphRecovery }>();
+  const report = saved?.scope === scope ? saved.report : undefined;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const reading = useRef(false);
+  const reading = useRef<symbol>();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    let currentScope = recoveryScopeKey(mini);
+    const reset = () => { reading.current = undefined; setSaved({ scope: currentScope }); setError(""); setBusy(false); };
+    reset();
+    const off = mini?.on?.("context", () => {
+      const next = recoveryScopeKey(mini);
+      if (next !== currentScope) { currentScope = next; reset(); }
+    });
+    return () => { mounted.current = false; reading.current = undefined; off?.(); };
+  }, [mini]);
   const check = async () => {
-    if (reading.current) return;
-    reading.current = true;
-    setBusy(true); setReport(undefined); setError("");
-    try { setReport(await inspect()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { reading.current = false; setBusy(false); }
+    if (!mounted.current || reading.current || recoveryScopeKey(mini) !== scope) return;
+    const token = Symbol();
+    reading.current = token;
+    setBusy(true); setError("");
+    const current = () => reading.current === token && recoveryScopeKey(mini) === scope;
+    try {
+      const result = await inspect();
+      if (current()) setSaved({ scope, report: result });
+    } catch (e) {
+      if (current()) setError((e instanceof Error ? e.message : String(e)) || "Could not read the worker records.");
+    } finally {
+      if (reading.current === token) { reading.current = undefined; setBusy(false); }
+    }
   };
   return (
     <div>
       <Button size="sm" disabled={busy} onClick={() => void check()}>{report ? "Check again" : "Check what ran"}</Button>
+      {busy && <p role="status">Checking the worker records…</p>}
       {error && <p role="alert">{error}</p>}
       {report && (
         <section aria-label="Recorded worker outcomes">
-          <p style={meta}>These are saved worker records. Looking at them does not restart or unlock this plan.</p>
+          <p style={meta}>{busy || error ? "Showing the last records Mini could read. " : "These are saved worker records. "}
+            Looking at them does not restart or unlock this plan.</p>
           <ul>{report.steps.map((step) => (
             <li key={step.id}>{step.title}: {EVIDENCE[step.evidence]}.
               {step.kind === "apply" && " Check the affected files. Worker status does not confirm what changed."}

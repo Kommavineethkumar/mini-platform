@@ -5,8 +5,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseGraph, waitsOn, type TaskGraph } from "../src/core/task-graph";
+import { parseGraph, waitsOn, type GraphRecovery, type TaskGraph } from "../src/core/task-graph";
 import { TaskGraphCard } from "../src/ui/TaskGraphCard";
+import { Inspector } from "../src/ui/Inspector";
+import type { Controller, UiState } from "../src/ui/controller";
 import { layoutGraph, stepLayout } from "../src/ui/taskGraphLayout";
 
 const node = (id: string, dependsOn: string[] = []) => ({ id, dependsOn });
@@ -219,6 +221,89 @@ it("checks interrupted worker records once even when the recover button is click
     await act(async () => { button("Check again").click(); });
     expect(inspect).toHaveBeenCalledTimes(2);
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps the last worker evidence during a failed recheck without unlocking the plan", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const graph = graphOf(DIAMOND);
+  set(graph, { src: "done", docs: "done", review: "approved", apply: "outcome_unknown" });
+  const report = (evidence: "error" | "done"): GraphRecovery => ({ steps: [
+    { id: "apply", title: "Apply the change", kind: "apply", evidence },
+  ] });
+  let fail!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { fail = reject; });
+  const inspect = vi.fn<() => Promise<GraphRecovery>>().mockResolvedValueOnce(report("error"))
+    .mockReturnValueOnce(held).mockResolvedValueOnce(report("done"));
+  const run = vi.fn(), retry = vi.fn();
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  try {
+    await act(() => render(<TaskGraphCard graph={graph} onRun={run} onRetry={retry} onInspect={inspect} />, root));
+    await act(async () => button("Check what ran")?.click());
+    expect(root.textContent).toContain("Apply the change: Worker reported an error.");
+    const again = need(button("Check again"), "Check again");
+    await act(() => { again.click(); again.click(); });
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Apply the change: Worker reported an error.");
+    expect(root.textContent).toContain("Showing the last records Mini could read.");
+    await act(async () => { fail(new Error("Fixture store temporarily unavailable")); });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Fixture store temporarily unavailable");
+    expect(root.textContent).toContain("Apply the change: Worker reported an error.");
+    expect(root.textContent).toContain("Showing the last records Mini could read.");
+    expect(button("Run ready steps")?.disabled).toBe(true);
+    expect(button("Retry")).toBeUndefined();
+    await act(async () => button("Check again")?.click());
+    expect(inspect).toHaveBeenCalledTimes(3);
+    expect(root.textContent).toContain("Apply the change: Worker reported completion.");
+    expect(root.textContent).not.toContain("Showing the last records Mini could read.");
+    expect(run).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("removes saved worker evidence and retires its controls when Inspector changes project", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const graph = graphOf(DIAMOND);
+  set(graph, { src: "done", docs: "done", review: "approved", apply: "outcome_unknown" });
+  const changes = new Set<() => void>();
+  const mini = { context: { account: "fixture", org: "fixture", workspace: "fixture", project: "first" },
+    on: (type: string, listener: () => void) => { if (type === "context") changes.add(listener); return () => changes.delete(listener); },
+  };
+  const first: GraphRecovery = { steps: [{ id: "apply", title: "Last private fixture", kind: "apply", evidence: "done" }] };
+  let finish!: (value: GraphRecovery) => void;
+  const held = new Promise<GraphRecovery>(resolve => { finish = resolve; });
+  const inspect = vi.fn<() => Promise<GraphRecovery>>().mockResolvedValueOnce(first).mockReturnValueOnce(held);
+  const state = { inspectorOpen: true, inspectorTab: "plan", session: { running: false },
+    conv: { id: "fixture-chat", activeGraphId: graph.id }, taskGraph: graph, runs: {},
+  } as unknown as UiState;
+  const c = { state, mini, todoItems: () => [], loadTaskGraph: async () => {}, ownsTaskGraph: () => false,
+    canPreviewTaskGraphProgress: () => false, inspectTaskGraph: inspect,
+  } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const move = (project: string) => { mini.context = { ...mini.context, project }; changes.forEach(listener => listener()); };
+  try {
+    await act(() => render(<Inspector c={c} s={state} />, root));
+    // A scope update must also repaint controls when no check was ever opened yet.
+    await act(() => move("before-first-check"));
+    await act(async () => need(button("Check what ran"), "Check what ran").click());
+    expect(root.textContent).toContain("Last private fixture");
+    const stale = need(button("Check again"), "Check again");
+    await act(() => { move("second"); stale.click(); });
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain("Last private fixture");
+
+    await act(() => need(button("Check what ran"), "Check what ran").click());
+    expect(inspect).toHaveBeenCalledTimes(2);
+    await act(async () => { move("third"); finish(first); await held; });
+    expect(root.textContent).not.toContain("Last private fixture");
+    expect(button("Check what ran")).toBeDefined();
+  } finally {
+    finish(first);
     await act(() => render(null, root));
     root.remove();
   }
