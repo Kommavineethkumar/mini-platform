@@ -92,6 +92,35 @@ describe("runReversibility", () => {
 });
 
 describe("receiptRows", () => {
+  const doc = (o: Partial<Step> = {}) => step({ action: "fixture.share.v1", risk: "send_publish", ...o });
+  const receipt = (t: ReturnType<typeof runReach>) => Object.fromEntries(receiptRows({
+    started: "now", cost: "Free", tokens: "0 tokens", checkpoint: false, grants: 0, t,
+  }));
+
+  it.each(["error", "stopped"] as const)("does not say nothing left Mini for an outside write marked %s", status => {
+    const tally = runReach([doc({ status })]);
+    expect(tally).toMatchObject({ outside: 0, failedOutside: 1, unconfirmedOutside: 0 });
+    expect(runReversibility({ status }, tally)).toMatchObject({ label: "Can't tell" });
+    expect(receipt(tally)).toMatchObject({ Changed: "Nothing", "Left Mini": "Not confirmed" });
+  });
+
+  it("keeps the confirmed outside count separate without counting a failed unsettled step twice", () => {
+    const tally = runReach([doc(), doc({ status: "error", unsettled: true }), doc({ unsettled: true })]);
+    expect(tally).toMatchObject({ outside: 1, failedOutside: 1, unconfirmedOutside: 1 });
+    expect(receipt(tally)).toMatchObject({ Steps: "3 · 1 failed", "Left Mini": "1 step · 2 unconfirmed" });
+  });
+
+  it("keeps known read and local failures, a denied request and a simulated write out of outside uncertainty", () => {
+    const tally = runReach([
+      step({ action: "fixture.read.v1", risk: "read", status: "error" }),
+      step({ action: "fixture.edit.v1", risk: "write_local", status: "error" }),
+      doc({ status: "denied" }),
+      doc({ simulated: true }),
+    ]);
+    expect(tally).toMatchObject({ outside: 0, failedOutside: 0, unconfirmedOutside: 0 });
+    expect(receipt(tally)["Left Mini"]).toBe("Nothing");
+  });
+
   it("is the vision's short table: started, cost, changed, left Mini", () => {
     const t = runReach([step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.write.v1", risk: "write_local" })]);
     const rows = receiptRows({ started: "10:42", finished: "10:46", cost: "$0.04", tokens: "18K tokens", t, checkpoint: true, grants: 0 });

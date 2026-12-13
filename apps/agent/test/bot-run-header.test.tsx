@@ -209,6 +209,23 @@ describe("Run Details individual Trace timing", () => {
   });
 });
 
+it("keeps the Run Details outside-effect receipt consistent with the verdict after a failed share", async () => {
+  const { c, id, mini } = await setup();
+  const tool = vi.spyOn(mini, "invoke");
+  const model = vi.spyOn(mini, "capStream");
+  await started(c, run("failed-share-receipt", id, {
+    status: "error", startedAt: 1000, endedAt: 3000,
+    steps: [{ id: "step", kind: "tool", title: "Share the brief", action: "fixture.share.v1", risk: "send_publish",
+      status: "error", startedAt: 1500, endedAt: 2500 }],
+  }));
+  const receipt = root.querySelector(".run-receipt");
+  const leftMini = [...(receipt?.querySelectorAll("dt") ?? [])].find(label => label.textContent === "Left Mini");
+  expect(receipt?.previousElementSibling?.textContent).toContain("whether it took effect is not known");
+  expect(leftMini?.nextElementSibling?.textContent).toBe("Not confirmed");
+  expect(tool).not.toHaveBeenCalled();
+  expect(model).not.toHaveBeenCalled();
+});
+
 describe("the run page says who started the run", () => {
   it("is the person for a run they asked for in this app", async () => {
     const { c, id } = await setup();
