@@ -121,6 +121,55 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
   } finally { outside.mockRestore(); }
 });
 
+it.each(["before clicking Copy link", "after a pending clipboard write"] as const)("keeps More Copy link on the reviewed address when the tab changes %s", async (when) => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const from = "https://old-copy.fixture.invalid/article";
+  const to = "https://new-copy.fixture.invalid/article";
+  let oldId = "", newId = "";
+  await act(async () => {
+    oldId = await openTab(from);
+    newId = await openTab(to, { activate: false });
+  });
+  const copy = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(action => action.textContent?.trim() === "Copy link"));
+  const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const previousFallback = Object.getOwnPropertyDescriptor(document, "execCommand");
+  const write = vi.fn(async (_: string) => {});
+  const fallback = vi.fn(() => true);
+  let refuse!: (reason: Error) => void;
+  const pending = new Promise<void>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+  Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+  try {
+    expect(tabs.peek().activeId).toBe(oldId);
+    await openInPaneMore();
+    const stale = copy();
+    if (when === "after a pending clipboard write") {
+      write.mockReturnValueOnce(pending);
+      await act(() => { stale.click(); });
+      expect(write).toHaveBeenCalledExactlyOnceWith(from);
+    }
+    await act(() => {
+      tabs.value = { ...tabs.peek(), activeId: newId };
+      if (when === "before clicking Copy link") stale.click();
+    });
+    if (when === "before clicking Copy link") expect(write).not.toHaveBeenCalled();
+    else {
+      await act(async () => { refuse(new Error("Fixture platform refused write")); await pending.catch(() => {}); });
+      expect(fallback).not.toHaveBeenCalled();
+    }
+    await openInPaneMore();
+    await act(async () => { copy().click(); });
+    expect(write).toHaveBeenCalledTimes(when === "before clicking Copy link" ? 1 : 2);
+    expect(write).toHaveBeenLastCalledWith(to);
+  } finally {
+    refuse(new Error("Fixture cleanup"));
+    if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard");
+    if (previousFallback) Object.defineProperty(document, "execCommand", previousFallback); else Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
 });

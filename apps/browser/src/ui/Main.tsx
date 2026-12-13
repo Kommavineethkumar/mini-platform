@@ -167,6 +167,12 @@ const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: fals
 
 type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
 
+function moreAddressCurrent(source: PageActionSource): boolean {
+  const tab = activeTab.peek(), scope = mini.context;
+  return tab?.id === source.tabId && tab.url === source.url && !!tab.private === source.private &&
+    scope?.account === source.account && scope?.workspace === source.workspace && scope?.project === source.project;
+}
+
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
 export const mainMounted = new Promise<void>((resolve) => { markMounted = resolve; });
@@ -1157,7 +1163,14 @@ export function Main() {
               <IconButton icon="plus" label="Zoom in" onClick={() => changePageZoom("in")} />
             </div>
           )}
-          <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }}>Copy link</MenuItem>
+          <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
+            setMenu(null);
+            const source = menu.pageSource;
+            if (!source) return;
+            const current = () => moreAddressCurrent(source);
+            if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
+            void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
+          }}>Copy link</MenuItem>
           {!standalone && <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>}
           {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send research packet…</MenuItem>}
           {!standalone && <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Packet send checks…</MenuItem>}
@@ -1166,9 +1179,7 @@ export function Main() {
             setMenu(null);
             const source = menu.pageSource;
             if (!source || !isWebUrl(source.url)) return;
-            const current = activeTab.peek(), scope = mini.context;
-            if (current?.id !== source.tabId || current.url !== source.url || !!current.private !== source.private ||
-                scope?.account !== source.account || scope?.workspace !== source.workspace || scope?.project !== source.project) {
+            if (!moreAddressCurrent(source)) {
               quietToast("The page or workspace changed. Reopen More to open the current address.");
               return;
             }
