@@ -804,6 +804,10 @@ export function App() {
     })
     .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0);
 
+  const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
+    ? "Shared events can’t be confirmed while offline."
+    : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
+
   const chooseView = (next: View) => {
     if (next !== view) portfolio.close();
     setView(next);
@@ -914,7 +918,7 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda">
-          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."} />}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>

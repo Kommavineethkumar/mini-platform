@@ -610,6 +610,52 @@ it.each(["match", "different value", "room replacement", "role changes and retur
     ? [] : [expect.objectContaining({ id:"first", value:submit })]);
 });
 
+it.each(["empty week", "no matching events"] as const)("does not assert an offline shared Agenda has %s", async scenario => {
+  const { net, source, roomLoads, queuedSends } = await setup(undefined, true);
+  await act(() => button("Cancel").click());
+  await act(() => button("Agenda").click());
+  const agenda = () => root.querySelector('[aria-label="Agenda"]')!;
+  const rows = () => [...agenda().querySelectorAll(".row-title .t")].map(row => row.textContent);
+  await vi.waitFor(() => expect(rows()).toEqual(["Design review", "Design review"]));
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')!;
+  const query = "Retention review";
+  const searchFor = (value: string) => act(() => {
+    search.value = value;
+    search.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  const week = (direction: "Previous" | "Next") =>
+    act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${direction} week"]`)!.click());
+  if (scenario === "empty week") await week("Next");
+  else await searchFor(query);
+  const liveMessage = scenario === "empty week" ? "Nothing is planned this week." : `Nothing this week matches “${query}”.`;
+  const unavailable = "Shared events can’t be confirmed while offline.";
+  expect(rows()).toEqual([]);
+  expect(agenda().textContent).toContain(liveMessage);
+  expect(source().status).toBe("live");
+  const calls = fx.request.mock.calls.length;
+  const loads = roomLoads.mock.calls.length;
+
+  await act(() => net.status("offline"));
+  expect(source().status).toBe("offline");
+  expect(agenda().textContent).not.toContain(liveMessage);
+  expect(agenda().textContent).toContain(unavailable);
+  expect(search.value).toBe(scenario === "empty week" ? "" : query);
+
+  await act(() => net.status("live"));
+  expect(agenda().textContent).toContain(liveMessage);
+  expect(agenda().textContent).not.toContain(unavailable);
+  if (scenario === "empty week") await week("Previous");
+  else await searchFor("");
+  await act(() => net.status("offline"));
+  expect(rows()).toEqual(["Design review", "Design review"]);
+  expect(agenda().textContent).not.toContain(unavailable);
+  expect(roomLoads).toHaveBeenCalledTimes(loads);
+  expect(fx.request).toHaveBeenCalledTimes(calls);
+  expect(fx.openView).not.toHaveBeenCalled();
+  expect(queuedSends).not.toHaveBeenCalled();
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+});
+
 it.each(["room replacement", "role change", "offline", "lost access"] as const)("does not retain a Schedule time comparison after %s", async change => {
   const { a, project, net, peer, original, moved, saved } = await setup();
   const note = draft();
