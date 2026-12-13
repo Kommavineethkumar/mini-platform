@@ -157,6 +157,37 @@ describe("following a presenter", () => {
     expect(view()).toBeNull();
   });
 
+  it.each(["presenter", "follower"] as const)("returns keyboard focus to Canvas when the %s stops following", async (who) => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    const sent = net.log.length;
+    await click("Follow");
+    const stop = button("Stop following");
+    const stage = el.querySelector<HTMLCanvasElement>(".stage canvas");
+    if (!stop || !stage) throw new Error("Missing follower controls or board");
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    if (who === "presenter") await shows(asha, null); else await click("Stop following");
+    expect(view()).toBeNull();
+    expect(document.activeElement?.tagName, "focus must return to Canvas from the closed follower view").toBe("CANVAS");
+    expect(document.activeElement).toBe(stage);
+    expect(net.log.length).toBe(sent);
+  });
+
+  it("does not move focus out of the command menu when a presenter stops", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    await click("Follow");
+    await act(() => {
+      view()?.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(el.querySelector('[aria-label="Search commands"]')).toBe(document.activeElement));
+    const focused = document.activeElement;
+    await shows(asha, null);
+    expect(view()).toBeNull();
+    expect(document.activeElement).toBe(focused);
+  });
+
   it("ends when the presenter stops", async () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });

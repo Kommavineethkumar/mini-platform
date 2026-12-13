@@ -203,6 +203,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   };
   const leave = () => {
     const was = before.current, h = live.current;
+    if (followed) {
+      const stage = h.stage();
+      const view = stage?.closest(".canvas-app")?.querySelector(".canvas-present[data-following]");
+      // The focused control is about to vanish. Return to the board only when focus is still in that view.
+      if (view?.contains(view.ownerDocument.activeElement)) {
+        stage?.querySelector<HTMLCanvasElement>("canvas:not([hidden])")?.focus({ preventScroll: true });
+      }
+    }
     before.current = null;
     if (show) h.present?.(null);
     setShow(null);
