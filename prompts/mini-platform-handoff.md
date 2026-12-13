@@ -18444,3 +18444,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not replace a dirty or composing review comment draft when the same or another Edit is clicked. Keep exact private wording and let Save or Cancel return to normal navigation. No automatic send.
 
 **Verification:** Both same-comment and different-comment rendered cases failed before the patch. All 50 related tests and scoped Agent TypeScript passed after reproof on current upstream with the latest SDK; no live action.
+
+## Prompt 2157: Keep Canvas Workshop ideas private if voting closes during a reveal
+
+**Status:** Verified on main (6ea8c31d1). Not deployed.
+
+**Prompt:** Before any fresh idea dispatch, check that the same author’s writable room and session are still voting. A slow device read must not leak another idea into the closed vote. Leave already-numbered receipt handling alone.
+
+**Verification:** The two-teammate rendered test held the local read until voting closed. The old code shared one private idea; the fix shared none and kept the local copy. When voting remained open it shared once. Thirty-six focused tests and Canvas TypeScript passed.
