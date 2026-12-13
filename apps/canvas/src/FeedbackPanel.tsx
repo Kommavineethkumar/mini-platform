@@ -208,8 +208,9 @@ export function FeedbackPanel(p: FeedbackProps) {
   const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
-  const open = shown.filter((v) => !v.pending && !v.value.resolved).length;
-  const resolved = shown.filter((v) => !v.pending && !!v.value.resolved).length;
+  const resolutionPending = (v: ThreadView) => revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true);
+  const open = shown.filter((v) => !v.pending && !resolutionPending(v) && !v.value.resolved).length;
+  const resolved = shown.filter((v) => !v.pending && !resolutionPending(v) && !!v.value.resolved).length;
   const unconfirmed = shown.length - open - resolved;
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
@@ -238,7 +239,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
-                resolutionPending={revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true)}
+                resolutionPending={resolutionPending(v)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
