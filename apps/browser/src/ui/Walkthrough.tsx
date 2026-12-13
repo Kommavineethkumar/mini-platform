@@ -259,7 +259,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const presence = useRef<Presence>();
   const [presenceShown, setPresenceShown] = useState(false);
   const clearPresence = () => { presence.current = undefined; setPresenceShown(false); };
-  const [reviewEnd, setReviewEnd] = useState(false);
+  const [reviewEnd, paintReviewEnd] = useState<symbol>();
+  const activeEndReview = useRef<symbol>();
+  const setReviewEnd = (open: boolean) => {
+    activeEndReview.current = open ? Symbol() : undefined;
+    paintReviewEnd(activeEndReview.current);
+  };
   const [presentationCanShare, setPresentationCanShare] = useState(false);
   const [pendingShare, setPendingShare] = useState<PendingWalkthroughShare>();
   const [pendingShareReady, setPendingShareReady] = useState(false);
@@ -514,7 +519,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   async function doPresentation(action: "check" | "forget" | "end" | "share" | "remove-guest" | "invite-guest") {
     const binding = presenterBinding, exact = presentation, reviewed = presentationFence, page = shareReview, guest = guestReview;
     if (!binding || !exact || !presentationCurrent(binding) || savedAction.current || busy ||
-        (action === "end" && (!reviewEnd || !reviewed)) ||
+        (action === "end" && (!reviewEnd || reviewEnd !== activeEndReview.current || !reviewed)) ||
         (action === "share" && (!page || !reviewed || !presentationCanShare || !pendingShareReady || pendingShare)) ||
         (action === "remove-guest" && (guest?.mode !== "remove" || !reviewed || !manageGuests || !presentationCanRemove)) ||
         (action === "invite-guest" && (guest?.mode !== "invite" || !reviewed || !manageGuests || !presentationCanInvite))) return;
