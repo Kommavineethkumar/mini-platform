@@ -25,7 +25,7 @@ import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
-import { preciseDur } from "./common";
+import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { CustomsCarrying } from "./CustomsCarrying";
 
@@ -130,7 +130,8 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
       const r = await c.saveRecipe(run);
       if (!active.current) return;
       setSaved(r);
-      toast(c, saveRunMessage(r));
+      if (r.where === "unconfirmed") toastError(c, saveRunMessage(r));
+      else toast(c, saveRunMessage(r));
     } catch (e) {
       if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -141,8 +142,11 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   return (
     <>
       {saved && (
-        <div role="status" class="saved-recipe">
-          <span>{saved.where === "recipes" ? "Saved to Recipes" : saved.where === "pending" ? "Waiting for your OK in Requests." : `Saved “${saved.title}” as a recipe.`}</span>
+        <div role={saved.where === "unconfirmed" ? "alert" : "status"} class="saved-recipe">
+          <span>{saved.where === "unconfirmed" ? saveRunMessage(saved) : saved.where === "recipes" ? "Saved to Recipes" : saved.where === "pending" ? "Waiting for your OK in Requests." : `Saved “${saved.title}” as a recipe.`}</span>
+          {saved.where === "unconfirmed" && (
+            <Button size="sm" icon="popout" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main" })}>Open Recipes</Button>
+          )}
           {saved.where === "recipes" && saved.recipeId && (
             <Button size="sm" icon="popout" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", params: { recipeId: saved.recipeId } })}>Open in Recipes</Button>
           )}

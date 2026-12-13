@@ -14,7 +14,7 @@ import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast } from "./common";
+import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
@@ -1116,7 +1116,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     savingLast.current = true;
     fill("");
     try {
-      toast(c, saveRunMessage(await c.saveRecipe(lastRun)));
+      const result = await c.saveRecipe(lastRun);
+      if (result.where === "unconfirmed") toastError(c, saveRunMessage(result));
+      else toast(c, saveRunMessage(result));
     } catch (e) {
       c.set({ error: `Could not save the recipe: ${e instanceof Error ? e.message : String(e)}` });
     } finally {

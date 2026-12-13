@@ -196,9 +196,9 @@ export interface RoutinesState {
   error?: string;
 }
 
-/** Where "Save as recipe" put a run: in Recipes, in the Agent's own list (Recipes is not installed), or waiting for an OK. */
+/** Where a recipe save ended: in Recipes, on this device, waiting for approval, or without a matching receipt. */
 export interface SavedRecipe {
-  where: "recipes" | "local" | "pending";
+  where: "recipes" | "local" | "pending" | "unconfirmed";
   title: string;
   recipeId?: string;
 }

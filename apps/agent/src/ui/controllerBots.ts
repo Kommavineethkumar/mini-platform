@@ -957,8 +957,9 @@ export class BotActions {
     try {
       const res = await h.mini.invoke("recipes.save.v1", { recipe });
       if (res.status === "ok") {
-        const out = ((res.output ?? {}) as { recipe?: { id?: unknown; title?: unknown } }).recipe;
-        return { where: "recipes", title: typeof out?.title === "string" ? out.title : title, recipeId: typeof out?.id === "string" ? out.id : recipe.id };
+        const out = ((res.output ?? {}) as { recipe?: { id?: unknown; title?: unknown; prompt?: unknown; mode?: unknown } }).recipe;
+        if (out?.id !== recipe.id || out.prompt !== recipe.prompt || out.mode !== recipe.mode) return { where: "unconfirmed", title };
+        return { where: "recipes", title: typeof out.title === "string" ? out.title : title, recipeId: recipe.id };
       }
       if (res.status === "pending") return { where: "pending", title };
       if (res.error?.code !== "not_found") throw Object.assign(new Error(res.error?.message || "Recipes did not save it."), { code: res.error?.code });

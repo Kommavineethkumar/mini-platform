@@ -530,6 +530,32 @@ describe("3 · Save as recipe goes to Recipes", () => {
     expect(recipeIdFor("r", "Ünïcode & — !!")).toMatch(/^unicode-[a-z0-9]+$/);
   });
 
+  it.each(["missing receipt", "different ID", "changed prompt", "changed mode"] as const)("does not claim Save as recipe succeeded with %s", async (shape) => {
+    const { c, data, invoked, toasts, views } = await setup({
+      invoke: (action, input) => {
+        if (action !== "recipes.save.v1") return { status: "ok", output: {} };
+        const recipe = input.recipe;
+        if (shape === "missing receipt") return { status: "ok", output: {} };
+        if (shape === "different ID") return { status: "ok", output: { recipe: { ...recipe, id: "unrelated-recipe" } } };
+        if (shape === "changed mode") return { status: "ok", output: { recipe: { ...recipe, mode: "full" } } };
+        return { status: "ok", output: { recipe: { ...recipe, prompt: "Different synthetic text" } } };
+      },
+    });
+    await open(c);
+    await act(async () => { btn("Save as recipe")!.click(); });
+    const msg = "Recipes didn’t confirm the save. Check Recipes before trying again.";
+    await vi.waitFor(() => expect(root.querySelector(".saved-recipe")?.textContent ?? "").toContain(msg));
+    expect(root.querySelector(".saved-recipe")?.getAttribute("role")).toBe("alert");
+    expect(toasts).toContain(msg);
+    expect(toasts.every(t => !t.startsWith("Saved “"))).toBe(true);
+    expect(root.textContent).not.toContain("Saved to Recipes");
+    expect(btn("Open in Recipes")).toBeUndefined();
+    expect(data.has("recipes")).toBe(false);
+    expect(invoked.filter(x => x.action === "recipes.save.v1")).toHaveLength(1);
+    await act(() => { btn("Open Recipes")!.click(); });
+    expect(views).toContainEqual({ app: "dev.mini.recipes", view: "main" });
+  });
+
   it("keeps it in the Agent's own list only when Recipes is not installed", async () => {
     const { c, data } = await setup({ invoke: (a) => { if (a === "recipes.save.v1") throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
     await open(c);
