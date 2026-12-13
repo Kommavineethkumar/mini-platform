@@ -166,3 +166,71 @@ describe("where the Agent put a request's marked values, on the Requests page (L
     expect(said()).toBe("Opened refund.md in Editor. This request still waits for your answer.");
   });
 });
+
+// Round one hundred and thirty-seven (round one hundred and nineteen's gap "asking again while the request stays shown"): when
+// the view comes back (shown again after hidden, or the window focused again), Notes' Trash is asked again for the notes listed,
+// one call, at most once every 5 seconds, and the marks follow; the Agent is not asked again and the keyboard stays.
+describe("a note moved to Trash or restored while the request stays shown (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  let shift = 0;
+  beforeEach(() => {
+    seen = "visible";
+    shift = 0;
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async (ev: "visibilitychange" | "focus") => {
+    act(() => { (ev === "focus" ? window : document).dispatchEvent(new Event(ev)); });
+    await flush();
+  };
+
+  it("shown again, it marks a note moved to Trash and then restored, keeping the keyboard and answering nothing", async () => {
+    const decide = vi.spyOn(api, "decide");
+    await mount();
+    const file = opens()[1];
+    file?.focus();
+    trash = ["n_ferry1"];
+    seen = "hidden";
+    await back("visibilitychange");
+    shift = 6_000;
+    seen = "visible";
+    await back("visibilitychange");
+    expect(asked(NOTES_TRASH_ACTION)).toEqual([{ limit: 500 }, { limit: 500 }]);
+    expect(asked()).toHaveLength(1);
+    expect(opens().map((b) => b.textContent)).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md"]);
+    expect(document.activeElement).toBe(file);
+    trash = [];
+    shift = 9_000;
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    shift = 12_000;
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(3);
+    expect(opens()[0]?.textContent).toBe("Open note “Ferry refund”");
+    expect(document.activeElement).toBe(file);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("a hidden view, the lab off or a failed answer leaves the marks as they are", async () => {
+    trash = ["n_ferry1"];
+    await mount();
+    trash = [];
+    shift = 6_000;
+    seen = "hidden";
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
+    seen = "visible";
+    invoke.mockImplementationOnce(async () => { throw new Error("Notes is away"); });
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(opens()[0]?.textContent).toBe("Note “Ferry refund” is in Trash");
+    lab.labsStain = false;
+    shift = 12_000;
+    await back("visibilitychange");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(opens()[0]?.textContent).toBe("Note “Ferry refund” is in Trash");
+    expect(asked()).toHaveLength(1);
+  });
+});

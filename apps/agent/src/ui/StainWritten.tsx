@@ -18,6 +18,14 @@
 // tells the Agent, and the controller's `noteStainMoved` follows it in storage; the list reads again), and a press on a note's
 // Open first asks Notes whether it is in Trash (the controller's `stainNoteInTrash`): one that is reads "Note “Ferry refund” is
 // in Trash", is not opened, and the status line says how to open it; the keyboard stays on the button.
+// Round one hundred and thirty-four: the list says so before a press too. When it is shown with notes in it, the view asks
+// Notes' Trash once for the notes listed (the controller's `stainNotesInTrash`, one call for the showing, not one per row), and
+// a note there reads "Note “Ferry refund” is in Trash" at once, as on Mini's own card and What Stain kept. Its Open still asks
+// again on a press, so a note restored since opens. When Notes cannot be asked, the rows show as before.
+// Round one hundred and thirty-seven: a note can go to Trash or come back while the sheet stays open. When the view comes back
+// (the document visible again after hidden, or the window focused again), the list asks Notes' Trash again, the same one call
+// for the notes listed, at most once every 5 seconds, and the marks follow its answer; the keyboard stays where it is. With
+// the lab off, or when Notes cannot be asked, the rows stay as they are.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -30,6 +38,9 @@ import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid, spotTrashSaid } 
 
 /** The most rows listed; the rest are counted. */
 const SHOWN = 8;
+
+/** Round one hundred and thirty-seven: the least time between two asks of Notes' Trash while the sheet stays open. */
+export const TRASH_AGAIN_MS = 5_000;
 
 /** The value as the row shows it: a card or routing number by its kind and last digits, anything else as written. */
 export function writtenShown(value: string): string {
@@ -90,6 +101,15 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const [said, setSaid] = useState("");
   // The notes Notes listed in its Trash on a press here (round one hundred and thirteen), by id; asked again on each press.
   const [trashed, setTrashed] = useState<ReadonlySet<string>>(() => new Set());
+  // Round one hundred and thirty-four: whether this showing already asked Notes' Trash for its listed notes, and the notes a
+  // press answered since (fresher than that ask, so its late answer leaves them as the press said).
+  const trashAsked = useRef(false);
+  const pressedTrash = useRef(new Set<string>());
+  // Round one hundred and thirty-seven: the rows on screen, when Notes' Trash was last asked, and which ask is the latest (an
+  // older answer arriving after a newer ask is dropped).
+  const shownRows = useRef<readonly WrittenRow[]>([]);
+  const trashAskedAt = useRef(0);
+  const trashAsk = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const busy = useRef(false);
   const box = useRef<HTMLElement>(null);
@@ -105,20 +125,54 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       const left = await c.stainWrittenList();
       if (!current()) return;
       setRows(left);
+      shownRows.current = left;
       setFailed(false);
+      void markTrash(left);
       if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : -1);
       return left;
     } catch {
       if (!current()) return;
       setRows([]);
+      shownRows.current = [];
       retryable.current = true;
       setFailed(true);
       if (at !== undefined) askFocus(-4);
     }
   };
 
+  /** Ask Notes' Trash once for this showing, for the notes the list shows (round one hundred and thirty-four). */
+  const markTrash = async (left: readonly WrittenRow[]) => {
+    if (trashAsked.current) return;
+    await askTrash(left);
+  };
+
+  /**
+   * Ask Notes' Trash, one call for the notes the list shows, and mark them as it answers (rounds one hundred and thirty-four
+   * and thirty-seven). A press answered since the ask began is fresher, so it stays as the press said.
+   */
+  const askTrash = async (left: readonly WrittenRow[]) => {
+    if (typeof c.stainNotesInTrash !== "function") return;
+    const notes = left.slice(0, SHOWN).flatMap((r) => r.spots.flatMap((s) => (s.app === "notes" ? [s.note] : [])));
+    if (!notes.length) return;
+    trashAsked.current = true;
+    trashAskedAt.current = Date.now();
+    const ask = ++trashAsk.current;
+    pressedTrash.current = new Set();
+    const listed = await c.stainNotesInTrash(notes);
+    if (!listed || !current() || ask !== trashAsk.current) return;
+    setTrashed((had) => {
+      const next = new Set(had);
+      for (const n of notes) if (!pressedTrash.current.has(n)) { if (listed.has(n)) next.add(n); else next.delete(n); }
+      return next.size === had.size && [...next].every((n) => had.has(n)) ? had : next;
+    });
+  };
+
   useLayoutEffect(() => {
     owner.current = c;
+    trashAsked.current = false;
+    trashAskedAt.current = 0;
+    pressedTrash.current = new Set();
+    shownRows.current = [];
     void read();
     return () => { owner.current = undefined; };
   }, [c, scope]);
@@ -126,6 +180,22 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   // Round one hundred and thirteen: kept files followed a rename the person made in Files: read again, so the Opens name the
   // new path. Only the rows change; the keyboard stays where it is.
   useEffect(() => (typeof c.onStainMoved === "function" ? c.onStainMoved(() => { void read(); }) : undefined), [c, scope]);
+
+  // Round one hundred and thirty-seven: the view came back (shown again, or the window focused again) while the sheet stayed
+  // open: ask Notes' Trash again for the notes listed, at most once every 5 seconds. Only the marks change; the keyboard stays.
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "hidden" || !current()) return;
+      if (Date.now() - trashAskedAt.current < TRASH_AGAIN_MS) return;
+      void askTrash(shownRows.current);
+    };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => {
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+    };
+  }, [c, scope]);
 
   useEffect(() => {
     if (!focusReq.n) return;
@@ -159,6 +229,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     if (spot.app === "notes" && typeof c.stainNoteInTrash === "function") {
       const inTrash = await c.stainNoteInTrash(spot.note);
       if (!current()) return;
+      if (inTrash !== undefined) pressedTrash.current.add(spot.note);
       if (inTrash !== undefined) setTrashed((had) => {
         if (had.has(spot.note) === inTrash) return had;
         const next = new Set(had);

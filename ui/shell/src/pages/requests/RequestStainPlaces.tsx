@@ -4,12 +4,13 @@
 // `StainValues`). Read once per request shown with the same `useStainPlaces` (state/stainPlaces.ts `readStainPlaces`: the
 // read-only `agent.stain.places.v1`, as the person, after reading the Stain switch again), never for a card or routing number.
 // Only values that have places are listed, so nothing new shows unless there is somewhere to go. An Open only shows the note
-// or file beside what is in front: it never answers the request.
+// or file beside what is in front: it never answers the request. Round one hundred and thirty-seven: when the view comes back
+// while the request stays shown, Notes' Trash is asked again for the notes listed (frame/useStainPlaces.ts) and the marks follow.
 import { useMemo, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { LinkButton } from "@mini/kit";
 import { useStainPlaces } from "../../frame/useStainPlaces";
-import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, readStainPlaces, type StainPlace } from "../../state/stainPlaces";
+import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, readStainPlaces, retrashStainPlaces, type StainPlace } from "../../state/stainPlaces";
 import { stainOf, stainValueLines } from "../../state/trustModel";
 import { PLACES_LEAD } from "../settings/StainKept";
 
@@ -26,7 +27,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
 }) {
   const st = useMemo(() => stainOf(r), [r.id]);
   const values = st?.values ?? [];
-  const places = useStainPlaces(r.id, values, asksStainPlaces(r, on) && values.length > 0, (asks) => read(asks));
+  const places = useStainPlaces(r.id, values, asksStainPlaces(r, on) && values.length > 0, (asks) => read(asks), (shown) => retrashStainPlaces(shown));
   const [said, setSaid] = useState("");
   if (!asksStainPlaces(r, on) || !places) return null;
   const lines = stainValueLines(st);

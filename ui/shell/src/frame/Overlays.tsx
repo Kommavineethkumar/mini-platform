@@ -46,6 +46,7 @@ import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 import { useStainCopies } from "./useStainCopies";
 import { useStainPlaces } from "./useStainPlaces";
+import { readStainPlaces, retrashStainPlaces } from "../state/stainPlaces";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -521,9 +522,13 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // Round one hundred and sixteen: where the Agent had put each marked value, with an Open for each note or file, read once
   // for this card with the lab on. The grant buttons wait the guard again as the line comes, so a press aimed before it never
   // lands on a grant the line moved.
-  const placesOf = useStainPlaces(r.id, card.stain?.values ?? [], stainLab);
+  // Round one hundred and thirty-seven: when the view comes back while the card stays open, Notes' Trash is asked again for
+  // the notes shown and their marks follow; each change of the places (the line coming, a mark that moved) waits the guard again.
+  const placesOf = useStainPlaces(r.id, card.stain?.values ?? [], stainLab, readStainPlaces, (shown) => retrashStainPlaces(shown));
   const places = placesOf ? { of: placesOf } : undefined;
-  const armed = useClickGuard(card, keptClosed * 2 + (placesOf ? 1 : 0));
+  const placesSeen = useRef<{ of?: typeof placesOf; n: number }>({ n: 0 });
+  if (placesSeen.current.of !== placesOf) placesSeen.current = { of: placesOf, n: placesSeen.current.n + 1 };
+  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values

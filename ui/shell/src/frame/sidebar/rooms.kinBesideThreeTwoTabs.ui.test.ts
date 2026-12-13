@@ -2,7 +2,8 @@
 // Kin, two tabs among the three (LABS-BUILT round one hundred and eleven): "Open 3 side by side" may now put two open Browser
 // tabs among the three (a chat and the two pages its run found). When one Browser pane holds both, the one further left moves
 // to a new Browser view that takes it over (the Panes tab drop's params, as Open beside does for two tabs of one view), so the
-// three show side by side and no tab closes; tabs already in two Browser panes keep them. Never three tabs, never a tab no
+// three show side by side and no tab closes; tabs already in two Browser panes keep them. (Three tabs: round one hundred and
+// thirty-eight, rooms.kinThreeTabs.ui.test.ts.) Never a tab no
 // Browser pane in this window holds, never with the lab off. The palette's "Open 3 side by side from this thread" offers the same.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -153,9 +154,10 @@ describe("Open 3 side by side with two Browser tabs", () => {
     expect(calls()).toEqual(want.map((p, i) => `${rows[i]?.id}:activate@${p}`));
   });
 
-  it("is never three tabs, a tab no Browser pane here holds, too narrow or with the lab off", () => {
+  it("takes two tabs beside the chat, and is never a tab no Browser pane here holds, too narrow or with the lab off", () => {
     const TAB3: SbEntry = { ...TAB, id: "t3", title: "Ring buffers, part 3" };
-    expect(threeBesideFor(TAB, [relOf(TAB2, "from", "opened"), relOf(TAB3, "to", "opened")])).toBeNull();
+    // Round one hundred and thirty-eight: three tabs may now be the three (rooms.kinThreeTabs.ui.test.ts).
+    expect(ids(threeBesideFor(TAB, [relOf(TAB2, "from", "opened"), relOf(TAB3, "to", "opened")]))).toEqual(["t2", "t1", "t3"]);
     expect(threeBesideFor(CHAT, [relOf(TAB, "to"), relOf(TAB2, "to"), relOf(TAB3, "to")])?.filter((e) => e.kind === "tab")).toHaveLength(2);
     // The second tab's Browser view is in another window: no three, so nothing moves.
     expect(threeBesideFor(CHAT, [relOf(TAB, "to"), relOf({ ...TAB2, ownerInstance: "b9" }, "to")])).toBeNull();

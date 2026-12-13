@@ -28,7 +28,7 @@ import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { awayWords, canOpenBeside, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabMovesFor, threeAway, threeBesideFor } from "./kinBeside";
+import { awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
@@ -534,12 +534,13 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   const stack = stackPlanFor(entry, list);
   // Round one hundred and two: the row and two relatives (a chat, its note and its shell; since round one hundred and eight
   // also one Browser tab in a pane here, since round one hundred and eleven two) in three panes at once, on the person's press,
-  // with Undo. The button stays, so the keyboard stays on it. Its tooltip says when a tab moves to a new Browser pane.
+  // with Undo. The button stays, so the keyboard stays on it. Its tooltip says when a tab moves to a new Browser pane (since
+  // round one hundred and thirty-eight, when two do: three tabs of one Browser view).
   // Round one hundred and fourteen: which window shows a Browser view is read from the window bus, so the thread is drawn
   // again when another window says what it shows.
   void peerWindows.value;
   const three = threeBesideFor(entry, list);
-  const threeMoves = three ? tabMovesFor(three) : null;
+  const threeMoves = three ? tabsMoveFor(three) : [];
   const threeLeft = three ? threeAway(entry, list) : [];
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
@@ -613,7 +614,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves ? `. ${threeMoves.title} moves to a new Browser pane` : ""}${threeLeft.length ? `. ${awayWords(threeLeft)}` : ""}`}
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft)}` : ""}`}
             aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
             <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>

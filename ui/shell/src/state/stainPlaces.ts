@@ -141,6 +141,55 @@ export function markTrashed(places: readonly StainPlace[], trashed: ReadonlySet<
   return places.map((p) => (p.app === "notes" && trashed.has(p.note) ? { ...p, trashed: true as const } : p));
 }
 
+/**
+ * Round one hundred and thirty-seven: `places` with each note marked as Notes' Trash now says (`trashed`): set on a note listed,
+ * taken off one no longer listed, every other place as it is. The same array when nothing changed. Pure.
+ */
+export function remarkTrashed(places: readonly StainPlace[], trashed: ReadonlySet<string>): readonly StainPlace[] {
+  let changed = false;
+  const out = places.map((p) => {
+    if (p.app !== "notes" || trashed.has(p.note) === !!p.trashed) return p;
+    changed = true;
+    if (trashed.has(p.note)) return { ...p, trashed: true as const };
+    return p.title === undefined ? { app: "notes" as const, note: p.note } : { app: "notes" as const, note: p.note, title: p.title };
+  });
+  return changed ? out : places;
+}
+
+/** Round one hundred and thirty-seven: the least time between two asks of Notes' Trash while a card or request stays shown. */
+export const PLACES_AGAIN_MS = 5_000;
+
+/**
+ * Round one hundred and thirty-seven: ask Notes' Trash again for the notes among places already shown (a card or a request
+ * that stays on screen while a note goes to Trash or comes back), one call for them all, after reading the Stain switch again.
+ * Answers the places marked as Notes says now, or undefined when nothing changed, with the lab off, with no notes, or when
+ * Notes could not be asked: then they stay as they are. Nothing is asked of the Agent again and nothing is kept.
+ */
+export async function retrashStainPlaces<K>(
+  byValue: ReadonlyMap<K, readonly StainPlace[]>,
+  labOnNow: () => Promise<boolean> = stainLabOn,
+  trash: (ids: readonly string[]) => Promise<Set<string> | undefined> = notesInTrash,
+): Promise<Map<K, StainPlace[]> | undefined> {
+  const notes = [...new Set([...byValue.values()].flat().flatMap((p) => (p.app === "notes" ? [p.note] : [])))];
+  if (!notes.length) return undefined;
+  let trashed: Set<string> | undefined;
+  try {
+    if (!(await labOnNow())) return undefined;
+    trashed = await trash(notes);
+  } catch {
+    return undefined;
+  }
+  if (!trashed) return undefined;
+  let changed = false;
+  const out = new Map<K, StainPlace[]>();
+  for (const [key, places] of byValue) {
+    const now = remarkTrashed(places, trashed);
+    if (now !== places) changed = true;
+    out.set(key, [...now]);
+  }
+  return changed ? out : undefined;
+}
+
 /** Round one hundred and ten: where the sheet learns what changed since the Agent kept a place. */
 export interface PlacesNow {
   /** The renames the person made in Files in the workspace in front, oldest first. */

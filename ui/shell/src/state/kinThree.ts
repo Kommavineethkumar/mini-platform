@@ -6,7 +6,8 @@
 // one of the three may be a Browser tab (a chat, the tab its run found and the note it made), never two (`once`), since one
 // Browser pane holds the tab and a second tab would have to leave its pane. Round one hundred and eleven: two tabs may be
 // among the three (`onceMost`); when one Browser pane holds both, the one further left moves to a new Browser view
-// (`frame/sidebar/kinBeside.ts` `openThreeBeside`), as Open beside does for two tabs.
+// (`frame/sidebar/kinBeside.ts` `openThreeBeside`), as Open beside does for two tabs. Round one hundred and thirty-eight:
+// `threeBesideFor` passes an `onceMost` of three, so all three may be tabs; of three in one pane, the two further left move.
 //
 // Only the links the apps published are read (what `kinGraph(...).thread` lists): nothing is inferred from content or timing.
 // Pure: no signals, no host, so it is tested on its own.

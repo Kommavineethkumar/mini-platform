@@ -15,7 +15,7 @@ import { presenter } from "../state/islandWire";
 import {
   NOTES_TRASH_ACTION, STAIN_PLACES_ACTION, cardPlacesAsks, placeOpenedSaid, placesByValue, placesCountLine, placesKey, type StainPlace,
 } from "../state/stainPlaces";
-import { cardFor } from "../state/trustModel";
+import { CLICK_GUARD_MS, cardFor } from "../state/trustModel";
 import { apps, contexts, islandOpen, layout, pendingRequests, reviewRequestId } from "../state/store";
 import { ApprovalCardBody } from "./ApprovalCard";
 import { IslandCard } from "./Island";
@@ -228,5 +228,98 @@ describe("the places on the island's card (Labs Stain)", () => {
     spots = {};
     await island([req()]);
     expect(islandLines()).toEqual([]);
+  });
+});
+
+// Round one hundred and thirty-seven (round one hundred and sixteen's gap "asking again while the card stays open"): when the
+// view comes back (shown again after hidden, or the window focused again), the card asks Notes' Trash again for the notes shown,
+// one call, at most once every 5 seconds, and the marks follow; the Agent is not asked again and the keyboard stays.
+describe("a note moved to Trash or restored while the card stays open (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    seen = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async (ev: "visibilitychange" | "focus") => {
+    act(() => { (ev === "focus" ? window : document).dispatchEvent(new Event(ev)); });
+    await settle();
+  };
+  const later = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  const allow = () => [...document.querySelectorAll<HTMLButtonElement>(".trust-offer")].find((b) => b.textContent?.trim() === "Allow once");
+
+  it("shown again, it asks Notes' Trash once more and marks the note, keeping the keyboard; the grant waits the guard again", async () => {
+    await open(req());
+    // Past the card's own first focus (the primary, once the guard lets it be pressed).
+    await later(CLICK_GUARD_MS + 50);
+    expect(allow()?.disabled).toBe(false);
+    const file = opens()[1];
+    file?.focus();
+    trash = ["n_ferry1"];
+    seen = "hidden";
+    await back("visibilitychange");
+    await later(6_000);
+    seen = "visible";
+    await back("visibilitychange");
+    expect(asked(NOTES_TRASH_ACTION)).toEqual([{ limit: 500 }, { limit: 500 }]);
+    expect(asked()).toHaveLength(1);
+    expect(opens().map((b) => b.textContent)).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md"]);
+    expect(document.activeElement).toBe(file);
+    expect(allow()?.disabled).toBe(true);
+    await later(CLICK_GUARD_MS);
+    expect(allow()?.disabled).toBe(false);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(reviewRequestId.value).toBe("req_3");
+  });
+
+  it("focused again it finds a note restored; at most once every 5 seconds; a hidden view, the lab off or a failure change nothing", async () => {
+    trash = ["n_ferry1"];
+    await open(req());
+    expect(opens()[0]?.textContent).toBe("Note “Ferry refund” is in Trash");
+    trash = [];
+    await later(4_000);
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
+    await later(1_000);
+    seen = "hidden";
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
+    seen = "visible";
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(opens()[0]?.textContent).toBe("Open note “Ferry refund”");
+    trash = ["n_ferry1"];
+    const real = invoke.getMockImplementation();
+    invoke.mockImplementation(async (r) => {
+      if (r.action === NOTES_TRASH_ACTION) throw new Error("Notes is away");
+      return (real as NonNullable<typeof real>)(r);
+    });
+    await later(6_000);
+    await back("focus");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(3);
+    expect(opens()[0]?.textContent).toBe("Open note “Ferry refund”");
+    lab.labsStain = false;
+    await later(6_000);
+    await back("visibilitychange");
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(3);
+    expect(opens()[0]?.textContent).toBe("Open note “Ferry refund”");
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("the island's count is not asked again", async () => {
+    await act(() => {
+      pendingRequests.value = [req()];
+      presenter.value = "builtin";
+      islandOpen.value = true;
+      stainLabOn.value = true;
+      render(h(IslandCard, {}), root);
+    });
+    await settle();
+    expect(root.querySelectorAll(".isl-need [data-stain-places]").length).toBe(1);
+    const before = [asked(), asked(NOTES_TRASH_ACTION)];
+    await later(6_000);
+    await back("focus");
+    expect([asked(), asked(NOTES_TRASH_ACTION)]).toEqual(before);
+    expect(before[0]).toHaveLength(1);
   });
 });

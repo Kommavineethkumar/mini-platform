@@ -4563,12 +4563,26 @@ export class Controller {
    * nothing. Undefined with the lab off, or when Notes could not be asked or did not answer, so the Open opens as before.
    */
   async stainNoteInTrash(note: string): Promise<boolean | undefined> {
-    if (!stainOn(this.mini.settings) || this.disposed || !note) return undefined;
+    if (!note) return undefined;
+    return (await this.stainNotesInTrash([note]))?.has(note);
+  }
+
+  /**
+   * Stain (labs, round one hundred and thirty-four): which of `notes` Notes lists in its Trash, asked once when the memory sheet
+   * shows its list (not once per row), with the same read-only `notes.trash.list.v1` (at most 500) as a press asks, reading
+   * only the ids of the answer and keeping nothing. The set holds only ids of `notes`. Undefined with the lab off, with no
+   * notes, or when Notes could not be asked or did not answer, so the rows show as before.
+   */
+  async stainNotesInTrash(notes: readonly string[]): Promise<ReadonlySet<string> | undefined> {
+    const asked = new Set(notes.filter((n) => typeof n === "string" && n !== ""));
+    if (!stainOn(this.mini.settings) || this.disposed || !asked.size) return undefined;
     try {
       const r = await this.mini.invoke(NOTES_TRASH_ACTION, { limit: NOTES_TRASH_PAGE });
       const list = r?.status === "ok" && isPlainRecord(r.output) && Array.isArray(r.output.notes) ? r.output.notes : undefined;
       if (!list || this.disposed) return undefined;
-      return list.some((n) => isPlainRecord(n) && n.id === note);
+      const listed = new Set<string>();
+      for (const n of list) if (isPlainRecord(n) && typeof n.id === "string" && asked.has(n.id)) listed.add(n.id);
+      return listed;
     } catch {
       return undefined;
     }

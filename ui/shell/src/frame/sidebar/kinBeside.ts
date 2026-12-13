@@ -25,11 +25,16 @@
 // whatever change is last), since they all go through the store's `undoLayoutStep`.
 // Round one hundred and twenty-six: the press is kept with its layout step (in memory, the last few), so Undo layout change
 // brings the tab back too once the toast is gone, or when it steps back to that press past later changes, while nothing
-// changed since (`stillAsPressed`).
+// changed since (`stillMoved`).
 // Round one hundred and twenty-nine: the press also notes the tab's place in its pane's row of tabs, and Undo asks the Browser
 // to put it back there (`placeInRow`, the take-over params' `tabIndex`).
 // Round one hundred and thirty-two: when no row of that pane says which tab is in front, the press reads it from the tab the
 // Browser last showed among that pane's tabs (`frontOf`), and a pinned tab is put back among the pinned (`tabPinned`).
+// Round one hundred and thirty-five: the press also notes the tab that pane showed right after the move (`shownAfter`); when
+// the person brought another tab forward there since, Undo leaves their choice in front (`chosenSince`).
+// Round one hundred and thirty-eight: all three may be tabs; when one Browser pane holds all three, the two further left each
+// move to a new Browser view of their own (`tabsMoveFor`), and every Undo brings both back, each with its own record, both
+// checked first (a tab no longer where the press put it stays; the other still comes back and the panes are still put back).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -113,7 +118,7 @@ function tabsBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
   const focus = a === row ? left.id : right.id;
   // Round one hundred and twenty: when `a` leaves the Browser pane here that holds both tabs, Undo brings it back there, as
   // round one hundred and seventeen's does (read before anything changes). A tab whose view is not here is let go, as before.
-  const moved = own && left !== own ? movedTab(a, own, left.id) : undefined;
+  const moved = own && left !== own ? [movedTab(a, own, left.id, [b])] : [];
   replaceLayout(pairLayout(layout.peek(), left, right), [], focus);
   const after = shownPair();
   void sidebarCommand(b, "activate");
@@ -353,20 +358,34 @@ export function showTabWindow(e: SbEntry): boolean {
 /** A row "Open 3 side by side" can show: an open row of an app other than the Browser, or an open tab in a Browser pane here. */
 const canBeOneOfThree = (e: SbEntry): boolean => (e.kind === "tab" ? !!tabPaneOf(e) : isOpenAppRow(e));
 
-/** At most this many Browser tabs among the three (round one hundred and eleven; three tabs go beside each other by a stack). */
-const KIN_THREE_TABS = 2;
+/**
+ * At most this many Browser tabs among the three (round one hundred and eleven: two; round one hundred and thirty-eight: all
+ * three, two of them moving to new Browser views when one pane holds all three).
+ */
+const KIN_THREE_TABS = KIN_THREE;
 
 /**
- * Round one hundred and eleven: which of the three rows (left first, `threeBesideFor`) is a tab that moves to a new Browser view
- * on the press, because a tab further right is held by the same Browser pane. One pane shows one tab, so of two tabs in one
- * view the one further left moves, as Open beside moves the left of two tabs; the tab and its page move, nothing closes.
- * Tabs in two Browser panes here keep their panes. Null when nothing moves.
+ * Round one hundred and eleven: which of the three rows (left first, `threeBesideFor`) are tabs that move to a new Browser view
+ * on the press, each because a tab further right is held by the same Browser pane. One pane shows one tab, so of two tabs in
+ * one view the one further left moves, as Open beside moves the left of two tabs; the tab and its page move, nothing closes.
+ * Round one hundred and thirty-eight: of three tabs in one view, the two further left move, each to a new view of its own, and
+ * the one furthest right stays. Tabs in Browser panes of their own here keep their panes. Empty when nothing moves.
  */
-export function tabMovesFor(rows: readonly SbEntry[]): SbEntry | null {
+export function tabsMoveFor(rows: readonly SbEntry[]): SbEntry[] {
   const panes = rows.map((e) => (e.kind === "tab" ? tabPaneOf(e)?.id : undefined));
-  const i = panes.findIndex((p, at) => !!p && panes.indexOf(p, at + 1) > at);
-  return i >= 0 ? rows[i] ?? null : null;
+  return rows.filter((_, at) => { const p = panes[at]; return !!p && panes.indexOf(p, at + 1) > at; });
 }
+
+/** The first (left-most) tab `tabsMoveFor` moves, or null when nothing moves (round one hundred and eleven's single tab). */
+export const tabMovesFor = (rows: readonly SbEntry[]): SbEntry | null => tabsMoveFor(rows)[0] ?? null;
+
+/** What the button's tooltip says before the press about the tabs that move (round one hundred and thirty-eight: one or two). */
+export const movesWords = (tabs: readonly { title: string }[]): string =>
+  tabs.length === 1 ? `${tabs[0]?.title ?? ""} moves to a new Browser pane` : tabs.length ? `${threeNames(tabs)} move to new Browser panes` : "";
+
+/** What the toast and the announcement say after the press about the tabs that moved. */
+const movedWords = (tabs: readonly { title: string }[]): string =>
+  tabs.length === 1 ? `${tabs[0]?.title ?? ""} moved to a new Browser pane.` : tabs.length ? `${threeNames(tabs)} moved to new Browser panes.` : "";
 
 /** A new Browser view that takes `tab` over from the Browser pane holding it (the Panes tab drop's params). */
 const adoptingPane = (tab: SbEntry): ViewItem => ({ id: newItemId(), appId: BROWSER_APP, viewId: "main", slot: "pane", params: tabAdoptParams(tabOf(tab)) });
@@ -377,7 +396,8 @@ const adoptingPane = (tab: SbEntry): ViewItem => ({ id: newItemId(), appId: BROW
  * of its listed relatives are not rows that can be panes (never private, redacted, a session no view published, or walled in
  * another Room by Customs). Round one hundred and eight: one of the three may be an open Browser tab, only while a Browser
  * pane in this window holds it. Round one hundred and eleven: up to two tabs (`tabMovesFor`: of two in one Browser pane, the one
- * further left moves to a new Browser view on the press); three tabs go beside each other by a stack.
+ * further left moves to a new Browser view on the press). Round one hundred and thirty-eight: all three may be tabs (of three
+ * in one Browser pane, the two further left each move to a new Browser view).
  */
 export function threeBesideFor(row: SbEntry, list: readonly KinRelative[]): SbEntry[] | null {
   if (!labKin.peek() || maxPanes.peek() < KIN_THREE) return null;
@@ -412,7 +432,9 @@ export const awayWords = (rows: readonly { title: string }[]): string =>
  * offers Undo for ten seconds while those three panes are still the ones on screen. Each pane is asked to show its own row
  * only, once its frame is up, and focus stays with the row whose thread is shown. When the three panes are already on screen
  * in that order, only the rows are brought forward (no layout change, no toast) and it returns false. Round one hundred and
- * seventeen: when a tab moved, the toast's Undo brings it back into the pane it left first (`bringTabBack`).
+ * seventeen: when a tab moved, the toast's Undo brings it back into the pane it left first (`bringTabBack`). Round one hundred
+ * and thirty-eight: of three tabs one Browser pane holds, the two further left each go in a new Browser view of their own, and
+ * Undo brings both back.
  */
 export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boolean {
   const rows = threeBesideFor(row, list);
@@ -421,24 +443,25 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
   const own = rows.map((e) => ownPane(e));
   const held = new Set(own.flatMap((p) => (p ? [p.id] : [])));
   // Round one hundred and eleven: of two tabs one Browser pane holds, the one further left goes in a new Browser view of its own.
-  const moves = tabMovesFor(rows);
+  // Round one hundred and thirty-eight: of three, the two further left, each in a new view of its own.
+  const moves = tabsMoveFor(rows);
   const used = new Set<string>();
   const panes: ViewItem[] = [];
   for (const [i, e] of rows.entries()) {
     const o = own[i];
-    const pane = e === moves ? adoptingPane(e) : e.kind === "tab" ? tabPaneOf(e)
+    const pane = moves.includes(e) ? adoptingPane(e) : e.kind === "tab" ? tabPaneOf(e)
       : (o && !used.has(o.id) ? o : undefined) ?? appPanes(e.appId).find((p) => !held.has(p.id) && !used.has(p.id)) ?? newPane(e.appId);
     if (!pane || used.has(pane.id)) { announce(`${threeNames(rows)} cannot be shown side by side.`); return false; }
     used.add(pane.id);
     panes.push(pane);
   }
   const rowPane = panes[rows.indexOf(row)]?.id ?? panes[0]?.id ?? "";
-  const words = `${threeNames(rows)} side by side.${moves ? ` ${moves.title} moved to a new Browser pane.` : ""}`;
+  const words = `${threeNames(rows)} side by side.${moves.length ? ` ${movedWords(moves)}` : ""}`;
   const want = panes.map((p) => p.id).join("|");
   const show = async (after: string) => {
     // One pane at a time: each is asked for its own row only, then focus goes back to the row whose thread is shown. A tab
     // that moves is not asked: its new view takes it over and shows it, and asking would go to the pane it is leaving.
-    for (const [i, e] of rows.entries()) { const p = panes[i]; if (p && e !== moves) await showRow(e, p.id, rowPane, after, true); }
+    for (const [i, e] of rows.entries()) { const p = panes[i]; if (p && !moves.includes(e)) await showRow(e, p.id, rowPane, after, true); }
   };
   if (shownPair() === want) {
     void show(want);
@@ -446,10 +469,14 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
     return false;
   }
   // Round one hundred and seventeen: what Undo needs to bring a moved tab back, read before anything changes: the pane it
-  // leaves, the view it moves to, and the tab that pane showed in front.
-  const home = moves ? tabPaneOf(moves) : undefined;
-  const to = moves ? panes[rows.indexOf(moves)]?.id : undefined;
-  const moved = moves && home && to ? movedTab(moves, home, to) : undefined;
+  // leaves, the view it moves to, and the tab that pane showed in front. Round one hundred and thirty-eight: one record for
+  // each tab that moves, all read before anything changes, so each notes its own place in the row it leaves.
+  const stays = rows.filter((e) => !moves.includes(e));
+  const moved = moves.flatMap((e) => {
+    const home = tabPaneOf(e);
+    const to = panes[rows.indexOf(e)]?.id;
+    return home && to ? [movedTab(e, home, to, stays)] : [];
+  });
   replaceLayout(besideLayout(layout.peek(), panes), [], rowPane);
   const after = shownPair();
   void show(after);
@@ -477,6 +504,11 @@ interface MovedTab {
   place: number | undefined;
   /** Round one hundred and thirty-two: the tab was pinned before the press; Undo asks the Browser to put it back among the pinned. */
   pinned: boolean;
+  /**
+   * Round one hundred and thirty-five: the tab `home` showed right after the move (`shownAfter`), so Undo can tell whether the
+   * person brought another tab forward there since; undefined when the press could not tell.
+   */
+  shown: SbEntry | undefined;
 }
 
 /**
@@ -498,8 +530,8 @@ function placeInRow(tab: SbEntry, home: ViewItem): number | undefined {
  * view's tabs is the one it shows). Undefined when that does not say either (a row of that pane without the time, two with the
  * same newest time), or when that tab is private.
  */
-function frontOf(home: ViewItem): SbEntry | undefined {
-  const row = entries.peek().filter((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home.id);
+function frontOf(home: ViewItem, without?: SbEntry): SbEntry | undefined {
+  const row = entries.peek().filter((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home.id && (!without || keyOf(e) !== keyOf(without)));
   const said = row.find((e) => e.state?.active);
   if (said) return isOpenTab(said) ? said : undefined;
   if (!row.every((e) => typeof e.lastActiveAt === "number" && Number.isFinite(e.lastActiveAt))) return undefined;
@@ -508,11 +540,41 @@ function frontOf(home: ViewItem): SbEntry | undefined {
 }
 
 /**
- * `tab` leaves the Browser pane `home` for the new view `to`: what Undo needs, with the tab `home` shows in front now, the
- * tab's place in its row, and whether it is pinned.
+ * Round one hundred and thirty-five: the tab the Browser pane `home` shows right after `tab` leaves it. When the press itself
+ * brings one of `brought` forward in that pane (the other tab of Open beside, or of "Open 3 side by side"), that one, as its
+ * row is now (undefined when it is private); else, from the same data `frontOf` reads, the front of that pane's other tabs.
  */
-const movedTab = (tab: SbEntry, home: ViewItem, to: string): MovedTab =>
-  ({ tab, home, to, front: frontOf(home), place: placeInRow(tab, home), pinned: (entries.peek().find((e) => keyOf(e) === keyOf(tab)) ?? tab).pinned === true });
+function shownAfter(tab: SbEntry, home: ViewItem, brought: readonly SbEntry[]): SbEntry | undefined {
+  const rows = brought.map((e) => entries.peek().find((x) => keyOf(x) === keyOf(e)) ?? e);
+  const there = rows.find((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home.id && keyOf(e) !== keyOf(tab));
+  if (there) return isOpenTab(there) ? there : undefined;
+  return frontOf(home, tab);
+}
+
+/**
+ * `tab` leaves the Browser pane `home` for the new view `to` (the press brings `brought` forward): what Undo needs, with the
+ * tab `home` shows in front now, the tab's place in its row, whether it is pinned, and the tab `home` shows after the move.
+ */
+const movedTab = (tab: SbEntry, home: ViewItem, to: string, brought: readonly SbEntry[]): MovedTab =>
+  ({ tab, home, to, front: frontOf(home), place: placeInRow(tab, home), pinned: (entries.peek().find((e) => keyOf(e) === keyOf(tab)) ?? tab).pinned === true, shown: shownAfter(tab, home, brought) });
+
+/**
+ * Round one hundred and thirty-five: the tab the person brought forward in the pane `m.home` since the press, read from the
+ * same data as `frontOf`: that pane's front now, when it is another tab than the one it showed right after the move and than
+ * the one noted on the press. Undefined when nothing changed, or when it cannot tell (no tab noted after the move, the front
+ * now not known, private, or the moved tab itself, as when the Browser has not yet said the tab left).
+ */
+function chosenSince(m: MovedTab, moved: readonly MovedTab[] = [m]): SbEntry | undefined {
+  if (!m.shown) return undefined;
+  const now = frontOf(m.home);
+  // Round one hundred and thirty-eight: any tab the same press moved counts as the moved tab itself.
+  if (!now || moved.some((x) => keyOf(x.tab) === keyOf(now)) || keyOf(now) === keyOf(m.shown) || (m.front && keyOf(now) === keyOf(m.front))) return undefined;
+  return now;
+}
+
+/** The moved tabs' names, as the toast says them ("a and b"). */
+const tabNames = (ms: readonly MovedTab[]): string => threeNames(ms.map((m) => m.tab));
+const itThem = (ms: readonly unknown[]): string => (ms.length > 1 ? "them" : "it");
 
 /** How long Undo waits for the Browser to say the tab is back in its pane before it puts the panes back anyway. */
 export const TAB_BACK_WAIT_MS = 4000;
@@ -527,33 +589,54 @@ export const TAB_BACK_WAIT_MS = 4000;
  * Round one hundred and twenty: also for Open beside's two tabs of one view, and from Undo layout change. Round one hundred
  * and twenty-nine: the take-over params also carry the tab's old place in that pane's row (`tabIndex`), when the row said it.
  * Round one hundred and thirty-two: and `tabPinned: true` beside it when the tab was pinned; the tab in front is the one
- * `frontOf` read on the press. True when the panes were put back.
+ * `frontOf` read on the press. Round one hundred and thirty-five: unless the person brought another tab forward in that pane
+ * since the press (`chosenSince`): then that tab is shown again after the take instead (the Browser brings a tab it takes
+ * forward), so their choice stays in front. True when the panes were put back.
+ * Round one hundred and thirty-eight: `all` may hold two tabs one press moved (three tabs of one Browser view), each with its
+ * own record: each is sent back in the order they stood in the row they left, so each place counts the tabs already back, and
+ * the tab in front is shown once, after the last. `stays`: tabs of the same press that are no longer where it put them (the
+ * later Undo's check, `stillMoved`); nothing is sent for them, the Browser keeps them where they are, and the words say so.
  */
-async function bringTabBack(m: MovedTab, after: string): Promise<boolean> {
-  const title = m.tab.title;
-  const isHome = () => entries.peek().some((e) => keyOf(e) === keyOf(m.tab) && e.ownerInstance === m.home.id);
-  if (!frameById(m.home.id)?.ready) {
+async function bringTabBack(all: readonly MovedTab[], after: string, stays: readonly MovedTab[] = []): Promise<boolean> {
+  const order = (m: MovedTab) => m.place ?? Number.MAX_SAFE_INTEGER;
+  const ms = [...all].sort((x, y) => order(x) - order(y));
+  const first = ms[0];
+  const last = ms[ms.length - 1];
+  if (!first || !last) return false;
+  const isHome = (m: MovedTab) => entries.peek().some((e) => keyOf(e) === keyOf(m.tab) && e.ownerInstance === m.home.id);
+  const stayWords = stays.length ? ` ${tabNames(stays)} ${stays.length > 1 ? "are no longer where the press put them, so they stay where they are" : "is no longer where the press put it, so it stays where it is"}.` : "";
+  if (ms.some((m) => !frameById(m.home.id)?.ready)) {
     const undone = undoLayout();
-    if (undone) announce(`Panes put back as they were. ${title} could not be moved back, so the Browser keeps it open where it can.`);
+    if (undone) announce(`Panes put back as they were. ${tabNames(ms)} could not be moved back, so the Browser keeps ${itThem(ms)} open where it can.${stayWords}`);
     return undone;
   }
   // Round one hundred and twenty-nine: with the tab's old place in that pane's row when the row said it (`tabIndex`, which the
   // Browser clamps to the row it has now; an older Browser ignores it and puts the tab where it puts a dropped one).
   // Round one hundred and thirty-two: a pinned tab also says so (`tabPinned`), so the Browser puts it back among the pinned.
-  const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
-  deliverParams(m.home.id, m.place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: m.place, tabPinned: true } : { ...adopt, tabIndex: m.place });
-  if (m.front && keyOf(m.front) !== keyOf(m.tab)) deliverParams(m.home.id, { tabId: m.front.id });
-  for (let i = 0; i < TAB_BACK_WAIT_MS / 50 && !isHome(); i++) await new Promise((r) => setTimeout(r, 50));
-  const back = isHome();
+  // Round one hundred and thirty-five: read before the take, which brings the tab forward in that pane.
+  const front = chosenSince(first, [...all, ...stays]) ?? first.front;
+  for (const m of ms) {
+    const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
+    deliverParams(m.home.id, m.place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: m.place, tabPinned: true } : { ...adopt, tabIndex: m.place });
+  }
+  // The Browser brings forward the tab it takes last, so the tab that was in front is sent only when it is another one; never a
+  // tab of this press that stays where it is now, since that one is not coming back to this pane.
+  const staying = !!front && stays.some((s) => keyOf(s.tab) === keyOf(front));
+  if (front && !staying && keyOf(front) !== keyOf(last.tab)) deliverParams(first.home.id, { tabId: front.id });
+  for (let i = 0; i < TAB_BACK_WAIT_MS / 50 && !ms.every(isHome); i++) await new Promise((r) => setTimeout(r, 50));
+  const back = ms.filter(isHome);
+  const late = ms.filter((m) => !back.includes(m));
+  const backWords = back.length ? ` ${tabNames(back)} ${back.length > 1 ? "are back in their Browser pane" : "is back in its Browser pane"}.` : "";
   if (shownPair() !== after) {
-    announce(back ? `${title} is back in its Browser pane. The panes changed since, so they were not put back.` : "The panes changed since, so nothing was put back.");
+    announce(back.length ? `${backWords.trim()} The panes changed since, so they were not put back.` : "The panes changed since, so nothing was put back.");
     return false;
   }
   if (!undoLayout()) return false;
-  announce(back ? `Panes put back as they were. ${title} is back in its Browser pane.`
-    : `Panes put back as they were. ${title} did not come back in time, so the Browser keeps it open where it can.`);
+  const lateWords = late.length ? ` ${tabNames(late)} did not come back in time, so the Browser keeps ${itThem(late)} open where it can.` : "";
+  announce(`Panes put back as they were.${backWords}${lateWords}${stayWords}`);
   return true;
 }
+
 
 /** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
 export type KinBesidePlan =
@@ -593,16 +676,21 @@ export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): b
  * toast and the command share. Round one hundred and twenty-six: also the arrangement the press pushed onto the history
  * (`entry`), which stays the newest one whenever the undo about to run is the one that reverts that press, even after the
  * toast is gone or once later changes have been stepped back, so Undo layout change can still bring the tab back then.
+ * Round one hundred and thirty-eight: one record per press, holding one moved-tab record for each tab it moved (two when three
+ * tabs of one Browser view were put side by side), so the last presses are kept however many tabs each moved.
  */
-interface TabBack { moved: MovedTab; after: string; step: ReturnType<typeof layoutHistory.peek>; entry: ShellLayout | undefined; until: number; undoing: Promise<boolean> | null }
+interface TabBack { moved: MovedTab[]; after: string; step: ReturnType<typeof layoutHistory.peek>; entry: ShellLayout | undefined; until: number; undoing: Promise<boolean> | null }
 /** Round one hundred and twenty-six: how many presses that moved a tab are remembered (in memory only), newest last. */
 export const TAB_BACK_KEEP = 3;
 const tabBacks: TabBack[] = [];
 const forget = (t: TabBack) => { const at = tabBacks.indexOf(t); if (at >= 0) tabBacks.splice(at, 1); };
 
-/** Bring the tab back once, whichever Undo asks first; a second ask while it waits sends nothing more. */
-function undoTabBack(t: TabBack): Promise<boolean> {
-  if (!t.undoing) t.undoing = bringTabBack(t.moved, t.after).finally(() => forget(t));
+/**
+ * Bring the tabs back once, whichever Undo asks first; a second ask while it waits sends nothing more. `only`: the tabs of the
+ * press that may still come back (round one hundred and thirty-eight); the others stay where they are.
+ */
+function undoTabBack(t: TabBack, only: readonly MovedTab[] = t.moved): Promise<boolean> {
+  if (!t.undoing) t.undoing = bringTabBack(only, t.after, t.moved.filter((m) => !only.includes(m))).finally(() => forget(t));
   return t.undoing;
 }
 
@@ -613,12 +701,13 @@ const newestStep = (): ShellLayout | undefined => { const past = layoutHistory.p
  * Round one hundred and twenty-six: may the tab still be brought back once the toast is gone, or after later changes were
  * stepped back. Only while nothing changed since the press: its panes are the ones on screen, both Browser views are still
  * here, and the tab's row still says the new view holds it. Otherwise the step is undone as any other, and nothing is sent.
+ * Round one hundred and thirty-eight: each moved tab is checked on its own; the ones that pass (none when the panes changed).
  */
-function stillAsPressed(t: TabBack): boolean {
+function stillMoved(t: TabBack): MovedTab[] {
+  if (shownPair() !== t.after) return [];
   const items = layout.peek().items;
-  const { tab, home, to } = t.moved;
-  return shownPair() === t.after && items.some((i) => i.id === home.id) && items.some((i) => i.id === to)
-    && entries.peek().some((e) => isOpenTab(e) && keyOf(e) === keyOf(tab) && e.ownerInstance === to);
+  return t.moved.filter(({ tab, home, to }) => items.some((i) => i.id === home.id) && items.some((i) => i.id === to)
+    && entries.peek().some((e) => isOpenTab(e) && keyOf(e) === keyOf(tab) && e.ownerInstance === to));
 }
 
 /**
@@ -627,7 +716,9 @@ function stillAsPressed(t: TabBack): boolean {
  * moved a tab is up, and the step it would undo is that press's own with its panes still on screen, the tab goes back first
  * (`bringTabBack`, the same fallbacks and words). Round one hundred and twenty-six: the same once the toast is gone, or when
  * the undo reaches that press's step by stepping back past later changes, only while nothing changed since the press
- * (`stillAsPressed`). Anything else (another change's step, the press changed since, the lab off) is undone as before.
+ * (`stillMoved`). Anything else (another change's step, the press changed since, the lab off) is undone as before.
+ * Round one hundred and thirty-eight: a press that moved two tabs brings back those that pass the check; one that fails stays
+ * where it is, and the step is still undone. Only when none passes is the press forgotten and the step undone as any other.
  */
 function tabBackFirst(): Promise<boolean> | null {
   if (!labKin.peek()) return null;
@@ -640,20 +731,21 @@ function tabBackFirst(): Promise<boolean> | null {
   const t = top ? [...tabBacks].reverse().find((x) => x.entry === top) : undefined;
   if (!t) return null;
   if (Date.now() <= t.until && layoutHistory.peek() === t.step && shownPair() === t.after) return undoTabBack(t);
-  if (!stillAsPressed(t)) { forget(t); return null; }
-  return undoTabBack(t);
+  const ok = stillMoved(t);
+  if (!ok.length) { forget(t); return null; }
+  return undoTabBack(t, ok);
 }
 layoutUndoFirst.add(tabBackFirst);
 // Round one hundred and twenty-six: once a press's step is undone without its tab (an Undo that does not ask first, or after
-// `stillAsPressed` said no), the press is forgotten, so a later step can never be taken for it.
+// `stillMoved` said no), the press is forgotten, so a later step can never be taken for it.
 layoutUndoTaps.add((h) => {
   const popped = h.past[h.past.length - 1];
   for (const x of [...tabBacks]) if (x.entry === popped && !x.undoing) forget(x);
 });
 
-function undoToast(words: string, after: string, moved?: MovedTab): void {
+function undoToast(words: string, after: string, moved: readonly MovedTab[] = []): void {
   announce(words);
-  const t: TabBack | null = moved ? { moved, after, step: layoutHistory.peek(), entry: newestStep(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
+  const t: TabBack | null = moved.length ? { moved: [...moved], after, step: layoutHistory.peek(), entry: newestStep(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
   if (t) {
     tabBacks.push(t);
     // Bounded: only the last few presses that moved a tab are kept, oldest let go first (unless one is on its way back).

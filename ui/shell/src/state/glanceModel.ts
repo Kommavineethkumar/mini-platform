@@ -64,7 +64,15 @@ export interface GlanceActivity {
   actions: { id: string; label: string }[];
 }
 export interface GlanceStatus { appId: string; icon: string; text?: string; tint?: string; progress?: number }
-export interface GlanceWidget { appId: string; widget: string; title: string; text: string }
+export interface GlanceWidget {
+  appId: string; widget: string; title: string; text: string;
+  /**
+   * Round one hundred and thirty-six: the row says the widget stopped because the person took back an area it needs, so it also
+   * offers Open in Library, which opens the app's own page there (`{ library: appId }`). Optional: a presenter that does not
+   * know it ignores it and the row only opens the app, as before.
+   */
+  library?: true;
+}
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
 export interface GlanceModel {
@@ -99,8 +107,11 @@ export interface GlanceInput {
   stainLab?: boolean;
 }
 
-/** `{ request }` opens that request's full card in Mini (the review dialog). */
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string };
+/**
+ * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
+ * and only from a widget row that offers it (`GlanceWidget.library`).
+ */
+export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
@@ -214,7 +225,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     requestsMore: pending.length - shown.length,
     activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map(activity),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
-    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map((w) => ({ appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text) })),
+    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map((w) => ({ appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text), ...(w.library === true ? { library: true as const } : {}) })),
     actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
   };
@@ -230,7 +241,11 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
   if (act.kind === "open") {
     if (model.audience === "locked") return act.target === "mini";
     const t = act.target;
-    return typeof t !== "object" || !("request" in t) || model.requests.some((r) => r.id === t.request);
+    if (typeof t !== "object") return true;
+    if ("request" in t) return model.requests.some((r) => r.id === t.request);
+    // Open in Library only from a row on screen that offers it (a widget stopped because its area was taken back).
+    if ("library" in t) return model.widgets.some((w) => w.appId === t.library && w.library === true);
+    return true;
   }
   if (model.audience === "locked") return false;
   switch (act.kind) {
@@ -257,6 +272,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       const t = raw.target;
       if (t === "mini" || t === "requests" || t === "customize") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
+      if (isRec(t) && id(t.library)) return { kind: "open", target: { library: t.library } };
       return isRec(t) && id(t.appId) ? { kind: "open", target: { appId: t.appId } } : null;
     }
     default: return null;

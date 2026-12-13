@@ -174,7 +174,8 @@ export function StatusRow({ model }: { model: GlanceModel }) {
         </div>
       )}
       {model.widgets.map((w) => (
-        <ListRow key={`${w.appId}/${w.widget}`} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} />
+        <ListRow key={`${w.appId}/${w.widget}`} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })}
+          actions={w.library ? <button type="button" class="btn sm" aria-label={`Open in Library: ${w.title}`} onClick={() => open({ library: w.appId })}>Open in Library</button> : undefined} />
       ))}
     </section>
   );

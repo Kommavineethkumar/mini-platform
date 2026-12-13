@@ -17,7 +17,7 @@ import {
 } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
-import { checkWidgetRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
+import { checkWidgetRefusal, plainRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 
@@ -73,17 +73,25 @@ export async function readWidget(w: WidgetRef, force = false): Promise<WidgetSta
     const s = await api.widgetRead(w.app, w.widget, w.input, force);
     if (requests.get(k) !== request) return null;
     // Round one hundred and twenty-one: a refusal for an area the widget declared, taken back with no word, stops it calmly.
+    // Round one hundred and thirty-nine: one that names no area falls back on the widget's declared `needs`, else plain words.
+    let shown = s;
     if (s.status === "error") {
-      await checkWidgetRefusal(w, { text: s.error });
+      const refusal = { text: s.error };
+      await checkWidgetRefusal(w, refusal);
       if (requests.get(k) !== request) return null;
+      const plain = plainRefusal(refusal);
+      if (plain) shown = { ...s, error: plain };
     }
-    setState(k, s);
-    return s;
+    setState(k, shown);
+    return shown;
   } catch (e) {
     if (requests.get(k) !== request) return null;
+    let plain: string | undefined;
     if (e instanceof HostError && e.code === "capability_not_granted") {
-      await checkWidgetRefusal(w, { text: e.message, code: e.code, detail: e.detail });
+      const refusal = { text: e.message, code: e.code, detail: e.detail };
+      await checkWidgetRefusal(w, refusal);
       if (requests.get(k) !== request) return null;
+      plain = plainRefusal(refusal);
     }
     if (e instanceof HostError && e.status === 404) { // the app or the widget went away: show the "off" state
       const s = { key: k, appId: w.app, widget: w.widget, status: "off", data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false, reason: "no_widget" } as WidgetState;
@@ -91,7 +99,7 @@ export async function readWidget(w: WidgetRef, force = false): Promise<WidgetSta
       return s;
     }
     const prev = widgetStates.peek()[k];
-    setState(k, { ...(prev ?? { key: k, appId: w.app, widget: w.widget, data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false }), status: "error", error: explain(e) } as WidgetState);
+    setState(k, { ...(prev ?? { key: k, appId: w.app, widget: w.widget, data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false }), status: "error", error: plain ?? explain(e) } as WidgetState);
     return null;
   } finally {
     if (requests.get(k) === request) requests.delete(k);

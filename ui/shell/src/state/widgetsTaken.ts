@@ -24,6 +24,11 @@
 // shell read the app's grants once; when the app no longer holds that area, the same record is kept, marked as heard with no
 // word (so it says "earlier" in place of a time), and the widget stops asking exactly as above. Still granted, or an area the
 // widget did not declare: the ordinary error stays.
+//
+// Round one hundred and thirty-nine: a refusal for want of a grant whose words name no area at all ("This app is not allowed to
+// do that.", or a refused read with only its code). The shell falls back on the widget's own declared `needs`: it reads the
+// app's grants once and, when exactly one declared area is no longer held, keeps the same record heard with no word. When none
+// or more than one could be it (or the grants cannot be read), the error stays, in plain words with no codes or ids.
 import { computed, signal } from "@preact/signals";
 import type { Context, Grant } from "@mini/types";
 import { api } from "../api/client";
@@ -151,7 +156,52 @@ export function noteWidgetRefused(appId: string, cap: string, now = Date.now()):
   widgetsTaken.value = [...before, { appId, cap, at: now, where, noWord: true as const }].slice(-WIDGETS_TAKEN_MAX);
 }
 
+/**
+ * Round one hundred and thirty-nine: what a widget's card says in place of a refusal for want of a grant that names no area,
+ * when Mini cannot tell which area it was. No codes and no ids.
+ */
+export const WIDGET_REFUSED_PLAIN = "Mini can't read this widget's data right now.";
+
+/** Areas the host grants every app without asking (`AUTO_GRANTED` in mini-contract): never taken back, so never the one missing. */
+const ALWAYS_HELD: readonly string[] = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
+
+/** A word that reads as an area's id: `host.metrics`, `actions.invoke`. */
+const AREA_ID = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/;
+
+/**
+ * Round one hundred and thirty-nine: whether a refusal is for want of a grant and names no area at all (in its detail or its
+ * words). A refusal that names an area, declared or not, is round one hundred and twenty-one's and is left to it.
+ */
+export function refusedWithoutArea(r: WidgetRefusal): boolean {
+  const text = typeof r.text === "string" ? r.text : "";
+  if (r.code !== "capability_not_granted" && !REFUSED_WORDS.test(text)) return false;
+  const named = (r.detail as { capability?: unknown } | null | undefined)?.capability;
+  if (typeof named === "string" && named) return false;
+  if (/\ballowed to use\s+\S/i.test(text)) return false;
+  return !text.split(/[^\w.-]+/).map((t) => t.replace(/\.+$/, "")).some((t) => AREA_ID.test(t));
+}
+
+/**
+ * Round one hundred and thirty-nine: the area a refusal naming no area must have been, from the widget's declared `needs` and
+ * the app's grants: the one declared area the app no longer holds, or undefined when none or more than one could be it.
+ */
+export function missingNeed(needs: readonly string[], grants: readonly HeldGrant[]): string | undefined {
+  const held = new Set(grants.filter((g) => g.decision !== "deny").map((g) => g.capability));
+  const missing = [...new Set(needs)].filter((n) => !ALWAYS_HELD.includes(n) && !held.has(n));
+  return missing.length === 1 ? missing[0] : undefined;
+}
+
+/**
+ * Round one hundred and thirty-nine: the plain words a card shows for a refusal that names no area, or undefined for any other
+ * error (or with the switch off, where the error stays as it was).
+ */
+export function plainRefusal(r: WidgetRefusal): string | undefined {
+  return labTouch.peek() && refusedWithoutArea(r) ? WIDGET_REFUSED_PLAIN : undefined;
+}
+
 const checking = new Map<string, Promise<boolean>>();
+/** Round one hundred and thirty-nine: one read of an app's grants at a time for refusals that name no area. */
+const readingGrants = new Map<string, Promise<readonly HeldGrant[]>>();
 const whereKey = (c: Context | null): string => (c ? JSON.stringify([c.workspace, c.account ?? "", c.org ?? "", c.project ?? ""]) : "");
 
 /**
@@ -165,8 +215,9 @@ export function checkWidgetRefusal(
   read: (appId: string) => Promise<readonly HeldGrant[]> = (id) => api.grants(id),
 ): Promise<boolean> {
   if (!labTouch.peek()) return Promise.resolve(false);
-  const cap = refusedNeed(widgetNeeds(w.app, w.widget), r);
-  if (!cap) return Promise.resolve(false);
+  const needs = widgetNeeds(w.app, w.widget);
+  const cap = refusedNeed(needs, r);
+  if (!cap) return needs.length && refusedWithoutArea(r) ? checkNoArea(w.app, needs, read) : Promise.resolve(false);
   const where = activeNow();
   const key = `${whereKey(where)}|${w.app}|${cap}`;
   const running = checking.get(key);
@@ -183,6 +234,30 @@ export function checkWidgetRefusal(
   })();
   checking.set(key, p);
   return p;
+}
+
+/**
+ * Round one hundred and thirty-nine: a refusal named no area. Read the app's grants once (one read at a time for an app, however
+ * many of its widgets were refused) and, when exactly one of the widget's declared areas is no longer held, keep the record as
+ * round one hundred and twenty-one does. None or more than one, a failed read or a context switch meanwhile: the error stays.
+ */
+async function checkNoArea(appId: string, needs: readonly string[], read: (appId: string) => Promise<readonly HeldGrant[]>): Promise<boolean> {
+  const where = activeNow();
+  const key = `${whereKey(where)}|${appId}`;
+  const started = Date.now();
+  let p = readingGrants.get(key);
+  if (!p) {
+    const fresh = read(appId).finally(() => { if (readingGrants.get(key) === fresh) readingGrants.delete(key); });
+    readingGrants.set(key, fresh);
+    p = fresh;
+  }
+  let grants: readonly HeldGrant[];
+  try { grants = await p; } catch { return false; }
+  if (!labTouch.peek() || !sameWhere(activeNow(), where)) return false;
+  const cap = missingNeed(needs, grants);
+  if (!cap) return false;
+  noteWidgetRefused(appId, cap, started);
+  return true;
 }
 
 /** "today at 15:32", "yesterday at 09:05", "on Mon 3 Nov at 14:00". */
@@ -233,4 +308,5 @@ export const takenLibraryParams = (appId: string, now = Date.now()) => ({ appId,
 export function resetWidgetsTakenForTest(): void {
   widgetsTaken.value = [];
   checking.clear();
+  readingGrants.clear();
 }

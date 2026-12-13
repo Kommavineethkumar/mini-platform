@@ -211,13 +211,14 @@ describe("a note in Trash in the memory sheet (Labs: Stain)", () => {
     expect(note?.getAttribute("aria-label")).toBe("Note “Ferry refund” is in Trash in Notes");
     expect(status()).toBe("The note “Ferry refund” is in Trash in Notes, so it was not opened. Restore it in Notes to open it.");
     expect(document.activeElement).toBe(note);
-    expect(invoke.mock.calls).toEqual([["notes.trash.list.v1", { limit: 500 }]]);
+    // Round one hundred and thirty-four: one ask when the list was shown, and the press asks again.
+    expect(invoke.mock.calls).toEqual([["notes.trash.list.v1", { limit: 500 }], ["notes.trash.list.v1", { limit: 500 }]]);
     // Nothing of the answer is kept: the Agent's storage is as it was.
     expect(JSON.stringify(s.data.get(STAIN_CARRY_KEY))).toBe(before);
     expect(JSON.stringify(s.data.get(STAIN_CARRY_KEY))).not.toContain("Kept text");
     // A file's Open asks nothing of Notes.
     await press(opens()[1]);
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
     expect(s.opened).toEqual([{ app: "dev.mini.editor", view: "main", slot: "pane", params: { path: "docs/refund.md" } }]);
   });
 
@@ -247,5 +248,241 @@ describe("a note in Trash in the memory sheet (Labs: Stain)", () => {
     const invoke = vi.spyOn(s, "invoke");
     expect(await c.stainNoteInTrash("n_abc1")).toBeUndefined();
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+// Round one hundred and thirty-four (round one hundred and thirteen's gap, "saying a note is in Trash before its Open is
+// pressed"): the sheet asks Notes' Trash once when it shows its list, for the notes listed, and marks a note there at once.
+describe("a note in Trash said before its Open is pressed (Labs: Stain)", () => {
+  const TWO = [entry(ADDR, 2 * H, [NOTE_A, FILE_E]), entry("desk@harbourferries.example", 3 * H, [NOTE_B])];
+
+  it("one Trash ask for the showing, not one per row, marks the note there before any press; the rest show as before", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_zzz9", "n_abc1"];
+    const invoke = vi.spyOn(s, "invoke");
+    const before = JSON.stringify(s.data.get(STAIN_CARRY_KEY));
+    await show(c);
+    expect(invoke.mock.calls).toEqual([["notes.trash.list.v1", { limit: 500 }]]);
+    expect(opens().map((b) => [b.textContent?.trim(), b.getAttribute("aria-label")])).toEqual([
+      ["Note “Ferry refund” is in Trash", "Note “Ferry refund” is in Trash in Notes"],
+      ["Open refund.md", "Open refund.md in Editor, at docs/refund.md"],
+      ["Open note", "Open note in Notes"],
+    ]);
+    expect(s.opened).toEqual([]);
+    expect(status()).toBe("");
+    expect(JSON.stringify(s.data.get(STAIN_CARRY_KEY))).toBe(before);
+  });
+
+  it("the marked note's Open still says so on a press, opens nothing and keeps the keyboard; restored, it opens", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_abc1"];
+    await show(c);
+    const note = opens()[0];
+    await press(note);
+    expect(s.opened).toEqual([]);
+    expect(status()).toBe("The note “Ferry refund” is in Trash in Notes, so it was not opened. Restore it in Notes to open it.");
+    expect(document.activeElement).toBe(note);
+    s.trash.ids = [];
+    await press(opens()[0]);
+    expect(opens()[0]?.textContent?.trim()).toBe("Open note “Ferry refund”");
+    expect(s.opened).toEqual([{ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_abc1" } }]);
+  });
+
+  it("the list read again after a rename asks nothing more", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_abc1"];
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    s.command(STAIN_MOVED_COMMAND, { from: "docs/refund.md", path: "docs/refund-final.md", workspace: "test" });
+    await settle();
+    expect(opens().map((b) => b.textContent?.trim())).toEqual(["Note “Ferry refund” is in Trash", "Open refund-final.md", "Open note"]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("the mark arriving late leaves the keyboard where it was", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_abc1"];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => { release = r; });
+    const real = s.invoke;
+    s.invoke = async (a: string) => { await held; return real(a); };
+    await show(c);
+    const note = opens()[0];
+    expect(note?.textContent?.trim()).toBe("Open note “Ferry refund”");
+    note?.focus();
+    release();
+    await settle();
+    expect(note?.textContent?.trim()).toBe("Note “Ferry refund” is in Trash");
+    expect(document.activeElement).toBe(note);
+  });
+
+  it("when Notes cannot be asked or answers oddly, the rows show as before and the Open opens", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.fail = true;
+    await show(c);
+    expect(opens().map((b) => b.textContent?.trim())).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note"]);
+    await press(opens()[0]);
+    expect(s.opened).toEqual([{ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_abc1" } }]);
+    s.invoke = async () => ({ status: "ok", output: { notes: "n_abc1" } }) as never;
+    expect(await c.stainNotesInTrash(["n_abc1"])).toBeUndefined();
+  });
+
+  it("a list with no notes asks nothing; the answer holds only the notes asked about", async () => {
+    const { c, s } = await setup({ labsStain: true }, [entry(ADDR, 2 * H, [FILE_E, FILE_F])]);
+    s.trash.ids = ["n_abc1", "n_zzz9"];
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    expect(opens()).toHaveLength(2);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(await c.stainNotesInTrash([])).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+    expect([...(await c.stainNotesInTrash(["n_abc1", "n_def2"])) ?? []]).toEqual(["n_abc1"]);
+  });
+
+  it("with the lab off nothing shows and Notes is not asked", async () => {
+    const { c, s } = await setup({}, TWO);
+    s.trash.ids = ["n_abc1"];
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    expect(root.querySelector("section")).toBeNull();
+    expect(await c.stainNotesInTrash(["n_abc1"])).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+// Round one hundred and thirty-seven (round one hundred and thirty-four's gap, "asking again while the sheet stays open"): when
+// the view comes back (shown again after hidden, or the window focused again), the sheet asks Notes' Trash again, the same one
+// call for the notes listed, at most once every 5 seconds, and the marks follow; the keyboard stays where it was.
+describe("a note moved to Trash or restored while the sheet stays open (Labs: Stain)", () => {
+  const TWO = [entry(ADDR, 2 * H, [NOTE_A, FILE_E]), entry("desk@harbourferries.example", 3 * H, [NOTE_B])];
+  let shift = 0;
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    shift = 0;
+    seen = "visible";
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const hidden = async () => { seen = "hidden"; await act(() => void document.dispatchEvent(new Event("visibilitychange"))); await settle(); };
+  const visible = async () => { seen = "visible"; await act(() => void document.dispatchEvent(new Event("visibilitychange"))); await settle(); };
+  const focused = async () => { await act(() => void window.dispatchEvent(new Event("focus"))); await settle(); };
+  const words = () => opens().map((b) => b.textContent?.trim());
+  const trashAsks = (invoke: { mock: { calls: unknown[][] } }) => invoke.mock.calls.filter(([a]) => a === "notes.trash.list.v1");
+
+  it("shown again after hidden, it asks once more for the notes listed and marks a note moved to Trash, keeping the keyboard", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note"]);
+    const file = opens()[1];
+    file?.focus();
+    s.trash.ids = ["n_abc1"];
+    await hidden();
+    expect(trashAsks(invoke)).toHaveLength(1);
+    shift = 6_000;
+    await visible();
+    expect(trashAsks(invoke)).toEqual([["notes.trash.list.v1", { limit: 500 }], ["notes.trash.list.v1", { limit: 500 }]]);
+    expect(words()).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md", "Open note"]);
+    expect(document.activeElement).toBe(file);
+    expect(s.opened).toEqual([]);
+    expect(status()).toBe("");
+  });
+
+  it("the window focused again finds a note restored and opens it; asked at most once every 5 seconds", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_abc1"];
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
+    s.trash.ids = [];
+    shift = 4_000;
+    await focused();
+    await visible();
+    expect(trashAsks(invoke)).toHaveLength(1);
+    expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
+    shift = 5_000;
+    await focused();
+    await visible();
+    expect(trashAsks(invoke)).toHaveLength(2);
+    expect(words()[0]).toBe("Open note “Ferry refund”");
+    await press(opens()[0]);
+    expect(s.opened).toEqual([{ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_abc1" } }]);
+  });
+
+  it("a hidden view, the lab turned off or a failed answer leaves the rows as they are", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    s.trash.ids = ["n_abc1"];
+    const invoke = vi.spyOn(s, "invoke");
+    await show(c);
+    s.trash.ids = [];
+    shift = 6_000;
+    await hidden();
+    seen = "hidden";
+    await focused();
+    expect(trashAsks(invoke)).toHaveLength(1);
+    s.trash.fail = true;
+    await visible();
+    expect(trashAsks(invoke)).toHaveLength(2);
+    expect(words()).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md", "Open note"]);
+    s.trash.fail = false;
+    s.settings.labsStain = false;
+    shift = 12_000;
+    await focused();
+    expect(trashAsks(invoke)).toHaveLength(2);
+    expect(words()).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md", "Open note"]);
+  });
+
+  it("a later ask is fresher than an earlier press: a note restored after a press shows as restored", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    await show(c);
+    s.trash.ids = ["n_abc1"];
+    await press(opens()[0]);
+    expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
+    s.trash.ids = [];
+    shift = 6_000;
+    await visible();
+    expect(words()[0]).toBe("Open note “Ferry refund”");
+  });
+
+  it("an answer older than the latest ask is dropped; a press since the ask began keeps what it said", async () => {
+    const { c, s } = await setup({ labsStain: true }, TWO);
+    const real = s.invoke;
+    const held: (() => void)[] = [];
+    s.invoke = async (a: string) => {
+      const answer = await real(a);
+      await new Promise<void>((r) => { held.push(r); });
+      return answer;
+    };
+    await show(c);
+    held.shift()?.();
+    await settle();
+    expect(words()[0]).toBe("Open note “Ferry refund”");
+    s.trash.ids = ["n_abc1"];
+    shift = 6_000;
+    await focused();
+    const older = held.shift();
+    s.trash.ids = [];
+    shift = 12_000;
+    await focused();
+    held.shift()?.();
+    await settle();
+    older?.();
+    await settle();
+    expect(words()[0]).toBe("Open note “Ferry refund”");
+    shift = 18_000;
+    await focused();
+    const slow = held.shift();
+    s.trash.ids = ["n_abc1"];
+    const note = opens()[0];
+    s.invoke = real;
+    await press(note);
+    expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
+    expect(s.opened).toEqual([]);
+    slow?.();
+    await settle();
+    expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
+    expect(document.activeElement).toBe(note);
   });
 });
