@@ -97,6 +97,29 @@ it("lists what it dropped, restores a passage where it stood and drops it again"
   expect(root.querySelector(".rw-out .rw-restored")).toBeNull();
 });
 
+it.each([false, true])("keeps keyboard focus when dropping a restored passage (newer focus: %s)", async (moveElsewhere) => {
+  const c = condenser("Heat the oven to 160 °C. Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water.");
+  await show(c);
+  await rewriteNow();
+  const rows = [...root.querySelectorAll<HTMLElement>(".rw-drops-list li")];
+  expect(rows.length).toBeGreaterThan(1);
+  const row = must(rows.find((item) => item.textContent?.includes("My grandmother")));
+  const button = must(row.querySelector<HTMLButtonElement>("button"));
+  await press(button);
+  const drop = must(byText(".rw-restored button", "Drop again"));
+  const elsewhere = must(byText("button", "Show original"));
+  drop.focus();
+  expect(document.activeElement === drop).toBe(true);
+  await act(() => {
+    drop.click();
+    if (moveElsewhere) elsewhere.focus();
+  });
+  expect(root.querySelector(".rw-out .rw-restored")).toBeNull();
+  expect(button.textContent).toBe("Restore");
+  expect(c.text).toHaveBeenCalledTimes(1);
+  expect(document.activeElement === (moveElsewhere ? elsewhere : button)).toBe(true);
+});
+
 it("keeps a local ask on this device and says so; Plainer never calls the model", async () => {
   const c = condenser("unused");
   await show(c);

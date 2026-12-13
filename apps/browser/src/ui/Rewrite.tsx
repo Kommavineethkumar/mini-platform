@@ -4,7 +4,7 @@
 // each with Restore. Sentences Mini couldn't find in the page are set apart and never shown as part of the rewrite. "Show
 // original" is one press away, and nothing is saved: the state is in memory (../rewrite.ts), the logic in ../core/rewrite.ts.
 import { useSignal } from "@preact/signals";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, IconButton, Segmented, Spinner } from "@mini/kit";
 import type { Article } from "../core/reader";
 import { keptLine, withRestored, type DroppedPassage, type RewriteCondenser, type RewriteMode, type RewriteSentence, type SourceSentence } from "../core/rewrite";
@@ -32,10 +32,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const st = rewriteFor(tabId, article);
   const srcEl = useRef<HTMLElement>(null);
   const headEl = useRef<HTMLHeadingElement>(null);
+  const dropsList = useRef<HTMLUListElement>(null);
   const prevStatus = useRef(st?.status);
   const composingGoal = useSignal(false);
   const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
+  const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
   const noText = !!rw && !rw.sentences.length;
   const restored = useMemo(() => new Set(st?.restored ?? []), [st?.restored]);
   const items = useMemo(() => (rw ? withRestored(rw, restored) : []), [rw, restored]);
@@ -55,6 +57,16 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
     prevStatus.current = status;
   }, [status]);
+  useLayoutEffect(() => {
+    const focus = dropFocus.current;
+    dropFocus.current = undefined;
+    const active = document.activeElement;
+    if (!focus || focus.rewrite !== rw || restored.has(focus.id) ||
+        (active !== focus.from && active !== document.body)) return;
+    // The inline button is gone. Continue at the same passage, now offered as Restore.
+    [...(dropsList.current?.querySelectorAll<HTMLLIElement>("[data-rewrite-drop]") ?? [])]
+      .find(row => row.dataset.rewriteDrop === focus.id)?.querySelector("button")?.focus();
+  }, [restored, rw]);
   if (!st || isPrivate) return null;
 
   const missing = modelMissing.value;
@@ -96,7 +108,10 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     <div key={d.id} class="rw-restored">
       <span class="rw-tag">Restored from the original</span>
       <p class="rw-restored-p">{sentence({ text: d.text, sources: d.sentences }, d.id)}</p>
-      <button type="button" class="zoom-link" aria-label={`Drop again: ${clip(d.text, 80)}`} onClick={() => toggleRestored(tabId, d.id)}>Drop again</button>
+      <button type="button" class="zoom-link" aria-label={`Drop again: ${clip(d.text, 80)}`} onClick={(e) => {
+        if (e.currentTarget === document.activeElement) dropFocus.current = { id: d.id, from: e.currentTarget, rewrite: rw };
+        toggleRestored(tabId, d.id);
+      }}>Drop again</button>
     </div>
   );
 
@@ -203,11 +218,11 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
             <h3 class="rw-drops-h" id={`rw-drops-${tabId}`}>What I dropped</h3>
             <p class="rw-stat" aria-live="polite">Kept {keptLine(rw, restored)}</p>
             {rw.dropped.length ? (
-              <ul class="rw-drops-list">
+              <ul ref={dropsList} class="rw-drops-list">
                 {rw.dropped.map((d) => {
                   const back = restored.has(d.id);
                   return (
-                    <li key={d.id} class={back ? "rw-drop back" : "rw-drop"} onMouseEnter={() => light(d.id, d.sentences)} onMouseLeave={() => unlight(d.id)}>
+                    <li key={d.id} data-rewrite-drop={d.id} class={back ? "rw-drop back" : "rw-drop"} onMouseEnter={() => light(d.id, d.sentences)} onMouseLeave={() => unlight(d.id)}>
                       <span class="rw-drop-t">“{clip(d.text)}”<small class="rw-drop-sub">{d.why} · ¶{d.para} · {d.words} {d.words === 1 ? "word" : "words"}</small></span>
                       <Button size="sm" onClick={() => toggleRestored(tabId, d.id)} label={`${back ? "Drop again" : "Restore"}: ${clip(d.text, 80)}`}>
                         {back ? "Drop again" : "Restore"}
