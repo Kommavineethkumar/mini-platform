@@ -18934,3 +18934,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a ballot failure only if the panel still belongs to the exact workshop round. Keep the current round’s feedback intact and allow a separate deliberate retry.
 
 **Verification:** 74 offline Workshop tests and Canvas TypeScript passed, five opt-ins skipped. Two synthetic teammates verified that a delayed old refusal cannot replace the current message and a fresh retry records one ballot.
+
+## Prompt 2217: Keep Portal access notices visible if refreshing them fails
+
+**Status:** Verified on main (4090c57d2). Not deployed.
+
+**Prompt:** Treat a failed read distinctly from a verified empty list. Retain the last known notices and offer a read-only Retry from Home; clear them only when a successful read confirms none.
+
+**Verification:** Four offline access-notice and Projects tests plus Portal TypeScript passed. Rendered outage and recovery used synthetic reads only; no access mutation.
