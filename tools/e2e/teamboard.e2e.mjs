@@ -1,5 +1,5 @@
 // End-to-end check of Team board against the real host (personal board in a local workspace): real built package
-// (packages/dev.mini.teamboard.minipkg), real worker.js, real storage.kv, sandboxed iframe, CSP.
+// (packages/.local/dev.mini.teamboard.minipkg), real worker.js, real storage.kv, sandboxed iframe, CSP.
 // Run: node tools/e2e/teamboard.e2e.mjs --binary target/release/mini
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";

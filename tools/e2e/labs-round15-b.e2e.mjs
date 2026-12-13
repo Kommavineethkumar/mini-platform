@@ -23,7 +23,7 @@
 //
 // From the repository root, after `scripts/build.sh --headless --debug`, `pnpm build:ui` and `node tools/build-apps.mjs`:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
-//     node tools/e2e/labs-round15-b.e2e.mjs --binary target/debug/mini --packages-dir packages
+//     node tools/e2e/labs-round15-b.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";

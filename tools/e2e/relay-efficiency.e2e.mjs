@@ -25,7 +25,7 @@ const val = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? ""));
 const expectRpc = process.argv.includes("--expect-rpc");
 const idleMs = Number(val("--idle-ms", 30000));
-const packagesDir = resolve(val("--packages-dir", resolve(root, "packages")));
+const packagesDir = resolve(val("--packages-dir", resolve(root, "packages/.local")));
 const out = resolve(val("--out", `/tmp/mini-relay-efficiency/run-${new Date().toISOString().replace(/[:.]/g, "-")}`));
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

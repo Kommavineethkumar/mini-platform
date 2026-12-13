@@ -232,14 +232,14 @@ metrics.meta.notes = [
 let browser = null, exitCode = 0;
 try {
   must(existsSync(binary), `--binary not found: ${binary}`);
-  must(existsSync(resolve(root, "packages", `${APP}.minipkg`)), `packages/${APP}.minipkg is missing: run pnpm build`);
+  must(existsSync(resolve(root, "packages/.local", `${APP}.minipkg`)), `packages/.local/${APP}.minipkg is missing: run pnpm build`);
   must(existsSync(CHROME), `Chrome not found at ${CHROME} (set CHROME=)`);
   const sdk = await loadSdk();
   // Snapshot the binary and package: other work in this checkout may rebuild or repack them mid-run.
   const pkg = join(tmpRoot, `${APP}.minipkg`), bin = join(tmpRoot, "mini");
-  copyFileSync(resolve(root, "packages", `${APP}.minipkg`), pkg); copyFileSync(binary, bin); chmodSync(bin, 0o755);
+  copyFileSync(resolve(root, "packages/.local", `${APP}.minipkg`), pkg); copyFileSync(binary, bin); chmodSync(bin, 0o755);
   const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex").slice(0, 16);
-  metrics.meta.packageSha256 = sha(pkg); metrics.meta.packageMtime = statSync(resolve(root, "packages", `${APP}.minipkg`)).mtime.toISOString();
+  metrics.meta.packageSha256 = sha(pkg); metrics.meta.packageMtime = statSync(resolve(root, "packages/.local", `${APP}.minipkg`)).mtime.toISOString();
   metrics.meta.binaryMtime = statSync(binary).mtime.toISOString();
   metrics.meta.gitHead = (() => { try { return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root }).toString().trim(); } catch { return null; } })();
   RUN_BIN = bin; RUN_PKG = pkg;

@@ -12,7 +12,7 @@
 //
 // From the repository root, after building the shell and the apps:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
-//     node tools/e2e/labs-round27b.e2e.mjs --binary target/debug/mini --packages-dir packages
+//     node tools/e2e/labs-round27b.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";

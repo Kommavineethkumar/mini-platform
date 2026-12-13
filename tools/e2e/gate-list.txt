@@ -46,7 +46,7 @@ health.e2e.mjs
 # real-binary runs in a row, about 5 min each.
 host-tools.e2e.mjs
 idp-onboarding.e2e.mjs
-# Needs git on PATH and the packed Portal app (packages/dev.mini.portal.minipkg, which `pnpm build` writes).
+# Needs git on PATH and the packed Portal app (packages/.local/dev.mini.portal.minipkg, which `pnpm build` writes).
 knowledge-ui.e2e.mjs
 # Added 2026-11-23 with the Instinct-style memory: 10 of 10 checks pass on the real host with a scripted model.
 memory.e2e.mjs

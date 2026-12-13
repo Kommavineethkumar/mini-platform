@@ -1,4 +1,4 @@
-// End-to-end check of the Reader against the dev host: the real packed package (packages/dev.mini.reader.minipkg), the real SDK
+// End-to-end check of the Reader against the dev host: the real packed package (packages/.local/dev.mini.reader.minipkg), the real SDK
 // handshake, the real worker.js, a sandboxed iframe under the host's CSP (so pdf.js's blob worker is proven to start there), and
 // the agent's actions through POST /api/v1/actions/invoke (the ui-handled ones round-trip through the open view).
 import assert from "node:assert/strict";

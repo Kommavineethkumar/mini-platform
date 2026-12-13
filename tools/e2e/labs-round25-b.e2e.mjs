@@ -21,7 +21,7 @@ const ELSEWHERE = "manual";
 const BROWSER = "dev.mini.browser";
 const CANVAS = "dev.mini.canvas";
 
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), packages);
 const api = async (method, path, body) => {
   const r = await fetch(host.url + path, { method, headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });

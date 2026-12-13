@@ -3,7 +3,7 @@
 // Settings > Labs as a person would, shown doing what its sentence says, reloaded, and shown gone when it is off.
 // Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist CHROME=/path/to/chrome MINI_SHOTS=$PWD/.labs-live/shots/shell \
-// node tools/e2e/labs-pr166/shell.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages
+// node tools/e2e/labs-pr166/shell.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages/.local
 // LABS=kin or LABS=recall runs only that one.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -35,7 +35,7 @@ const site = createServer((req, res) => {
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const SITE = `http://127.0.0.1:${site.address().port}`;
 
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), packages);
 const api = async (method, path, body) => {
   const r = await fetch(host.url + path, { method, headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });

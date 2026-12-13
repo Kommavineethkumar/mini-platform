@@ -8,7 +8,7 @@ mini/
   package.json, pnpm-*.yaml       JS workspace: sdk/*, ui/*, apps/*
   tsconfig.base.json              shared TypeScript settings
   crates/  ui/  sdk/  apps/       the code (below)
-  packages/                       built .minipkg files + catalog.json, embedded as the bundled catalog (generated, git-ignored)
+  packages/                       tracked catalog reference; .local/ holds ignored packages and their generated catalog
   tools/  scripts/  packaging/    build, test and release helpers
   docs/  developer/               contributor and product docs; docs for app developers
   assets/brand/                   icon sources
@@ -63,7 +63,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 
 | Path | What it does | Owner area |
 | --- | --- | --- |
-| `tools/pack-apps.mjs` | Zips built apps into `packages/*.minipkg` and writes `catalog.json` (deterministic, validated) | sdk-apps |
+| `tools/pack-apps.mjs` | Zips built apps into `packages/.local/*.minipkg` and writes their catalog (deterministic, validated) | sdk-apps |
 | `tools/create-app.mjs`, `tools/templates/` | Scaffolds a new app | sdk-apps |
 | `tools/check-case.mjs` | Fails on file names that collide on case-insensitive disks | sdk-apps |
 | `tools/dev-host/` | A stand-in host and fake shell page for developing and testing apps without Rust | sdk-apps |

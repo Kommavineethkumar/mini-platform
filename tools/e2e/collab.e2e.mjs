@@ -215,7 +215,7 @@ async function enterWorkspace(h, org, ws) {
   must(a?.status === "online", `${h.label}: account is ${a?.status ?? "missing"}, not online`);
   must(a.orgs.some((o) => o.id === org && o.workspaces.some((w) => w.id === h.wsId)), `${h.label}: workspace ${ws} not in the account tree`);
   await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org, workspace: h.wsId });
-  const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", `${APP}.minipkg`) } });
+  const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", `${APP}.minipkg`) } });
   if (r.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   h.appToken = secret((await h.call("POST", `/api/v1/apps/${APP}/token`, {})).json.token);
   h.rec?.close(); h.rec = await recorder(h);
@@ -1702,7 +1702,7 @@ async function messagesGrant() {
   // An app that never asked for collab.messages: Notes (installed next to Canvas on B, or the app under test itself).
   let undeclared = B.appToken;
   if (APP !== "dev.mini.notes") {
-    const { json: r } = await B.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", "dev.mini.notes.minipkg") } });
+    const { json: r } = await B.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", "dev.mini.notes.minipkg") } });
     if (r.status === "review") await B.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
     undeclared = secret((await B.call("POST", "/api/v1/apps/dev.mini.notes/token", {})).json.token);
   }
@@ -1711,7 +1711,7 @@ async function messagesGrant() {
   must(a.status === 403 && a.json?.error?.code === "capability_not_declared", `an app without collab.messages: ${JSON.stringify(m.undeclared)}`);
   // Canvas asks for it and the person declines (a fresh host, so nothing else changes): still 403.
   E ??= await startHost("E");
-  const { json: r } = await E.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", "dev.mini.canvas.minipkg") } });
+  const { json: r } = await E.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", "dev.mini.canvas.minipkg") } });
   const asks = r.status === "review" && r.review.capabilities.some((c) => c.id === "collab.messages" && !c.autoGranted);
   if (!asks) throw new Inconclusive(`Canvas's install on a fresh host did not ask for collab.messages (status ${r.status}); only the undeclared case was checked`);
   await E.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted && c.id !== "collab.messages").map((c) => c.id) });
@@ -1732,8 +1732,8 @@ const PORTAL = "dev.mini.portal";
  */
 async function portalMessagesUi() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
-  const pkg = resolve(root, "packages", `${PORTAL}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
+  const pkg = resolve(root, "packages/.local", `${PORTAL}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
   const m = (metrics.scenarios["portal-messages-ui"] = { screenshots: [] });
   const install = async (h) => {
     const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
@@ -1880,8 +1880,8 @@ async function startMockModel() {
  */
 async function messagesOwnBots() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
-  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["messages-own-bots"] = { stages: {} });
   const stage = (name, v) => { m.stages[name] = v; say(`own-bots: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   // 1. A person alone on the portal: registers, makes their own org and workspace, joins one host to it.
@@ -2115,8 +2115,8 @@ let botWorld = null;
 /** The owner Hana on host H in an org of her own, the Agent (granted), four registered bots and a colleague, Cole. */
 async function botWorldUp() {
   if (botWorld) return botWorld;
-  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const H = await startHost("H");
   people.hana = { email: `hana-${run}@collab-e2e.test`, name: "Hana", password: secret(randomBytes(12).toString("base64url")), register: true };
   await joinHost(H, people.hana, {});
@@ -2455,8 +2455,8 @@ async function botSettingsAppStart() {
   const w = await botWorldUp();
   const m = (metrics.scenarios["bot-settings-app-start"] = {});
   for (const id of ["dev.mini.teamboard", "dev.mini.capital"]) {
-    const pkg = resolve(root, "packages", `${id}.minipkg`);
-    if (!existsSync(pkg)) throw new Inconclusive(`packages/${id}.minipkg is missing: pack it (node tools/pack-apps.mjs --apps teamboard,capital)`);
+    const pkg = resolve(root, "packages/.local", `${id}.minipkg`);
+    if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${id}.minipkg is missing: pack it (node tools/pack-apps.mjs --apps teamboard,capital)`);
     const { json: inst } = await w.H.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
     if (inst.status === "review") await w.H.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   }
@@ -2491,8 +2491,8 @@ async function botSettingsAppStart() {
 async function botPersonalHeadless() {
   const w = await botWorldUp();
   const m = (metrics.scenarios["bot-personal-headless"] = {});
-  const pkg = resolve(root, "packages", "dev.mini.teamboard.minipkg");
-  if (!existsSync(pkg)) throw new Inconclusive("packages/dev.mini.teamboard.minipkg is missing: pack it (node tools/pack-apps.mjs --apps teamboard)");
+  const pkg = resolve(root, "packages/.local", "dev.mini.teamboard.minipkg");
+  if (!existsSync(pkg)) throw new Inconclusive("packages/.local/dev.mini.teamboard.minipkg is missing: pack it (node tools/pack-apps.mjs --apps teamboard)");
   const { json: inst } = await w.H.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
   if (inst.status === "review") await w.H.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   const board = secret((await w.H.call("POST", "/api/v1/apps/dev.mini.teamboard/token", {})).json.token);
@@ -2536,8 +2536,8 @@ async function botPersonalHeadless() {
  * No Agent window is ever open.
  */
 async function botScheduleCatchup() {
-  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["bot-schedule-catchup"] = {});
   const S = await startHost("SC"); // not "S": rollout-rehearsal's Sam has that profile, joined to the portal
   const model = await startWorkModel();
@@ -2596,7 +2596,7 @@ async function botScheduleCatchup() {
     must(twice.started === false && ran() === 1 && (await queued()).length === 0, "a second Start ran it again", twice);
     // a heartbeat the person made in Recipes (what Bot Studio's Turn on schedule makes) into a bot with the default rules runs
     // at once: Recipes' nested call reaches the Agent's gate as Recipes, which says the person made it
-    const rpkg = resolve(root, "packages", "dev.mini.recipes.minipkg");
+    const rpkg = resolve(root, "packages/.local", "dev.mini.recipes.minipkg");
     if (existsSync(rpkg)) {
       const { json: rin } = await S.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: rpkg } });
       if (rin.status === "review") await S.call("POST", "/api/v1/apps/install/confirm", { reviewId: rin.review.id, grants: rin.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
@@ -2903,8 +2903,8 @@ async function fedLockout() {
 /** Mail from another portal to a bot: the Agent's MailWatcher holds it for the owner, and no run starts. */
 async function fedBotRemote() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
-  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["fed-bot-remote"] = { stages: {} });
   const stage = (name, v) => { m.stages[name] = v; say(`fed-bot-remote: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   const { A1, B2, alice, bob } = await fedPortals();
@@ -2981,8 +2981,8 @@ async function fedBotRemote() {
 // a second org, allowed both ways, mails that bot, which waits for its owner without running.
 
 async function companyEndToEnd() {
-  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
-  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["company-end-to-end"] = { stages: {} });
   const stage = (name, v) => { m.stages[name] = v; say(`company-end-to-end: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   const P = await startFedPortal("CE", { insecure: false });
@@ -3133,8 +3133,8 @@ async function browserWalkthrough() {
   if (APP !== "dev.mini.browser") throw new Inconclusive(`skipped: drives the Browser UI, and --app is ${APP}`);
   const ENGINE = "dev.mini.engine.chromium";
   if (!process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM) throw new Inconclusive("skipped: set MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM to a Chromium binary so the hosts can open real tabs");
-  const enginePkg = resolve(root, "packages", `${ENGINE}.minipkg`);
-  if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
+  const enginePkg = resolve(root, "packages/.local", `${ENGINE}.minipkg`);
+  if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/.local/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const m = (metrics.scenarios["browser-walkthrough"] = { claims: {} });
   const claim = (k, v) => { m.claims[k] = v; say(`browser-walkthrough: ${k}: ${JSON.stringify(v)}`); };
@@ -3400,7 +3400,7 @@ async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {})
   }
   for (const h of [A, B]) {
     await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org: ORG, workspace: h.wsId, project });
-    const { json: inst } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", `${key}.minipkg`) } });
+    const { json: inst } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", `${key}.minipkg`) } });
     if (inst.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   }
   if (workerOnly) {
@@ -3563,7 +3563,7 @@ try {
       execFileSync("cargo", ["build", "-p", "mini"], { cwd: root, stdio: "ignore" });
     }
     must(existsSync(binary), `--binary not found: ${binary}`);
-    must(existsSync(resolve(root, "packages", `${APP}.minipkg`)), `packages/${APP}.minipkg is missing: run \`pnpm build\` (or pack the app)`);
+    must(existsSync(resolve(root, "packages/.local", `${APP}.minipkg`)), `packages/.local/${APP}.minipkg is missing: run \`pnpm build\` (or pack the app)`);
     const versionOf = (path) => execFileSync(path, ["--version"], { timeout: 5000 }).toString().trim();
     if (upgradeFrom) {
       const oldHash = createHash("sha256").update(readFileSync(resolve(upgradeFrom))).digest("hex");

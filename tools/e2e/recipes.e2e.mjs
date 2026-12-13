@@ -1,4 +1,4 @@
-// End-to-end check of Recipes against the dev host: real built package (packages/dev.mini.recipes.minipkg), real worker.js, sandboxed iframe, CSP.
+// End-to-end check of Recipes against the dev host: real built package (packages/.local/dev.mini.recipes.minipkg), real worker.js, sandboxed iframe, CSP.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 

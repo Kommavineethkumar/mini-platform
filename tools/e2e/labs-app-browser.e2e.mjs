@@ -3,7 +3,7 @@
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
-//   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages
+//   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -64,7 +64,7 @@ await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
 PORT = srv.address().port;
 const site = `http://localhost:${PORT}`;
 
-const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages")) });
+const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages/.local")) });
 const call = async (method, path, body, token = t.host.shellToken) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const x = await r.text();

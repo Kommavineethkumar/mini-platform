@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Portal members, tokens, limits, concurrency and host reconnection, on the real binary.
 //
-//   node tools/e2e/portal-members.e2e.mjs [--binary target/release/mini] [--pkg packages/dev.mini.portal.minipkg] [--out DIR] [--no-ui]
+//   node tools/e2e/portal-members.e2e.mjs [--binary target/release/mini] [--pkg packages/.local/dev.mini.portal.minipkg] [--out DIR] [--no-ui]
 //
 // A disposable Portal (loopback, own data dir, free port) plus, for the host and UI parts, two `mini serve --dev` hosts
 // (the operator's and a member's) and headless Chrome (playwright-core) on the operator's host.
@@ -26,7 +26,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/release/mini")));
-const pkg = resolve(val("--pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const out = resolve(val("--out", join(tmpdir(), `mini-portal-members-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const withUi = !process.argv.includes("--no-ui");
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");

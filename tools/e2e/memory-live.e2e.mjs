@@ -7,7 +7,7 @@
 // answer is accepted by the engine, a later chat knows the facts) and the run prints what the model actually did.
 // It spends real tokens and needs `codex` signed in; it is not part of any default suite.
 //
-//   node tools/e2e/memory-live.e2e.mjs --binary target/debug/mini     (packages/dev.mini.agent.minipkg packed)
+//   node tools/e2e/memory-live.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.agent.minipkg packed)
 //   HARNESS_EVAL_CODEX_MODEL / HARNESS_EVAL_CODEX_EFFORT pick the model and effort, as in the harness evals.
 //   CHROME=<path> picks the browser. A real model takes minutes, and an installed Google Chrome can quit by itself
 //   about 30 s after a headless launch (seen with 158 on macOS); Playwright's chromium-headless-shell stays up:
@@ -20,7 +20,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const AGENT = "dev.mini.agent";
-if (!existsSync(resolve(here, "../../packages", `${AGENT}.minipkg`))) { console.log(`packages/${AGENT}.minipkg is missing: run pnpm build`); process.exit(1); }
+if (!existsSync(resolve(here, "../../packages/.local", `${AGENT}.minipkg`))) { console.log(`packages/.local/${AGENT}.minipkg is missing: run pnpm build`); process.exit(1); }
 if (!process.argv.includes("--binary") && !process.env.MINI_E2E_BINARY) { console.log("needs --binary <mini>: memory is kept by the real host's storage"); process.exit(1); }
 const { codexComplete, codexOnPath } = await import(pathToFileURL(resolve(here, "../../apps/agent/test/harness-eval/codex-model.ts")).href);
 if (!codexOnPath()) { console.log("needs the codex CLI on PATH, signed in: it is the real model for this run"); process.exit(1); }

@@ -594,7 +594,7 @@ pnpm --filter @mini-app/water test
 pnpm --filter @mini-app/water build
 node tools/pack-apps.mjs --apps water
 target/debug/mini serve --port 17410 --profile /tmp/water-try --dev &
-target/debug/mini app install packages/dev.acme.water.minipkg --yes --profile /tmp/water-try
+target/debug/mini app install packages/.local/dev.acme.water.minipkg --yes --profile /tmp/water-try
 ```
 
 ```text

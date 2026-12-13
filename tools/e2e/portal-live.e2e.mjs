@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Portal live refresh on every Portal screen (wave 2, Task 8), on the real binary.
 //
-//   node tools/e2e/portal-live.e2e.mjs [--binary target/debug/mini] [--pkg packages/dev.mini.portal.minipkg] [--out DIR]
+//   node tools/e2e/portal-live.e2e.mjs [--binary target/debug/mini] [--pkg packages/.local/dev.mini.portal.minipkg] [--out DIR]
 //
 // A disposable Portal (loopback) with Alice, her org and two workspaces; `mini serve --dev` connected to her account
 // with Portal installed; Chrome (playwright-core) opens Portal in the host's shell (session 1). Each screen case opens
@@ -29,7 +29,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
-const pkg = resolve(val("--pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const out = resolve(val("--out", join(tmpdir(), `mini-portal-live-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const PORTAL = "dev.mini.portal";

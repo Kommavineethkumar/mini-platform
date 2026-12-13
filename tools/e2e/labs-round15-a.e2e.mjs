@@ -9,7 +9,7 @@
 //
 // From the repository root, after `pnpm build:ui` and `pnpm build:apps`:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
-//     node tools/e2e/labs-round15-a.e2e.mjs --binary target/debug/mini --packages-dir packages [--only baton,circleit]
+//     node tools/e2e/labs-round15-a.e2e.mjs --binary target/debug/mini --packages-dir packages/.local [--only baton,circleit]
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";

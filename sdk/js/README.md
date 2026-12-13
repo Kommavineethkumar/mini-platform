@@ -134,8 +134,8 @@ The preset validates the manifest (ids, slots, handlers, capabilities) and fails
 
 ### 6. Pack, run, test
 
-* `node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/<appId>.minipkg` and writes `packages/catalog.json`. The output is deterministic (same bytes every time).
-* The real host installs the package: `mini app install packages/dev.acme.my-app.minipkg`.
+* `node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json`. The output is deterministic (same bytes every time).
+* The real host installs the package: `mini app install packages/.local/dev.acme.my-app.minipkg`.
 * Without the host: `tools/dev-host` is a small stand-in (storage, `host.fs`, `host.pty`, action invoke, events, a fake shell). `tools/README.md` has the details. Your own app tests are plain vitest; the template shows how to test the worker with a fake `ctx`.
 
 ## Working with other apps and with Mini

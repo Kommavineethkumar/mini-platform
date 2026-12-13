@@ -23,14 +23,14 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
 /**
  * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
  * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
- * Packages are installed on first use from the supplied staging directory (default packages/).
+ * Packages are installed on first use from the supplied staging directory (default packages/.local/).
  * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
  * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
  * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
  * `shellToken` on this object. `close()` removes both folders only after the current process has exited.
  */
 const STOP_WAIT_MS = 15000;
-export async function startRealHost(binary, packageDir = resolve(here, "../../packages")) {
+export async function startRealHost(binary, packageDir = resolve(here, "../../packages/.local")) {
   const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
   const workspace = join(dir, "workspace"), profile = join(dir, "profile");
   mkdirSync(workspace, { recursive: true }); mkdirSync(profile, { recursive: true });

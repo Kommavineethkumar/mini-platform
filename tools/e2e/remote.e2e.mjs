@@ -1,4 +1,4 @@
-// End-to-end check of Remote against the real host: real built package (packages/dev.mini.remote.minipkg), real worker.js,
+// End-to-end check of Remote against the real host: real built package (packages/.local/dev.mini.remote.minipkg), real worker.js,
 // real storage.kv and shell controls (host.shell capability), sandboxed iframe, CSP. Pairing over a relay is covered by relay-pairing.e2e.mjs.
 // Run: node tools/e2e/remote.e2e.mjs --binary target/release/mini
 import assert from "node:assert/strict";

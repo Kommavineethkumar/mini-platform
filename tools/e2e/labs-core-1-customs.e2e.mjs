@@ -7,7 +7,7 @@ import { chromePath } from "../chrome-path.mjs";
 import { check, done, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const AGENT = "dev.mini.agent";
 
 /** The stub model: an OpenAI-compatible server that keeps every request body and plans from the last user message. */

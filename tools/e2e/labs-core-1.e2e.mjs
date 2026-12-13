@@ -2,8 +2,8 @@
 // recall, seams and gravity. Each lab is switched from Settings > Labs as a person would, shown doing what its sentence
 // says, shown gone when it is off, and shown to keep its switch over a reload. Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
-// node tools/e2e/labs-core-1.e2e.mjs --binary target/debug/mini --packages-dir packages
-// LABS=kin,bar runs only those labs. Kin also needs packages/dev.mini.engine.chromium.minipkg.
+// node tools/e2e/labs-core-1.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
+// LABS=kin,bar runs only those labs. Kin also needs packages/.local/dev.mini.engine.chromium.minipkg.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
@@ -12,7 +12,7 @@ import { chromePath } from "../chrome-path.mjs";
 import { check, done, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const only = (process.env.LABS ?? "").split(",").filter(Boolean);
 const wants = (id) => !only.length || only.includes(id);
 const MOD = process.platform === "darwin" ? "Meta" : "Control";

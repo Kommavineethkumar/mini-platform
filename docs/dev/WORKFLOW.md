@@ -23,7 +23,7 @@ When you are unsure who owns a path, look at [REPO_LAYOUT](REPO_LAYOUT.md), then
 * **Subject:** imperative, at most about 70 characters, prefixed with the area: `host: reject undeclared keys in agent input`, `shell: keep the palette open on resize`, `docs: add the SDK reference`. Releases use `release: 0.2.0`.
 * **Body (when it helps):** why the change is needed, what you considered, how you tested it, and anything that looks odd but is deliberate. Reference the change-request or issue id.
 * **Contract changes** (`mini-contract`, `sdk/types`, `docs/CONTRACT.md`) go in their own commit so they are easy to review and revert.
-* **Never commit** secrets, tokens, `runtime.json`, local profiles, or build output (`target/`, `dist/`, `node_modules/`, `*.minipkg`). `packages/*.minipkg` are git-ignored build output (`node tools/pack-apps.mjs` makes them); do not hand-edit them.
+* **Never commit** secrets, tokens, `runtime.json`, local profiles, or build output (`target/`, `dist/`, `node_modules/`, `*.minipkg`). `packages/.local/` holds ignored packages and their generated catalog (`node tools/pack-apps.mjs` makes them); do not hand-edit them.
 * Lockfile changes (`Cargo.lock`, `pnpm-lock.yaml`) belong in the commit that needed them.
 
 ## Pull requests

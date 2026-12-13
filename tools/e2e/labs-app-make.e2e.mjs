@@ -5,7 +5,7 @@
 // switch is honest about a missing app, flips once the app is installed, and the app opens clean with it on.
 //
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
-//     node tools/e2e/labs-app-make.e2e.mjs --binary target/debug/mini [--packages-dir packages]
+//     node tools/e2e/labs-app-make.e2e.mjs --binary target/debug/mini [--packages-dir packages/.local]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { chromium } from "playwright-core";
 import { check, done, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const host = await startRealHost(resolve(arg("--binary", process.env.MINI_E2E_BINARY ?? "target/debug/mini")), packages);
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-sandbox"] });
 const errors = [];

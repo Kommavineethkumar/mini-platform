@@ -1,7 +1,7 @@
 // Prompt 3 on the real binary: a page in the Browser goes to the Agent through the intent chooser, the Agent's result is
 // handed to the Editor, and the text arrives there. Along the way the Browser is opened and does a core task (AP-04, AP-05).
 //
-//   node tools/e2e/cross-app.e2e.mjs --binary target/debug/mini     (packages/dev.mini.{browser,agent,editor}.minipkg packed)
+//   node tools/e2e/cross-app.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.{browser,agent,editor}.minipkg packed)
 //
 // Stand-in: there is no real model. A scripted mock model (OpenAI-compatible, local; the same one change-set.e2e.mjs uses)
 // answers the Agent's chat turn by writing one file whose text quotes the page it was sent. Everything else is the product,
@@ -16,7 +16,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const BROWSER = "dev.mini.browser", AGENT = "dev.mini.agent", EDITOR = "dev.mini.editor";
 for (const app of [BROWSER, AGENT, EDITOR]) {
-  if (!existsSync(resolve(here, "../../packages", `${app}.minipkg`))) { console.log(`packages/${app}.minipkg is missing: run pnpm build`); process.exit(1); }
+  if (!existsSync(resolve(here, "../../packages/.local", `${app}.minipkg`))) { console.log(`packages/.local/${app}.minipkg is missing: run pnpm build`); process.exit(1); }
 }
 if (!process.argv.includes("--binary") && !process.env.MINI_E2E_BINARY) { console.log("needs --binary <mini>: the hand-off runs on a real host"); process.exit(1); }
 

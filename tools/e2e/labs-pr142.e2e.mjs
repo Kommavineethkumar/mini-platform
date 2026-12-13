@@ -17,7 +17,7 @@
 //
 // From the repository root, after `scripts/build.sh --headless --debug` (which builds the shell and packs the apps):
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
-//     node tools/e2e/labs-pr142.e2e.mjs --binary target/debug/mini --packages-dir packages
+//     node tools/e2e/labs-pr142.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
