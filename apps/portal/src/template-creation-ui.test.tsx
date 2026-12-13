@@ -78,7 +78,7 @@ it("recovers the exact creation through a same-name arrival and editor reopen wi
     account: fixture.account, actor: fixture.actor, org: "org_one", scopeKind: "workspace", scopeId: "ws_one",
   }), { name: "Project defaults", items: [draft] });
   expect([...fixture.kv.values()]).toEqual([scope.operation]);
-  expect(root.textContent).toContain("A new member gets");
+  expect(root.textContent).toContain("App settings for new members");
   await renderEditor("ws_one", neighbor);
   expect(button("Save template").disabled).toBe(true);
   expect(button("Check template creation")).toBeTruthy();
@@ -130,7 +130,7 @@ it("opens neither the old receipt nor its draft when the target changes during C
   await renderEditor("ws_two");
   await act(() => finish({ state: "recorded", templateId: created.id, createdAt: created.updatedAt }));
   expect(button("Check template creation")).toBeUndefined();
-  expect(root.textContent).not.toContain("A new member gets");
+  expect(root.textContent).not.toContain("App settings for new members");
   expect(opened).not.toHaveBeenCalled();
   expect(refresh).not.toHaveBeenCalled();
   expect(fixture.create).toHaveBeenCalledTimes(1);
@@ -162,7 +162,7 @@ it("closes an unrecorded save explicitly and recovers a lost close response with
   await vi.waitFor(() => expect(button("Continue editing")?.disabled).toBe(false));
   await click("Continue editing");
   await vi.waitFor(() => expect(button("Save template").disabled).toBe(false));
-  expect(root.textContent).toContain("A new member gets");
+  expect(root.textContent).toContain("App settings for new members");
   expect(fixture.kv.size).toBe(0);
   expect(fixture.check.mock.calls).toEqual([[scope], [scope]]);
   expect(fixture.close).toHaveBeenCalledTimes(1);

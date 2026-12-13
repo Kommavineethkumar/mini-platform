@@ -38,7 +38,7 @@ it("adds the latest Catalog app once when a team template selection changes befo
   await act(() => choose(must(catalog[0]).id));
   const add = button("Add");
   await act(() => { choose(must(catalog[1]).id); add.click(); add.click(); });
-  const preview = root.querySelector('[aria-label="A new member gets"]');
+  const preview = root.querySelector('[aria-label="App settings for new members"]');
   expect(preview?.textContent).toContain("Files");
   expect(preview?.textContent).not.toContain("Reader");
   expect(preview?.querySelectorAll("li")).toHaveLength(1);
@@ -200,5 +200,5 @@ it("says what new members get when a template is saved (PTL-36, PTL-49)", async 
   const suggested = [...root.querySelectorAll<HTMLElement>('[aria-label="Notes availability"] *')].find((b) => b.textContent === "Suggested");
   await act(() => suggested?.click());
   await act(async () => { button("Save template").click(); });
-  await vi.waitFor(() => expect(world.toast).toHaveBeenCalledWith("Template saved for Fixture. New members are offered Notes."));
+  await vi.waitFor(() => expect(world.toast).toHaveBeenCalledWith("Template saved for Fixture. Suggested: Notes."));
 });
