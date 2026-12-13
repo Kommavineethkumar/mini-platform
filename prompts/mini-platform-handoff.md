@@ -21688,3 +21688,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If Back to files only hid a loaded unsaved preview, deliberately selecting the same file in the same current workspace should reveal the exact editor without reopening. Keep the existing discard decision for any other file or workspace. Do not reread or save.
 
 **Verification:** Keyboard and pointer regressions failed before the fix. All 151 related offline tests and Files TypeScript passed. The same textarea and exact text were retained, with no list, read, or write for reveal. No native or deployment proof.
+
+## Prompt 2515: Show when the current Canvas annotation queue isn’t confirmed saved
+
+**Status:** Verified on main (b1ae83d511daad482e7530bf3b59fc3ef677a0cf). Not deployed.
+
+**Prompt:** Show pending and failed-device-save status for the exact current annotation queue without clearing its visible text. An older completion must not settle a newer change. Preserve existing persistence, ordering, and Agent actions.
+
+**Verification:** A held and rejected mock write reproduced missing feedback. All 43 offline annotation checks and Canvas TypeScript passed, with exact saved bytes and zero Agent calls. No native or deployment check.
