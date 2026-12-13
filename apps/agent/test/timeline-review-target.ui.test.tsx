@@ -7,9 +7,9 @@ import type { Controller, UiState } from "../src/ui/controller";
 
 it("does not open review for a permission request that replaced the displayed one before repaint", async () => {
   const root = document.createElement("div");
-  const state = (request: string) => ({
+  const state = (request: string, status = "waiting") => ({
     conv: { id: "chat", lastRunId: "run", items: [{ kind: "run", id: "row", runId: "run", at: 1 }] },
-    runs: { run: { id: "run", status: "waiting", title: "Fixture run", startedAt: 1,
+    runs: { run: { id: "run", conversationId: "chat", status, title: "Fixture run", startedAt: 1,
       steps: [{ id: "step", kind: "tool", title: "Fixture step", status: "waiting", startedAt: 1, request }],
     } },
   });
@@ -29,6 +29,10 @@ it("does not open review for a permission request that replaced the displayed on
     c.state = state("replacement");
     await act(() => review().click());
     expect(c.reviewWaitingRequest).not.toHaveBeenCalled();
+    c.state = state("first", "interrupted");
+    await act(() => review().click());
+    expect(c.reviewWaitingRequest).not.toHaveBeenCalled();
+    c.state = state("replacement");
     await show();
     await act(() => review().click());
     expect(c.reviewWaitingRequest).toHaveBeenCalledTimes(1);
