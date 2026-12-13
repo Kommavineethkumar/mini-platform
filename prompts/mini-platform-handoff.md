@@ -21888,3 +21888,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last confirmed commitments readable when the exact selected Portfolio refresh is pending or fails, but don’t continue showing the old risk and change counts as current. Restore them only after an accepted read; don’t change the review gates.
 
 **Verification:** Both intended offline rendered regressions failed on old code; 33 focused tests and Team Board TypeScript passed. Existing GETs unchanged; no live/native or deployment.
+
+## Prompt 2540: Name the current offline rehearsal file in Portal
+
+**Status:** Verified on main (cdfc740dbaea6514d4072b74ae1d30694defc21c). Not deployed.
+
+**Prompt:** Show only the selected local rehearsal filename, not its path, while its preview loads or fails. Keep the current selection and verdict through an older read or picker cancellation. Don’t change parsing, scoring or Portal calls.
+
+**Verification:** The old UI reported no file during a held selection; regression now passes along with all 7 related offline tests and scoped TypeScript. No real file picker, service request or deployment.
