@@ -40,6 +40,9 @@ export function DeleteConfirm(props: DeleteConfirmProps) {
 }
 function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirmProps) {
   const [preview, setPreview] = useState<DeletePreview | null>();
+  const latestPreview = useRef<DeletePreview | null>();
+  const [attempt, setAttempt] = useState(0);
+  const finished = useRef(false);
   const loading = preview === undefined;
   const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
   const [deleteFiles, setDeleteFiles] = useState(false);
@@ -47,14 +50,20 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   useEffect(() => {
     let live = true;
     void c.deletePreview(cv.id).catch(() => null).then((p) => {
-      if (!live) return;
+      if (!live || finished.current) return;
+      latestPreview.current = p;
       setPreview(p);
       onLoaded?.();
     });
     return () => { live = false; };
-  }, [cv.id]);
+  }, [cv.id, attempt]);
+  const retry = () => {
+    if (finished.current || latestPreview.current !== null) return;
+    latestPreview.current = undefined;
+    setPreview(undefined);
+    setAttempt(n => n + 1);
+  };
   const w = deleteWords(cv);
-  const finished = useRef(false);
   useLayoutEffect(() => () => { finished.current = true; }, []);
   const claimReview = () => {
     if (finished.current) return false;
@@ -63,7 +72,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   };
   const cancel = () => { if (claimReview()) onClose(); };
   const del = async () => {
-    if (loading || !claimReview()) return;
+    if (loading || latestPreview.current !== preview || !claimReview()) return;
     const cleanup = {
       forgetMemory: !!preview?.learned.length && choices.current.forgetMemory,
       deleteFiles: !cv.bot && !!preview?.removable.length && choices.current.deleteFiles,
@@ -88,7 +97,10 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
     <>
       <div class="muted">{w.what}{running ? " The run going in it stops first." : ""}</div>
       {loading && <div class="muted" role="status">Checking related notes and files…</div>}
-      {preview === null && <div class="muted" role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</div>}
+      {preview === null && <div class="muted">
+        <span role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</span>{" "}
+        <Button size="sm" kind="ghost" onClick={retry}>Retry cleanup preview</Button>
+      </div>}
       {learned.length > 0 && (
         <Checkbox checked={forgetMemory} onChange={(v) => { choices.current.forgetMemory = v; setForgetMemory(v); }} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
       )}
