@@ -19030,3 +19030,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Portal’s template editor sees the admin’s catalog, then labels every required app “Installed for them.” An ordinary teammate may not have the same approved listing or rollout entitlement. Add a read-only preview for the exact destination org/workspace, ordinary member role, app and version, separating eligible, unavailable and unknown. Recheck on Publish; do not grant access, download, install, or assume an eligible app has been installed. This is separate from #2200, which checks already-installed apps on the teammate’s Mini.
 
 **Acceptance:** With two same-name fixture workspaces and an admin-visible app/version that only workspace A can receive, A shows eligible and B shows unavailable. A release visibility change after preview prevents publication under a stale eligibility result, rather than claiming success. No downloads, installs or access grants. This is a source-backed proposal, not implemented.
+
+## Prompt 2229: Export only the currently reviewed Portal project preview
+
+**Status:** Verified on main (176c96528). Not deployed.
+
+**Prompt:** Invalidate the previous export selection as soon as a project preview begins refreshing. Permit export only from the current rendered preview.
+
+**Verification:** A stale button clicked before repaint causes zero exports or downloads; the new preview exports only the newly reviewed artifact once. 12 focused rendered tests and Portal TypeScript passed without downloading a real bundle.
