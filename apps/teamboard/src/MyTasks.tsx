@@ -155,7 +155,9 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       <div class="panel-scroll">
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
-        {tasks && !error && open.length === 0 && <Empty icon="check" title="Nothing assigned to you" sub="Tasks assigned to you on any board in this organisation show up here." />}
+        {tasks && !error && open.length === 0 && <Empty icon="check"
+          title={tasks.length ? "No open tasks assigned to you" : "Nothing assigned to you"}
+          sub={tasks.length ? "Your completed tasks aren't shown here." : "Open tasks assigned to you on any board in this organisation show up here."} />}
         {groups.map((g) => (
           <div key={g.key}>
             <div class="sec">{g.label}<Badge>{g.items.length}</Badge></div>
