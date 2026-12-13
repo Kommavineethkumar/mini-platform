@@ -20421,9 +20421,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2382: Let a reviewer read their unsent private draft when a review is unavailable
 
-**Status:** Proposed. Not implemented.
+**Status:** Held. Not implemented.
 
 **Prompt:** In Reader, offer a read-only view of the current locally typed comment when the same open review becomes unavailable. Limit it to text the current person typed in this opening and never tried to send. Never reveal the shared title, quoted text, or any teammate’s content; no new request, writes, persistence, or clipboard action. If origin or scope cannot be proved, leave the text hidden.
+
+**Verification:** Source review: the current generic 404 cannot reliably tell an unavailable review from other failures. First define a stable response for an unavailable review that does not distinguish missing from not visible, and keep a marker for text typed in this opening before any attempted send. No code or tests were run for the feature.
 
 **Acceptance:** Use a fictional draft and an ordinary failed review read in the existing rendered fixture. Confirm the explicit local-text button shows only the draft body, keeps all shared content hidden, and makes no further request. Control for a different opening, pending or uncertain send, and a successful refresh.
 
