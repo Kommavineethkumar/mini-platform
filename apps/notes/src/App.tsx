@@ -140,6 +140,9 @@ export function App() {
   const shownSel = useRef(sel); shownSel.current = sel;
   const sources = useSeamSources({ shownSel, taRef });
   const pending = useRef<string | null>(null);
+  const editorGeneration = useRef(0);
+  const uncheckedSave = useRef<{ id: string; text: string; ws: string | undefined; account: string | undefined }>();
+  const unconfirmedSave = "Notes could not confirm this save. Your draft is still open.";
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const workspace = useRef(mini.context?.workspace);
@@ -223,6 +226,7 @@ export function App() {
   };
   const clearConflict = () => { conflictRef.current = null; setConflict(null); setConflictErr(null); };
   const resetView = () => {
+    editorGeneration.current++; uncheckedSave.current = undefined;
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
     setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
@@ -305,7 +309,9 @@ export function App() {
 
   // ---- saving: one serialized queue; the first keystroke of a new note creates it
   const runSave = useCallback(() => {
+    if (store.current === api && uncheckedSave.current) return Promise.resolve(false);
     chain.current = chain.current.then(async () => {
+      if (store.current === api && uncheckedSave.current) return false;
       if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
       if (composingNote()) return false;
       // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
@@ -315,9 +321,13 @@ export function App() {
       pending.current = null;
       saving.current = true;
       setSave("saving");
-      const s0 = selRef.current.kind;
+      const s = selRef.current, s0 = s.kind;
+      const personalEdit = s.kind === "note" && store.current === api;
+      const gen = editorGeneration.current, ws = workspace.current, account = mini.context?.account;
+      const samePersonalEditor = () => gen === editorGeneration.current && ws === workspace.current &&
+        account === mini.context?.account && store.current === api && s.kind === "note" &&
+        selRef.current.kind === "note" && selRef.current.id === s.id;
       try {
-        const s = selRef.current;
         if (s.kind === "note" && roomRef.current) {
           // A teammate's newer version (or a delete) must not be overwritten by a save that never saw it.
           const v = detect({ base: baseFor(s.id), remote: remoteOf(s.id), mine: text, unsynced: true });
@@ -328,7 +338,18 @@ export function App() {
           }
         }
         if (s.kind === "note") {
-          upsert(await store.current.update(s.id, { text }, workspace.current));
+          const saved = await store.current.update(s.id, { text }, workspace.current);
+          if (personalEdit) {
+            if (!samePersonalEditor()) return false;
+            if (ws !== mini.context?.workspace || saved?.id !== s.id || saved.text !== text) {
+              pending.current ??= text;
+              uncheckedSave.current = { id:s.id, text, ws, account };
+              setSaveFail(null);
+              setSave("error"); setSaveErr(ws === mini.context?.workspace ? unconfirmedSave : WS_CHANGED);
+              return false;
+            }
+          }
+          upsert(saved);
           if (roomRef.current) rebase(s.id, text, text);
           batonSaved(s.id, text);
         }
@@ -343,6 +364,7 @@ export function App() {
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;
       } catch (e) {
+        if (personalEdit && !samePersonalEditor()) return false;
         pending.current ??= text;
         const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
         setSave("error"); setSaveErr(err);
@@ -356,6 +378,33 @@ export function App() {
     return chain.current;
   }, [upsert]);
 
+  const checkingSaveRead = useRef(false);
+  const checkSavedNote = () => {
+    const held = uncheckedSave.current, gen = editorGeneration.current;
+    const current = () => held && uncheckedSave.current === held && gen === editorGeneration.current &&
+      held.ws === workspace.current && held.ws === mini.context?.workspace && held.account === mini.context?.account && store.current === api &&
+      selRef.current.kind === "note" && selRef.current.id === held.id;
+    if (!held || checkingSaveRead.current || !current()) return;
+    checkingSaveRead.current = true;
+    // This action examines one receipt. A newer draft stays unsent until a separate save.
+    chain.current = chain.current.then(async () => {
+      try {
+        if (!current()) return false;
+        const rows = await api.list().catch(() => null);
+        if (!current()) return false;
+        const saved = Array.isArray(rows) ? rows.find(note => note?.id === held.id && note.text === held.text) : undefined;
+        if (!saved) return false;
+        uncheckedSave.current = undefined;
+        if (pending.current === held.text) pending.current = null;
+        upsert(saved);
+        batonSaved(held.id, held.text);
+        setSave(pending.current === null ? "stored" : "unsaved");
+        setSaveErr(null);
+        return true;
+      } finally { checkingSaveRead.current = false; }
+    });
+  };
+
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     do { if (!await runSave()) return false; } while (pending.current !== null);
@@ -366,8 +415,10 @@ export function App() {
     const drawn = shownSel.current;
     if (drawn.kind === "note") sources.current.seen(drawn.id, text);
     navigation.current++;
-    setDraft(text); pending.current = text; setSave("idle");
+    setDraft(text); pending.current = text;
     window.clearTimeout(timer.current);
+    if (store.current === api && uncheckedSave.current) return;
+    setSave("idle");
     if (!composingNote()) timer.current = window.setTimeout(runSave, 700);
   };
 
@@ -979,7 +1030,7 @@ export function App() {
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
-          backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} wordsCount={wordsCount}
+          backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 

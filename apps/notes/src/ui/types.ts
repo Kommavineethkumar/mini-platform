@@ -9,7 +9,7 @@ export type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: strin
 export type Mode = "write" | "split" | "preview";
 export const MODES: { value: Mode; label: string }[] = [{ value: "write", label: "Write" }, { value: "split", label: "Split" }, { value: "preview", label: "Preview" }];
 export const WS_CHANGED = "Workspace changed; return to the original workspace to save.";
-export type SaveState = "idle" | "saving" | "saved" | "error";
+export type SaveState = "idle" | "stored" | "unsaved" | "saving" | "saved" | "error";
 export type DeleteReview = { id: string; workspace: string | undefined; room: NotesRoom | null; navigation: number };
 export type LinkReview = { title: string; workspace: string | undefined; navigation: number };
 /** Two versions of the open note that disagree, both texts held until a button settles it. */
