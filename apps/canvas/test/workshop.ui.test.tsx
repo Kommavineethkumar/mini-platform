@@ -233,9 +233,9 @@ afterEach(() => {
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
-function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof WorkshopPanel>[0]["kv"]; request?: PortalRequest; roomRequest?: PortalRequest; people?: Person[]; storageWorkspace?: string; readScope?: () => CollabScope }) {
+function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof WorkshopPanel>[0]["kv"]; request?: PortalRequest; roomRequest?: PortalRequest; people?: Person[]; storageWorkspace?: string; readScope?: () => CollabScope; onClose?: () => void }) {
   const state = useCollabRoom<WorkshopEntry, never>(p.room);
-  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={p.people ?? PEOPLE} kv={p.kv} storageWorkspace={p.storageWorkspace ?? p.room.scope.workspaceId} request={p.request} roomRequest={p.roomRequest} readScope={p.readScope ?? (() => p.room.scope)} onClose={() => {}} />;
+  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={p.people ?? PEOPLE} kv={p.kv} storageWorkspace={p.storageWorkspace ?? p.room.scope.workspaceId} request={p.request} roomRequest={p.roomRequest} readScope={p.readScope ?? (() => p.room.scope)} onClose={p.onClose ?? (() => {})} />;
 }
 
 /** One person's device: their own `mini.collab` and `mini.kv`, and the panel open on the workshop room. */
@@ -251,11 +251,12 @@ async function mountWorkshop<K extends CollabHost["kv"]>(room: WorkshopRoom, kv:
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
-  await act(async () => { render(<Harness room={room} me={me} kv={kv} request={request} roomRequest={roomRequest} people={people} storageWorkspace={storageWorkspace} readScope={readScope} />, host); });
+  const onClose = vi.fn();
+  await act(async () => { render(<Harness onClose={onClose} room={room} me={me} kv={kv} request={request} roomRequest={roomRequest} people={people} storageWorkspace={storageWorkspace} readScope={readScope} />, host); });
   await tick();
   const buttons = () => [...host.querySelectorAll("button")];
   const ui = {
-    room, kv, host,
+    room, kv, host, onClose,
     text: () => host.textContent ?? "",
     button: (name: string) => buttons().find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name) ?? null,
     async click(name: string) {
@@ -1309,6 +1310,36 @@ describe("a facilitated workshop", () => {
       expect.objectContaining({ text: "Carl's own idea", author: carl }),
     ]));
     expect(entries).toHaveLength(2);
+  });
+
+  it("protects the copy-only unfinished idea on an explicit Workshop Close", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const text = "  Keep this unfinished idea\n  exactly  ";
+    const selector = 'textarea[aria-label="Unsaved idea text"]';
+    await b.type("textarea[name=idea]", text);
+    await a.click("Open review and vote");
+    const field = () => b.host.querySelector<HTMLTextAreaElement>(selector);
+    await vi.waitFor(() => expect(field()?.value).toBe(text));
+    const update = vi.spyOn(b.room, "update");
+    const exchange = vi.spyOn(b.kv, "compareExchange");
+    const before = net.room(WORKSHOP_ROOM).log.length;
+    await b.click("Close workshop");
+    expect(b.onClose).not.toHaveBeenCalled();
+    expect(field()?.value).toBe(text);
+    expect(b.host.querySelector('[role="alertdialog"]')).not.toBeNull();
+    const stale = must(b.button("Discard idea and close"), "discard review");
+    await b.click("Keep workshop open");
+    await act(() => { stale.click(); });
+    expect(b.onClose).not.toHaveBeenCalled();
+    expect(field()?.value).toBe(text);
+    await b.click("Close workshop");
+    await b.click("Discard idea and close");
+    expect(b.onClose).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(before);
+    expect(a.text()).not.toContain("Keep this unfinished idea");
   });
 
   it("keeps exact unfinished idea text private and copyable while the teammate moves the workshop on", async () => {
