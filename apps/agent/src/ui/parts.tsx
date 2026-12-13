@@ -683,7 +683,8 @@ const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: 
  */
 /**
  * The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger, with no card. A press
- * opens that line in Settings.
+ * opens that line in Settings, or, with a split pane open, in the ledger's sheet over the pane whose app it reaches (the shell
+ * decides, frame/PaneTouch.tsx `openLedgerLinkInPane`).
  */
 export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   const words = markWords(mark);

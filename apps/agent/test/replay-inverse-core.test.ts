@@ -41,6 +41,16 @@ describe("undoHintOf", () => {
     expect(undoHintOf(hint({ action: "notes.restore.v1", input: { text: "x".repeat(UNDO_INPUT_MAX) } }))).toBeNull();
   });
 
+  it("voids a hint whose input holds a card number however its digits are separated (round two hundred and fifteen)", () => {
+    for (const v of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242_4242_4242_4242", "4242 4242-4242.4242", "４２４２．４２４２．４２４２．４２４２", "Card 3782.822463.10005 on file"]) {
+      expect(undoHintOf(hint({ action: "notes.restore.v1", input: { note: { text: v } } })), v).toBeNull();
+      expect(undoHintOf(hint({ action: "notes.restore.v1", input: { lines: [`paid with ${v}`] } })), v).toBeNull();
+    }
+    for (const v of ["10.12.2026", "192.168.1.1", "+44 20 7946 0958", "1.2.3.4", "4242.4242.4242.4241", "EUR 4242.42"]) {
+      expect(undoHintOf(hint({ action: "notes.restore.v1", input: { text: v } })), v).toEqual({ action: "notes.restore.v1", input: { text: v }, line: null });
+    }
+  });
+
   it("takes only a hint of the same app", () => {
     expect(sameAppHint("notes.delete.v1", hint({ action: "notes.restore.v1" }))).not.toBeNull();
     expect(sameAppHint("notes.update.v1", hint({ action: "notes.revisions.restore.v1" }))).not.toBeNull();

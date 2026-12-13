@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { render, renderDeep, resolveInputs, validateRecipe } from "../../../../apps/recipes/src/core";
 import {
-  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, appStepAsks, captureAction, draftFrom, draftInputs, inputName, isSensitiveField, looksLikeCardNumber,
+  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, appStepAsks, captureAction, draftFrom, draftInputs, hasCardNumberIn, inputName, isSensitiveField, looksLikeCardNumber,
   newRecording, noteLeft, readsAsFinal, recordableUrl, removeStep, saveProblem, toRecipe, toggleParam, type Draft, type RecEvent, type Recording,
 } from "./recdo";
 
@@ -49,6 +49,26 @@ describe("what a recording keeps", () => {
     expect(isSensitiveField("passcode", undefined, "")).toBe(true);
     expect(isSensitiveField("value", { writeOnly: true }, "")).toBe(true);
     expect(isSensitiveField("value", { autocomplete: "one-time-code" }, "")).toBe(true);
+  });
+
+  it("tells a card number however its digits are separated, as one with spaces (round two hundred and fifteen)", () => {
+    const seen = { ...NOTES, id: "notes.create.v1", title: "Create a note", sideEffect: "local" };
+    for (const v of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242_4242_4242_4242", "4242 4242-4242.4242", "4242–4242–4242–4242", "４２４２．４２４２．４２４２．４２４２", "3782.822463.10005"]) {
+      expect(looksLikeCardNumber(v), v).toBe(true);
+      expect(isSensitiveField("note", undefined, v), v).toBe(true);
+      expect("left" in captureAction(seen, { note: v }, T0), v).toBe(true);
+      expect("left" in captureAction(seen, { nested: { list: [v] } }, T0), v).toBe(true);
+      expect(hasCardNumberIn(`Paid with ${v} on Friday`), v).toBe(true);
+    }
+    // Spaces and hyphens, as always, whole and in text.
+    expect(looksLikeCardNumber(" 4242 4242 4242 4242 ")).toBe(true);
+    expect(hasCardNumberIn("Card 4242-4242-4242-4242 saved")).toBe(true);
+    for (const v of ["10.12.2026", "2026/12/10", "192.168.1.1", "1.2.3.4", "+44 20 7946 0958", "415.555.0132", "4242.4242.4242.4241", "EUR 4242.42", "021.000.021"]) {
+      expect(looksLikeCardNumber(v), v).toBe(false);
+      expect(hasCardNumberIn(`Seen ${v} today`), v).toBe(false);
+      expect("event" in captureAction(seen, { note: v }, T0), v).toBe(true);
+    }
+    expect(hasCardNumberIn("On 10/12/2026 11/12/2026 at 10.30, version 10.0.19045.4291")).toBe(false);
   });
 
   it("keeps an action's input, its app and its choices; Recipes' own actions are not recorded", () => {

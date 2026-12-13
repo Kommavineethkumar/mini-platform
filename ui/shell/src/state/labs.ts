@@ -111,7 +111,7 @@ export const LABS: readonly Lab[] = [
     id: "paper",
     name: "Passing paper",
     sentence: "Lend, give or copy a pane to someone, see what crossed, and end a lend at any time.",
-    where: "A pane's menu: \"Pass this pane\"",
+    where: "A pane's View options: \"Pass this pane\" (under More… when the menu is long)",
     switch: { kind: "core", key: "labs.paper" },
   },
   {
@@ -890,7 +890,7 @@ export const LABS: readonly Lab[] = [
     id: "chromeond",
     name: "Chrome on demand",
     sentence: "Set a pane to let the top band step aside after 8 s, 20 s or a minute of typing or reading there, and the band settles into a thin seam that gives the room back to the pane. The window's own buttons stay in a small corner tab where the system expects them. Bring the band back with the grip, F6, a tap of Alt (Windows and Linux), a swipe down on the grip, or the pointer at the top edge; it also comes back by itself when something there needs you. Every pane starts at Never, and screen readers always get the whole band.",
-    where: "A pane's View options › Band steps aside; the command bar: \"Band steps aside in this pane\"",
+    where: "A pane's View options › Band steps aside (under More… when the menu is long); the command bar: \"Band steps aside in this pane\"",
     switch: { kind: "core", key: "labs.chromeond" },
   },
   // Mobile hub: Phone as a remote hand (mobile.html#remote-hand; CRITIQUE row "Phone as a remote hand"). It spans the phone

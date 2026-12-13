@@ -11,12 +11,18 @@
 // under What Notes can touch, which opens the ledger's sheet over the pane straight away. It shows only once the pane headers
 // have read the ledger (`paneTrustLines`, nothing new is read) and at least one line there is one the sheet lists for the app,
 // so the menu gains a row only when the sheet has something to show. It only opens; nothing is struck, restored or granted.
+// Round two hundred and fourteen: a link to one line that an app's frame opens (a step's "Allowed by your yes" mark, the
+// Agent's run summary) opens that same sheet at the line, with a split pane open and the line reaching an app in a pane on the
+// stage (`openLedgerLinkInPane`, called from frame/AppFrame.tsx), in place of taking the person out to Settings › Trust.
+// Round two hundred and seventeen: the links to one line the shell draws itself, not an app's frame, do the same: a refusal's
+// card and toast (through the store's `setLedgerLinkOpener`, set by `wireLedgerLinks`), the Activity page's refusal card and
+// the Library's Open beside an app's yes (`openLedgerLinkOr`). Each falls back to Settings › Trust exactly as before.
 import type { TrustLine } from "@mini/types";
 import { signal } from "@preact/signals";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { labTouch } from "../state/labs";
-import { CORE, type ViewItem } from "../state/layout";
-import { apps, layout, maxPanes } from "../state/store";
+import { CORE, columnSlots, findItem, type Mode, type ViewItem } from "../state/layout";
+import { apps, focusedId, layout, maxPanes, setLedgerLinkOpener } from "../state/store";
 import { reachOf, type AppActionLike } from "../pages/library/appAgentYeses";
 import { paneTrustTitle } from "../pages/settings/trustForApp";
 import { lazyComponent } from "./lazy";
@@ -46,6 +52,61 @@ export function sheetListsLine(l: Pick<TrustLine, "who" | "action">, appId: stri
 /** Whether the menu offers the app's Trust ledger: the lines were read and the sheet would list at least one of them. */
 export const paneTrustOffered = (lines: readonly TrustLine[] | null, appId: string, actions: readonly AppActionLike[]): boolean =>
   !!lines && lines.some((l) => sheetListsLine(l, appId, actions));
+
+/** The line a link to the Trust ledger names, when naming one line is all it asks (`{ section: "agent", row: "trust", line }`,
+ *  as a step's mark, the leash beads, a refusal's card and the Library send), or undefined: a link with anything else (a search, an area) keeps to Settings. */
+export function ledgerLinkLine(params: unknown): string | undefined {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return undefined;
+  const p = params as Record<string, unknown>;
+  if (Object.keys(p).length !== 3 || p.section !== "agent" || p.row !== "trust" || typeof p.line !== "string") return undefined;
+  return p.line.length > 0 && p.line.length <= 240 ? p.line : undefined;
+}
+
+/** The app whose Trust ledger sheet a link to a line opens, with a split pane open (`split`): among the apps in the panes on the
+ *  stage, those whose sheet lists the line (`sheetListsLine`); the focused pane's app when it is one of them, else the only one.
+ *  Undefined before the lines are read, for a line not read, for no app or for two apps with neither focused, so the link
+ *  opens Settings › Trust as before and the line is never said to be gone. */
+export function paneSheetForLine(
+  lineId: string, lines: readonly TrustLine[] | null, split: boolean,
+  panes: readonly { appId: string; actions: readonly AppActionLike[] }[], focusedApp?: string,
+): string | undefined {
+  if (!split || !lines) return undefined;
+  const l = lines.find((x) => x.id === lineId);
+  if (!l) return undefined;
+  const reach = [...new Set(panes.filter((p) => p.appId !== CORE && sheetListsLine(l, p.appId, p.actions)).map((p) => p.appId))];
+  if (focusedApp && reach.includes(focusedApp)) return focusedApp;
+  return reach.length === 1 ? reach[0] : undefined;
+}
+
+/** Open a link to one line in the ledger's sheet over the pane whose app it reaches, and say whether it did; false leaves the
+ *  link to Settings › Trust. Reads nothing while What it can touch is off, and only what the shell already holds when on. */
+export function openLedgerLinkInPane(params: unknown): boolean {
+  if (!labTouch.peek()) return false;
+  const line = ledgerLinkLine(params);
+  if (!line) return false;
+  const l = layout.peek();
+  const shown = columnSlots(l, Math.min(l.mode, maxPanes.peek()) as Mode).filter((i): i is ViewItem => !!i);
+  const installed = apps.peek();
+  const panes = shown.flatMap((i) => {
+    const a = i.appId === CORE ? undefined : installed.find((x) => x.id === i.appId);
+    return a ? [{ appId: a.id, actions: a.manifest.actions ?? [] }] : [];
+  });
+  const f = findItem(l, focusedId.peek());
+  const appId = paneSheetForLine(line, paneTrustLines.peek(), shown.length > 1, panes, f?.slot === "pane" ? f.appId : undefined);
+  if (!appId) return false;
+  openPaneTrust(appId, line);
+  return true;
+}
+
+/** A link the shell itself draws to one line (a refusal's card in Activity, the Library's Open beside an app's yes): the pane's
+ *  sheet at the line when `openLedgerLinkInPane` can open it, else `toSettings`, which opens Settings › Trust as before. */
+export function openLedgerLinkOr(params: Record<string, unknown>, toSettings: () => void): void {
+  if (!openLedgerLinkInPane(params)) toSettings();
+}
+
+/** Let the store's refusal toasts and Kind failures fixes (a refusal's card on any of Mini's own pages) open a link to one
+ *  line in the pane's sheet (called once by the frame). It only hands over the function: nothing is read until a link is pressed. */
+export function wireLedgerLinks(): void { setLedgerLinkOpener(openLedgerLinkInPane); }
 
 /** The menu item's words: "What Notes can touch". */
 export const paneTouchLabel = (name: string): string => `What ${name} can touch`;

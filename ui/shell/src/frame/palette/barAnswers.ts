@@ -7,7 +7,7 @@
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
 import { formatRelativeTime } from "./system";
 
 export const ANSWER_PREFIX = "answer:";
@@ -45,8 +45,6 @@ const oneLine = (s: string, max = LINE_MAX): string => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
-/** A string that reads as a card number anywhere in it (one run of digits, spaces or dashes). */
-const hasCardNumber = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).some(looksLikeCardNumber);
 
 /** The label of one item in a list answer: its title, name, text or the like, else null. */
 function itemLabel(v: unknown): string | null {
@@ -74,12 +72,12 @@ function countOf(n: number, key: string): string {
 export function answerOf(output: unknown): { text: string; lines: string[] } | null {
   if (typeof output === "string") {
     const t = output.trim();
-    if (!t || hasCardNumber(t)) return null;
+    if (!t || hasCardNumberIn(t)) return null;
     const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
     return { text: oneLine(t, ANSWER_MAX), lines: lines.length > 1 ? lines.slice(0, ANSWER_LINES).map((l) => oneLine(l)) : [] };
   }
   if (!isObj(output)) return null;
-  if (Object.values(output).some((v) => typeof v === "string" && hasCardNumber(v))) return null;
+  if (Object.values(output).some((v) => typeof v === "string" && hasCardNumberIn(v))) return null;
   if (typeof output.message === "string" && output.message.trim()) return { text: oneLine(output.message, ANSWER_MAX), lines: [] };
   // A field whose name reads as a secret (a token, a password) is never shown, whatever it holds.
   const shown = Object.fromEntries(Object.entries(output).filter(([k]) => !isSensitiveField(k, undefined, undefined)));
@@ -87,7 +85,7 @@ export function answerOf(output: unknown): { text: string; lines: string[] } | n
   const [only] = lists;
   if (lists.length === 1 && only) {
     const [key, list] = only;
-    const labels = list.map(itemLabel).filter((x): x is string => !!x && !hasCardNumber(x));
+    const labels = list.map(itemLabel).filter((x): x is string => !!x && !hasCardNumberIn(x));
     const count = countOf(list.length, key);
     if (!list.length) return { text: `No ${key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`, lines: [] };
     const head = labels.slice(0, 3).join(", ");
@@ -106,7 +104,7 @@ export function againInput(a: Act, input: Record<string, unknown>): Record<strin
   const props = isObj(a.input) && isObj((a.input as Record<string, unknown>).properties) ? (a.input as { properties: Record<string, unknown> }).properties : {};
   for (const [k, v] of Object.entries(input)) {
     if (isSensitiveField(k, props[k], v)) return null;
-    if (typeof v === "string" && hasCardNumber(v)) return null;
+    if (typeof v === "string" && hasCardNumberIn(v)) return null;
     if (v !== null && typeof v === "object") return null;
   }
   for (const [k, p] of Object.entries(props)) if (isSensitiveField(k, p, undefined)) return null;

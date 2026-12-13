@@ -5,9 +5,11 @@
 // Take back keeps the keyboard's place (as Forget does in the shell's What Stain kept): the next row's Take back takes the
 // focus, or the one before it after the last row, or the sheet's Close once nothing is left; a take-back that fails keeps the
 // row and puts the focus back on its button. A polite status line says what went and how many are left. A card or routing
-// number is spoken by its kind, never by its bullets or digits.
+// number is spoken by its kind, never by its bullets or digits, and shown by its kind and last digits (round two hundred and
+// twelve: `keptShown`, however its digits are separated).
 import { Button } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { numberDigits, numberKind } from "../core/stain-number";
 import { stainOn, type VouchSaid, type WashSource } from "../core/stain-wash";
 import type { Controller } from "./controller";
 import { endsIn, stainKeptIn, type StainKeptEntry } from "./stainKept";
@@ -27,40 +29,29 @@ export function keptLine(e: StainKeptEntry): string {
   return `${what} From ${e.origin}.`;
 }
 
-/** Whether digits (13 to 19 of them) pass the Luhn check, as a payment card number's do. */
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-
-/** Whether nine digits pass the US ABA routing number check. */
-function aba(d: string): boolean {
-  const n = [...d].map(Number);
-  const sum = 3 * ((n[0] ?? 0) + (n[3] ?? 0) + (n[6] ?? 0)) + 7 * ((n[1] ?? 0) + (n[4] ?? 0) + (n[7] ?? 0)) + (n[2] ?? 0) + (n[5] ?? 0) + (n[8] ?? 0);
-  return sum % 10 === 0;
-}
-
 /**
  * A value that is a payment card or bank routing number, whole or masked as the host shows them (`•••• 4242`, `•••••• 021`,
- * `••-34-56`), by its kind; undefined for anything else.
+ * `••-34-56`), by its kind; undefined for anything else. Round two hundred and twelve: a whole number is read by the one rule
+ * in ../core/stain-number.ts (`numberKind`), so a card number written with dots, slashes, underscores, no separators or
+ * mixed ones (`4242.4242.4242.4242`, `4242/4242/4242/4242`, `4242 4242-4242.4242`) is a card number here too.
  */
 export function keptKind(value: string): "card" | "routing" | undefined {
   const v = value.trim();
   if (/^[•*]{2,}[ -]?\d{4}$/.test(v)) return "card";
-  if (/^[•*]{2,}[ -]?\d{3}$/.test(v) || /^[•*]{2}-\d{2}-\d{2}$/.test(v) || /^\d{2}-\d{2}-\d{2}$/.test(v)) return "routing";
-  if (!/^\d[\d -]*\d$/.test(v)) return undefined;
-  const digits = v.replace(/\D/g, "");
-  if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return "card";
-  if (/^\d{9}$/.test(v) && aba(v)) return "routing";
-  return undefined;
+  if (/^[•*]{2,}[ -]?\d{3}$/.test(v) || /^[•*]{2}-\d{2}-\d{2}$/.test(v)) return "routing";
+  return numberKind(v);
+}
+
+/**
+ * The value as a row shows it: a card or routing number by its kind and last digits ("Card number ending 4242"), anything
+ * else as written. Round two hundred and twelve: the washes and vouches list shows it so too, as the memory sheet's own list does.
+ */
+export function keptShown(value: string): string {
+  const kind = keptKind(value);
+  const digits = numberDigits(value);
+  if (kind === "card") return `Card number ending ${digits.slice(-4)}`;
+  if (kind === "routing") return `Routing number ending ${digits.slice(-3)}`;
+  return value;
 }
 
 /** The row as it is spoken (its Take back's name and the status line): the value with its site, a card or routing number by its kind. */
@@ -130,7 +121,7 @@ export function StainKept({ c }: { c: Controller }) {
           {shown.map((e, i) => (
             <li key={`${e.runId}\n${e.key}\n${e.how}\n${e.stepId ?? ""}`}>
               <div class="mem-text">
-                <code class="stain-val" title={e.value}>{e.value}</code>
+                <code class="stain-val" title={keptShown(e.value)}>{keptShown(e.value)}</code>
                 <div class="mem-sub">{keptLine(e)} {endsIn(e.until, now)}.</div>
               </div>
               <Button size="sm" kind="ghost" class="stain-take-back" label={`Take back: mark ${keptSpoken(e)} again`} onClick={() => takeBack(e, i)}>Take back</Button>

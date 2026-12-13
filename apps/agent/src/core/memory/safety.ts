@@ -9,6 +9,7 @@
 //
 // The lists are lexical and deliberately blunt: a refusal costs one forgotten note, a miss costs a poisoned prompt.
 import { scanText } from "../guard";
+import { NUMBER_SEP, cardNumbersIn, luhn } from "../stain-number";
 
 const SECRET_PATTERNS: RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{16,}/,
@@ -27,27 +28,26 @@ const SECRET_PATTERNS: RegExp[] = [
   /\b\d{4}\s\d{4}\s\d{4}\b/,
   /\b[A-Z]{5}\d{4}[A-Z]\b/,
   /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/,
-  /\b(?:account|acct|routing|iban|swift|sort code|passport|licen[cs]e|national id|aadhaar|ssn|social security)\b[^.\n]{0,24}?\d[\d -]{5,}/i,
+  // A number a label introduces, its digits split by spaces and hyphens, or (round two hundred and fifteen) by any separator
+  // the card and routing rule takes (core/stain-number.ts `NUMBER_SEP`: dots, slashes, underscores, mixed): "routing 021.000.021".
+  new RegExp(`\\b(?:account|acct|routing|iban|swift|sort code|passport|licen[cs]e|national id|aadhaar|ssn|social security)\\b[^.\\n]{0,24}?\\d(?:[\\d -]{5,}|(?:${NUMBER_SEP}?\\d){5,})`, "i"),
   /\bpassport\b[^.\n]{0,20}\b[A-Z][0-9]{7,8}\b/i,
 ];
 
-/** A run of 13 to 19 digits (spaces and dashes allowed) that passes the Luhn check: a payment card number. */
+/** A run of 13 to 19 digits split by single spaces or hyphens, as memory has always read a card number. */
+const SPACED_CARD = /(?<![\d-])(?:\d[ -]?){13,19}(?![\d-])/g;
+
+/**
+ * A payment card number: a run of 13 to 19 digits (spaces and dashes allowed) that passes the Luhn check, or (round two
+ * hundred and fifteen) any card number the Stain rule finds in text (core/stain-number.ts `cardNumbersIn`), so one written
+ * with dots, slashes, underscores, fullwidth signs or mixed separators is refused as one with spaces is.
+ */
 function hasCardNumber(text: string): boolean {
-  for (const m of text.matchAll(/(?<![\d-])(?:\d[ -]?){13,19}(?![\d-])/g)) {
+  for (const m of text.matchAll(SPACED_CARD)) {
     const d = m[0].replace(/\D/g, "");
-    if (d.length < 13 || d.length > 19) continue;
-    let sum = 0;
-    for (let i = 0; i < d.length; i++) {
-      let n = Number(d[d.length - 1 - i]);
-      if (i % 2 === 1) {
-        n *= 2;
-        if (n > 9) n -= 9;
-      }
-      sum += n;
-    }
-    if (sum % 10 === 0) return true;
+    if (d.length >= 13 && d.length <= 19 && luhn(d)) return true;
   }
-  return false;
+  return cardNumbersIn(text).length > 0;
 }
 
 export function looksSecret(text: string): boolean {
@@ -71,11 +71,16 @@ export function redactSecrets(text: string): { text: string; count: number } {
       return REDACTED;
     });
   }
-  out = out.replace(/(?<![\d-])(?:\d[ -]?){13,19}(?![\d-])/g, (m) => {
+  out = out.replace(SPACED_CARD, (m) => {
     if (!hasCardNumber(m)) return m;
     count++;
     return REDACTED;
   });
+  // Round two hundred and fifteen: a card number written with any other separators, from the end so offsets hold.
+  for (const span of cardNumbersIn(out).reverse()) {
+    out = `${out.slice(0, span.index)}${REDACTED}${out.slice(span.end)}`;
+    count++;
+  }
   return { text: out, count };
 }
 

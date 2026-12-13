@@ -251,6 +251,8 @@ describe("panePreviewAsk", () => {
     expect(panePreviewAsk(row(SHARE), { to: "a@b.c" }, NOTES)).toBeNull();
     expect(panePreviewAsk(row(UNLOCK), { id: "n1" }, NOTES)).toBeNull();
     expect(panePreviewAsk(row(CREATE), { text: "4111 1111 1111 1111" }, NOTES)).toBeNull();
+    // Round two hundred and fifteen: a card number however its digits are separated.
+    for (const v of ["4242.4242.4242.4242", "Pay 4242/4242/4242/4242 now", "4242_4242_4242_4242", "4242 4242-4242.4242"]) expect(panePreviewAsk(row(CREATE), { text: v }, NOTES), v).toBeNull();
     expect(panePreviewAsk(row(CREATE), { text: { a: 1 } }, NOTES)).toBeNull();
     expect(panePreviewAsk(row(CREATE), { text: "x".repeat(2001) }, NOTES)).toBeNull();
   });

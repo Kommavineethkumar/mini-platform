@@ -2,7 +2,8 @@
 // index keeps (`GET /api/v1/trust/stain-origins`, shell only). The addresses, amounts and numbers the Agent or a guest read
 // on web pages, for a day, by the site they came from, so a send that carries one later is marked. The person can see them
 // and forget one, or all after a confirm (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never
-// shown by its digits: the host keeps only their hash, so it lists them masked. Forgetting changes no card already shown:
+// shown by its digits: the host keeps only their hash, so it lists them masked, and a row it lists as another kind that
+// reads as a card number is masked here too (round two hundred and twelve, `keptAsListed`). Forgetting changes no card already shown:
 // a card says what was marked when it was raised.
 //
 // Round eighty: a press on a Stain mark in a Notes or Editor Preview opens the same sheet over the window, focused on that
@@ -91,6 +92,7 @@ import {
   closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, onStainForgot, restoreKeptThenTell, restoreValueMarks, stainKeptAsk, stainLabOn,
 } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
+import { numberKind } from "../../state/stainNumber";
 import {
   PLACES_AGAIN_MS, keepShownOrder, openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces,
   rereadStainPlaces, type PlacesAsk, type StainPlace,
@@ -108,6 +110,22 @@ const KIND_NAMES: Record<Kind, { one: string; many: string }> = {
   card: { one: "Card number", many: "card numbers" },
   routing: { one: "Routing number", many: "routing numbers" },
 };
+
+/**
+ * Round two hundred and twelve: the list as the sheet shows it. A row the host lists as another kind whose value reads as a
+ * card number (`numberKind` in ../../state/stainNumber.ts: 13 to 19 digits with any separators, passing the Luhn check) is
+ * a card number here, masked as the host lists one (`••••`), so it is shown, spoken and found only by its kind and site,
+ * never by a digit. Every other row is the host's own. Pure.
+ */
+export function keptAsListed(list: StainKeptList): StainKeptList {
+  let changed = false;
+  const entries = list.entries.map((e) => {
+    if (e.kind === "card" || e.kind === "routing" || e.display === null || numberKind(e.display) !== "card") return e;
+    changed = true;
+    return { ...e, kind: "card" as const, display: "••••" };
+  });
+  return changed ? { ...list, entries } : list;
+}
 
 /** The row's main words: the value as the host shows it, or, for a site's overflow, what it means. */
 export function keptTitle(e: StainKept): string {
@@ -303,7 +321,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   /** Opens a note or file; true when it opened. */
   openPlace?: (p: StainPlace) => boolean;
 }) {
-  const load = useLoad(() => api.stainKept(), []);
+  const load = useLoad(() => api.stainKept().then((l) => (l ? keptAsListed(l) : l)), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [confirming, setConfirming] = useState(false);
@@ -651,7 +669,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         askFocus(shownEntries.length ? 0 : finding ? "find" : -1);
         return;
       }
-      const fresh = await api.stainKept().catch(() => null);
+      const fresh = await api.stainKept().then((l) => (l ? keptAsListed(l) : l)).catch(() => null);
       const got = fresh ?? list;
       if (fresh) load.set(fresh);
       const left = got.entries.length + got.more;

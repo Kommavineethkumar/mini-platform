@@ -16,7 +16,7 @@ import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { BAR_FILL_LIMITS, type BarFillValue } from "@mini/types/barFill";
 import type { PaletteItem } from "../../state/rank";
-import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
 import type { Field, FormValues } from "../../state/schema";
 import { frameById, handleCentrally, post } from "../bridge";
 
@@ -30,7 +30,6 @@ export interface PaneFill { itemId: string; actionId: string; seq: number; value
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const FILLABLE = new Set<Field["type"]>(["string", "number", "integer"]);
-const hasCard = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).some(looksLikeCardNumber);
 
 /**
  * The fill to ask the pane for, or null when this row gets none: not an action row, another app's action, one that reaches
@@ -66,7 +65,7 @@ export function fillValues(fields: readonly Field[], asked: readonly string[], v
       if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) continue;
       s = String(n);
     }
-    if (!s.trim() || hasCard(s)) continue;
+    if (!s.trim() || hasCardNumberIn(s)) continue;
     out[k] = s;
     const l = Object.hasOwn(labels, k) ? labels[k] : undefined;
     if (l) said[k] = l;

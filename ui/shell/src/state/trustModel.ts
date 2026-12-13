@@ -4,6 +4,7 @@
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
+import { cardMasked, numberKind } from "./stainNumber";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -447,7 +448,10 @@ function stainValuesOf(st: Record<string, unknown>): CardStainValue[] | undefine
   for (const v of list) {
     if (!isRecord(v) || !STAIN_VALUE_KINDS.has(v.kind as string) || !isStainText(v.value) || !isStainText(v.at)) return undefined;
     if (!Array.isArray(v.from) || v.from.length < 1 || v.from.length > 8 || !v.from.every(isHost)) return undefined;
-    out.push({ kind: v.kind as CardStainValue["kind"], value: v.value, at: v.at, from: [...v.from] });
+    // Round two hundred and twelve: a value the host lists as another kind that reads as a card number (./stainNumber.ts)
+    // is a card number on the card too, masked by its last four as the host masks one, so no line shows its digits.
+    const card = v.kind !== "card" && v.kind !== "routing" && numberKind(v.value) === "card";
+    out.push({ kind: card ? "card" : v.kind as CardStainValue["kind"], value: card ? cardMasked(v.value) : v.value, at: v.at, from: [...v.from] });
   }
   return out;
 }

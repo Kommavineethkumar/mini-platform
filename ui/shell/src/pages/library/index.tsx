@@ -45,6 +45,7 @@ import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { openLedgerLinkOr } from "../../frame/PaneTouch";
 
 const BROWSER_ID = "dev.mini.browser";
 
@@ -172,9 +173,11 @@ export function LibraryPage(props: PageProps) {
     const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
     // Opened from a part that names rows of the app's settings: only those rows show until the person shows all (labs.point).
     const part = labPoint.value ? appPartFilterFrom(p) ?? undefined : undefined;
+    // Round two hundred and seventeen: Open beside an app's yes opens the pane's Trust ledger sheet at the line with a split
+    // pane showing an app whose sheet lists it (frame/PaneTouch.tsx `openLedgerLinkOr`), else Settings › Trust as before.
     return <AppSettings appId={appId} tree={tree.data} focus={focus} part={part} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
-      openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })}
+      openLedgerLine={(line) => { const at = { section: "agent", row: "trust", line }; openLedgerLinkOr(at, () => props.navigate("settings", at)); }}
       openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })} />;
   }
 

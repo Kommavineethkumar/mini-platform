@@ -61,6 +61,9 @@ describe("what the words put in the form", () => {
   });
   it("never takes a card number, or more than the field holds", () => {
     expect(wordsSeed(SEARCH, "search 4111 1111 1111 1111")).toBeNull();
+    // Round two hundred and fifteen: however its digits are separated.
+    for (const v of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242_4242_4242_4242", "4242 4242-4242.4242"]) expect(wordsSeed(SEARCH, `search ${v}`), v).toBeNull();
+    expect(wordsSeed(SEARCH, "search 10.12.2026")?.text).toBe("10.12.2026");
     expect(wordsSeed(TYPE, `type ${"x".repeat(21)}`)).toBeNull();
     expect(wordsSeed(TYPE, "type x")?.text).toBe("x");
   });

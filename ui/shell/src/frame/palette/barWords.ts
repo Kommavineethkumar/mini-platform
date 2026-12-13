@@ -19,7 +19,7 @@
 // it stays part of it.
 import { actionPreviewOf, type ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
 import { numberFill, splitNumberWords } from "./barNumbers";
 
 export const WORDS_GROUP_KEY = "bar:words";
@@ -59,7 +59,6 @@ const VERBATIM = new Set(["command", "data", "prompt", "url", "script", "code", 
 const ID_KEY = /(^ids?$|Ids?$|Hash$|^hash$|^ref$|selector|keptAt$|^expected)/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const hasCard = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).some(looksLikeCardNumber);
 const norm = (w: string): string => w.toLowerCase().replace(/^["'“‘]+|["'”’:,.]+$/g, "");
 
 /** The words a row puts in its form: the field and the text. */
@@ -149,7 +148,7 @@ function fieldText(p: Prop, words: string): string | null {
   const quoted = /^(["“'‘])([\s\S]*)(["”'’])$/.exec(text);
   const inner = quoted?.[2]?.trim();
   if (inner) text = inner;
-  if (!text || text.length > WORDS_MAX || hasCard(text)) return null;
+  if (!text || text.length > WORDS_MAX || hasCardNumberIn(text)) return null;
   if (typeof p.maxLength === "number" && text.length > p.maxLength) return null;
   if (typeof p.minLength === "number" && text.length < p.minLength) return null;
   return text;
@@ -163,7 +162,7 @@ const propsOf = (a: Pick<ActionInfo, "input">): Record<string, unknown> => {
 
 /** The seed for words that hold a number and words at once, or null (`rest` is what follows the verb and its skipped words). */
 function bothSeed(a: Pick<ActionInfo, "title" | "input">, rest: string, verb: string): WordsSeed | null {
-  if (hasCard(rest)) return null;
+  if (hasCardNumberIn(rest)) return null;
   const split = splitNumberWords(rest);
   if (!split) return null;
   const key = bothKey(a);

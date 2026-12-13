@@ -221,6 +221,9 @@ describe("paneFill, the pure parts", () => {
     const got = fillValues(fields, ["id", "expectedUpdatedAt"], { id: "n-7", expectedUpdatedAt: -1, text: "not asked" }, { id: "“Standup”", text: "x" });
     expect(got).toEqual({ values: { id: "n-7" }, labels: { id: "“Standup”" } });
     expect(fillValues(fields, ["expectedUpdatedAt"], { expectedUpdatedAt: "1700000000000" }).values).toEqual({ expectedUpdatedAt: "1700000000000" });
+    // Round two hundred and fifteen: never a card number, however its digits are separated; a date still fills.
+    for (const v of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242_4242_4242_4242", "4242 4242-4242.4242"]) expect(fillValues(fields, ["id"], { id: v }).values, v).toEqual({});
+    expect(fillValues(fields, ["id"], { id: "10.12.2026" }).values).toEqual({ id: "10.12.2026" });
     const form = { id: "", text: "typed", pinned: false };
     expect(applyPaneFill(form, { values: { id: "n-7", text: "over" } })).toEqual({ id: "n-7", text: "typed", pinned: false });
     expect(applyPaneFill(form, { values: { text: "over" } })).toBe(form);

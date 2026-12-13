@@ -26,7 +26,7 @@ import { MAX_COPIES, MAX_COPIES_ALL, NOTE_UNDO_MS, copiesNote, copyLine } from "
 import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
-import { keptKind } from "./StainKeptList";
+import { keptKind, keptShown } from "./StainKeptList";
 import { showStep, stepDrawn } from "./stepJump";
 
 type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
@@ -576,7 +576,8 @@ function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainIt
       <span class="stain-body">
         {drop && onDrop && !swappedTo
           ? <DropValue item={item} drop={{ held: drop.held, onDrop }} onChoose={() => choose("drop")} />
-          : <code class="stain-val" title={item.value}>{item.value}</code>}
+          // Round two hundred and fifteen: a card or routing number by its kind and last digits, however the call separates them.
+          : <code class="stain-val" title={keptShown(item.value)}>{keptShown(item.value)}</code>}
         <span class="stain-line" tabIndex={-1}>{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
         {swappedTo && unswapSaid && <span class="stain-line" role="status">{unswapSaid}</span>}
       </span>

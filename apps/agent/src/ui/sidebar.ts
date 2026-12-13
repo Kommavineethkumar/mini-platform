@@ -94,50 +94,188 @@ function pageOf(url: string): { url: string; host: string } | undefined {
 /** A run whose findings may cross into the sidebar (core/run-card.ts, shared with the run card on the phone). */
 export { runMayShare };
 
+/** One found row before it is a sidebar entry: the run it came from, its place in that run, and what it shows and offers. */
+interface FoundSpot {
+  run: FoundRun;
+  /** `f<n>` (a file record), `u<n>` (a step that changed a note) or `p<n>` (a cited page): its place in `run`. */
+  key: string;
+  title: string;
+  url?: string;
+  rel: "found" | "made";
+  opens: "file" | "note" | false;
+  /** The Notes id of a note row, kept here only to read it back (`foundNoteOf`); it never goes into the entry. */
+  note?: string;
+  /** The path of a file row the Editor opens, kept here only to read it back (`foundFileOf`); it never goes into the entry. */
+  path?: string;
+}
+
+/** The most older runs of one chat looked through for what they wrote and cited (rounds two hundred and thirteen and sixteen). */
+const MAX_OLDER_RUNS = 50;
+
 /**
- * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
- * then the pages it cited, at most `MAX_FOUND`. Each carries a Kin link from the chat's own row (same app, ids only): `made`
- * for a file the run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write check
- * found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed) and for a
- * page it cited, "found by it". Nothing for a run that may not share (`runMayShare`). Pure, tested.
+ * What a step did to a note in Notes, for the notes a chat's older runs carry: `true` for one that created, changed or restored
+ * it, `false` for one that moved it to Trash or deleted it (`notes.delete.v1`), undefined for any other step, one that failed
+ * or one only simulated.
  */
-export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined): SidebarEntry[] {
-  if (!run || run.conversationId !== conv.id || !runMayShare(run)) return [];
-  const chat = conv.title || "New chat";
-  const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
-  const out: SidebarEntry[] = [];
-  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found", opens: "file" | "note" | false = false): SidebarEntry => ({
-    id: `found:${run.id}:${n}`,
-    kind: "item",
-    title: clipTitle(title),
-    subtitle: `${rel === "made" ? "Made" : "Found"} in ${chat}`,
-    ...(url ? { url } : {}),
-    parentId: conv.id,
-    lastActiveAt: at,
-    from: [{ rel, id: conv.id }],
-    // Kin, round two hundred and one: a file on disk can be opened in the Editor from its row, by the Agent on the person's
-    // press (`openFoundFile`). Only the action's id goes out, never the path.
-    ...(opens === "file" ? { actions: [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }] } : {}),
-    // Round two hundred and seven: a note the run created in Notes opens there the same way (`openFoundNote`), by the action's
-    // id only, never the note's id.
-    ...(opens === "note" ? { actions: [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }] } : {}),
-  });
+function noteEvent(step: FoundRun["steps"][number] | undefined): { id: string; there: boolean } | undefined {
+  if (step?.kind !== "tool" || step.status !== "ok" || step.simulated) return undefined;
+  const a = step.action;
+  if (a === "notes.create.v1" || a === "notes.update.v1") {
+    const id = noteOf(step);
+    return id ? { id, there: true } : undefined;
+  }
+  if (a !== "notes.delete.v1" && a !== "notes.restore.v1") return undefined;
+  const raw = step.input && typeof step.input === "object" ? (step.input as { id?: unknown }).id : undefined;
+  return typeof raw === "string" && /^n_[a-z0-9]{1,40}$/.test(raw) ? { id: raw, there: a === "notes.restore.v1" } : undefined;
+}
+
+/** What one run wrote, as rows in its record order: its file records (made or changed), then the notes it changed. */
+function writtenSpots(run: FoundRun): FoundSpot[] {
+  const out: FoundSpot[] = [];
   (run.files ?? []).forEach((f, i) => {
     const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
-    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found", foundFilePath(f) ? "file" : foundNoteId(f) ? "note" : false));
+    const path = foundFilePath(f);
+    const note = path ? undefined : foundNoteId(f);
+    if (name) out.push({ run, key: `f${i}`, title: name, rel: f.existed === false ? "made" : "found", opens: path ? "file" : note ? "note" : false, ...(note ? { note } : {}), ...(path ? { path } : {}) });
   });
   // Round two hundred and ten: a note the run changed in Notes (`notes.update.v1`, kept as a step, not a file record) is
   // found by it, after the files and before the pages, and opens in Notes the same way (`openFoundNote`).
-  for (const { at: i, title } of changedNotes(run)) out.push(row(`u${i}`, title, undefined, "found", "note"));
+  for (const { at, title, note } of changedNotes(run)) out.push({ run, key: `u${at}`, title, rel: "found", opens: "note", note });
+  return out;
+}
+
+/** The pages one run cited, as rows: http(s) only, origin and path (`pageOf`), each once, in the order cited. */
+function pageSpots(run: FoundRun): FoundSpot[] {
+  const out: FoundSpot[] = [];
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
     const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
     if (!p || seen.has(p.url)) return;
     seen.add(p.url);
-    out.push(row(`p${i}`, src.title?.trim() || p.host, p.url));
+    out.push({ run, key: `p${i}`, title: src.title?.trim() || p.host, url: p.url, rel: "found", opens: false });
   });
+  return out;
+}
+
+/**
+ * The rows one chat lists, in order and cut to `MAX_FOUND`: its newest run's files (made or changed) and the notes it changed,
+ * then the files and notes the chat's older runs wrote (round two hundred and thirteen: notes; round two hundred and sixteen:
+ * files written at a path), the newest run first, then the pages the newest run cited, then (round two hundred and sixteen)
+ * the pages the older runs cited, the newest run first. Nothing when the newest run is not held or may not share; an older
+ * run that may not share carries nothing. Each note, file and page once, named by the newest run that touched it; a note the
+ * chat's later steps moved to Trash or deleted is left out (until a later step restored it). Pure.
+ */
+function foundSpots(chatId: string, run: FoundRun | undefined, older: readonly FoundRun[] = []): FoundSpot[] {
+  if (!run || run.conversationId !== chatId || !runMayShare(run)) return [];
+  const runs = olderRuns(chatId, run, older);
+  const out: FoundSpot[] = writtenSpots(run);
+  if (out.length < MAX_FOUND) out.push(...olderWritten(run, runs, MAX_FOUND - out.length));
+  const pages = pageSpots(run);
+  out.push(...pages);
+  if (out.length < MAX_FOUND) out.push(...olderPages(pages, runs, MAX_FOUND - out.length));
   return out.slice(0, MAX_FOUND);
+}
+
+/** A chat's older runs this view holds (other than `newest`), newest first, at most `MAX_OLDER_RUNS`. */
+function olderRuns(chatId: string, newest: FoundRun, older: readonly FoundRun[]): FoundRun[] {
+  return older
+    .filter((r) => r && r.id !== newest.id && r.conversationId === chatId)
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    .slice(0, MAX_OLDER_RUNS);
+}
+
+/**
+ * Kin, rounds two hundred and thirteen and sixteen: the notes a chat's older runs `runs` (newest first) made or changed in
+ * Notes, and the files they wrote at a path, at most `room`, newest run first. A note or file the newest run already lists, or
+ * a newer older run named, is not listed again; a note whose last word in the chat (the newest step on it, across the runs
+ * from `newest` back) moved it to Trash or deleted it is left out. A record with neither a Notes id nor a path is not carried.
+ * Each row keeps its own run and place (`f<n>` for a record, `u<n>` for a note it changed), so it reads back from that run
+ * (`foundNoteOf`, `foundFileOf`). Pure.
+ */
+function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number): FoundSpot[] {
+  if (room <= 0) return [];
+  // Whether each note is still there after the chat's newest step on it, filled from the newest run back.
+  const there = new Map<string, boolean>();
+  const hear = (r: FoundRun) => {
+    for (let i = (r.steps?.length ?? 0) - 1; i >= 0; i--) {
+      const ev = noteEvent(r.steps?.[i]);
+      if (ev && !there.has(ev.id)) there.set(ev.id, ev.there);
+    }
+  };
+  hear(newest);
+  // Notes and files the newest run names itself (made or changed) are its rows already.
+  const named = new Set<string>();
+  for (const s of writtenSpots(newest)) {
+    if (s.note) named.add(`n:${s.note}`);
+    if (s.path) named.add(`f:${s.path}`);
+  }
+  const out: FoundSpot[] = [];
+  for (const r of runs) {
+    if (out.length >= room) break;
+    hear(r);
+    if (!runMayShare(r)) continue;
+    for (const s of writtenSpots(r)) {
+      if (out.length >= room) break;
+      const key = s.path ? `f:${s.path}` : s.note ? `n:${s.note}` : undefined;
+      if (!key || named.has(key) || (s.note && there.get(s.note) === false)) continue;
+      named.add(key);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+/**
+ * Kin, round two hundred and sixteen: the pages a chat's older runs `runs` (newest first) cited, at most `room`, newest run
+ * first. A page the newest run cited (`mine`), or a newer older run named, is not listed again; it keeps the newest run's row.
+ * Each row keeps its own run and place (`p<n>`). Pure.
+ */
+function olderPages(mine: readonly FoundSpot[], runs: readonly FoundRun[], room: number): FoundSpot[] {
+  if (room <= 0) return [];
+  const named = new Set(mine.map((s) => s.url));
+  const out: FoundSpot[] = [];
+  for (const r of runs) {
+    if (out.length >= room) break;
+    if (!runMayShare(r)) continue;
+    for (const s of pageSpots(r)) {
+      if (out.length >= room) break;
+      if (named.has(s.url)) continue;
+      named.add(s.url);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+/**
+ * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
+ * then the notes it changed, then (round two hundred and thirteen) the notes the chat's older runs `older` made or changed
+ * and (round two hundred and sixteen) the files they wrote, then the pages it cited, then (round two hundred and sixteen) the
+ * pages the older runs cited, at most `MAX_FOUND` (`foundSpots`). Each carries a Kin link from the chat's own row (same app, ids only): `made`
+ * for a file or note a run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write
+ * check found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed), a
+ * note it changed and a page it cited, "found by it". Nothing for a newest run that may not share (`runMayShare`). Pure, tested.
+ */
+export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined, older: readonly FoundRun[] = []): SidebarEntry[] {
+  const chat = conv.title || "New chat";
+  return foundSpots(conv.id, run, older).map(({ run: from, key, title, url, rel, opens }) => ({
+    // The row's id names its own run and its place there, never a note's id or a path.
+    id: `found:${from.id}:${key}`,
+    kind: "item",
+    title: clipTitle(title),
+    subtitle: `${rel === "made" ? "Made" : "Found"} in ${chat}`,
+    ...(url ? { url } : {}),
+    parentId: conv.id,
+    lastActiveAt: from.endedAt ?? from.startedAt ?? conv.updatedAt,
+    from: [{ rel, id: conv.id }],
+    // Kin, round two hundred and one: a file on disk can be opened in the Editor from its row, by the Agent on the person's
+    // press (`openFoundFile`). Only the action's id goes out, never the path.
+    ...(opens === "file" ? { actions: [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }] } : {}),
+    // Round two hundred and seven: a note a run created (round two hundred and ten: or changed) in Notes opens there the same
+    // way (`openFoundNote`), by the action's id only, never the note's id.
+    ...(opens === "note" ? { actions: [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }] } : {}),
+  }));
 }
 
 /** Kin, round two hundred and one: the action a found file's row offers, "Open in the Editor". */
@@ -150,19 +288,32 @@ function foundFilePath(f: Pick<FileRecord, "path"> | undefined): string | undefi
 }
 
 /**
- * The file a found row names (`found:<runId>:f<n>`), read back from the run, for `openFoundFile`: only when that run is still
- * its chat's newest (the row the person pressed is the one published now), it may share (`runMayShare`), and the record has a
- * path. Undefined for a cited page, a note, another run or any other row. Pure, tested.
+ * The row `id` as its chat lists it now, read back for `openFoundFile` and `openFoundNote`: only while its chat, not archived,
+ * still lists that very row (`foundSpots`: the chat's newest run, held and allowed to share, and since rounds two hundred and
+ * thirteen and sixteen what the chat's older runs that this view holds wrote and cited). Undefined for a row no longer listed,
+ * a row of a run this view does not hold, or any other id. Pure.
  */
-export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { path: string; chat: string; run: FoundRun } | undefined {
+function listedSpot(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { spot: FoundSpot; chat: string } | undefined {
   const runId = runOfFound(id);
-  const n = /:f(\d{1,3})$/.exec(id)?.[1];
-  if (!runId || n === undefined) return undefined;
+  if (!runId || !/:[fup]\d{1,4}$/.test(id)) return undefined;
   const run = runs?.[runId];
   const chat = run ? convs.find((x) => x.id === run.conversationId) : undefined;
-  if (!run || !chat || chat.archived || chat.lastRunId !== runId || !runMayShare(run)) return undefined;
-  const path = foundFilePath(run.files?.[Number(n)]);
-  return path ? { path, chat: chat.id, run } : undefined;
+  if (!run || !chat?.lastRunId || chat.archived) return undefined;
+  const older = Object.values(runs ?? {}).filter((r): r is FoundRun => !!r && r.conversationId === chat.id);
+  const spot = foundSpots(chat.id, runs?.[chat.lastRunId], older).find((x) => `found:${x.run.id}:${x.key}` === id);
+  return spot ? { spot, chat: chat.id } : undefined;
+}
+
+/**
+ * The file a found row names (`found:<runId>:f<n>`), read back from the run, for `openFoundFile`: only while its chat, not
+ * archived, still lists that very row (`listedSpot`: the chat's newest run, and since round two hundred and sixteen the files
+ * the chat's older runs that this view holds wrote), and only for a record written at a path. Undefined for a cited page, a
+ * note, a row no longer listed or any other row. Pure, tested.
+ */
+export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { path: string; chat: string; run: FoundRun } | undefined {
+  if (!/:f\d{1,4}$/.test(id)) return undefined;
+  const hit = listedSpot(id, convs, runs);
+  return hit && hit.spot.opens === "file" && hit.spot.path ? { path: hit.spot.path, chat: hit.chat, run: hit.spot.run } : undefined;
 }
 
 /**
@@ -205,39 +356,31 @@ function changedNoteId(step: FoundRun["steps"][number] | undefined): string | un
  * the run also created is left out (its file record lists it, as made), and so is one with no title to show. Only the step's
  * place in the run goes out (`u<n>`), never the note's id. Pure, tested.
  */
-function changedNotes(run: Pick<FoundRun, "steps" | "files">): { at: number; title: string }[] {
+function changedNotes(run: Pick<FoundRun, "steps" | "files">): { at: number; title: string; note: string }[] {
   const seen = new Set((run.files ?? []).map((f) => foundNoteId(f)).filter((x): x is string => !!x));
-  const out: { at: number; title: string }[] = [];
+  const out: { at: number; title: string; note: string }[] = [];
   (run.steps ?? []).forEach((step, at) => {
     const id = changedNoteId(step);
     if (!id || seen.has(id)) return;
     seen.add(id);
     const spot = writtenSpotOf("notes.update.v1", step.input, step.output);
     const title = spot?.app === "notes" ? spot.title?.trim() ?? "" : "";
-    if (title) out.push({ at, title });
+    if (title) out.push({ at, title, note: id });
   });
   return out;
 }
 
 /**
  * The note a found row names (`found:<runId>:f<n>` for a note the run created, `found:<runId>:u<n>` for one it changed),
- * read back from the run, for `openFoundNote`: under the same rules as `foundFileOf` (the chat's newest run, not archived,
- * that may share), and only for a note the run created or changed in Notes. Undefined for a file, a page, another run or
- * any other row. Pure, tested.
+ * read back from the run, for `openFoundNote`: only while its chat, not archived, still lists that row (`listedSpot`: the
+ * chat's newest run, held and allowed to share, and since round two hundred and thirteen the notes the chat's older runs
+ * that this view holds made or changed), and only for a note a run created or changed in Notes. Undefined for a file, a
+ * page, a row no longer listed or any other row. Pure, tested.
  */
 export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { note: string; chat: string } | undefined {
-  const runId = runOfFound(id);
-  const made = /:f(\d{1,3})$/.exec(id)?.[1];
-  const changed = /:u(\d{1,4})$/.exec(id)?.[1];
-  if (!runId || (made === undefined && changed === undefined)) return undefined;
-  const run = runs?.[runId];
-  const chat = run ? convs.find((x) => x.id === run.conversationId) : undefined;
-  if (!run || !chat || chat.archived || chat.lastRunId !== runId || !runMayShare(run)) return undefined;
-  // A changed note is read back only while the run still lists it (the first step that changed it, not one it also made).
-  const note = made !== undefined
-    ? foundNoteId(run.files?.[Number(made)])
-    : changedNotes(run).some((x) => x.at === Number(changed)) ? changedNoteId(run.steps?.[Number(changed)]) : undefined;
-  return note ? { note, chat: chat.id } : undefined;
+  if (!/:[fu]\d{1,4}$/.test(id)) return undefined;
+  const hit = listedSpot(id, convs, runs);
+  return hit && hit.spot.opens === "note" && hit.spot.note ? { note: hit.spot.note, chat: hit.chat } : undefined;
 }
 
 /**
@@ -277,12 +420,19 @@ export function chatKinFrom(
 export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): SidebarEntry[] {
   if (!runs) return [...entries];
   const byId = new Map(convs.map((c) => [c.id, c] as const));
+  // Rounds two hundred and thirteen and sixteen: each chat's runs this view holds, for what its older runs wrote and cited.
+  const byChat = new Map<string, FoundRun[]>();
+  for (const r of Object.values(runs)) {
+    if (!r?.conversationId || !byId.has(r.conversationId)) continue;
+    const list = byChat.get(r.conversationId);
+    if (list) list.push(r); else byChat.set(r.conversationId, [r]);
+  }
   const out: SidebarEntry[] = [];
   let left = MAX_FOUND_ALL;
   const flush = (chatId: string | undefined) => {
     const c = chatId ? byId.get(chatId) : undefined;
     if (!c?.lastRunId || left <= 0) return;
-    const found = foundEntries(c, runs[c.lastRunId]).slice(0, left);
+    const found = foundEntries(c, runs[c.lastRunId], byChat.get(c.id)).slice(0, left);
     left -= found.length;
     out.push(...found);
   };
