@@ -17928,3 +17928,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A repeated Enter before close must not repeat the command, and Enter queued after Escape must not run the dismissed choice. A fresh opening still executes normally.
 
 **Verification:** Two rendered failures reproduced; 71 focused navigation tests and Canvas TypeScript passed. Six History fixture failures were identical on the unpatched baseline and remain under separate investigation.
+
+## Prompt 2093: Stop Canvas saved-spot restore when the board closes
+
+**Status:** Verified on main (c7392b4dc). Not deployed.
+
+**Prompt:** After loading saved coordinates, recheck that the original board is still available. Do not move focus, camera or selection, or report a successful restore after closure or lost access.
+
+**Verification:** Two mock regressions reproduced on baseline. 37 focused tests and strict Canvas TypeScript passed. No real board or service use.
