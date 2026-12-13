@@ -21376,3 +21376,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Forty-seven focused tests and Agent TypeScript passed. A local fingerprint failure hides only its own preview; independently verified preview text remains available and existing redaction, exact identity and scope checks stay in place. Nothing was launched or sent.
 
 **Acceptance:** Use the fake two-capture review fixture, reject one local digest after creating exact reviewed descriptors and verify only the healthy preview appears. Cover mismatch, all unavailable and scope changes; assert no launch actions and run Agent type checking.
+
+## Prompt 2478: Distinguish same-named workspaces when choosing rollout pilots
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the pilot selection UI, keep unique workspace names concise and append an existing human-readable slug where names collide. If labels are still identical, use a local ordinal stable under roster reorder rather than exposing a raw ID. Do not change exact selection, access, defaults, network requests or rollout semantics.
+
+**Acceptance:** Render two same-name fake workspaces and a unique control. Verify distinct accessible labels and exactly the same selected ID after reorder; unique labels stay concise. Only the existing deliberate submit can send a request. Run Portal type checking.
