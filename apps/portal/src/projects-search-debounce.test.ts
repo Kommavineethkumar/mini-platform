@@ -547,3 +547,36 @@ it("waits for a composed project description before saving shared metadata", asy
   await act(() => { save.click(); save.click(); });
   expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "設計を確認済み" });
 });
+
+it("adds a milestone only after its description finishes composing", async () => {
+  const row = rollupProjects({ workspaces: (session as { org: { workspaces: MeWorkspace[] } }).org.workspaces, meId: "u1", tasks: [],
+    today: "2026-12-08", orgAdmin: true }).find(r => r.projectId === "p1");
+  if (!row) throw new Error("Missing project fixture");
+  spy.createMilestone.mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await vi.waitFor(() => expect(button("New milestone")).toBeTruthy());
+  await act(() => button("New milestone")?.click());
+  const name = root.querySelector<HTMLInputElement>('input[placeholder="Beta"]');
+  const field = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Optional: what is done when this is done"]');
+  const add = button("Add milestone");
+  if (!name || !field || !add) throw new Error("Missing milestone editor");
+  await act(() => {
+    name.value = "Design review";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    field.value = "確";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    add.click();
+  });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  expect(add.disabled).toBe(true);
+  await act(() => {
+    field.value = "確認をお願いします";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(() => { add.click(); add.click(); });
+  expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "Design review", description: "確認をお願いします" });
+});
