@@ -17,6 +17,8 @@
 // Ask me first, "Ask me first for what went unused" takes back only the yeses here given 30 or more days ago that the host
 // counted no use for (appAskFirst.ts `appUnusedPlan`), shown only when it would leave some in place, with the same
 // 10-minute Undo kept in this window's memory. Neither grants or widens anything.
+// Round one hundred and ninety-nine: beside the line on agents, Open the Trust ledger opens the ledger over the pane, narrowed
+// to this app's lines (PaneTrustSheet.tsx, TRUST-SPEC.md 6.11). Shown only once the ledger was read; it only opens a sheet.
 import type { ActivityEvent, Grant, InstalledApp, TrustLine as HostTrustLine } from "@mini/types";
 import { Button, Dialog, ErrorNote } from "@mini/kit";
 import { useAction } from "../pages/common/hooks";
@@ -36,6 +38,7 @@ import type { HistoryRow } from "../state/updatesModel";
 import { recentUpdate, updateNote, withUpdateMarks, type RecentUpdate, type UpdateNote } from "../pages/library/trialTouch";
 import { UpdateTrialNote } from "../pages/library/UpdateTrialNote";
 import { appUnusedLabel, appUnusedPlan, appUnusedText } from "../pages/library/appAskFirst";
+import { PANE_TRUST_BUTTON } from "../pages/settings/trustForApp";
 import "../pages/common/touchMap.css";
 
 /** What the sheet reads and the one change it can make (a revoke and its put-back). Nothing that grants is here. */
@@ -83,7 +86,11 @@ export function paneUpdate(a: HistoryApp, held: Parameters<typeof updateNote>[2]
 export const paneAskedText = (app: string, struck: readonly AppAgentYes[]): string =>
   `${appAskFirstStruckText(app, struck)} You can undo this for 10 minutes, here or on the app's Library page.`;
 
-export function PaneTouchSheet(props: { appId: string; onClose: () => void; api?: PaneTouchApi; notify?: MapNotify; openLibrary?: (appId: string) => void }) {
+export function PaneTouchSheet(props: {
+  appId: string; onClose: () => void; api?: PaneTouchApi; notify?: MapNotify; openLibrary?: (appId: string) => void;
+  /** Open the app's Trust ledger sheet in place of this one (frame/PaneTouch.tsx `openPaneTrust`); no button without it. */
+  openTrust?: (appId: string) => void;
+}) {
   const client: PaneTouchApi = props.api ?? api;
   const notify: MapNotify = props.notify ?? ((t, o) => { toast(t, o); });
   const app = useLoad(() => client.app(props.appId), [props.appId]);
@@ -121,7 +128,15 @@ export function PaneTouchSheet(props: { appId: string; onClose: () => void; api?
               recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={use.data?.last} use={use.data?.use} heldSince={heldSince(a.grants)} />
           : <p class="muted" style={{ margin: 0 }} data-testid="pane-touch-none">{name} holds no access you gave it. It asks before it reaches anything.</p>)}
         <ErrorNote error={mapRevoke.error} />
-        {agents && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="pane-touch-agents">{agents}</p>}
+        {agents && (
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <p class="muted" style={{ margin: 0, flex: 1, fontSize: "var(--fs-sm)" }} data-testid="pane-touch-agents">{agents}</p>
+            {props.openTrust && (
+              <Button size="sm" kind="ghost" onClick={() => { const go = props.openTrust; props.onClose(); go?.(props.appId); }}
+                title={`See every yes and block that reaches ${name}`}>{PANE_TRUST_BUTTON}</Button>
+            )}
+          </div>
+        )}
         {a && <PaneAskFirst appId={a.id} appName={name} yeses={yeses} api={client} notify={notify} reload={() => { void ledger.reload(); }} />}
       </div>
     </Dialog>

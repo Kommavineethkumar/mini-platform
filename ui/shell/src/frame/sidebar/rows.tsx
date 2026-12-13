@@ -15,10 +15,12 @@ import { Spark } from "./Spark";
 import { cancelKeyLift, dropOnRow, endDrag, frontTab, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
-import { AGENT_APP, BROWSER_APP } from "../../state/labs";
+import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
+import { foundPageMenu } from "./kinFoundPage";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -240,15 +242,25 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const toAgent = pairTab && canPair(AGENT_APP);
   const front = pairTab ? frontTab(e) : null;
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
+  // Kin, round one hundred and ninety-five: a page an Agent run cited. "Open" opens its chat, as a press on the row does, so
+  // the page itself is offered too: its tab brought forward, or opened in the Browser (kinFoundPage.ts). Reading the switch
+  // here keeps the menu in step with it.
+  const page = labKin.value ? foundPageMenu(e) : null;
+  // Round two hundred and one: a file an Agent run made or changed opens in the Editor (kinFoundFile.ts), named for the person
+  // right after Open; the Agent's own action of the same id is not listed again below.
+  const file = labKin.value ? foundFileMenu(e) : null;
+  const shownActs = file ? acts.filter((a) => a.id !== KIN_OPEN_FILE) : acts;
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
+      {page && <MenuItem icon="globe" sub={page.site || undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
+      {file && <MenuItem icon="file" onClick={() => { onClose(); void file.open(); }}>{file.words}</MenuItem>}
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
-      {acts.length > 0 && <MenuSep />}
-      {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
+      {shownActs.length > 0 && <MenuSep />}
+      {shownActs.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
       {runActs.length > 0 && <MenuSep />}
       {run && runActs.map((a) => <MenuItem key={`run:${a.id}`} danger={a.destructive} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

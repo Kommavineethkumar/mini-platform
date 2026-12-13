@@ -26,6 +26,9 @@
 // first, those not used yet after them, each row then showing "Used 3 times, last 2 Dec" (or "Not used yet").
 // Round one hundred and ninety-three: a Source list beside Sort (spec 6.11 "filter by source") shows only the lines whose source
 // chip reads, say, Task; it shows only when the list holds two sources or more, and says so when the pick has nothing here.
+// Round one hundred and ninety-nine: `forApp` narrows the whole ledger to the lines that reach one app (trustForApp.ts), for the
+// sheet a pane opens (frame/PaneTrustSheet.tsx, spec 6.11). Every control works as here; Add a line and the Pi row stay in the
+// whole ledger, since neither belongs to one app.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
@@ -50,6 +53,7 @@ import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trust
 import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
+import { APP_EMPTY_SUB, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
@@ -70,7 +74,7 @@ function openReplayRun(run: string): void {
 type FocusMore = { first?: string; among?: string[]; onRow?: boolean };
 type FocusReq = { n: number; id: string; want: string[]; order: string[] } & FocusMore;
 
-export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn }: {
+export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn, forApp }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
   /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
   focusLine?: string;
@@ -86,7 +90,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   openReplay?: (run: string) => void;
   /** Whether the Agent's Replay lab is on; read from the Agent's settings when not given. The buttons show only when it is. */
   replayOn?: boolean;
+  /** Round one hundred and ninety-nine: show only the lines that reach this app (the pane's sheet). Nothing else changes. */
+  forApp?: LedgerApp;
 }) {
+  // The sheet's rows get their own ids, so a row in the sheet is never mistaken for the same line's row in Settings behind it.
+  const rowIdOf = (lineId: string): string => `${forApp ? "tl-app-" : ""}${ledgerRowId(lineId)}`;
   const [replayLab, setReplayLab] = useState(replayOn === true);
   useEffect(() => {
     if (replayOn !== undefined) { setReplayLab(replayOn); return; }
@@ -118,10 +126,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const fromHost = !!trust.data;
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
   const lines = useLoad(() => (fromHost ? api.trustLinesSupported() : Promise.resolve(false)), [fromHost], { cacheKey: "settings:trust:lines" });
-  const canAdd = fromHost && lines.data === true && !noLines;
+  const canAdd = fromHost && lines.data === true && !noLines && !forApp;
   const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();
-  const all = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf)), [trust.data, rules, struck]);
+  const forAppKey = forApp ? `${forApp.id}\n${forApp.actions.map((x) => x.id).join(",")}` : "";
+  const all = useMemo(() => {
+    const every = trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf);
+    return forApp ? appLedgerLines(every, forApp) : every;
+  }, [trust.data, rules, struck, forAppKey]);
   // Last used needs the host's counts; an older host's lines built from rules have none, so its ledger keeps Ends soonest.
   const sortBy: LedgerSort = sort === "used" && !fromHost ? "expiry" : sort;
   const shown = viewLines(all, view, query, sortBy, now, source);
@@ -158,7 +170,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     setLit(l.id);
     setSaid(linked.said);
     setTimeout(() => {
-      const el = document.getElementById(ledgerRowId(l.id));
+      const el = document.getElementById(rowIdOf(l.id));
       el?.scrollIntoView?.({ block: "center" });
       el?.focus();
     }, 0);
@@ -175,7 +187,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     areasDone.current = areasKey;
     const found = areaLines(all, focusAreas);
     if (!found.length) { setSaid(noAreaLine(focusAreas.areas.length)); return; }
-    const ids = new Set(found.map((l) => ledgerRowId(l.id)));
+    const ids = new Set(found.map((l) => rowIdOf(l.id)));
     setView("yes");
     setQuery("");
     setSource("all");
@@ -231,9 +243,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const box = bar.current?.parentElement;
     const lead = first ? box?.querySelector<HTMLElement>(first) : null;
     if (lead) { lead.focus(); return; }
-    const amongIds = new Set((among ?? []).map(ledgerRowId));
+    const amongIds = new Set((among ?? []).map(rowIdOf));
     const firstOf = [...(box?.querySelectorAll<HTMLElement>("li.tl-row") ?? [])].find((r) => amongIds.has(r.id));
-    const row = firstOf ?? document.getElementById(ledgerRowId(id));
+    const row = firstOf ?? document.getElementById(rowIdOf(id));
     if (row) {
       const hit = onRow ? null : want.reduce<HTMLElement | null>((got, sel) => got ?? row.querySelector<HTMLElement>(sel), null);
       (hit ?? (onRow ? null : row.querySelector<HTMLElement>(MENU_TRIGGER)) ?? row).focus();
@@ -241,7 +253,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     }
     const at = order.indexOf(id);
     const near = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()]
-      .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(ledgerRowId(x)), null);
+      .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(rowIdOf(x)), null);
     (near ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
   }, [focusReq.n, trust.loading, all]);
   // The press beside a search that found nothing here: to the other list, the keyboard on its first row (the button goes with
@@ -259,7 +271,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const pending = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const a = document.activeElement;
-    if (pending.current && (!a || a === document.body)) document.getElementById(ledgerRowId(pending.current))?.focus();
+    if (pending.current && (!a || a === document.body)) document.getElementById(rowIdOf(pending.current))?.focus();
   });
   const held = async <T,>(id: string, fn: () => Promise<T>): Promise<T | undefined> => {
     pending.current = id;
@@ -436,7 +448,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Spec 6.11 "Expiring": a banner when a yes that can be renewed here ends within 3 days.
   const expiringSoon = yeses.filter((l) => l.status === "expiring" && renewable(l)).length;
   return (
-    <SettingGroup id="trust" title="Trust" sub="Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time.">
+    <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
+      sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
       <div class="tl-bar" ref={bar}>
         <Segmented label="Show" value={view} onChange={setView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
         <Field ariaLabel="Search the ledger" value={query} onInput={setQuery} placeholder="Search" icon="search" />
@@ -454,7 +467,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
       )}
-      <div class="tl-summary muted">{view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}. Edit them in Rules below.`}</div>
+      <div class="tl-summary muted">{view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`}</div>
       {view === "yes" && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
@@ -474,7 +487,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       )}
       {trust.loading && trust.data === undefined && !trust.error ? <Loading rows={2} /> : shown.length === 0 ? (
         view === "yes" && !query && source === "all"
-          ? <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
+          ? forApp
+            ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} />
+            : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
           : source !== "all"
             ? (
               <div class="tl-elsewhere" role="status">
@@ -497,7 +512,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
                 {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); const runs = replayLab ? replayRuns(l) : []; return (
-                  <li key={l.id} id={ledgerRowId(l.id)} tabIndex={-1}
+                  <li key={l.id} id={rowIdOf(l.id)} tabIndex={-1}
                     class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id || areaLit.has(l.id) ? " lit" : ""}`}>
                     <div class="tl-main">
                       <div class="tl-sentence">{l.sentence}</div>
@@ -577,7 +592,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           ))}
         </div>
       )}
-      {view === "yes" && fromHost && !query && source === "all" && (
+      {view === "yes" && fromHost && !query && source === "all" && !forApp && (
         <section class="tl-static" aria-label="Pi">
           <h4 class="tl-who">Pi</h4>
           <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>

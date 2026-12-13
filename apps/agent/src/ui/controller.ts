@@ -136,6 +136,7 @@ import { KeptStainList, pageStorage } from "./stainStorage";
 import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell";
 import { NOTES_TRASH_ACTION, NOTES_TRASH_PAGE, spotView } from "./stainSpot";
 import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMovedHeard";
+import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { chatKinFrom } from "./sidebar";
@@ -4897,6 +4898,16 @@ export class Controller {
       return answerStainMoved(this.mini, async (move) => (await this.followStainMoved(move)) !== undefined);
     }
     return watchStainMoved(this.mini, (move) => { void this.followStainMoved(move); });
+  }
+
+  /**
+   * Stain (labs, round one hundred and ninety-four): hear Mini's window's word that a Forget or its Undo went through in What
+   * Stain kept (`command labs.stain.forgot`, ui/stainShellForgot.ts), so the open memory sheet reads its list again at once,
+   * as after a run's keep (`stainKeptHeard`: only with the lab on, not once closed, and in this view's own workspace). Never
+   * told on to the Agent's other views: Mini's window tells each of its Agent frames itself. Returns the unsubscribe.
+   */
+  watchStainShellForgot(): () => void {
+    return watchStainShellForgot(this.mini, () => { this.stainKeptHeard(this.mini.context?.workspace ?? ""); });
   }
 
   /**

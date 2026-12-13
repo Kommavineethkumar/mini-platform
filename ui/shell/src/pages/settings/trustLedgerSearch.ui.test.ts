@@ -38,8 +38,8 @@ beforeEach(() => {
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
 
 const flush = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-const mount = async () => {
-  act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast: vi.fn() }), root); });
+const mount = async (orgNameOf: (id: string) => string | undefined = () => undefined) => {
+  act(() => { render(h(TrustLedger, { rules: [], orgNameOf, reload: () => {}, toast: vi.fn() }), root); });
   await flush(); await flush();
 };
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
@@ -123,5 +123,53 @@ describe("a search that finds nothing in the list on screen", () => {
     typeSearch("notes");
     await flush();
     expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
+  });
+});
+
+// Round one hundred and ninety-six: the search reads the words a row is shown under and with, who set it (an organisation's name
+// in its group's heading) and its source chip, so a word the person can read on the screen is never "nothing matches".
+describe("a search for who set a line or its source chip", () => {
+  const org = (o: Partial<HostTrustLine> = {}) => line({
+    id: "rule:o1", ref: { store: "rule", id: "o1" }, source: "org", action: "sheets.*", where: "*", whereLabel: "Anywhere",
+    locked: { orgId: "org_1" }, revocable: "admin-only", expiresAt: null, ...o,
+  });
+  const task = line({ id: "task:t1", ref: { store: "request", id: "t1" }, source: "task", kind: "send", action: "mail.send.v1", where: "*", whereLabel: "Anywhere" });
+  const headings = () => [...root.querySelectorAll<HTMLElement>(".tl-groups h4.tl-who")].map((x) => x.firstChild?.textContent?.trim() ?? "");
+
+  it("finds an organisation's line by its name, under its heading", async () => {
+    lines = [...lines, org()];
+    await mount((id) => (id === "org_1" ? "Northwind" : undefined));
+    typeSearch("northwind");
+    await flush();
+    expect(note()).toBeNull();
+    expect(root.textContent).not.toContain("Nothing under Yeses or Blocks");
+    expect(rows()).toHaveLength(1);
+    expect(headings()).toEqual(["Set by Northwind"]);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("finds a task's line by its Task chip, and no other", async () => {
+    lines = [...lines, task];
+    await mount();
+    typeSearch("Task");
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(must(root.querySelector("li.tl-row:not(.static) .tl-chip")).textContent).toBe("Task");
+    expect(note()).toBeNull();
+  });
+
+  it("says an organisation's block holds the name when searched for under Yeses, and Show blocks lands on it", async () => {
+    lines = [...lines, org({ decision: "deny", kind: "delete", action: "files.delete.v1", expiresAt: Date.now() + 20 * DAY })];
+    await mount((id) => (id === "org_1" ? "Northwind" : undefined));
+    typeSearch("northwind");
+    await flush();
+    expect(must(note()).textContent).toContain("Nothing under Yeses matches “northwind”. 1 block does.");
+    act(() => { must(button("Show blocks")).click(); });
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(headings()).toEqual(["Set by Northwind"]);
+    expect(said()).toBe("Showing 1 block that matches “northwind”.");
+    expect(document.activeElement?.id).toBe("tl-line-rule_o1");
   });
 });

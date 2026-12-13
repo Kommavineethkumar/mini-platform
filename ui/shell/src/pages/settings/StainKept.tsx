@@ -60,6 +60,18 @@
 // seconds (longer while it has the keyboard, never from under it). Its press reads the Stain switch again and puts back what
 // went, in Mini's own record and then the Agent's marks, once; the rows come back with the keyboard on the row's Forget (the
 // first row's after Forget all). Only one Undo shows at a time: a later forget of any kind replaces it.
+// Round one hundred and ninety-seven (round one hundred and ninety-one's gap "Forget this value offered again for the pressed
+// value after Undo brings its row back"): in the sheet a press on a mark opened, a row's Forget for the pressed value, or Forget
+// all, takes Forget this value away; the Undo of that forget now offers it again once it went through, in the same spot and
+// with the same name, when the pressed value's row is back in the list read again (or, for a value the list did not have, once
+// Forget all's Undo went through, since the Agent was asked to put back its marks of the workspace). Only what that forget took
+// away comes back: too late, the lab off, a failure, a listed value whose row is not in the list read again, or a Forget this
+// value that had already gone before the forget offers nothing new. The keyboard still goes to the row's Forget, as before.
+// Round two hundred (rounds one hundred and ninety-one's to one hundred and ninety-seven's gap "the keyboard going to Undo after
+// a forget"): a forget that leaves no row (Forget all, or the last row's Forget) moves the keyboard to the Undo it offers, not
+// to the sheet's Close, so Enter once more cannot close the sheet and lose the Undo with it; with no Undo offered (the record
+// kept none) it goes to Close, as before. With rows left it still goes to the next row's Forget, so a run of Forgets works as
+// before. Undo keeps its 10 seconds while it has the keyboard, as before, and the status line is unchanged.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -295,7 +307,10 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   }, [undo?.n, undo?.over]);
   // Round one hundred and ninety-one: after a row's Forget or Forget all went through, its Undo, with Mini's own record's id and
   // the Agent's (still on its way: it was not waited for). `over`: its 10 seconds are up, so it goes once it loses the keyboard.
-  const [keptUndo, setKeptUndo] = useState<{ id: string; agent: Promise<string | undefined>; what: StainKept | "all"; n: number; over?: true } | undefined>();
+  // Round one hundred and ninety-seven: `mark`, the Forget this value that forget took away, offered again once Undo went through.
+  const [keptUndo, setKeptUndo] = useState<{
+    id: string; agent: Promise<string | undefined>; what: StainKept | "all"; mark?: { value: string; origin: string; listed: boolean }; n: number; over?: true;
+  } | undefined>();
   useEffect(() => {
     if (!keptUndo || keptUndo.over) return;
     const t = setTimeout(() => {
@@ -469,12 +484,13 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       const agent = which === "all" ? forgetAllMarksThenTell() : forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
       // That Forget already asked the Agent for the pressed value: Forget this value is not offered beside it any more, and
       // an Undo of an earlier Forget this value goes, since the value is forgotten again.
+      const tookMark = which === "all" || which.id === focusId ? mark : undefined;
       if (which === "all" || which.id === focusId) { setMark(undefined); setUndo(undefined); }
       // Round one hundred and ninety-one: its own Undo, when Mini's record kept it for one, takes the place of any earlier
       // Undo (only the latest forget is kept).
       const keptId = keptUndoIdOf(done);
       if (keptId) setUndo(undefined);
-      setKeptUndo(keptId ? { id: keptId, agent, what: which, n: ++undoN.current } : undefined);
+      setKeptUndo(keptId ? { id: keptId, agent, what: which, mark: tookMark, n: ++undoN.current } : undefined);
       // The Agent was asked to forget the value too, so its notes and files are no longer offered.
       if (which === "all") {
         askedFor.current.clear();
@@ -485,13 +501,15 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       if (which === "all") {
         load.set({ entries: [], more: 0 });
         setSaid("Forgot everything Stain kept.");
-        askFocus(-1);
+        // Round two hundred: nothing is left, so the keyboard goes to the Undo just offered, else Close.
+        askFocus(keptId ? "kept-undo" : -1);
       } else {
         const entries = list.entries.filter((e) => e.id !== which.id);
         load.set({ ...list, entries });
         setSaid(forgotSaid(which, entries.length + list.more));
-        // The next row's Forget takes this one's place; after the last, the one before; with none left, Close.
-        askFocus(entries.length === 0 ? -1 : Math.min(at, entries.length - 1));
+        // The next row's Forget takes this one's place; after the last, the one before; with none left, the Undo just
+        // offered (round two hundred), else Close.
+        askFocus(entries.length === 0 ? (keptId ? "kept-undo" : -1) : Math.min(at, entries.length - 1));
       }
       setConfirming(false);
     } catch (e) {
@@ -588,10 +606,18 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       const back = one === undefined ? order : order.filter((e) => e.id === one);
       const at = one === undefined ? 0 : order.findIndex((e) => e.id === one);
       askFocus(order.length ? Math.max(at, 0) : -1);
-      askPlaces(placesAsks(back.map((e) => {
-        const value = markValueOf(e, focus, focusId);
-        return value ? { value, origin: e.site } : undefined;
-      })));
+      // Round one hundred and ninety-seven: the Forget this value that forget took away is offered again, for a listed value
+      // only once its row is back in the list read again.
+      const pressed = was.mark && focus ? keptRowFor(got.entries, focus) : undefined;
+      const markBack = was.mark && (pressed || !was.mark.listed) ? { ...was.mark, listed: !!pressed } : undefined;
+      if (markBack) setMark(markBack);
+      askPlaces(placesAsks([
+        markBack && !pressed ? { value: markBack.value, origin: markBack.origin } : undefined,
+        ...back.map((e) => {
+          const value = markValueOf(e, focus, focusId);
+          return value ? { value, origin: e.site } : undefined;
+        }),
+      ]));
     } catch (e) {
       setError(`${was.what === "all" ? "Nothing was" : "It was not"} kept again. ${humanError(e)}`);
       askFocus("kept-undo");

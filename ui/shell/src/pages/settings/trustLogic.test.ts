@@ -10,6 +10,7 @@ import {
   SAID_QUERY_MAX, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText,
   sortOptions, usedSortSaid, usedText,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
+  lineMatches, whoHeading,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -513,6 +514,58 @@ describe("a search that finds nothing in the list on screen (round one hundred a
     const e = must(searchElsewhere(lines, "yes", long, NOW));
     expect(e.query).toBe(long);
     expect(searchElsewhereText(e)).toBe(`Nothing under Yeses or Blocks matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+  });
+});
+
+describe("a search reads who set a line and its source chip (round one hundred and ninety-six)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "notes.*", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "you1", action: "editor.*" }),
+    host({ id: "task1", source: "task", action: "mail.*" }),
+    host({ id: "org1", source: "org", action: "sheets.*", locked: { orgId: "o1" }, expiresAt: null, revocable: "admin-only" }),
+    host({ id: "orgblock", source: "org", decision: "deny", action: "files.delete.v1", locked: { orgId: "o1" }, revocable: "admin-only" }),
+    host({ id: "guest1", source: "guest", who: { kind: "external", name: "Claude Code" }, action: "terminal.*" }),
+  ], NOW, () => "Northwind");
+
+  it("finds an organisation's lines by its name, as their heading shows it", () => {
+    const org = must(lines().find((l) => l.id === "org1"));
+    expect(whoHeading(org)).toBe("Set by Northwind");
+    expect(viewLines(lines(), "yes", "northwind", "expiry", NOW).map((l) => l.id)).toEqual(["org1"]);
+    expect(viewLines(lines(), "yes", " NORTHWIND ", "expiry", NOW).map((l) => l.id)).toEqual(["org1"]);
+    expect(viewLines(lines(), "blocks", "set by north", "expiry", NOW).map((l) => l.id)).toEqual(["orgblock"]);
+  });
+
+  it("finds lines by the source chip their rows show", () => {
+    expect(viewLines(lines(), "yes", "task", "expiry", NOW).map((l) => l.id)).toEqual(["task1"]);
+    expect(viewLines(lines(), "yes", "guest", "expiry", NOW).map((l) => l.id)).toEqual(["guest1"]);
+    expect(viewLines(lines(), "yes", "organisation", "expiry", NOW).map((l) => l.id)).toEqual(["org1"]);
+    // An older host's lines built from rules carry the same chips.
+    const old = ledgerLines([rule({ id: "g", actorKind: "external" }), rule({ id: "a" })], [], NOW);
+    expect(viewLines(old, "yes", "guest", "expiry", NOW).map((l) => l.ref.id)).toEqual(["g"]);
+  });
+
+  it("still reads the sentence, place and action, and every line for no search", () => {
+    const [you1] = lines();
+    expect(lineMatches(you1, "")).toBe(true);
+    expect(lineMatches(you1, "   ")).toBe(true);
+    expect(lineMatches(you1, "editor")).toBe(true);
+    expect(lineMatches(you1, "anywhere")).toBe(true);
+    expect(lineMatches(you1, "northwind")).toBe(false);
+    expect(viewLines(lines(), "yes", "", "expiry", NOW)).toHaveLength(4);
+  });
+
+  it("tells a search under Yeses about an organisation's block found by its name", () => {
+    const e = must(searchElsewhere(lines().filter((l) => l.id !== "org1"), "yes", "northwind", NOW));
+    expect(e).toEqual({ view: "blocks", count: 1, query: "northwind" });
+    expect(searchElsewhereText(e)).toBe("Nothing under Yeses matches “northwind”. 1 block does.");
+  });
+
+  it("keeps the groups' headings as they were", () => {
+    expect(groupLines(viewLines(lines(), "yes", "", "expiry", NOW)).map((g) => g.who).sort()).toEqual(["Claude Code", "Set by Northwind", "The agent"]);
   });
 });
 

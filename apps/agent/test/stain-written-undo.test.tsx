@@ -317,6 +317,8 @@ describe("Undo for Forget all (Labs: Stain)", () => {
     await show(c);
     await forgetAll();
     expect(undoBtn()).not.toBeNull();
+    // Round two hundred: Forget all put the keyboard on Undo; the person moves it away.
+    act(() => root.querySelector<HTMLElement>(".dh button[aria-label='Close']")?.focus());
     await act(async () => { await vi.advanceTimersByTimeAsync(WRITTEN_UNDO_MS + 100); });
     expect(undoBtn()).toBeNull();
   });

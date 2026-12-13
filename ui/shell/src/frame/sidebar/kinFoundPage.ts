@@ -12,6 +12,15 @@
 // is private or a stand-in is never the one brought forward. Nothing is stored, sent to an app or asked; the new tab carries
 // no Kin link (the Browser trusts a link only from the app the host stamps). Pure helpers plus one press, tested in
 // rooms.kinFoundPage.ui.test.ts.
+//
+// Round one hundred and ninety-five: the same press in the found row's own menu (right-click, the context menu key or
+// Shift+F10 on the row, in every sidebar layout that lists it), `foundPageMenu`, so the page is reached without pulling the
+// chat's thread first. Same rules: only while Kin is on, only for a live, non-private `found:` row of Mini's Agent with a web
+// address; tested in rooms.kinFoundPageMenu.ui.test.ts.
+//
+// Round one hundred and ninety-eight: the same press from the palette (⌘K), for the pages the chat in front cited,
+// `foundPagesOf` (frame/roomsCommands.ts lists one row each). Same rules, plus the chat itself must be a live, non-private chat
+// of Mini's Agent; tested in rooms.kinFoundPagePalette.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { pageKey } from "../../state/gravityResurface";
@@ -89,4 +98,39 @@ export function openFoundPage(r: Pick<KinRelative, "entry" | "private">, name: s
   if (!openUrl(url, BROWSER_APP)) return false;
   announce(mini ? `Opened ${name} in the Browser.` : `Opened ${name} in your web browser.`);
   return true;
+}
+
+/** What the row's menu offers for a found page: the item's words, the site it goes to, and the press. */
+export interface FoundPageMenu { words: string; site: string; open: () => boolean }
+
+/**
+ * The row's own menu entry for a page an Agent run cited (round one hundred and ninety-five), or null for any other row, a
+ * private or stand-in one, or with the lab off. The row is named by its own title, or by its site when it has none.
+ */
+export function foundPageMenu(e: SbEntry): FoundPageMenu | null {
+  const r = { entry: e, private: false };
+  const url = foundPageOf(r);
+  if (!url) return null;
+  const site = foundPageSite(url);
+  const name = (typeof e.title === "string" ? e.title.trim() : "") || site || "this page";
+  return { words: foundPageWords(name), site, open: () => openFoundPage(r, name) };
+}
+
+/** The most pages the palette lists for the chat in front (the Agent publishes at most 3 per chat; this keeps the palette short). */
+export const KIN_PAGES_PALETTE_MAX = 3;
+
+/**
+ * The pages a chat's run cited, for the palette (round one hundred and ninety-eight): the live `found:` rows of `rows` whose
+ * `found` link names `chat`, each one `foundPageMenu` would offer, in the sidebar's order, at most `KIN_PAGES_PALETTE_MAX`.
+ * Empty with the lab off, or when `chat` is not a chat of Mini's Agent, or is private or a stand-in.
+ */
+export function foundPagesOf(chat: SbEntry | null, rows: readonly SbEntry[] = entries.peek()): SbEntry[] {
+  if (!chat || !labKin.peek() || chat.appId !== AGENT_APP || chat.kind !== "chat" || hidden(chat)) return [];
+  const out: SbEntry[] = [];
+  for (const e of rows) {
+    if (out.length >= KIN_PAGES_PALETTE_MAX) break;
+    const byChat = (e.from ?? []).some((l) => l.rel === "found" && l.id === chat.id && (l.appId ?? e.appId) === chat.appId);
+    if (byChat && foundPageMenu(e)) out.push(e);
+  }
+  return out;
 }

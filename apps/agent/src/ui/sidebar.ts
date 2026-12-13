@@ -4,10 +4,11 @@ import type { Mini, SidebarEntry } from "@mini/sdk";
 import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
-import type { ConversationSummary, Run } from "../core/types";
+import type { ConversationSummary, FileRecord, Run } from "../core/types";
 import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../core/placeMarks";
 import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
+import { openInEditor } from "./common";
 import { gravityLab } from "./gravity";
 import { liveRowTitle } from "./run/summary";
 
@@ -104,7 +105,7 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
   const chat = conv.title || "New chat";
   const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
   const out: SidebarEntry[] = [];
-  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found"): SidebarEntry => ({
+  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found", opens = false): SidebarEntry => ({
     id: `found:${run.id}:${n}`,
     kind: "item",
     title: clipTitle(title),
@@ -113,11 +114,14 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
     parentId: conv.id,
     lastActiveAt: at,
     from: [{ rel, id: conv.id }],
+    // Kin, round two hundred and one: a file on disk can be opened in the Editor from its row, by the Agent on the person's
+    // press (`openFoundFile`). Only the action's id goes out, never the path.
+    ...(opens ? { actions: [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }] } : {}),
   });
   (run.files ?? []).forEach((f, i) => {
     const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
-    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found"));
+    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found", !!foundFilePath(f)));
   });
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
@@ -127,6 +131,44 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
     out.push(row(`p${i}`, src.title?.trim() || p.host, p.url));
   });
   return out.slice(0, MAX_FOUND);
+}
+
+/** Kin, round two hundred and one: the action a found file's row offers, "Open in the Editor". */
+export const FOUND_OPEN_FILE = "openFile";
+
+/** The path of a file record the Editor can open (one written at a path, not a note or another app's thing), or undefined. */
+function foundFilePath(f: Pick<FileRecord, "path"> | undefined): string | undefined {
+  const p = typeof f?.path === "string" ? f.path.trim() : "";
+  return p && ![...p].some((ch) => ch.charCodeAt(0) < 32) ? p : undefined;
+}
+
+/**
+ * The file a found row names (`found:<runId>:f<n>`), read back from the run, for `openFoundFile`: only when that run is still
+ * its chat's newest (the row the person pressed is the one published now), it may share (`runMayShare`), and the record has a
+ * path. Undefined for a cited page, a note, another run or any other row. Pure, tested.
+ */
+export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { path: string; chat: string; run: FoundRun } | undefined {
+  const runId = runOfFound(id);
+  const n = /:f(\d{1,3})$/.exec(id)?.[1];
+  if (!runId || n === undefined) return undefined;
+  const run = runs?.[runId];
+  const chat = run ? convs.find((x) => x.id === run.conversationId) : undefined;
+  if (!run || !chat || chat.archived || chat.lastRunId !== runId || !runMayShare(run)) return undefined;
+  const path = foundFilePath(run.files?.[Number(n)]);
+  return path ? { path, chat: chat.id, run } : undefined;
+}
+
+/**
+ * Kin, round two hundred and one: the person pressed "Open … in the Editor" on a found file's row. Open it in the Editor, the
+ * way the run's own file list does, with the chat as where it was opened from (`chatKinFrom`), so its row joins the chat's
+ * thread. Answers `{ done: false }` when the row no longer names a file the Editor can open.
+ */
+export function openFoundFile(c: Pick<Controller, "mini" | "state">, id: string): { done: boolean } {
+  const s = c.state;
+  const hit = foundFileOf(id, s.convs, s.runs);
+  if (!hit) return { done: false };
+  const conv = s.convs.find((x) => x.id === hit.chat);
+  return { done: openInEditor(c, hit.path, undefined, undefined, chatKinFrom(conv, s.runs, hit.run)) };
 }
 
 /**
@@ -277,7 +319,7 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
-      if (id.startsWith("found:")) return { done: false };
+      if (id.startsWith("found:")) return action === FOUND_OPEN_FILE ? openFoundFile(c, id) : { done: false };
       const chat = !id.startsWith("run:");
       // A pinned chat's place actions (CONTRACT § 3.4), each the person's press: they only keep a spot or move the view.
       if (chat && action === "place") return goBack(c, id);
