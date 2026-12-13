@@ -18540,3 +18540,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On a confirmed replacement generation, end the old own or followed slideshow without replaying its selection or sending board edits. A fresh deliberate Presentation can start on the replacement board.
 
 **Verification:** Two-teammate synthetic test reproduced old controls surviving a replacement. After the fix a fresh presentation started from slide one and reached the teammate, with zero board writes. Twenty-three focused tests and Canvas TypeScript passed.
+
+## Prompt 2169: Confirm only the reviewed Agent answer
+
+**Status:** Verified on main (f344f99f0). Not deployed.
+
+**Prompt:** Match the saved share attempt to the displayed answer’s digest before recovering a receipt. If the answer was revised under the same run ID, keep the original attempt intact and do not offer the old snapshot or resend.
+
+**Verification:** 15 offline rendered/journal tests and Agent TypeScript passed. Revised text produced no old receipt reads or writes; matching text still recovers. Live Portal opt-in skipped.
