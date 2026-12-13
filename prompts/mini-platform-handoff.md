@@ -21289,8 +21289,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2469: Confirm the exact private Workshop idea when an Add reply is lost
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (5603b71c0). Not deployed.
 
 **Prompt:** On the existing scoped readback after a private Add failure, accept confirmation only if the exact attempted ID, text and timestamp match. Clear only the submitted input while the scope still applies; never clear newer input or treat same-text entries as the same idea. Absent or refused readback stays unconfirmed, with no new read, write, retry or share.
+
+**Verification:** Ninety applicable Workshop tests and Canvas TypeScript passed, five opt-ins skipped. The same readback confirms only the exact stored draft. Missing or mismatched results retain the input, and newer text stays intact. No extra local save, shared write, or teammate visibility.
 
 **Acceptance:** In the two-actor fake Workshop, commit the exact local compare-and-set then reject its reply. Check one confirmed saved idea, no duplicate submission or shared write, and no teammate visibility. A refusal with same-text/different ID keeps the input. Run Canvas type checking.
