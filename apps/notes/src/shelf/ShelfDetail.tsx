@@ -18,7 +18,7 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
   // The app's own answer for this row wins over the row; a row it no longer has is gone from here too.
   const item: KeptItem | undefined = d?.value ? d.value.item ?? undefined : row;
   const gone = !!d?.value && d.value.item === null;
-  const loading = !!d?.loading && !row;
+  const loading = !!shelf.selected && (!d || d.loading) && !row;
   const slow = useDelayed(loading);
   const back = compact ? <IconButton icon="left" label={`Back to ${entry.label.toLowerCase()}`} onClick={() => shelf.select(null)} /> : null;
 
@@ -29,11 +29,22 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
       </section>
     );
   }
-  if (gone || (!item && !loading)) {
+  if (gone) {
     return (
       <section class="editor shelf-detail" aria-label={entry.label}>
         {back && <div class="bar">{back}<span class="grow" /></div>}
         <div class="center"><Empty icon="info" title={`Not in ${entry.label.toLowerCase()} any more`} sub={`${app} no longer lists it here.`} /></div>
+      </section>
+    );
+  }
+  if (!item && !loading) {
+    const reason = d?.reason && d.reason !== "absent" ? reasonWords(d.reason, app) : null;
+    return (
+      <section class="editor shelf-detail" aria-label={entry.label}>
+        {back && <div class="bar">{back}<span class="grow" /></div>}
+        <div class="center"><Empty icon="info" title={reason?.title ?? "Item details unavailable"}
+          sub={reason?.sub ?? `${app} did not confirm whether this item is still here.`}
+          action={reason?.retry && d ? <Button size="sm" icon="refresh" onClick={() => shelf.retryDetail(d)}>Retry item details</Button> : undefined} /></div>
       </section>
     );
   }
