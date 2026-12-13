@@ -21608,3 +21608,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Escape, backdrop or the close icon would silently discard typed, unsubmitted original-plan feedback, ask to keep editing or discard this exact draft. Preserve the text and focused field on Keep. Leave explicit Cancel, decisions, submission, permissions and task closure unchanged.
 
 **Verification:** Four intended offline regressions reproduced; 78 related tests and Team Board TypeScript passed. An unrelated existing Portal-resync test failed on both versions and was excluded, together with two disabled live tests. No real writes or actions.
+
+## Prompt 2505: Warn before Canvas Chat header Close discards an unsent message
+
+**Status:** Verified on main (9936abb43a5ab7272aae2e9959f29c4974f0761d). Not deployed.
+
+**Prompt:** When a settled draft check finds no exact saved copy of the text and mentions, ask before header Close. Keep open preserves the exact draft. A dismissed confirmation stays invalid even if reopened with unchanged text. Leave Escape, sending and draft persistence unchanged.
+
+**Verification:** Two dirty-close regressions and two stale-reopen cases reproduced. All 30 related offline Chat checks and Canvas TypeScript passed. No extra device reads, writes, sends, or deployment.
