@@ -140,6 +140,35 @@ describe("a failed save in Files", () => {
     expect(apiMocks.create).not.toHaveBeenCalled();
   });
 
+  it.each(["wrong path", "wrong byte count", "exact receipt"] as const)("only confirms a saved draft copy for the exact receipt: %s", async receipt => {
+    act(() => premended.setPremended(true));
+    apiMocks.create.mockClear();
+    apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
+    const draft = "# Préparation";
+    const bytes = new TextEncoder().encode(draft).byteLength;
+    await editAndSave(draft);
+    await press("Save a copy");
+    const name = root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await act(() => { name.value = "draft.md"; name.dispatchEvent(new Event("input", { bubbles:true })); });
+    const lists = apiMocks.list.mock.calls.length;
+    apiMocks.create.mockResolvedValueOnce({
+      path: receipt === "wrong path" ? "different.md" : "draft.md",
+      bytes: receipt === "wrong byte count" ? draft.length : bytes,
+    });
+    await press("Create copy");
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("draft.md", draft);
+    expect(root.querySelector("textarea")?.value).toBe(draft);
+    if (receipt === "exact receipt") {
+      expect(sdk.toast).toHaveBeenCalledWith("Saved a copy as draft.md");
+      expect(button("Create copy")).toBeNull();
+    } else {
+      expect(sdk.toast).not.toHaveBeenCalled();
+      expect(root.textContent).toContain("Files could not confirm this copy");
+      expect(button("Create copy")).toBeTruthy();
+      expect(apiMocks.list.mock.calls).toHaveLength(lists);
+    }
+  });
+
   it("a folder that is gone copies the edits on a press", async () => {
     act(() => premended.setPremended(true));
     const writeText = vi.fn(async () => {});
