@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Gateway } from "./sections/Gateway";
 import { JointRuns } from "./sections/JointRuns";
-import { setAccount } from "./portal";
+import { setAccount, clearPortalGetCache } from "./portal";
 import { PortalError } from "./host";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 
@@ -33,7 +33,7 @@ function need<T>(v: T | null | undefined, what: string): T { if (v == null) thro
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => {
-  render(null, root); fx.request.mockReset(); fx.get.mockReset(); fx.saved.clear(); setAccount("");
+  render(null, root); clearPortalGetCache(); fx.request.mockReset(); fx.get.mockReset(); fx.saved.clear(); setAccount("");
   fx.device.kv = undefined; fx.context.workspace = "joint-fixture";
   await Promise.all(fixtures.splice(0).map(fixture => fixture.close()));
 });
