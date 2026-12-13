@@ -20599,8 +20599,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2400: Tell people when Browser could not prepare the page for Ask Agent
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (2e311803e31e38774af1587e868c49a8b634f108). Not deployed.
 
 **Prompt:** When a whole-page read fails or returns the wrong shape, do not stage a link-only draft as if the page were read. Keep the existing same-page and workspace check before explaining how to retry. Do not change supported link-only inputs, selected text, or Notes.
+
+**Verification:** 59 offline Browser tests and Browser TypeScript passed. Failed or malformed whole-page reads never stage an Agent draft; a fresh successful click still stages the expected contents. No real pages, Agent runs, or native tests.
 
 **Acceptance:** In the fake Page Actions flow, a refused or malformed read stages no Agent draft. A fresh click after a successful read stages the exact harmless text once. A late failure after the page changes must not stage a draft or overwrite the existing stale-page explanation.
