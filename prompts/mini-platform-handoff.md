@@ -21316,3 +21316,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Eight mocked Undo UI checks, four matching receipt tests and Agent TypeScript passed. Restored, changed-since, unavailable and error details stay visible and exact duplicated conflict rows count once. No real file restore, tool, provider or action ran.
 
 **Acceptance:** Using the existing mocked Undo dialog, select safe fake files alongside changed and unavailable items. Return one success, one refusal, and typed skipped entries; verify each truthful count and warning without double counting or changing callback targets. An unavailable-only result must not say those files changed. Run Agent type checking.
+
+## Prompt 2472: Ignore an older Browser Back to Spot result after a new passage is saved
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For the primary remembered spot, bind the result to the exact tab, workspace/profile, pinned page and saved position that started it. Ignore a superseded response before state or notice, including if the reducer replays against newer storage. Keep ordinary restore, named spots and native behavior unchanged.
+
+**Acceptance:** Hold synthetic spot A’s final response, remember B on the same page, return A as moved, and verify B is unchanged with no stale toast. Check replay against B and normal A-only found/moved results. Run Browser type checking.
