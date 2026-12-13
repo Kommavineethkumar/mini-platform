@@ -109,8 +109,20 @@ export function AccessNotices() {
 /** A project that was asked for but is not in the person's list: says who removed them, or that they cannot open it. */
 export function ProjectUnavailable({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const res = useResource(async () => {
-    try { await api.milestones(id); return null; } catch (e) { return { notice: noticeFromError(e), message: toPortalError(e).message }; }
+    try { await api.milestones(id); return null; }
+    catch (e) {
+      const error = toPortalError(e);
+      if (!error.status || error.status === 408 || error.status >= 500) throw error;
+      return { notice: noticeFromError(e), message: error.message };
+    }
   }, [id]);
+  const retrying = useRef(false);
+  const retry = async () => {
+    if (retrying.current) return;
+    retrying.current = true;
+    try { await res.reload(); } finally { retrying.current = false; }
+  };
+  if (res.error) return <Note icon="warn">Could not check project access. <LinkButton onClick={retry}>Retry project access</LinkButton></Note>;
   const r = res.data;
   if (!r) return null;
   return r.notice ? <NoticeCard n={r.notice} onChanged={() => { void res.reload(); onChanged?.(); }} /> : <Note icon="lock">{r.message}</Note>;
