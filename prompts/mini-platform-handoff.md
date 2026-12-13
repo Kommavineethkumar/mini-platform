@@ -20876,3 +20876,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Four rendered regressions reproduced bypassed discard warnings while an earlier save is held. Same-preview original text now stays protected until that save settles. 113 offline checks and strict Files typechecking passed; expanded suite retained one identical unrelated list-fade failure. In-memory adapter only, no real file writes or native verification.
 
 **Acceptance:** Open A, submit B while holding the reply, return editor text to A, and press Cancel. The existing Keep editing option should preserve A with only one write so far. Resolve B, verify B is saved while A remains open, and deliberately save A against B’s revision. Include a refused first save and ordinary clean Cancel controls.
+
+## Prompt 2428: Label an offline shared Notes Brief edit as queued rather than saved
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Carry the existing SDK’s pending result through the normal Save action for an existing shared Brief section. Announce Queued for sync when the author only has a local pending copy, and keep Saved for a confirmed online result. Do not change storage, sync, permissions, publishing or rebroadcast, and do not infer acknowledgement from matching text.
+
+**Acceptance:** Edit a numbered section while one synthetic member is offline. Verify their exact pending text is retained, the other member still sees the older text, and the UI says Queued for sync, not Saved. Online same-section Save keeps the confirmed wording. No duplicate write.
