@@ -103,6 +103,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   const [queueReadAttempt, retryQueueRead] = useState(0);
   /** Writes go one after another, so the last one written is the last change made. */
   const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const writeRevision = useRef(0);
+  const [queueWrite, setQueueWrite] = useState<"pending" | "unconfirmed">();
+  useLayoutEffect(() => () => { writeRevision.current++; }, []);
 
   // This component is keyed by the board's storage key. An unread queue is not an empty one.
   useEffect(() => {
@@ -125,7 +128,15 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     setQueueState(next);
     if (!persist || !storage || !loaded.current) return;
     const { kv, key, workspace } = storage;
-    writes.current = writes.current.then(() => kv.set(key, storedQueue(next), workspace)).catch(() => onError("This device could not keep your queued comments."));
+    const revision = ++writeRevision.current;
+    setQueueWrite("pending");
+    const attempt = writes.current.then(() => kv.set(key, storedQueue(next), workspace));
+    writes.current = attempt.catch(() => onError("This device could not keep your queued comments."));
+    void attempt.then(() => {
+      if (writeRevision.current === revision) setQueueWrite(undefined);
+    }, () => {
+      if (writeRevision.current === revision) setQueueWrite("unconfirmed");
+    });
   };
 
   const sent = sentByShape(replies.list);
@@ -240,6 +251,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
                   <span>{count(queue.length)}</span>
                   <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked} onClick={sendChecked} />
                 </header>
+                {queueWrite && <p role="status" class="chat-note">{queueWrite === "pending"
+                  ? "Saving this queue on this device…"
+                  : "Could not confirm this queue was saved on this device. Copy your text before leaving."}</p>}
                 <ul class="annot-list">
                   {queue.map((a) => {
                     const gone = !describe(a.shape);
