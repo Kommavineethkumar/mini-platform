@@ -168,6 +168,48 @@ it("reports when removing a Browser download from saved history cannot be confir
   expect(cap).not.toHaveBeenCalled();
 });
 
+it.each(["heading", "deliberate move", "unfocused Clear", "Clear still present", "new completion after Clear"] as const)(
+  "keeps useful focus after clearing finished downloads: %s",
+  async (destination) => {
+    const finished: Download = { id: "finished", state: "completed", name: "finished.pdf", url: "", startedAt: 1 };
+    const active: Download = { id: "active", state: "started", name: "active.pdf", url: "", startedAt: 2, receivedBytes: 12 };
+    const newFinished: Download = { ...active, state: "completed" };
+    const loss = destination !== "Clear still present" && destination !== "new completion after Clear";
+    storage.set("browser.downloads", [finished]);
+    live.downloads.value = [active];
+    await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(live.downloads.peek()).toContainEqual(finished));
+    const trigger = buttonWithText("Clear");
+    const heading = must(document.querySelector<HTMLElement>('.dl-head [role="heading"]'));
+    const outside = root.appendChild(document.createElement("button"));
+    const nextControl = buttonWithText("Cancel");
+    const priorIntents = vi.mocked(mini.intents.send).mock.calls.length;
+    try {
+      (destination === "unfocused Clear" ? nextControl : trigger).focus();
+      await act(() => {
+        if (destination === "Clear still present") live.downloads.value = [newFinished, ...live.downloads.peek().filter(d => d.id !== active.id)];
+        trigger.click(); trigger.click();
+        if (destination === "new completion after Clear") live.downloads.value = [newFinished];
+        if (destination === "deliberate move") outside.focus();
+      });
+      expect(live.downloads.peek()).toEqual([loss ? active : newFinished]);
+      expect(trigger.isConnected).toBe(!loss);
+      const expectedFocus = destination === "heading" ? heading : destination === "deliberate move" ? outside :
+        destination === "unfocused Clear" ? nextControl : trigger;
+      expect(document.activeElement).toBe(expectedFocus);
+      expect(heading.tabIndex).toBe(-1);
+      if (destination === "new completion after Clear") {
+        // The same Clear survived the click. Its eventual unrelated removal must not claim focus.
+        await act(() => { live.downloads.value = [active]; });
+        expect(trigger.isConnected).toBe(false);
+        expect(document.activeElement).not.toBe(heading);
+      }
+      expect(cap).not.toHaveBeenCalled();
+      expect(vi.mocked(mini.intents.send).mock.calls).toHaveLength(priorIntents);
+    } finally { outside.remove(); }
+  },
+);
+
 it("does not clear the download list from a dismissed popover", async () => {
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   const onClose = vi.fn();

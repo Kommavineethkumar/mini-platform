@@ -28,13 +28,14 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     }
   }, [list]);
   const heading = useRef<HTMLSpanElement>(null);
-  const removeFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[] }>();
+  const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[] }>();
   useLayoutEffect(() => {
-    const restore = removeFocus.current;
-    if (!restore || restore.trigger.isConnected) return;
-    removeFocus.current = undefined;
-    if (!live.current || (document.activeElement !== restore.trigger && document.activeElement !== document.body)) return;
-    // Return to the surviving row, not its Remove button: a second Enter shouldn't delete another item.
+    const restore = dismissFocus.current;
+    if (!restore) return;
+    dismissFocus.current = undefined;
+    if (restore.trigger.isConnected || !live.current
+      || (document.activeElement !== restore.trigger && document.activeElement !== document.body)) return;
+    // Return to a surviving row or the heading, never another control that removes items.
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -78,9 +79,20 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       const row = trigger.closest(".dl-row");
       const neighbours = [row?.nextElementSibling, row?.previousElementSibling]
         .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
-      removeFocus.current = { trigger, neighbours };
+      dismissFocus.current = { trigger, neighbours };
     }
     removeDownload(d.id);
+  };
+  const clearFrom = (event: MouseEvent) => {
+    if (!live.current) return;
+    const trigger = event.currentTarget;
+    const focused = trigger instanceof HTMLButtonElement && trigger === document.activeElement;
+    const before = downloads.peek();
+    clearDownloads(finished);
+    const after = downloads.peek();
+    if (focused && after !== before && after.every(d => d.state === "started")) {
+      dismissFocus.current = { trigger, neighbours: [] };
+    }
   };
   const now = Date.now();
   return (
@@ -88,7 +100,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       <div class="dl-head">
         <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
-        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
+        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
       {history === "loading" && list.length === 0 && <EmptyPanel size="compact" kind="loading" title="Loading downloads…" />}
       {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
