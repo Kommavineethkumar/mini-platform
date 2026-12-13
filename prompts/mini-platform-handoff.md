@@ -17720,3 +17720,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the active numeric draft when the board value changes. Prevent Enter or blur from silently overwriting the newer value; let the user keep the board value or explicitly apply their draft.
 
 **Verification:** Shipped `e447d8403`. Baseline rendered regression dropped the draft; candidate passed 30 Canvas Inspect tests and Canvas TypeScript. Synthetic teammate update, not a native or deployed session.
+
+## Prompt 2067: Hide the ineffective grouping control in narrow Team Board Timeline
+
+**Status:** Verified on main (addba2634). Not deployed.
+
+**Prompt:** Keep the wide grid grouping control, but omit it from the narrow date-ordered agenda where it has no effect.
+
+**Verification:** Shipped `addba2634`. Three focused rendered tests and strict Team Board TypeScript passed. Broader diagnostic had a separate cold lazy-Table mount timing failure; no broader pass claimed.
