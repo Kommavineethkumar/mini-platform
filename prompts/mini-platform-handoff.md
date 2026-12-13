@@ -21359,8 +21359,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2476: Distinguish a declined Reader handoff from an unconfirmed delivery
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (bdc260147). Not deployed.
 
 **Prompt:** Reader opens an app handoff; it cannot confirm a note was saved. Say when the exact handoff was declined without blaming a particular app. For uncertain delivery, suggest checking the chosen app before trying again. Keep pending Requests, cancellation, success, document scope and dispatch unchanged.
+
+**Verification:** Seventy-four Reader tests and TypeScript passed. A confirmed refusal is labeled declined, uncertain delivery is not described as a saved note, and pending, cancellation and success behavior stay unchanged. Synthetic dispatch only; no real handoff.
 
 **Acceptance:** Use only a fake intent controller. Verify declined, uncertain, pending, cancellation and success feedback, and exactly one original handoff call in each case. Do not resend or change any payload. Run Reader type checking.
