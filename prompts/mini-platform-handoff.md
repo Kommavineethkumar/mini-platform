@@ -19725,6 +19725,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** In two synthetic pilot workspaces, an ordinary member sees only their own workspace's evidence. The exact supported combination shows **Review rehearsed** and the existing packaged rehearsal completes the review; the rehearsed mixed combination opens the Portfolio but cannot mark it reviewed. Same version labels with different bytes show **Not rehearsed**. A delayed read after a workspace change never displays the old workspace’s evidence. Opening the panel causes zero installs, promotions, offer changes or review writes; only the separate synthetic rehearsal writes a review.
 
+**Evidence boundary (Dec 13):** P50 runs the Portfolio lead’s action in headless Chromium against the dev-host Shell and a disposable Portal. An ordinary pilot member may read the result, but label it **Portfolio lead · headless rehearsal**, never “you can review” or proof of native or deployed behavior. The old JSON records exact artifact hashes and outcome, not the actor or test surface; reuse it only with those fields separately verified from the runner. The runner requires Team Board to match the copy embedded in Host. If both changed, show the tested working combination, not advice to update Team Board alone.
+
 ## Prompt 2308: Let the sender check a parked Agent handoff after a teammate loses access
 
 **Status:** Proposed. Not implemented.
