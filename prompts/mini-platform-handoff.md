@@ -16545,6 +16545,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification needed:** Pin fixture Host, Portal, Shell and Team Board bytes. Use provider-disabled test profiles and a verified loopback-only client fault. No shared Portal outage or profile restart can substitute for the in-memory draft check. Keep the narrower SDK/API receipt separate if no safe installed-client environment is available.
 
+**Rendered follow-through:** Main (b00e78683) now verifies the mounted Task Sheet against a simulated board refresh: the untouched title and blocker update, the notes draft survives, and one explicit Notes-only save follows zero passive writes. A locally edited or composing title stays intact. 98 focused tests and Team Board TypeScript passed; two Portal opt-ins were skipped. The two-installed-client reconnect remains open.
+
 ## Prompt 1916: Let Reader Find and Reflow work while bookmarks load
 
 **Status:** Verified on main (27af44a07). Not deployed.
