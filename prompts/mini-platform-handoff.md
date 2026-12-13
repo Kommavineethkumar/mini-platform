@@ -18718,3 +18718,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When reopened as a viewer or after a teammate resolves the thread, make an explicit copy-only check available for that exact local reply. Do not enumerate other drafts or activate Send; hide the reply on loss of board access.
 
 **Verification:** 52 scoped Canvas tests and full TypeScript passed. Two synthetic teammate regressions prove exactly one local key read and no shared write; a stale control is retired after access removal.
+
+## Prompt 2191: Wait for the committed title before starting a Browser walkthrough
+
+**Status:** Verified on main (82586a675). Not deployed.
+
+**Prompt:** Prevent a Start click or Enter during unfinished text composition. Capture the exact committed title before creating the room, even before repaint; rapid deliberate clicks still open one room.
+
+**Verification:** 73 offline Browser tests and full TypeScript passed, two opt-ins skipped. Rendered Japanese composition fixture verified exact title and one room open, not native IME or real Portal.
