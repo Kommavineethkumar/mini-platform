@@ -4,11 +4,13 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { VerificationCheckpoints } from "./sections/VerificationCheckpoints";
 
+const { retryRead } = vi.hoisted(() => ({ retryRead: vi.fn() }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
   mini: { context: { workspace: "fixture-workspace" }, kv: { get: async () => undefined, compareExchange: async () => false },
-    portal: { request: async (_account: string, method: string) => {
+    portal: { request: async (account: string, method: string, path: string) => {
       if (method !== "GET") throw new Error("Unexpected mock write");
+      if (retryRead.getMockImplementation()) return retryRead(account, method, path);
       return { acceptedRevision: { number: 1, binding: "a".repeat(64) }, canPropose: true, canReview: false, checkpoints: [] };
     } } },
 }));
@@ -32,5 +34,27 @@ it("does not prepare a verification report after its confirmation was cancelled"
     await act(() => render(null, root));
     requestId.mockRestore();
     root.remove();
+  }
+});
+
+it("can refresh verification checkpoints after a teammate accepts the delivery", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const ready = { acceptedRevision: { number: 1, binding: "a".repeat(64) }, canPropose: true, canReview: false, checkpoints: [] };
+  retryRead.mockImplementation((_account, _method, _path) => ready)
+    .mockResolvedValueOnce({ ...ready, acceptedRevision: null, canPropose: false });
+  try {
+    await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No accepted revision can receive a verification report."));
+    expect(root.querySelector("select")).toBeNull();
+    const refresh = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh verifications");
+    expect(refresh?.disabled).toBe(false);
+    await act(() => { refresh?.click(); refresh?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Accepted revision 1."));
+    expect(root.querySelector("select")).not.toBeNull();
+    expect(retryRead.mock.calls).toEqual(Array.from({ length: 2 }, () => ["fixture", "GET", "/work-orders/order/verification-checkpoints"]));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    retryRead.mockReset();
   }
 });
