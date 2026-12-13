@@ -887,6 +887,48 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     } finally { write.mockRestore(); }
   });
 
+  it.each([
+    { kind: "bookmark", name: "Ferry timetable" },
+    { kind: "folder", name: "Travel" },
+  ] as const)("keeps a newer saved $kind name when finishing an older rename", async ({ kind, name }) => {
+    await seed();
+    await act(() => must(byLabel(`Rename ${kind} ${name}`)).click());
+    const field = must(q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`));
+    await typeIn(field, "Local name");
+    const current = structuredClone(S.bookmarks.value);
+    if (kind === "folder") must(current.folders[0]).name = "Newer name";
+    else must(current.items[0]).title = "Newer name";
+    store.set(key, current);
+    await act(() => { S.bookmarks.value = current; });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await key_(field, "Enter");
+      await vi.waitFor(() => expect(root.textContent).toContain(`That ${kind} was renamed again. Kept its current name.`));
+      expect(write).not.toHaveBeenCalled();
+      expect(saved()).toEqual(current);
+      expect(btn("Undo")).toBeUndefined();
+    } finally { write.mockRestore(); }
+  });
+
+  it("does not restore an untouched older bookmark name just by leaving its field", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable")).click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'));
+    const current = structuredClone(S.bookmarks.value);
+    must(current.items[0]).title = "Newer name";
+    store.set(key, current);
+    await act(() => { S.bookmarks.value = current; });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => field.blur());
+      await flush();
+      expect(field.isConnected).toBe(false);
+      expect(write).not.toHaveBeenCalled();
+      expect(saved()).toEqual(current);
+      expect(q('[role="alert"]')).toBeNull();
+    } finally { write.mockRestore(); }
+  });
+
   it("waits for final composed text before saving a blurred bookmark rename", async () => {
     await seed();
     await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());

@@ -534,7 +534,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   // BRW-17: search, and rename in place (a bookmark or a folder) with an Undo that stands until the next change.
   const [search, setSearch] = useState("");
   type Renamed = { kind: "bookmark" | "folder"; id: string; from: string; to: string };
-  const [renaming, setRenaming] = useState<{ kind: Renamed["kind"]; id: string } | null>(null);
+  const [renaming, setRenaming] = useState<Omit<Renamed, "to"> | null>(null);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
@@ -566,7 +566,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
       let changedAgain = false;
       const next = await mutateBookmarks(state => {
         const current = nameIn(state);
-        changedAgain = undoing && current !== undefined && current !== r.from && current !== r.to;
+        changedAgain = current !== undefined && current !== r.from && (!undoing || current !== r.to);
         if (changedAgain) return state;
         return r.kind === "bookmark" ? bm.rename(state, r.id, r.to) : bm.renameFolder(state, r.id, r.to);
       });
@@ -648,9 +648,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           {b.folders.map((f) => (
             <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
               {renaming?.kind === "folder" && renaming.id === f.id
-                ? <RenameField value={f.name} label={`New name for folder ${f.name}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "folder", id: f.id, from: f.name, to })} />
+                ? <RenameField value={renaming.from} label={`New name for folder ${renaming.from}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ ...renaming, to })} />
                 : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, folderCounts.counts.get(f.id) ?? 0)}</div>}
-              <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => setRenaming({ kind: "folder", id: f.id })} />
+              <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => setRenaming({ kind: "folder", id: f.id, from: f.name })} />
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
@@ -678,11 +678,11 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
             <div class="hist-row" key={x.id}>
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
-                ? <RenameField value={x.title} label={`New name for bookmark ${x.title}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "bookmark", id: x.id, from: x.title, to })} />
+                ? <RenameField value={renaming.from} label={`New name for bookmark ${renaming.from}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ ...renaming, to })} />
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
                   <button type="button" class="lnk" onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, Date.now())}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip>}</button>
                 ); })()}
-              <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
+              <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id, from: x.title })} />
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
               )}
