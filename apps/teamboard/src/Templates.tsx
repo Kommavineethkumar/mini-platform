@@ -243,8 +243,11 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
     writing.current = true;
     setSaving(true); setError(null);
     try {
-      await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      const saved = await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
       if (retired.current) return;
+      if (saved?.name !== name || typeof saved.id !== "string" || !saved.id.trim()) {
+        throw new Error("Team Board could not confirm this save. Check the saved templates before trying again.");
+      }
       mini.ui.toast(`Saved as "${name}"`);
       leave();
     } catch (e) {
