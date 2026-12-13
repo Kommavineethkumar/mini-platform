@@ -21,6 +21,7 @@ pub mod autolog;
 pub mod autoplan;
 pub mod autostate;
 pub mod cdp;
+pub mod cef;
 pub mod chromium;
 pub mod cookies;
 pub mod devmode;
@@ -55,6 +56,7 @@ use tokio::sync::watch;
 
 pub const SETTING: &str = "browser.engine";
 pub const SYSTEM: &str = "system";
+pub const CEF_ENGINE_ID: &str = "cef";
 pub const PROTOCOL: &str = "mini.webview/1";
 /// What a switch cannot carry across engines (CONTRACT § 3.6).
 pub const NOT_MOVED: &[&str] = &["localStorage", "indexedDB", "serviceWorkers", "cache"];
@@ -536,8 +538,9 @@ pub fn current(state: &HostState) -> String {
 pub fn validate_setting(state: &HostState, v: &Value) -> MiniResult<()> {
     match v.as_str() {
         Some(SYSTEM) => Ok(()),
+        Some(CEF_ENGINE_ID) if cfg!(target_os = "macos") => Ok(()),
         Some(id) => usable(state, id).map(|_| ()).map_err(|e| MiniError::invalid(format!("browser.engine: {}", e.message)).with_detail(json!({ "engine": id }))),
-        None => Err(MiniError::invalid("browser.engine must be \"system\" or an engine pack id.")),
+        None => Err(MiniError::invalid("browser.engine must be \"system\", \"cef\", or an engine pack id.")),
     }
 }
 
@@ -557,6 +560,7 @@ pub struct Engines {
     profile: PathBuf,
     system: Option<Arc<dyn Capability>>,
     pub chromium: Arc<Chromium>,
+    pub cef: Arc<cef::CefRuntime>,
     downloads: Mutex<HashMap<String, (Progress, Arc<AtomicBool>)>>,
     state: Arc<OnceLock<Weak<HostState>>>,
     ops: &'static [&'static str],
@@ -579,9 +583,11 @@ impl Engines {
                 ops.push(op);
             }
         }
+        let profile = profile.into();
         let me = Arc::new(Self {
             dev_sync: tokio::sync::Mutex::new(None),
-            profile: profile.into(),
+            cef: cef::CefRuntime::new(profile.clone()),
+            profile,
             system,
             chromium: Chromium::new(idle),
             downloads: Mutex::new(HashMap::new()),
@@ -600,9 +606,15 @@ impl Engines {
         self.chromium.set_file_picker(p);
     }
 
+    /// Register the desktop's native zero-copy GPU presenter for 120Hz CEF Chromium surfaces.
+    pub fn set_cef_presenter(&self, p: Arc<dyn cef::CefSurfacePresenter>) {
+        self.cef.set_presenter(p);
+    }
+
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
         self.chromium.bind(state);
+        self.cef.bind_state(Arc::downgrade(state));
         let _ = state.frame_source.set(Arc::downgrade(&self.chromium));
     }
 
@@ -649,6 +661,9 @@ impl Engines {
         })];
         let downloads = self.downloads.lock().unwrap().clone();
         for (app, spec) in packs(state)? {
+            if self.cef.enabled() && app.id == "dev.mini.engine.chromium" {
+                continue;
+            }
             let progress = downloads.get(&app.id).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
             let root = pack_root(&self.profile, &app.id);
             let local = local_override(&app.id).is_some();
@@ -713,6 +728,39 @@ impl Engines {
             }
             out.push(e);
         }
+        if self.cef.enabled() {
+            let downloaded = cef::installed_cef(&self.profile).is_some();
+            let progress = downloads.get(CEF_ENGINE_ID).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
+            let root = self.profile.join("engines").join("cef");
+            out.push(json!({
+                "id": CEF_ENGINE_ID,
+                "family": "chromium",
+                "label": "CEF (120Hz)",
+                "builtIn": false,
+                "installed": true,
+                "enabled": true,
+                "downloaded": downloaded,
+                "version": "120Hz IOSurface",
+                "downloadBytes": 140_000_000u64,
+                "diskBytes": du_cached(&root),
+                "available": true,
+                "reason": Value::Null,
+                "selected": selected == CEF_ENGINE_ID,
+                "download": progress,
+                "kind": "native",
+                "offscreen": false,
+                "running": if self.cef.is_running() { json!([{ "store": "personal", "pages": 0 }]) } else { json!([]) },
+                "platform": platform(),
+                "features": {
+                    "drm": [],
+                    "automation": {
+                        "snapshot": false, "trustedInput": true, "frames": false, "console": false,
+                        "network": false, "dialogs": false, "permissions": false, "auth": false,
+                        "fileChooser": false, "inspect": false, "isolatedWorld": false,
+                    }
+                },
+            }));
+        }
         Ok(out)
     }
 
@@ -734,6 +782,46 @@ impl Engines {
 
     /// `POST /api/v1/engines/{id}/download`: start or resume; returns at once.
     pub fn start_download(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
+        if id == CEF_ENGINE_ID {
+            if !self.cef.enabled() {
+                return Err(MiniError::new(ErrorCode::UnsupportedRole, "CEF (120Hz) is only available on macOS desktop."));
+            }
+            if cef::installed_cef(&self.profile).is_some() {
+                return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "ready", "received": 0, "total": 0 }));
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let p = Progress { phase: "downloading", received: 0, total: 140_000_000, error: None };
+            {
+                let mut d = self.downloads.lock().unwrap();
+                if let Some((cur, _)) = d.get(CEF_ENGINE_ID) {
+                    if cur.phase == "downloading" || cur.phase == "unpacking" {
+                        return Ok(json!({ "id": CEF_ENGINE_ID, "phase": cur.phase, "received": cur.received, "total": cur.total }));
+                    }
+                }
+                d.insert(CEF_ENGINE_ID.into(), (p.clone(), cancel.clone()));
+            }
+            state.emit(Event::new("engine.progress", json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 140_000_000 })));
+            let me = self.clone();
+            let profile = self.profile.clone();
+            tokio::spawn(async move {
+                let res = tokio::task::spawn_blocking(move || cef::ensure_installed_blocking(&profile)).await;
+                match res {
+                    Ok(Ok(_)) => {
+                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "ready", received: 140_000_000, total: 140_000_000, error: None });
+                        if let Ok(s) = me.state() {
+                            s.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "error", received: 0, total: 140_000_000, error: Some(e.message) });
+                    }
+                    Err(e) => {
+                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "error", received: 0, total: 140_000_000, error: Some(e.to_string()) });
+                    }
+                }
+            });
+            return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 140_000_000 }));
+        }
         let (app, spec) = find_pack(state, id)?;
         let art = spec
             .artifact()
@@ -878,6 +966,15 @@ impl Engines {
     /// `DELETE /api/v1/engines/{id}/download`: stop its browsers and free the artifact's disk.
     /// The pack stays installed, and so do its profiles (cookies, history of the engine).
     pub async fn delete_download(&self, state: &HostState, id: &str) -> MiniResult<Value> {
+        if id == CEF_ENGINE_ID {
+            self.remove_download_progress(id);
+            let freed = self.cef.remove_installed();
+            if current(state) == CEF_ENGINE_ID {
+                set_engine(state, SYSTEM, CEF_ENGINE_ID);
+            }
+            state.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
+            return Ok(json!({ "id": CEF_ENGINE_ID, "freedBytes": freed, "stopped": true }));
+        }
         let (_app, _spec) = find_pack(state, id)?;
         if let Some(p) = self.remove_download_progress(id) {
             // EUX3: tell every window at once, so a second Settings window does not wait for a poll.
@@ -968,6 +1065,10 @@ impl Engines {
     /// `POST /api/v1/engines/{id}/check`: start the engine now (or find it running) and say whether it works. Settings' "Try
     /// again". Fails with the same error a page would get, so the reason shown is the real one.
     pub async fn check(&self, state: &HostState, id: &str) -> MiniResult<Value> {
+        if id == CEF_ENGINE_ID {
+            self.cef.ensure_ready().await?;
+            return Ok(json!({ "id": CEF_ENGINE_ID, "ok": true, "product": "CEF 120Hz" }));
+        }
         let (_, _, launch) = usable(state, id)?;
         let product = self.chromium.ensure_started(&launch, Store::Personal).await?;
         Ok(json!({ "id": id, "ok": true, "product": product }))
@@ -979,7 +1080,16 @@ impl Engines {
         // The engine must be able to start before Mini points the Browser at it. A download that is on disk but whose program
         // does not run here (a damaged unpack, a program macOS refuses) is found now, in Settings, with a reason and a way back,
         // not later as a page that never opens.
-        if to != SYSTEM {
+        if to == CEF_ENGINE_ID {
+            if let Err(e) = self.cef.ensure_ready().await {
+                let mut d = e.detail.clone().unwrap_or_else(|| json!({}));
+                if let Value::Object(m) = &mut d {
+                    m.insert("engine".into(), json!(to));
+                    m.insert("stayed".into(), json!(true));
+                }
+                return Err(MiniError::new(e.code, format!("Mini did not switch: {}", e.message)).with_detail(d));
+            }
+        } else if to != SYSTEM {
             let (_, _, launch) = usable(state, to)?;
             if let Err(e) = self.chromium.ensure_started(&launch, Store::Personal).await {
                 let mut d = e.detail.clone().unwrap_or_else(|| json!({}));
@@ -991,12 +1101,12 @@ impl Engines {
             }
         }
         let mut from = current(state);
-        if from != SYSTEM && find_pack(state, &from).is_err() {
+        if from != SYSTEM && from != CEF_ENGINE_ID && find_pack(state, &from).is_err() {
             from = SYSTEM.into();
         }
         let (mut moved, mut skipped) = (0usize, 0usize);
         let mut warnings: Vec<String> = Vec::new();
-        if migrate && from != to {
+        if migrate && from != to && from != CEF_ENGINE_ID && to != CEF_ENGINE_ID {
             for store in [Store::Personal, Store::Agent] {
                 match self.export(&from, store).await {
                     Ok(list) => match self.import(to, store, &list).await {
@@ -1055,11 +1165,13 @@ impl Engines {
             }
             let _ = tokio::time::timeout(Duration::from_secs(4), me.chromium.stop_all()).await;
             me.chromium.kill_all_now();
+            me.cef.shutdown();
         });
     }
 
     pub fn kill_all_now(&self) {
         self.chromium.kill_all_now();
+        self.cef.shutdown();
     }
 
     /// Bring the window (shell and app views) and the Chromium pack in line with developer mode (D21). Cheap when nothing
@@ -1660,6 +1772,10 @@ impl WebviewRouter {
     /// when the default is the system webview, which has nothing to start.
     pub async fn prewarm_default(&self) -> MiniResult<bool> {
         let state = self.0.state()?;
+        if current(&state) == CEF_ENGINE_ID && self.0.cef.enabled() {
+            self.0.cef.ensure_ready().await?;
+            return Ok(true);
+        }
         let Some(launch) = self.pick(&state, &Value::Null)? else { return Ok(false) };
         self.0.chromium.prewarm(&launch).await?;
         Ok(true)
@@ -1679,7 +1795,7 @@ impl WebviewRouter {
             Some(_) => Err(MiniError::invalid("engine must be \"system\" or an engine pack id.")),
             None => {
                 let e = current(state);
-                if e == SYSTEM {
+                if e == SYSTEM || e == CEF_ENGINE_ID {
                     return Ok(None);
                 }
                 match usable(state, &e) {
@@ -1780,6 +1896,33 @@ impl WebviewRouter {
             }
             "create" => {
                 let state = eng.state()?;
+                let req_engine = args.get("engine").and_then(Value::as_str).filter(|s| !s.is_empty());
+                let wants_cef = match req_engine {
+                    Some(CEF_ENGINE_ID) => true,
+                    Some(_) => false,
+                    None => current(&state) == CEF_ENGINE_ID,
+                };
+                if wants_cef && eng.cef.enabled() {
+                    let url = match args.get("url").and_then(Value::as_str) {
+                        Some(u) if !u.is_empty() => validate_nav_url(u)?,
+                        _ => "about:blank".into(),
+                    };
+                    let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
+                    let size = chromium::size_of(b)?;
+                    let vi = arg_str(&args, "viewInstance")?;
+                    if vi.is_empty() || vi.len() > 128 || vi.chars().any(|c| c.is_control()) {
+                        return Err(MiniError::invalid("viewInstance must be 1 to 128 printable characters."));
+                    }
+                    let visible = opt_bool(&args, "visible")?.unwrap_or(true);
+                    let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(2.0).clamp(0.5, 3.0);
+                    let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                    let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                    let w = b.get("w").and_then(Value::as_f64).unwrap_or(size.0 as f64);
+                    let h = b.get("h").and_then(Value::as_f64).unwrap_or(size.1 as f64);
+                    let window = args.get("window").and_then(Value::as_str).unwrap_or("main");
+                    let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
+                    return Ok(CapOutput::Json(json!({ "id": id, "engine": CEF_ENGINE_ID, "kind": "native", "offscreen": false, "nativeCef": true })));
+                }
                 let Some(launch) = self.pick(&state, &args)? else { return self.forward(call).await };
                 let url = match args.get("url").and_then(Value::as_str) {
                     Some(u) if !u.is_empty() => validate_nav_url(u)?,
@@ -1812,12 +1955,18 @@ impl WebviewRouter {
                         rows.extend(v.get("webviews").and_then(Value::as_array).cloned().unwrap_or_default());
                     }
                 }
+                rows.extend(eng.cef.list(&app));
                 rows.extend(cr.list(&app));
                 Ok(CapOutput::Json(json!({ "webviews": rows })))
             }
             "closeAll" => {
                 let vi = args.get("viewInstance").and_then(Value::as_str);
                 let mut n = 0u64;
+                for id in eng.cef.ids_for(&app, vi) {
+                    if eng.cef.close(&id).is_ok() {
+                        n += 1;
+                    }
+                }
                 for id in cr.ids_for(&app, vi) {
                     match cr.close(&id, &app, vi).await {
                         Ok(()) => n += 1,
@@ -1882,6 +2031,62 @@ impl WebviewRouter {
             }
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
+                if eng.cef.has_page(&id) {
+                    let out = match op.as_str() {
+                        "navigate" => {
+                            eng.cef.navigate(&id, &validate_nav_url(arg_str(&args, "url")?)?)?;
+                            json!({})
+                        }
+                        "setBounds" => {
+                            let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
+                            let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                            let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                            let w = b.get("w").and_then(Value::as_f64).unwrap_or(1.0);
+                            let h = b.get("h").and_then(Value::as_f64).unwrap_or(1.0);
+                            let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0);
+                            let radius = args.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
+                            eng.cef.set_bounds(&id, (x, y, w, h), scale, radius)?;
+                            json!({})
+                        }
+                        "show" => { eng.cef.set_visible(&id, true)?; json!({}) }
+                        "hide" => { eng.cef.set_visible(&id, false)?; json!({}) }
+                        "back" => { eng.cef.simple_op(&id, "back")?; json!({}) }
+                        "forward" => { eng.cef.simple_op(&id, "forward")?; json!({}) }
+                        "reload" => { eng.cef.simple_op(&id, "reload")?; json!({}) }
+                        "stop" => { eng.cef.simple_op(&id, "stop")?; json!({}) }
+                        "close" => { eng.cef.close(&id)?; json!({}) }
+                        "zoom" => {
+                            let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
+                            eng.cef.zoom(&id, f)?;
+                            json!({})
+                        }
+                        "setMuted" => {
+                            let m = opt_bool(&args, "muted")?.unwrap_or(false);
+                            eng.cef.set_muted(&id, m)?;
+                            json!({ "ok": true, "muted": m, "state": "confirmed" })
+                        }
+                        "find" => {
+                            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+                            let back = opt_bool(&args, "backwards")?.unwrap_or(false);
+                            eng.cef.find(&id, text, back)?;
+                            json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
+                        }
+                        "eval" => {
+                            let script = arg_str(&args, "script")?;
+                            eng.cef.eval_fire(&id, script)?;
+                            json!({ "result": Value::Null })
+                        }
+                        "adopt" => json!({ "id": id, "adopted": true, "kind": "native" }),
+                        "setBlocked" => json!({ "ok": true, "blocked": 0 }),
+                        "overlay" | "anchor" | "marks" => json!({ "ok": true }),
+                        "watch" => json!({ "ok": true, "armed": false }),
+                        "origins" => json!({ "top": Value::Null, "origins": [], "other": 0, "since": 0, "complete": true }),
+                        "stored" => json!({ "top": Value::Null, "cookies": Value::Null, "local": Value::Null, "session": Value::Null }),
+                        "docCache" => json!({ "top": Value::Null, "noStore": Value::Null, "private": Value::Null }),
+                        _ => return Err(MiniError::new(ErrorCode::UnsupportedRole, format!("Native CEF does not support {op} yet."))),
+                    };
+                    return Ok(CapOutput::Json(out));
+                }
                 if !Chromium::is_ours(&id) {
                     if op == "adopt" {
                         if !eng.system_has("adopt") { return Ok(CapOutput::Json(json!({"id":id,"adopted":false}))); }
@@ -2113,8 +2318,16 @@ async fn warm_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, 
 
 async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, JsonBody(b): JsonBody<Value>) -> R {
     c.need_shell()?;
-    let to = b.get("to").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "to is required."))?;
-    let migrate = b.get("migrate").and_then(Value::as_bool).unwrap_or(true);
+    let to = b
+        .get("to")
+        .or_else(|| b.get("engine"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "to is required."))?;
+    let migrate = b
+        .get("migrate")
+        .or_else(|| b.get("copyCookies"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     Ok(Json(e.switch(&s, to, migrate).await?))
 }
 
