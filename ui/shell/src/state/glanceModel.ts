@@ -15,6 +15,8 @@ export const GLANCE_ACTIONS_MAX = 6;
 export const GLANCE_WIDGETS_MAX = 4;
 export const GLANCE_TEXT_MAX = 120;
 const ID_MAX = 200;
+/** Round one hundred and forty-five: at most this many area ids ride on a stopped row and on its Open in Library press. */
+export const GLANCE_AREAS_MAX = 16;
 
 /** Who is looking. `dnd` changes no content: it only quiets the tray mark and the island. */
 export type GlanceAudience = "open" | "locked" | "presenting" | "dnd";
@@ -72,6 +74,11 @@ export interface GlanceWidget {
    * know it ignores it and the row only opens the app, as before.
    */
   library?: true;
+  /**
+   * Round one hundred and forty-five: with `library`, the ids of the areas it stopped for, so Open in Library lands on them
+   * (`{ library, areas }`). Never drawn: the row's words name them in plain names. Optional, as `library` is.
+   */
+  areas?: string[];
 }
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
@@ -111,7 +118,7 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string };
+export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string; areas?: string[] };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
@@ -225,10 +232,18 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     requestsMore: pending.length - shown.length,
     activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map(activity),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
-    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map((w) => ({ appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text), ...(w.library === true ? { library: true as const } : {}) })),
+    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map(widgetRow),
     actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
   };
+}
+
+/** A widget row as published: words cut to fit; `library` and its `areas` (round one hundred and forty-five) only together. */
+function widgetRow(w: GlanceWidget): GlanceWidget {
+  const row: GlanceWidget = { appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text) };
+  if (w.library !== true) return row;
+  const areas = validAreas(w.areas);
+  return { ...row, library: true, ...(areas?.length ? { areas } : {}) };
 }
 
 function dropUndefined<T extends object>(o: T): T {
@@ -244,7 +259,8 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     if (typeof t !== "object") return true;
     if ("request" in t) return model.requests.some((r) => r.id === t.request);
     // Open in Library only from a row on screen that offers it (a widget stopped because its area was taken back).
-    if ("library" in t) return model.widgets.some((w) => w.appId === t.library && w.library === true);
+    // Round one hundred and forty-five: the areas it names must be ones that row stopped for.
+    if ("library" in t) return model.widgets.some((w) => w.appId === t.library && w.library === true && (t.areas ?? []).every((a) => w.areas?.includes(a) ?? false));
     return true;
   }
   if (model.audience === "locked") return false;
@@ -261,6 +277,9 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
 
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
+/** Area ids as they may ride on a row or a press: a short list of ids, each once; anything else is not a list of areas. */
+const validAreas = (v: unknown): string[] | null =>
+  Array.isArray(v) && v.length <= GLANCE_AREAS_MAX && v.every(id) ? [...new Set(v as string[])] : null;
 
 export function parseGlanceAct(raw: unknown): GlanceAct | null {
   if (!isRec(raw)) return null;
@@ -272,7 +291,13 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       const t = raw.target;
       if (t === "mini" || t === "requests" || t === "customize") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
-      if (isRec(t) && id(t.library)) return { kind: "open", target: { library: t.library } };
+      if (isRec(t) && id(t.library)) {
+        if (t.areas === undefined) return { kind: "open", target: { library: t.library } };
+        // Round one hundred and forty-five: a malformed list of areas makes the whole press unreadable, never a wider one.
+        const areas = validAreas(t.areas);
+        if (!areas) return null;
+        return { kind: "open", target: areas.length ? { library: t.library, areas } : { library: t.library } };
+      }
       return isRec(t) && id(t.appId) ? { kind: "open", target: { appId: t.appId } } : null;
     }
     default: return null;

@@ -1,5 +1,6 @@
 // Kin (round ninety-three): a session another app's own screen started names that app's row, only as the host stamped the
 // caller (src/kinStarted.ts), and its row publishes it as `opened` while it runs (src/sessions.ts sidebarEntries).
+import { readFileSync } from "node:fs";
 import { checkEntryKin } from "@mini/types/sidebar";
 import { describe, expect, it } from "vitest";
 import { KIN_STARTED_MAX, keepStarted, readStarted, startedLinkOf, starterOf, withStarted } from "../src/kinStarted";
@@ -12,9 +13,28 @@ describe("starterOf", () => {
     expect(starterOf("c1", { kind: "app", appId: AGENT })).toEqual({ appId: AGENT, id: "c1" });
     expect(starterOf(" c1 ", { kind: "app", appId: AGENT })).toEqual({ appId: AGENT, id: "c1" });
   });
-  it("names nothing for a person, an agent run, the Terminal itself, no actor or a bad id", () => {
+  it("names the chat of an agent run, with the app the host stamped (round one hundred and forty-four)", () => {
+    expect(starterOf("c1", { kind: "agent", runId: "r1", appId: AGENT })).toEqual({ appId: AGENT, id: "c1" });
+    expect(starterOf(" c1 ", { kind: "agent", appId: AGENT })).toEqual({ appId: AGENT, id: "c1" });
+  });
+  it("names nothing for an agent run with no app, the Terminal's own run, no kinFrom or a bad id", () => {
+    expect(starterOf("c1", { kind: "agent", runId: "r1" })).toBeUndefined();
+    expect(starterOf("c1", { kind: "agent", runId: "r1", appId: 7 })).toBeUndefined();
+    expect(starterOf("c1", { kind: "agent", runId: "r1", appId: "dev.mini.terminal" })).toBeUndefined();
+    expect(starterOf(undefined, { kind: "agent", runId: "r1", appId: AGENT })).toBeUndefined();
+    expect(starterOf({ id: "c1", appId: AGENT }, { kind: "agent", runId: "r1", appId: AGENT })).toBeUndefined();
+    expect(starterOf("   ", { kind: "agent", runId: "r1", appId: AGENT })).toBeUndefined();
+    expect(starterOf("x".repeat(500), { kind: "agent", runId: "r1", appId: AGENT })).toBeUndefined();
+  });
+  it("the Terminal's own manifest declares an optional kinFrom on terminal.start.v1", () => {
+    const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; input?: { properties?: Record<string, { type?: string; maxLength?: number }>; required?: string[] } }[] };
+    const start = m.actions.find((a) => a.id === "terminal.start.v1");
+    expect(start?.input?.properties?.kinFrom).toMatchObject({ type: "string", maxLength: 200 });
+    expect(start?.input?.required ?? []).not.toContain("kinFrom");
+  });
+  it("names nothing for a person, the Terminal itself, no actor or a bad id", () => {
     expect(starterOf("c1", { kind: "user" })).toBeUndefined();
-    expect(starterOf("c1", { kind: "agent", runId: "r1", appId: AGENT })).toBeUndefined();
+    expect(starterOf("c1", { kind: "task" })).toBeUndefined();
     expect(starterOf("c1", { kind: "app", appId: "dev.mini.terminal" })).toBeUndefined();
     expect(starterOf("c1", undefined)).toBeUndefined();
     expect(starterOf("c1", { kind: "app" })).toBeUndefined();

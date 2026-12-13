@@ -4,9 +4,11 @@
 // "Opened from" the chat and sits on the chat's thread.
 //
 // Who asked comes from Mini, never from the data: only a call the host delivered from another app's own screen
-// (`actor.kind === "app"`, with the app the host stamped) keeps a link, the same trust as the Editor's and Notes' `makerOf`
-// and the Browser's `kinOpened`. A person (the bar), an agent run, the Terminal itself or an id the sidebar contract refuses
-// names none, and a start never fails over it. The link is kept per session id (ids only) beside the layout, published while
+// (`actor.kind === "app"`, with the app the host stamped) keeps a link, the same trust as the Browser's `kinOpened`.
+// Round one hundred and forty-four: a call from an agent run (`actor.kind === "agent"`, with the app the host stamped) keeps
+// one too, the same trust as the Editor's and Notes' `makerOf`; the Agent's guard fills `kinFrom` in with the run's own chat
+// (never what the model wrote, none for a run that may not share). A person (the bar), the Terminal itself or an id the
+// sidebar contract refuses names none, and a start never fails over it. The link is kept per session id (ids only) beside the layout, published while
 // the session runs, and forgotten once the session is gone. The shell draws it only with the Kin lab on.
 import { KIN_SOURCE_FIELD, kinSourceOf, type KinLink } from "@mini/types/sidebar";
 
@@ -30,12 +32,12 @@ function linkOf(appId: unknown, id: unknown): StartedBy | undefined {
 }
 
 /**
- * The row a `terminal.start.v1` call names, or undefined: only from another app's own screen as the host stamped it, never
- * from the data alone. Pure.
+ * The row a `terminal.start.v1` call names, or undefined: only from another app's own screen or an agent run, as the host
+ * stamped it, never from the data alone. Pure.
  */
 export function starterOf(kinFrom: unknown, actor: unknown): StartedBy | undefined {
   const a = rec(actor);
-  if (a?.kind !== "app" || typeof a.appId !== "string" || typeof kinFrom !== "string") return undefined;
+  if ((a?.kind !== "app" && a?.kind !== "agent") || typeof a.appId !== "string" || typeof kinFrom !== "string") return undefined;
   return linkOf(a.appId, kinFrom);
 }
 

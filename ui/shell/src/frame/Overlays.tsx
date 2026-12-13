@@ -46,7 +46,7 @@ import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 import { useStainCopies } from "./useStainCopies";
 import { useStainPlaces } from "./useStainPlaces";
-import { readStainPlaces, retrashStainPlaces } from "../state/stainPlaces";
+import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -524,7 +524,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // lands on a grant the line moved.
   // Round one hundred and thirty-seven: when the view comes back while the card stays open, Notes' Trash is asked again for
   // the notes shown and their marks follow; each change of the places (the line coming, a mark that moved) waits the guard again.
-  const placesOf = useStainPlaces(r.id, card.stain?.values ?? [], stainLab, readStainPlaces, (shown) => retrashStainPlaces(shown));
+  // Round one hundred and forty-three: it asks the Agent's places again instead (one `agent.stain.places.v1` call, then the
+  // same Trash check), so a note or file the run wrote while the card was up shows; a new place waits the guard again too.
+  const placesOf = useStainPlaces(r.id, card.stain?.values ?? [], stainLab, readStainPlaces, (asks) => rereadStainPlaces(asks));
   const places = placesOf ? { of: placesOf } : undefined;
   const placesSeen = useRef<{ of?: typeof placesOf; n: number }>({ n: 0 });
   if (placesSeen.current.of !== placesOf) placesSeen.current = { of: placesOf, n: placesSeen.current.n + 1 };

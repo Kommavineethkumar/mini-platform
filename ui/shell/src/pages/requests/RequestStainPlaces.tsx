@@ -6,11 +6,14 @@
 // Only values that have places are listed, so nothing new shows unless there is somewhere to go. An Open only shows the note
 // or file beside what is in front: it never answers the request. Round one hundred and thirty-seven: when the view comes back
 // while the request stays shown, Notes' Trash is asked again for the notes listed (frame/useStainPlaces.ts) and the marks follow.
-import { useMemo, useState } from "preact/hooks";
+// Round one hundred and forty-three: it asks the Agent's places again instead (`rereadStainPlaces`, then the same Trash check),
+// so a note or file the run wrote while the request was shown is listed; where the place the keyboard was on goes, the
+// keyboard stays in its row or the list.
+import { useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { LinkButton } from "@mini/kit";
-import { useStainPlaces } from "../../frame/useStainPlaces";
-import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, readStainPlaces, retrashStainPlaces, type StainPlace } from "../../state/stainPlaces";
+import { useOpenFocusKept, useStainPlaces } from "../../frame/useStainPlaces";
+import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, readStainPlaces, rereadStainPlaces, type StainPlace } from "../../state/stainPlaces";
 import { stainOf, stainValueLines } from "../../state/trustModel";
 import { PLACES_LEAD } from "../settings/StainKept";
 
@@ -27,8 +30,10 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
 }) {
   const st = useMemo(() => stainOf(r), [r.id]);
   const values = st?.values ?? [];
-  const places = useStainPlaces(r.id, values, asksStainPlaces(r, on) && values.length > 0, (asks) => read(asks), (shown) => retrashStainPlaces(shown));
+  const places = useStainPlaces(r.id, values, asksStainPlaces(r, on) && values.length > 0, (asks) => read(asks), (asks) => rereadStainPlaces(asks));
   const [said, setSaid] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  useOpenFocusKept(list, ".req-open-place", places);
   if (!asksStainPlaces(r, on) || !places) return null;
   const lines = stainValueLines(st);
   const rows = values.slice(0, lines.length).flatMap((v, i) => {
@@ -45,7 +50,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
   return (
     <div class="card req-stain-places" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div class="cap">Where the Agent put these values</div>
-      <ul aria-label="Values from a web page" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
+      <ul aria-label="Values from a web page" ref={list} tabIndex={-1} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere", outline: "none" }}>
         {rows.map((row) => (
           <li key={row.i}>
             <span class="muted">{row.text}</span>

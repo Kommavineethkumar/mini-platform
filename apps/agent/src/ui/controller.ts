@@ -121,6 +121,7 @@ import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
+import { FolderWatch, libraryTarget, refusedAccess } from "./accessTaken";
 import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -503,6 +504,12 @@ export class Controller {
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
     this.stainClipOff = setStainClipSource((text) => this.stainClipFor(text));
+    // What it can touch (round one hundred and forty-eight): the person took the workspace folder back on the map, or put it
+    // back. The views stop asking the host for it while taken (`worktreeSeedPlan`, `startWorktreeSetup`); runs are not followed.
+    this.folder = new FolderWatch(() => this.mini.context?.workspace);
+    try {
+      this.folderOff = mini.on("access", (change) => { if (!this.disposed) this.folder.access(change); });
+    } catch { /* an older SDK, or outside the shell */ }
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
     const local = pageStorage();
@@ -955,6 +962,7 @@ export class Controller {
     clearTimeout(this.bindRetry);
     this.disposed = true;
     this.stainClipOff?.();
+    this.folderOff?.();
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
@@ -4362,6 +4370,24 @@ export class Controller {
 
   /** Takes the controller's flavour source off the copy helper (`setStainClipSource`). */
   private stainClipOff?: () => void;
+  /** Whether the person took the workspace folder back from the Agent (`ui/accessTaken.ts`), and the way to stop hearing it. */
+  private readonly folder: FolderWatch;
+  private folderOff?: () => void;
+
+  /** True while the person has taken the workspace folder back: the views ask the host nothing for it. */
+  folderTaken(): boolean {
+    return this.folder.taken();
+  }
+
+  /** Hear when the folder is taken back or put back. Returns a way to stop listening. */
+  watchFolder(fn: () => void): () => void {
+    return this.folder.watch(fn);
+  }
+
+  /** Open the Agent's own page in the Library, where the person can put the folder back. It only opens the page. */
+  openFolderLibrary(): void {
+    try { this.mini.ui.openView(libraryTarget()); } catch { /* not hosted */ }
+  }
   /** A paste's values still being written to the kept list; a send waits for it, so its run reads them. */
   private stainClipWrite?: Promise<unknown>;
 
@@ -7565,7 +7591,7 @@ export class Controller {
     }
     try {
       const plan = await this.worktreeSeedPlan();
-      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
+      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem && !plan.taken ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
       try {
         await this.patchConv(cur.id, { worktree: info });
         // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
@@ -7634,12 +7660,18 @@ export class Controller {
       return retryable(error) ? { share: [], copy: [], problem: "it could not be read", retryableRead: true } : null;
     }
     if (!top) return null;
+    // Taken back on the map: the file is not asked for, and the dialog says so in its place. An answer to a read sent
+    // before the word never undoes it; a refusal for want of the grant reads the same way, never as raw words.
+    const taken: WorktreeSeedPlan = { share: [], copy: [], taken: true };
+    if (this.folder.taken()) return taken;
     let raw: string;
     try {
       const file = await this.platform.readPath(`${top}/${WORKTREE_CONFIG_PATH}`);
+      if (this.folder.taken()) return taken;
       if (typeof file?.content !== "string") return { share: [], copy: [], problem: "it could not be read" };
       raw = file.content;
     } catch (e) {
+      if (this.folder.taken() || refusedAccess(e)) return taken;
       return (e as { code?: string })?.code === "not_found" ? null
         : { share: [], copy: [], problem: "it could not be read", ...(retryable(e) ? { retryableRead: true } : {}) };
     }
@@ -7665,6 +7697,9 @@ export class Controller {
     // Pressing "Make thread" with the box ticked is the approval, whatever becomes of this run.
     await this.store.saveWorktreeTrust((trust) => withSetupTrusted(trust, added.repo, approved, startedAt)).catch(() => {});
     if (!this.platform.readPath || !this.platform.bgStart) return { ...setup, skipped: "unavailable" };
+    // The folder taken back while the thread was being made: the script cannot be checked, so the host is not asked and it
+    // does not run.
+    if (this.folder.taken()) return { ...setup, skipped: "unavailable" };
     let raw: unknown;
     try {
       raw = (await this.platform.readPath(`${added.path}/${WORKTREE_CONFIG_PATH}`))?.content;

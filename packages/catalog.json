@@ -17506,8 +17506,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "514d073219ed42d870ca82714cc561652d2f79460dc1bb02839456e8ed8f2982",
-    "size": 357381,
+    "sha256": "6c21d8e80a9e7027810c833ad01296890857301578f9980988edcb16bf783676",
+    "size": 362886,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -17565,6 +17565,11 @@
                 "type": "string",
                 "maxLength": 80,
                 "description": "A name for the session, shown on its tab and in the sidebar."
+              },
+              "kinFrom": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Kin: filled in by Mini's Agent with the run's chat; leave it out."
               }
             }
           },

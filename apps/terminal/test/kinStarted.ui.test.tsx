@@ -112,11 +112,33 @@ it("a session the Agent's screen starts names the chat's row, and keeps it besid
   expect(lastRow("a")).not.toHaveProperty("from");
 });
 
-it("names nothing for a person, an agent run, the Terminal itself or no kinFrom", async () => {
+it("a session an agent run starts names the run's chat, as the guard filled it in (round one hundred and forty-four)", async () => {
+  await mount();
+  const { sessionId } = await start({ cwd: "/home/v/mini-wt", kinFrom: "c7" }, { kind: "agent", runId: "r1", appId: AGENT });
+  await vi.waitFor(() => expect(lastRow(sessionId)?.from).toEqual([{ rel: "opened", id: "c7", appId: AGENT }]));
+  // The shell runs exactly what it would have run: the link changes nothing it is given.
+  expect(fx.spawn).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/home/v/mini-wt" }));
+  expect(JSON.stringify(fx.spawn.mock.calls)).not.toContain("c7");
+  expect(fx.kv.get(KIN_STARTED_KEY)).toEqual({ [sessionId]: { appId: AGENT, id: "c7" } });
+  expect(lastRow("a")).not.toHaveProperty("from");
+});
+
+it("names nothing for a run that may not share (no kinFrom), a run with no app, or the Terminal's own run", async () => {
+  await mount();
+  const ids = [
+    (await start({}, { kind: "agent", runId: "r1", appId: AGENT })).sessionId,
+    (await start({ kinFrom: "c1" }, { kind: "agent", runId: "r2" })).sessionId,
+    (await start({ kinFrom: "c1" }, { kind: "agent", runId: "r3", appId: "dev.mini.terminal" })).sessionId,
+  ];
+  await vi.waitFor(() => expect(fx.published.at(-1)?.map((e) => e.id)).toEqual(expect.arrayContaining(ids)));
+  for (const id of ids) expect(lastRow(id)).not.toHaveProperty("from");
+  expect(fx.kv.has(KIN_STARTED_KEY)).toBe(false);
+});
+
+it("names nothing for a person, the Terminal itself or no kinFrom", async () => {
   await mount();
   const ids = [
     (await start({ kinFrom: "c1" }, { kind: "user" })).sessionId,
-    (await start({ kinFrom: "c1" }, { kind: "agent", runId: "r1", appId: AGENT })).sessionId,
     (await start({ kinFrom: "c1" }, { kind: "app", appId: "dev.mini.terminal" })).sessionId,
     (await start({}, { kind: "app", appId: AGENT })).sessionId,
     (await start({ kinFrom: "c1" }, undefined)).sessionId,

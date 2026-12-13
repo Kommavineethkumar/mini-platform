@@ -29,11 +29,17 @@
 // do that.", or a refused read with only its code). The shell falls back on the widget's own declared `needs`: it reads the
 // app's grants once and, when exactly one declared area is no longer held, keeps the same record heard with no word. When none
 // or more than one could be it (or the grants cannot be read), the error stays, in plain words with no codes or ids.
+//
+// Round one hundred and forty-two: when more than one declared area is no longer held, Mini cannot tell which one it was, so a
+// record heard with no word is kept for each of them, all marked with the same `among`: the widget stops asking, and its card
+// names every one of them in plain names ("This widget stopped: Mini no longer has access to Calendar or Files for it."), at
+// most three and "and 2 more". Putting back any one of them ends every record of that `among`, so the widget is read at once;
+// if its reads are still refused, the areas still not held are found again.
 import { computed, signal } from "@preact/signals";
 import type { Context, Grant } from "@mini/types";
 import { api } from "../api/client";
 import { clock, dayHeading } from "../pages/common/format";
-import { tileName } from "../pages/common/touchMap";
+import { inSentence, tileName } from "../pages/common/touchMap";
 import { sameContext } from "./contextSwitch";
 import { labTouch } from "./labSignals";
 import { appById, contexts } from "./store";
@@ -44,8 +50,13 @@ export const WIDGETS_TAKEN_MAX = 50;
 /**
  * One area the person took back from one app: when, and the context it was taken back in. `noWord` (round one hundred and
  * twenty-one): found from a refusal and the app's grants, with no word of when it was taken, so `at` is only when Mini noticed.
+ * `among` (round one hundred and forty-two): every declared area found not held with it when Mini could not tell which one the
+ * refusal was for; putting back any one of them ends the record.
  */
-export interface WidgetTaken { appId: string; cap: string; at: number; where: Context | null; noWord?: true }
+export interface WidgetTaken { appId: string; cap: string; at: number; where: Context | null; noWord?: true; among?: readonly string[] }
+
+/** Round one hundred and forty-two: whether a record ends when these areas come back (its own area, or one of its `among`). */
+const endsWith = (t: WidgetTaken, back: ReadonlySet<string>): boolean => back.has(t.cap) || (t.among?.some((c) => back.has(c)) ?? false);
 
 /** Every record in this window, newest last. */
 export const widgetsTaken = signal<readonly WidgetTaken[]>([]);
@@ -61,8 +72,9 @@ export function noteWidgetAccess(appId: string, change: { lost: readonly string[
   if (!labTouch.peek() || !appId) return;
   const where = activeNow();
   const touched = new Set([...change.lost, ...change.back]);
+  const back = new Set(change.back);
   const before = widgetsTaken.peek();
-  const kept = before.filter((t) => !(t.appId === appId && touched.has(t.cap) && sameWhere(t.where, where)));
+  const kept = before.filter((t) => !(t.appId === appId && (touched.has(t.cap) || endsWith(t, back)) && sameWhere(t.where, where)));
   const lost = [...new Set(change.lost)].filter((cap) => !change.back.includes(cap)).map((cap) => ({ appId, cap, at: now, where }));
   if (!lost.length && kept.length === before.length) return;
   widgetsTaken.value = [...kept, ...lost].slice(-WIDGETS_TAKEN_MAX);
@@ -74,12 +86,19 @@ export function widgetNeeds(appId: string, widgetId: string, byId = appById.peek
   return Array.isArray(def?.needs) ? def.needs.filter((n): n is string => typeof n === "string") : [];
 }
 
-/** The newest record standing for a widget, from these records, in this context: one of its needs was taken back. */
+/**
+ * The newest record standing for a widget, from these records, in this context: one of its needs was taken back. Round one
+ * hundred and forty-two: its `among` is cut to the areas this widget declared, and left off when one or none is left.
+ */
 export function takenOf(records: readonly WidgetTaken[], appId: string, needs: readonly string[], where: Context | null): WidgetTaken | undefined {
   if (!needs.length) return undefined;
   let found: WidgetTaken | undefined;
   for (const t of records) if (t.appId === appId && needs.includes(t.cap) && sameWhere(t.where, where)) found = t;
-  return found;
+  if (!found?.among) return found;
+  const among = found.among.filter((c) => needs.includes(c));
+  if (among.length === found.among.length) return found;
+  const rest: WidgetTaken = { appId: found.appId, cap: found.cap, at: found.at, where: found.where, ...(found.noWord ? { noWord: true as const } : {}) };
+  return among.length > 1 ? { ...rest, among } : rest;
 }
 
 /** For the shell's own bookkeeping (no redraw): the record standing for this widget now, or undefined. */
@@ -119,7 +138,7 @@ export async function recheckWidgetsTaken(read: (appId: string) => Promise<reado
     if (!sameWhere(activeNow(), where)) return;
     const held = new Set(grants.filter((g) => g.decision !== "deny").map((g) => g.capability));
     const before = widgetsTaken.peek();
-    const next = before.filter((t) => !(t.appId === appId && held.has(t.cap) && t.at < started && sameWhere(t.where, where)));
+    const next = before.filter((t) => !(t.appId === appId && endsWith(t, held) && t.at < started && sameWhere(t.where, where)));
     if (next.length !== before.length) widgetsTaken.value = next;
   }
 }
@@ -157,6 +176,23 @@ export function noteWidgetRefused(appId: string, cap: string, now = Date.now()):
 }
 
 /**
+ * Round one hundred and forty-two: keep a record heard with no word for each of `caps`, the declared areas `appId` was found
+ * not to hold after a refusal that named none, each marked with all of them. An area with a record already standing in this
+ * context is left as it is. Nothing is kept with the switch off.
+ */
+export function noteWidgetsRefused(appId: string, caps: readonly string[], now = Date.now()): void {
+  if (!labTouch.peek() || !appId) return;
+  const among = [...new Set(caps.filter(Boolean))];
+  if (among.length < 2) { if (among.length) noteWidgetRefused(appId, among[0] ?? "", now); return; }
+  const where = activeNow();
+  const before = widgetsTaken.peek();
+  const fresh = among
+    .filter((cap) => !before.some((t) => t.appId === appId && t.cap === cap && sameWhere(t.where, where)))
+    .map((cap) => ({ appId, cap, at: now, where, noWord: true as const, among }));
+  if (fresh.length) widgetsTaken.value = [...before, ...fresh].slice(-WIDGETS_TAKEN_MAX);
+}
+
+/**
  * Round one hundred and thirty-nine: what a widget's card says in place of a refusal for want of a grant that names no area,
  * when Mini cannot tell which area it was. No codes and no ids.
  */
@@ -186,9 +222,17 @@ export function refusedWithoutArea(r: WidgetRefusal): boolean {
  * the app's grants: the one declared area the app no longer holds, or undefined when none or more than one could be it.
  */
 export function missingNeed(needs: readonly string[], grants: readonly HeldGrant[]): string | undefined {
-  const held = new Set(grants.filter((g) => g.decision !== "deny").map((g) => g.capability));
-  const missing = [...new Set(needs)].filter((n) => !ALWAYS_HELD.includes(n) && !held.has(n));
+  const missing = missingNeeds(needs, grants);
   return missing.length === 1 ? missing[0] : undefined;
+}
+
+/**
+ * Round one hundred and forty-two: every declared area the app no longer holds, in the order declared, leaving out the areas
+ * every app holds without asking.
+ */
+export function missingNeeds(needs: readonly string[], grants: readonly HeldGrant[]): string[] {
+  const held = new Set(grants.filter((g) => g.decision !== "deny").map((g) => g.capability));
+  return [...new Set(needs)].filter((n) => !ALWAYS_HELD.includes(n) && !held.has(n));
 }
 
 /**
@@ -239,7 +283,8 @@ export function checkWidgetRefusal(
 /**
  * Round one hundred and thirty-nine: a refusal named no area. Read the app's grants once (one read at a time for an app, however
  * many of its widgets were refused) and, when exactly one of the widget's declared areas is no longer held, keep the record as
- * round one hundred and twenty-one does. None or more than one, a failed read or a context switch meanwhile: the error stays.
+ * round one hundred and twenty-one does. Round one hundred and forty-two: when more than one is no longer held, keep a record
+ * for each of them, marked with all of them. None, a failed read or a context switch meanwhile: the error stays.
  */
 async function checkNoArea(appId: string, needs: readonly string[], read: (appId: string) => Promise<readonly HeldGrant[]>): Promise<boolean> {
   const where = activeNow();
@@ -254,10 +299,25 @@ async function checkNoArea(appId: string, needs: readonly string[], read: (appId
   let grants: readonly HeldGrant[];
   try { grants = await p; } catch { return false; }
   if (!labTouch.peek() || !sameWhere(activeNow(), where)) return false;
-  const cap = missingNeed(needs, grants);
-  if (!cap) return false;
-  noteWidgetRefused(appId, cap, started);
+  const missing = missingNeeds(needs, grants);
+  if (!missing.length) return false;
+  noteWidgetsRefused(appId, missing, started);
   return true;
+}
+
+/** The most area names a stopped widget's line lists; the rest are counted ("and 2 more"). */
+export const TAKEN_NAMES_MAX = 3;
+
+/**
+ * Round one hundred and forty-two: the areas of a record marked with several, in plain names: "Calendar or Files", "Calendar,
+ * Files or Mail", "Calendar, Files, Mail and 2 more". Undefined when the record stands for one area.
+ */
+function amongNames(t: Pick<WidgetTaken, "among">): string | undefined {
+  if (!t.among || t.among.length < 2) return undefined;
+  const names = [...new Set(t.among.map((c) => inSentence(tileName(c))))];
+  if (names.length < 2) return undefined;
+  if (names.length > TAKEN_NAMES_MAX) return `${names.slice(0, TAKEN_NAMES_MAX).join(", ")} and ${names.length - TAKEN_NAMES_MAX} more`;
+  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 }
 
 /** "today at 15:32", "yesterday at 09:05", "on Mon 3 Nov at 14:00". */
@@ -271,10 +331,14 @@ function whenText(at: number, now: number): string {
  * What the card says while the widget is stopped: "You took back Mini's resource use from System Monitor today at 15:32, so
  * this widget stopped asking. Not updated since 15:31." The last sentence only when it shows something read before.
  */
-export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, appName: string, updatedAt: number | null | undefined, now = Date.now()): string {
+export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at" | "noWord" | "among">, appName: string, updatedAt: number | null | undefined, now = Date.now()): string {
   const area = tileName(t.cap);
+  const several = amongNames(t);
   // Round one hundred and twenty-one: heard with no word, Mini does not know when, nor that the person's own press took it.
-  const first = t.noWord
+  // Round one hundred and forty-two: nor, with several not held, which of them it was.
+  const first = several
+    ? `This widget stopped: Mini no longer has access to ${several} for it.`
+    : t.noWord
     ? `${area} was taken back from ${appName} earlier, so this widget stopped asking.`
     : `You took back ${area} from ${appName} ${whenText(t.at, now)}, so this widget stopped asking.`;
   if (!updatedAt || updatedAt <= 0) return first;
@@ -287,7 +351,13 @@ export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, a
  * it last showed: "Stopped: you took back Mini's resource use from System Monitor today at 15:32." The row's title names the
  * widget. When a long app name would not fit the glance's line, the time is left out rather than cutting the sentence.
  */
-export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, appName: string, max: number, now = Date.now()): string {
+export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at" | "noWord" | "among">, appName: string, max: number, now = Date.now()): string {
+  const several = amongNames(t);
+  if (several) { // round one hundred and forty-two: the app's name is left out first when the line would not fit
+    const head = `Stopped: Mini no longer has access to ${several}`;
+    const full = `${head} for ${appName}.`;
+    return full.length <= max ? full : `${head}.`;
+  }
   if (t.noWord) { // round one hundred and twenty-one: no time to leave out
     const head = `Stopped: ${tileName(t.cap)} was taken back from ${appName}`;
     const full = `${head} earlier.`;
@@ -299,10 +369,27 @@ export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, a
 }
 
 /** A top-bar chip's tooltip suffix: " (stopped: Mini's resource use was taken back)". */
-export const takenChipNote = (t: Pick<WidgetTaken, "cap">): string => ` (stopped: ${tileName(t.cap)} was taken back)`;
+export const takenChipNote = (t: Pick<WidgetTaken, "cap" | "among">): string => {
+  const several = amongNames(t);
+  return several ? ` (stopped: Mini no longer has access to ${several})` : ` (stopped: ${tileName(t.cap)} was taken back)`;
+};
 
-/** Where Open in Library goes: the app's own page in the Library, at what it can reach. It only opens the page. */
-export const takenLibraryParams = (appId: string, now = Date.now()) => ({ appId, section: "granted", at: now });
+/**
+ * Round one hundred and forty-five: the areas a record stands for, in the order declared: its `among` when Mini could not tell
+ * which of several it was, else its own area. Ids, for Open in Library to find those areas' rows; never shown as labels.
+ */
+export const takenAreas = (t: Pick<WidgetTaken, "cap" | "among">): string[] =>
+  t.among && t.among.length > 1 ? [...new Set(t.among)] : t.cap ? [t.cap] : [];
+
+/**
+ * Where Open in Library goes: the app's own page in the Library, at what it can reach. It only opens the page. Round one hundred
+ * and forty-five: with `areas` (ids, from `takenAreas`), the page brings the first of those areas into view and lights them;
+ * one the page does not show is passed by, and with none found it opens as before.
+ */
+export const takenLibraryParams = (appId: string, areas?: readonly string[], now = Date.now()) => {
+  const ids = areas ? [...new Set(areas.filter((a) => typeof a === "string" && a.length > 0))] : [];
+  return { appId, section: "granted", at: now, ...(ids.length ? { areas: ids } : {}) };
+};
 
 /** Tests: forget every record. */
 export function resetWidgetsTakenForTest(): void {

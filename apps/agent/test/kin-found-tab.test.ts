@@ -130,6 +130,51 @@ describe("RunGuard.scope fills in kinFrom on a file the run writes with the Edit
   });
 });
 
+describe("RunGuard.scope fills in kinFrom on a shell the run starts with the Terminal (Kin `opened`, round one hundred and forty-four)", () => {
+  const g = () => new RunGuard("full", undefined);
+  const start: ActionInfo = { ...action("terminal.start.v1", "local", "terminal"), input: { type: "object", properties: { cwd: { type: "string" }, name: { type: "string" }, kinFrom: { type: "string", maxLength: 200 } } } };
+  const oldStart: ActionInfo = { ...start, input: { type: "object", properties: { cwd: { type: "string" }, name: { type: "string" } } } };
+  const input: ActionInfo = { ...action("terminal.input.v1", "local", "terminal"), input: { type: "object", properties: { text: { type: "string" }, kinFrom: { type: "string" } } } };
+
+  it("is one of the actions whose kinFrom the guard fills in", () => {
+    expect(KIN_FROM_ACTIONS.has("terminal.start.v1")).toBe(true);
+    expect(KIN_FROM_ACTIONS.has("terminal.input.v1")).toBe(false);
+  });
+
+  it("puts the chat on terminal.start.v1 over anything the model wrote, and changes nothing else", () => {
+    expect(g().scope(start, { cwd: "/w" }, "run1", "Task", "c1")).toEqual({ cwd: "/w", kinFrom: "c1" });
+    expect(g().scope(start, { cwd: "/w", name: "x", kinFrom: "someone-else" }, "run1", "Task", "c1")).toEqual({ cwd: "/w", name: "x", kinFrom: "c1" });
+    expect(g().scope(start, undefined, "run1", "Task", "c1")).toEqual({ kinFrom: "c1" });
+  });
+
+  it("takes out what the model wrote when the run may name no chat (a Room, private or Incognito run)", () => {
+    expect(g().scope(start, { cwd: "/w", kinFrom: "c9" }, "run1", "Task")).toEqual({ cwd: "/w" });
+  });
+
+  it("leaves a Terminal that does not take it, and other Terminal actions, as they were", () => {
+    expect(g().scope(oldStart, { cwd: "/w" }, "run1", "Task", "c1")).toEqual({ cwd: "/w" });
+    expect(g().scope(input, { text: "ls", kinFrom: "x" }, "run1", "Task", "c1")).toEqual({ text: "ls", kinFrom: "x" });
+  });
+
+  it("the Terminal's own manifest declares an optional kinFrom on terminal.start.v1", () => {
+    const m = JSON.parse(readFileSync(new URL("../../terminal/manifest.json", import.meta.url), "utf8")) as { actions: { id: string; input?: { properties?: Record<string, { type?: string }>; required?: string[] } }[] };
+    const s = m.actions.find((a) => a.id === "terminal.start.v1");
+    expect(s?.input?.properties?.kinFrom).toMatchObject({ type: "string" });
+    expect(s?.input?.required ?? []).not.toContain("kinFrom");
+  });
+
+  it("a run's start names the chat the run belongs to, never what the model wrote", async () => {
+    const p = new FakePlatform({
+      actions: [start],
+      script: [[tool("t1", "terminal__start__v1", { cwd: "/w", kinFrom: "made-up" }), done("tool_use")], [text("ok"), done()]],
+      invoke: () => ({ status: "ok", output: { sessionId: "pty_1" } }),
+    });
+    const r = await runTurn(p, { text: "go", options: opts() });
+    const call = p.invocations.find((i) => i.action === "terminal.start.v1");
+    expect(call?.input).toMatchObject({ cwd: "/w", kinFrom: r.conversation.id });
+  });
+});
+
 describe("a run's navigate carries its chat", () => {
   it("names the chat the run belongs to", async () => {
     const p = new FakePlatform({

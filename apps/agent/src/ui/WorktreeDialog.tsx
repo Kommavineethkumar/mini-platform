@@ -1,13 +1,17 @@
 // "New worktree thread": a chat that works on its own branch in its own folder, so it can change the repository without
 // touching the main checkout or other threads. With Labs: Worktree setup file on, it also shows what the repository's
-// `.mini/worktree.json` will link, copy and run in the new folder; the script runs only when its box is ticked.
+// `.mini/worktree.json` will link, copy and run in the new folder; the script runs only when its box is ticked. With the
+// folder taken back on the map (round one hundred and forty-eight), one line with Open in Library stands in the file's place,
+// and the file is read again when the folder is put back.
 import { Button, Checkbox, Dialog } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
 import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-config";
+import { TAKEN_LINE } from "./accessTaken";
 import type { Controller } from "./controller";
 
-type WorktreeSource = Pick<Controller, "gitBranches" | "newWorktreeThread"> & Partial<Pick<Controller, "worktreeSeedPlan" | "mini">>;
+type WorktreeSource = Pick<Controller, "gitBranches" | "newWorktreeThread">
+  & Partial<Pick<Controller, "worktreeSeedPlan" | "mini" | "watchFolder" | "openFolderLibrary">>;
 type SeedPreview = { owner: WorktreeSource; scope: string; plan?: WorktreeSeedPlan; checking?: true; retry?: () => void };
 
 function seedPreviewScope(c: WorktreeSource) {
@@ -54,6 +58,9 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   const [run, setRun] = useState(false);
   const runSetup = useRef(false);
   const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
+  // Bumped when the folder is taken back or put back: the preview is read again (taken, the controller asks the host nothing).
+  const [folderWord, heardFolder] = useState(0);
+  useEffect(() => c.watchFolder?.(() => heardFolder((n) => n + 1)), [c]);
   useEffect(() => {
     let here = true;
     const target = { owner: c, scope };
@@ -76,7 +83,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     };
     void read();
     return () => { here = false; };
-  }, [c, scope]);
+  }, [c, scope, folderWord]);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
   const bad = !!branch.trim() && !validBranch(branch.trim());
   const close = () => {
@@ -94,7 +101,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     const base = draft.current.base.trim();
     if (branch && !validBranch(branch)) return;
     const asked = current?.plan;
-    const seed = asked && !asked.problem
+    const seed = asked && !asked.problem && !asked.taken
       ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
       : undefined;
     making.current = true;
@@ -133,10 +140,14 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
         {plan && (
           <section class="ag-wt-seed" aria-label={`From ${WORKTREE_CONFIG_PATH}`}>
             <strong>From {WORKTREE_CONFIG_PATH}</strong>
+            {plan.taken && <div class="ag-wt-taken">
+              <span role="status">{TAKEN_LINE}</span>{" "}
+              {c.openFolderLibrary && <Button type="button" size="sm" onClick={() => c.openFolderLibrary?.()}>Open in Library</Button>}
+            </div>}
             {plan.problem && <div role="status">{shownPreview?.retry
               ? "Could not read the worktree setup preview. The thread can still be made without it."
               : `This file could not be used: ${plan.problem}. The thread is made without it.`}</div>}
-            {shownPreview?.retry && <Button type="button" size="sm" disabled={busy} onClick={shownPreview.retry}>Retry setup preview</Button>}
+            {shownPreview?.retry && !plan.taken && <Button type="button" size="sm" disabled={busy} onClick={shownPreview.retry}>Retry setup preview</Button>}
             {plan.share.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Link from the main checkout: {plan.share.join(", ")}</div>}
             {plan.copy.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Copy: {plan.copy.join(", ")}</div>}
             {plan.setup && <>

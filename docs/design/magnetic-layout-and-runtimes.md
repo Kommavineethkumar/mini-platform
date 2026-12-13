@@ -352,7 +352,7 @@ desktop                  if closeSource && all accepted → close source window 
 - The target is shown *before* `runtimeAbsorb` is evaluated when it is a hidden main.
 - `ipc.rs`: `ShellIpc::RuntimeSend(RuntimeSend)`, `ShellIpc::RuntimeAbsorbed { nonce, accepted }`, `ShellIpc::RuntimeViews(Vec<WindowInfo>)`. `app.rs` holds `pending_sends: HashMap<String /*nonce*/, PendingSend { from, to, close_source, at }>`.
 
-**Browser (`mini serve`):** the same messages over `BroadcastChannel("mini.runtimes")` (same origin, works between a tab and its popups), with `windowId = "browser:<random>"`. `state/runtimeBus.ts` hides the difference:
+**Browser (`mini serve`):** the same messages over `BroadcastChannel("mini.runtimes")` (same origin, works between a tab and its popups), with `windowId = "browser:<random>"`. Between browser windows each view a window says it shows may also carry `id`, its item id in that window (the `ownerInstance` its rows carry; Kin uses it to name the window that holds a tab, LABS-BUILT round one hundred and forty-seven); the desktop's `runtime.views` stays `{appId, viewId}`. `state/runtimeBus.ts` hides the difference:
 
 ```ts
 export interface RuntimeBus {

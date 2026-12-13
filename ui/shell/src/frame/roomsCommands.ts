@@ -10,7 +10,7 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
-import { awayWords, kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
+import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -58,10 +58,11 @@ export function kinBesideTarget(): KinBesidePlan | null {
 export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? `Open ${p.rows.length} side by side from this thread` : "Open this thread side by side");
 /**
  * Its second line: the rows by name, left first, as the toast will say them, and (round one hundred and fourteen) a tab the
- * three would have taken that is in another window.
+ * three would have taken that is in another window (round one hundred and forty-seven: that window named when the shell can
+ * tell which of two or more it is).
  */
 export const kinBesideSub = (p: KinBesidePlan | null): string =>
-  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo${p.kind === "three" && p.away?.length ? `. ${awayWords(p.away)}` : ""}`
+  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo${p.kind === "three" && p.away?.length ? `. ${awayWords(p.away, awayWindowName)}` : ""}`
     : "What you are looking at and what it is related to, each in a pane of its own, with Undo";
 /**
  * Run it for the row in front now, looked for again (so a press after the panes changed never acts on an older plan). A key

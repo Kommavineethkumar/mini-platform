@@ -38,8 +38,11 @@ import "../settings/partFilter.css";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
-  /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
-  focus?: { section: string; row?: string; at?: unknown };
+  /**
+   * Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again.
+   * `areas` (round one hundred and forty-five, Open in Library on a stopped widget): light those areas on the map in place of the section.
+   */
+  focus?: { section: string; row?: string; at?: unknown; areas?: readonly string[] };
   /** Opened from a part that names rows of these settings: show only those rows until the person shows all (appPartFilter.ts). */
   part?: AppPartFilter;
   /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
@@ -105,9 +108,10 @@ export function AppSettings(props: {
   useEffect(() => {
     const f = props.focus;
     if (!loaded || !f || typeof document === "undefined") return;
-    const t = setTimeout(() => { lightAppSetting(document, f.section, f.row); }, 0);
+    // Round one hundred and forty-five: the areas a stopped widget names, when the page shows any of them; else as before.
+    const t = setTimeout(() => { if (lightAppAreas(document, f.areas ?? []).length === 0) lightAppSetting(document, f.section, f.row); }, 0);
     return () => clearTimeout(t);
-  }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at]);
+  }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at, props.focus?.areas?.join("\n")]);
   // Opened from a part (Change it by pointing): only the rows it names show until the person shows all settings. A new open of the
   // page (another part, the same part again, another app) starts from what that open asks for.
   const [partF, setPartF] = useState<AppPartFilter | null>(props.part ?? null);
@@ -449,4 +453,40 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
   rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
   return el;
+}
+
+/** Round one hundred and forty-five: the area ids an open of this page names (`areas` in its params): strings only, each once. */
+export function focusAreas(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const ids = [...new Set(raw.filter((a): a is string => typeof a === "string" && a.length > 0 && a.length <= 200))].slice(0, 16);
+  return ids.length ? ids : undefined;
+}
+
+/**
+ * Round one hundred and forty-five: Open in Library on a widget that stopped lands on the areas it stopped for. On the map in
+ * Granted, bring the first of those areas the page shows into view, light each of them as a row is lit, and put the keyboard on
+ * the first one's put-back when its tile is one ("tick it again"); a tile that would revoke never takes the keyboard. Areas the
+ * page does not show are passed by; with none shown it lights nothing and returns an empty list, so the page opens as before.
+ */
+export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1800): HTMLElement[] {
+  if (!areas.length) return [];
+  const clean = (s: string) => s.replace(/["\\]/g, "");
+  const sec = root.querySelector<HTMLElement>('[data-app-section="granted"]');
+  if (!sec) return [];
+  const lit: HTMLElement[] = [];
+  for (const id of areas) {
+    const el = sec.querySelector<HTMLElement>(`[data-cap="${clean(id)}"]`);
+    if (el && !lit.includes(el)) lit.push(el);
+  }
+  const first = lit[0];
+  if (!first) return [];
+  first.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  for (const el of lit) {
+    el.classList.remove("app-set-flash");
+    void el.offsetWidth; // restart the animation when the same area is lit twice
+    el.classList.add("app-set-flash");
+    setTimeout(() => el.classList.remove("app-set-flash"), ms);
+  }
+  if (first.matches("button[data-revoked]")) first.focus({ preventScroll: true });
+  return lit;
 }

@@ -18,7 +18,7 @@ import { requestStainHint, stainOf } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
 import { useStainCopies } from "./useStainCopies";
 import { useStainPlaces } from "./useStainPlaces";
-import { placesCountLine } from "../state/stainPlaces";
+import { placesCountLine, readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
@@ -102,10 +102,14 @@ function IslandStainCopies({ r }: { r: ApprovalRequest }) {
  * the request's marked values into ("Went into 2 notes"), read once for the request with the same read-only ask as Mini's
  * own card (frame/useStainPlaces.ts). It names no value, note or file, as the hint names none; words only, never a control.
  * Mini's own card, from Review, shows the Opens.
+ * Round one hundred and forty-six (round one hundred and forty-three's gap): when the view comes back while the island's card
+ * stays open, the places are asked again the same way as on Mini's own card (state/stainPlaces.ts `rereadStainPlaces`, at most
+ * once every 5 seconds, an older answer dropped) and only the count's words follow; the line is words only, so nothing takes
+ * or moves the keyboard. With the lab off or a failed answer the count stays as it is.
  */
 function IslandStainPlaces({ r }: { r: ApprovalRequest }) {
   const values = useMemo(() => stainOf(r)?.values ?? [], [r]);
-  const places = useStainPlaces(r.id, values, values.length > 0);
+  const places = useStainPlaces(r.id, values, values.length > 0, readStainPlaces, (asks) => rereadStainPlaces(asks));
   const line = places ? placesCountLine(places) : undefined;
   return line ? <span class="isl-need-copies" data-stain-places="">{line}</span> : null;
 }

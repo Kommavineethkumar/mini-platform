@@ -13,7 +13,7 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { takenLibraryParams, takenWidgetText, widgetTakenBy } from "../../state/widgetsTaken";
+import { takenAreas, takenLibraryParams, takenWidgetText, widgetTakenBy } from "../../state/widgetsTaken";
 import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
@@ -75,7 +75,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     else if (line?.action === "retry") void readWidget(w, true);
     else if (line?.action === "install") openCore("widgets");
     else if (line?.action === "enable") openCore("library", `app/${w.app}`);
-    else if (line?.action === "allow") openCore("library", `app/${w.app}`, takenLibraryParams(w.app));
+    else if (line?.action === "allow") openCore("library", `app/${w.app}`, takenLibraryParams(w.app, taken ? takenAreas(taken) : undefined)); // round 145: at those areas
   };
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));

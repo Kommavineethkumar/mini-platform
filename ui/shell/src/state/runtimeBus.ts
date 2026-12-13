@@ -29,7 +29,11 @@ export const MOVE_MIN = 4;
 export interface RuntimeSend { to: string; edge: AbsorbEdge; views: ViewTransfer[] }
 export interface SendResult { accepted: number[]; reason?: string }
 export interface AbsorbMsg { from: string; edge: AbsorbEdge; nonce: string; views: ViewTransfer[] }
-export interface PeerView { appId: string; viewId: string }
+/**
+ * A view a window says it shows. `id` is that view's item id in its window (the `ownerInstance` its rows carry), told only
+ * between browser windows (`mini serve`, Kin round one hundred and forty-seven); the desktop's windows push has none.
+ */
+export interface PeerView { appId: string; viewId: string; id?: string }
 export interface RuntimePeer { windowId: string; runtimeId?: string; title: string; views: PeerView[]; rect?: Rect; focusedAt: number; main?: boolean; hidden?: boolean }
 /** What a window says about itself. */
 export interface SelfInfo { runtimeId?: string; title: string; views: PeerView[]; main?: boolean }
@@ -136,7 +140,8 @@ export function createDesktopBus(o: { self: string; post: (m: Record<string, unk
     pull: (windowId, e = "auto") => tell({ type: "runtime.pull", windowId, edge: e }),
     publish(info) {
       // The main window is not a row of the desktop's list; only runtime windows report their views.
-      const views = info.views.slice(0, MAX_TRANSFER_VIEWS);
+      // `runtime.views` carries `{appId, viewId}` only, as before (CONTRACT.md); a view's item id stays in the shell.
+      const views = info.views.slice(0, MAX_TRANSFER_VIEWS).map((v) => ({ appId: v.appId, viewId: v.viewId }));
       const key = JSON.stringify(views);
       if (o.self === "main" || key === lastViews) return;
       lastViews = key;
@@ -176,7 +181,10 @@ export interface BrowserBus extends RuntimeBus { /** One geometry sample (the bu
 const sameRect = (a: Rect | undefined | null, b: Rect | undefined | null) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 const rectOf = (v: unknown): Rect | undefined => (isObj(v) && [v.x, v.y, v.w, v.h].every((n) => typeof n === "number" && Number.isFinite(n)) && (v.w as number) > 0 && (v.h as number) > 0 ? { x: v.x as number, y: v.y as number, w: v.w as number, h: v.h as number } : undefined);
 const sideOf = (v: unknown): Side | null => (v === "left" || v === "right" || v === "top" || v === "bottom" ? v : null);
-const viewsOf = (v: unknown): PeerView[] => (Array.isArray(v) ? v.filter((x): x is PeerView => isObj(x) && typeof x.appId === "string" && typeof x.viewId === "string").slice(0, MAX_TRANSFER_VIEWS).map((x) => ({ appId: x.appId, viewId: x.viewId })) : []);
+/** The longest view item id kept from a peer (the host keeps an `ownerInstance` of at most 128). */
+const VIEW_ID_MAX = 128;
+const viewIdOf = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= VIEW_ID_MAX ? v : undefined);
+const viewsOf = (v: unknown): PeerView[] => (Array.isArray(v) ? v.filter((x): x is PeerView => isObj(x) && typeof x.appId === "string" && typeof x.viewId === "string").slice(0, MAX_TRANSFER_VIEWS).map((x) => { const id = viewIdOf(x.id); return { appId: x.appId, viewId: x.viewId, ...(id ? { id } : {}) }; }) : []);
 
 export function createBrowserBus(env: BrowserEnv): BrowserBus {
   const timers = env.timers ?? realTimers, now = env.now ?? (() => Date.now());

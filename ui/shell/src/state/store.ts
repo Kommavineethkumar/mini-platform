@@ -2199,7 +2199,7 @@ function wireRuntimes() {
     const items = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
     const f = focused.value;
     const title = isRuntimeWindow ? (f ? titles.value[f.id]?.title || itemTitle(f).app : "Window") : "Main";
-    bus.publish({ runtimeId: runtime.value.id, title, views: items.slice(0, MAX_TRANSFER_VIEWS).map((i) => ({ appId: i.appId, viewId: i.viewId })), ...(isRuntimeWindow ? {} : { main: true }) });
+    bus.publish({ runtimeId: runtime.value.id, title, views: items.slice(0, MAX_TRANSFER_VIEWS).map((i) => ({ appId: i.appId, viewId: i.viewId, id: i.id })), ...(isRuntimeWindow ? {} : { main: true }) });
   });
 }
 
