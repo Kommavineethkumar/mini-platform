@@ -386,6 +386,29 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let lastPredictedAt = 0;
     let lastRectAt = 0;
     let skippedRect = false;
+    let lastPostedBounds: { id: string; x: number; y: number; w: number; h: number; radius?: number } | null = null;
+    const sendWebviewBounds = (id: string, b: { x: number; y: number; w: number; h: number }, radius?: number) => {
+      const prev = lastPostedBounds;
+      if (
+        prev &&
+        prev.id === id &&
+        Math.abs(prev.x - b.x) < 0.5 &&
+        Math.abs(prev.y - b.y) < 0.5 &&
+        Math.abs(prev.w - b.w) < 0.5 &&
+        Math.abs(prev.h - b.h) < 0.5 &&
+        prev.radius === radius
+      ) {
+        return;
+      }
+      lastPostedBounds = { id, x: b.x, y: b.y, w: b.w, h: b.h, radius };
+      postDesktop({
+        type: "webview.bounds",
+        id,
+        viewInstance: live.current.item.id,
+        bounds: { x: b.x, y: b.y, w: b.w, h: b.h },
+        ...(radius !== undefined ? { radius } : {}),
+      });
+    };
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
@@ -405,13 +428,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (pred) {
               predicted = true;
               lastPredictedAt = now;
-              postDesktop({
-                type: "webview.bounds",
-                id: activePageInset.pageId,
-                viewInstance: live.current.item.id,
-                bounds: { x: pred.x, y: pred.y, w: pred.w, h: pred.h },
-                radius: pred.radius,
-              });
+              sendWebviewBounds(activePageInset.pageId, pred, pred.radius);
             }
           }
           // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
@@ -649,19 +666,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
-            postDesktop({
-              type: "webview.bounds",
-              id: msg.pageId,
-              viewInstance: it.id,
-              bounds: msg.bounds,
-              ...(msg.radius !== undefined ? { radius: msg.radius } : {}),
-            });
+            sendWebviewBounds(msg.pageId, msg.bounds, msg.radius);
           }
           break;
         }
         case "webview.bounds.clear":
           activePageInset = null;
           lastPredictedAt = 0;
+          lastPostedBounds = null;
           break;
         case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
           const r = suggestFromApp(a.id, msg);

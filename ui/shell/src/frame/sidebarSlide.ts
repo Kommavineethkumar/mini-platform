@@ -16,7 +16,7 @@ import { sidebarToggleStyle, type SidebarMode } from "../state/store";
 import { syncFrameLayerNow } from "./layer/placeNow";
 
 export const SLIDE_DURATION_MS = 180;
-export const SLIDE_REDUCED_DURATION_MS = 130;
+export const SLIDE_REDUCED_DURATION_MS = 180;
 export const SLIDE_EASING = "cubic-bezier(.2, .9, .2, 1)";
 const RAIL_W = 68;
 

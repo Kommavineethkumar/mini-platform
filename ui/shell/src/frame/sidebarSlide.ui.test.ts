@@ -178,17 +178,17 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(root.querySelector(".topband .tb-sb-slot")).toBeNull();
   });
 
-  it("works on machines with Reduce Motion enabled (calm 130ms glide when Slide is explicitly selected)", () => {
+  it("works on machines with Reduce Motion enabled (smooth 180ms glide when Slide is explicitly selected)", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     act(() => toggleSidebar());
     const shell = root.querySelector<HTMLElement>(".shell")!;
     expect(shell.classList.contains("sb-anim")).toBe(true);
     act(() => flushRaf(3000));
-    act(() => flushRaf(3000 + 65));
+    act(() => flushRaf(3000 + 90));
     const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
     expect(midW).toBeGreaterThan(0);
     expect(midW).toBeLessThan(252);
-    act(() => flushRaf(3000 + 135));
+    act(() => flushRaf(3000 + SLIDE_DURATION_MS + 10));
     expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
   });
@@ -216,9 +216,8 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(rafQueue.length).toBeLessThanOrEqual(2);
     expect(Number.parseFloat(shell.style.getPropertyValue("--sbw"))).toBeCloseTo(midBefore, 1);
 
-    // Finishes smoothly to the final target (full = 252px)
-    const afterNow = performance.now() + SLIDE_DURATION_MS + 50;
-    act(() => flushRaf(afterNow));
+    // Finishes smoothly to the final target (full = 252px) on the same synthetic rAF clock
+    act(() => flushRaf(4000 + SLIDE_DURATION_MS * 2 + 50));
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
   });
