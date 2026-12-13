@@ -73,3 +73,92 @@ export function startedLinkOf(kept: Readonly<Record<string, StartedBy>>, sid: st
   const by = Object.hasOwn(kept, sid) ? kept[sid] : undefined;
   return by ? { rel: "opened", id: by.id, appId: by.appId } : undefined;
 }
+
+// ---------------------------------------------------------------- more than one Terminal view (round ninety-six)
+// Two Terminal views (two panes, or a pop-out window) each publish the Terminal's rows, and the last to publish wins. Each
+// read the kept links only when it loaded, so a view that loaded first published a shell another view had just started
+// without its "Opened from" link, and the mark and the chat's thread lost it until that view loaded again; and since each
+// wrote its whole copy back, it could erase the other's link from storage too. Now every write changes only its own
+// session's link, read again and swapped in (`updateStarted`); every view reads the links again when the host says another
+// wrote them (`isStartedChange`); and a view lets a link go with its session only once it has asked for the list of
+// sessions since it learned the link (`keepStartedListed`), so a shell too new for its list is never taken for a gone one.
+
+/** Two sets of kept links that say the same, in the same order. Pure. */
+export function sameStarted(a: Readonly<Record<string, StartedBy>>, b: Readonly<Record<string, StartedBy>>): boolean {
+  if (a === b) return true;
+  const ea = Object.entries(a), eb = Object.entries(b);
+  return ea.length === eb.length && ea.every(([sid, by], i) => {
+    const other = eb[i];
+    return other !== undefined && other[0] === sid && other[1].appId === by.appId && other[1].id === by.id;
+  });
+}
+
+/** `kept` without the links of `sids`. The same object when none of them is there. Pure. */
+export function dropStarted(kept: Readonly<Record<string, StartedBy>>, sids: Iterable<string>): Readonly<Record<string, StartedBy>> {
+  const drop = new Set(sids);
+  const ids = Object.keys(kept);
+  if (!ids.some((id) => drop.has(id))) return kept;
+  return Object.fromEntries(ids.filter((id) => !drop.has(id)).map((id) => [id, kept[id] as StartedBy] as const));
+}
+
+/**
+ * Like `keepStarted`, but a link goes only when the list that left its session out was asked after the link was learned:
+ * `learned` holds, per session id, how many lists this view had asked when it learned the link, and `listed` is the number
+ * of the newest list applied. A session another view started after this view's list was asked is not on that list, and
+ * keeps its link. The same object when nothing goes. Pure.
+ */
+export function keepStartedListed(
+  kept: Readonly<Record<string, StartedBy>>, live: Iterable<string>, learned: ReadonlyMap<string, number>, listed: number,
+): Readonly<Record<string, StartedBy>> {
+  const on = new Set(live);
+  return dropStarted(kept, Object.keys(kept).filter((sid) => !on.has(sid) && (learned.get(sid) ?? 0) < listed));
+}
+
+/**
+ * Whether a host event says the kept links of this workspace were written (by this view or another of the Terminal's). The
+ * host sends `storage.changed` only to the app whose storage it is, with the workspace and key and never the value. Pure.
+ */
+export function isStartedChange(e: unknown, workspace: string | undefined): boolean {
+  const r = rec(e);
+  if (!r || r.key !== KIN_STARTED_KEY) return false;
+  if (r.appId !== undefined && r.appId !== TERMINAL_APP) return false;
+  return typeof r.workspace !== "string" || typeof workspace !== "string" || r.workspace === workspace;
+}
+
+/** What `updateStarted` needs of `mini.kv`. */
+export interface StartedStore {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined>;
+}
+
+/** How many times a write is read and swapped again when another view wrote in between. */
+export const KIN_STARTED_TRIES = 4;
+
+/**
+ * Change the kept links in storage by `change` alone: read them, change them, and swap them in only if nobody wrote in
+ * between (reading again if somebody did), so a link another view kept is never written over. An older host with no swap
+ * is written plainly. Writes nothing when nothing changes. Answers what is kept after, or undefined when it could not
+ * write (storage refused, or other views kept writing).
+ */
+export async function updateStarted(
+  kv: StartedStore, change: (kept: Readonly<Record<string, StartedBy>>) => Readonly<Record<string, StartedBy>>,
+): Promise<Readonly<Record<string, StartedBy>> | undefined> {
+  try {
+    for (let i = 0; i < KIN_STARTED_TRIES; i++) {
+      const raw = await kv.get(KIN_STARTED_KEY);
+      const kept = readStarted(raw);
+      const next = change(kept);
+      if (sameStarted(next, kept)) return kept;
+      const swapped = kv.compareExchange ? await kv.compareExchange(KIN_STARTED_KEY, raw, next) : undefined;
+      if (swapped === true) return next;
+      if (swapped === undefined) {
+        await kv.set(KIN_STARTED_KEY, next);
+        return next;
+      }
+    }
+  } catch {
+    // not kept: this view still says it, and the next write or reload tries again
+  }
+  return undefined;
+}

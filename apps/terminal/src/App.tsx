@@ -22,7 +22,7 @@ import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
-import { KIN_STARTED_KEY, keepStarted, readStarted, startedLinkOf, starterOf, withStarted, type StartedBy } from "./kinStarted";
+import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
@@ -906,29 +906,92 @@ export function App() {
   };
 
   // Kin (round ninety-three, src/kinStarted.ts): the row in another app each running session was started from, by session id.
+  // Round ninety-six: kept in step with the Terminal's other views. `pendingStarted` holds the links this view noted that
+  // storage does not say yet, `learnedStarted` how many session lists this view had asked when it learned each link, and
+  // every write goes through `updateStarted`, one at a time, changing only the sessions it names.
   const [started, setStartedState] = useState<Readonly<Record<string, StartedBy>>>({});
   const startedRef = useRef(started);
   const startedRead = useRef(false);
-  const setStarted = useCallback((next: Readonly<Record<string, StartedBy>>) => {
-    if (next === startedRef.current) return;
+  const [startedReady, setStartedReady] = useState(false);
+  const pendingStarted = useRef(new Map<string, StartedBy>());
+  const learnedStarted = useRef(new Map<string, number>());
+  const startedWrites = useRef<Promise<unknown>>(Promise.resolve());
+  /** Reads (and writes) are numbered as they are asked; one answered after a newer one was shown is not shown. */
+  const startedAsks = useRef(0);
+  const startedShown = useRef(0);
+  const showStarted = useCallback((next: Readonly<Record<string, StartedBy>>) => {
+    if (sameStarted(next, startedRef.current)) return;
     startedRef.current = next;
     setStartedState(next);
-    void kvSet(KIN_STARTED_KEY, next);
   }, []);
-  const noteStarted = useCallback((sid: string, by: StartedBy) => setStarted(withStarted(startedRef.current, sid, by)), [setStarted]);
-  const loadStarted = useCallback((raw: unknown) => {
+  /** What storage keeps, with the links this view noted that it does not say yet; each newly learned link is marked `asked`. */
+  const adoptStarted = useCallback((kept: Readonly<Record<string, StartedBy>>, asked: number, ask: number) => {
+    if (ask < startedShown.current) return;
+    startedShown.current = ask;
+    for (const sid of Object.keys(kept)) if (!learnedStarted.current.has(sid)) learnedStarted.current.set(sid, asked);
+    let next = kept;
+    for (const [sid, by] of pendingStarted.current) next = withStarted(next, sid, by);
+    showStarted(next);
+  }, [showStarted]);
+  const writeStarted = useCallback((change: (kept: Readonly<Record<string, StartedBy>>) => Readonly<Record<string, StartedBy>>, done?: (ok: boolean) => void) => {
+    const run = startedWrites.current.then(async () => {
+      const asked = refreshAsked.current, ask = ++startedAsks.current;
+      const kept = await updateStarted(mini.kv, change);
+      done?.(kept !== undefined);
+      if (kept) adoptStarted(kept, asked, ask);
+    });
+    startedWrites.current = run.catch(() => {});
+  }, [adoptStarted]);
+  const noteStarted = useCallback((sid: string, by: StartedBy) => {
+    learnedStarted.current.set(sid, refreshAsked.current);
+    pendingStarted.current.set(sid, by);
+    showStarted(withStarted(startedRef.current, sid, by));
+    writeStarted((kept) => withStarted(kept, sid, by), (ok) => { if (ok && pendingStarted.current.get(sid) === by) pendingStarted.current.delete(sid); });
+  }, [showStarted, writeStarted]);
+  /** Read the kept links again; `asked` is how many session lists this view had asked before the read was. */
+  const readStartedNow = useCallback(async (asked: number) => {
+    const ws = mini.context?.workspace, ask = ++startedAsks.current;
+    try {
+      const raw = typeof ws === "string" ? await mini.kv.get<unknown>(KIN_STARTED_KEY, ws) : await mini.kv.get<unknown>(KIN_STARTED_KEY);
+      return { kept: readStarted(raw), asked, ask };
+    } catch {
+      return undefined;
+    }
+  }, []);
+  const loadStarted = useCallback((read: { kept: Readonly<Record<string, StartedBy>>; asked: number; ask: number } | undefined) => {
+    // A link noted while the kept ones were read wins over a kept one for the same session (adoptStarted).
+    if (read) adoptStarted(read.kept, read.asked, read.ask);
     startedRead.current = true;
-    // A link noted while the kept ones were read wins over a kept one for the same session.
-    const kept = readStarted(raw);
-    const merged = Object.entries(startedRef.current).reduce((acc, [sid, by]) => withStarted(acc, sid, by), kept);
-    startedRef.current = merged;
-    setStartedState(merged);
-  }, []);
-  // Once the sessions are known (and the kept links read), a session that is gone takes its link with it.
+    // The first list may have come first: let it go over the links now.
+    setStartedReady(true);
+  }, [adoptStarted]);
+  // Once the sessions are known (and the kept links read), a session that is gone takes its link with it: only one this view
+  // learned before it asked for the list that leaves it out, and in storage only that session's link.
   useEffect(() => {
     if (sessions === null || !startedRead.current) return;
-    setStarted(keepStarted(startedRef.current, sessions.filter((v) => !v.ended).map((v) => v.id)));
-  }, [sessions, started, setStarted]);
+    // The list as of now, not as of this render: the newest list applied may have come in since (refreshApplied is a ref).
+    const cur = startedRef.current;
+    const next = keepStartedListed(cur, sessionsRef.current.filter((v) => !v.ended).map((v) => v.id), learnedStarted.current, refreshApplied.current);
+    if (next === cur) return;
+    const gone = Object.keys(cur).filter((sid) => !Object.hasOwn(next, sid));
+    for (const sid of gone) { learnedStarted.current.delete(sid); pendingStarted.current.delete(sid); }
+    showStarted(next);
+    writeStarted((kept) => dropStarted(kept, gone));
+  }, [sessions, started, startedReady, showStarted, writeStarted]);
+  // Another Terminal view noted or let go of a link: read them all again, so the rows this view publishes say the same.
+  useEffect(() => {
+    let dead = false;
+    let off: (() => void) | undefined;
+    try {
+      off = mini.on("storage.changed", (e) => {
+        if (dead || !isStartedChange(e, mini.context?.workspace)) return;
+        void readStartedNow(refreshAsked.current).then((read) => { if (read && !dead) adoptStarted(read.kept, read.asked, read.ask); });
+      });
+    } catch {
+      // no events here: this view says what it read when it loaded, as before
+    }
+    return () => { dead = true; off?.(); };
+  }, [adoptStarted, readStartedNow]);
 
   // ---- boot
   useEffect(() => {
@@ -969,14 +1032,16 @@ export function App() {
       } finally { initializing = false; }
     };
     void (async () => {
+      // Kin: which running sessions another app's screen started (ids only), so their rows keep saying so after a reload. Asked
+      // before the first list, so that list may let go of a link whose session is gone.
+      const startedNow = readStartedNow(refreshAsked.current);
       // Kick off PTY listing in parallel with critical KV reads (layout + profiles) and font loading.
       // Attach a no-op catch handler so a rejection before `refresh()` awaits it never fires unhandledrejection.
       const initialList = { asked: ++refreshAsked.current, list: mini.pty.list() as Promise<PtySession[]> };
       initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
-      // Kin: which running sessions another app's screen started (ids only), so their rows keep saying so after a reload.
-      void kvGet<unknown>(KIN_STARTED_KEY).then((raw) => { if (!dead) loadStarted(raw); });
+      void startedNow.then((read) => { if (!dead) loadStarted(read); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }

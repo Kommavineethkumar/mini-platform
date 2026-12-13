@@ -19,6 +19,14 @@
 //
 // Round eighty-one: the sheet's Forget all asks the same action with `{ all: true }` (never beside a value or site), which
 // removes every entry of the workspace the call runs in, so every mark leaves the open notes and files. Same guard.
+//
+// Round ninety-five: Undo for "Forget this value" from a pressed mark. That forget asks with `undo: true`, and the Agent then
+// keeps what it removed for two minutes (`STAIN_UNDO_KEY`, this device, at most `MAX_UNDOS`), answering an `undo` id. The
+// sheet's Undo asks `agent.stain.carried.restore.v1 {undo}`, which puts those entries back as they were (their app, site and
+// time; an entry past its 7 days stays out) and drops the record, so a second press restores nothing. Only the person may
+// ask, only in the workspace the forget ran in, and only with the lab on: restoring only marks more, it never washes. A
+// later forget of the same value, or Forget all, drops the matching records, so it can no longer be brought back. Nothing
+// leaves Mini.
 import { normalizeStain } from "./stain";
 import { STAIN_CARRY_KEY, cleanCarried, wentInto, type CarriedStain } from "./stain-carry";
 import { updateKv } from "./store";
@@ -28,6 +36,14 @@ import type { KvStore } from "./types";
 export const STAIN_NOTES_ACTION = "agent.stain.notes.v1";
 /** The action Mini's window forgets a value for its site with (round eighty). */
 export const STAIN_FORGET_ACTION = "agent.stain.carried.forget.v1";
+/** The action Mini's window undoes a "Forget this value" with (round ninety-five). */
+export const STAIN_RESTORE_ACTION = "agent.stain.carried.restore.v1";
+/** Where the entries a forget removed wait for an Undo (round ninety-five). */
+export const STAIN_UNDO_KEY = "mini.agent.stainCarriedUndo.v1";
+/** How long a forget can be undone. The sheet offers Undo for 10 seconds, longer while it has the keyboard. */
+export const UNDO_KEEP_MS = 2 * 60_000;
+/** The most forgets kept for an Undo at once, across workspaces; the oldest goes first. */
+export const MAX_UNDOS = 8;
 /** The `via` of a value the Agent wrote into Notes (`appLabel("notes.create.v1")`). */
 export const NOTES_VIA = "Notes";
 /** The `via` of a value the Agent wrote into a file through the Editor (`appLabel("editor.write.v1")`). */
@@ -83,19 +99,25 @@ const SITE = /^[a-z0-9.-]{1,253}$/;
 /** How a kept value and a value to forget are compared: normalised, case-blind, without spaces (as the sheet finds a row). */
 const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().replace(/\s+/g, "");
 
-/** What `agent.stain.carried.forget.v1` was asked: one value for its site, or everything in the workspace (round eighty-one). */
-export type ForgetInput = { value: string; origin: string } | { all: true };
+/**
+ * What `agent.stain.carried.forget.v1` was asked: one value for its site (with `undo`, kept for an Undo, round ninety-five), or
+ * everything in the workspace (round eighty-one).
+ */
+export type ForgetInput = { value: string; origin: string; undo?: true } | { all: true };
 
 /**
- * The input of `agent.stain.carried.forget.v1`: a value of 1 to 200 characters and a lower-case site, or `{ all: true }` with
- * neither; undefined for anything else (`all` that is not true, or beside a value or site).
+ * The input of `agent.stain.carried.forget.v1`: a value of 1 to 200 characters and a lower-case site, with `undo: true` or
+ * without it, or `{ all: true }` with none of them; undefined for anything else (`all` or `undo` that is not true, or `all`
+ * beside a value, a site or `undo`).
  */
 export function forgetInputOf(input: unknown): ForgetInput | undefined {
   if (!input || typeof input !== "object") return undefined;
-  const { value, origin, all } = input as { value?: unknown; origin?: unknown; all?: unknown };
-  if (all !== undefined) return all === true && value === undefined && origin === undefined ? { all: true } : undefined;
+  const { value, origin, all, undo } = input as { value?: unknown; origin?: unknown; all?: unknown; undo?: unknown };
+  if (all !== undefined) return all === true && value === undefined && origin === undefined && undo === undefined ? { all: true } : undefined;
+  if (undo !== undefined && undo !== true) return undefined;
   if (typeof value !== "string" || typeof origin !== "string" || value.length > 200 || !SITE.test(origin)) return undefined;
-  return forgetKey(value) ? { value, origin } : undefined;
+  if (!forgetKey(value)) return undefined;
+  return undo ? { value, origin, undo: true } : { value, origin };
 }
 
 /** The kept list without every entry of `value` from `origin` in `workspace` (any app it went into), and how many left. Pure. */
@@ -105,15 +127,28 @@ export function forgetCarried(list: readonly CarriedStain[], workspace: string, 
   return { list: kept, forgot: list.length - kept.length };
 }
 
-/** Forget `value` from `origin` in `workspace` in the stored list. Writes only when something matched. Answers how many. */
-export async function forgetCarriedIn(kv: KvStore, workspace: string, now: number, value: string, origin: string): Promise<number> {
-  let forgot = 0;
+/**
+ * Forget `value` from `origin` in `workspace` in the stored list. Writes only when something matched. Answers how many, and,
+ * with `undo` (an id maker) and something forgotten, the id an Undo brings it back with (round ninety-five). Any earlier
+ * record kept for an Undo of the same value and site in `workspace` is dropped either way: forgotten again is forgotten.
+ */
+export async function forgetCarriedIn(kv: KvStore, workspace: string, now: number, value: string, origin: string, undo?: () => string): Promise<{ forgot: number; undo?: string }> {
+  let gone: CarriedStain[] = [];
   await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
-    const out = forgetCarried(cleanCarried(cur, now), workspace, value, origin);
-    forgot = out.forgot;
+    const list = cleanCarried(cur, now);
+    const out = forgetCarried(list, workspace, value, origin);
+    const want = forgetKey(value);
+    gone = list.filter((e) => e.workspace === workspace && e.origin === origin && forgetKey(e.value) === want);
     return out.forgot ? out.list : undefined;
   });
-  return forgot;
+  const id = undo && gone.length ? undo() : undefined;
+  const keep = id ? { id, workspace, at: now, entries: gone } : undefined;
+  await updateUndos(kv, now, (list) => {
+    const want = forgetKey(value);
+    const left = list.filter((u) => !(u.workspace === workspace && u.entries.some((e) => e.origin === origin && forgetKey(e.value) === want)));
+    return keep ? [...left, keep].slice(-MAX_UNDOS) : left;
+  });
+  return id ? { forgot: gone.length, undo: id } : { forgot: gone.length };
 }
 
 /** The kept list without every entry of `workspace` (any value, site and app), and how many left (round eighty-one). Pure. */
@@ -122,7 +157,10 @@ export function forgetAllCarried(list: readonly CarriedStain[], workspace: strin
   return { list: kept, forgot: list.length - kept.length };
 }
 
-/** Forget every entry of `workspace` in the stored list. Writes only when something matched. Answers how many. */
+/**
+ * Forget every entry of `workspace` in the stored list. Writes only when something matched. Answers how many. Every record
+ * kept for an Undo in `workspace` is dropped too (round ninety-five), so Forget all can't be undone from an earlier forget.
+ */
 export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number): Promise<number> {
   let forgot = 0;
   await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
@@ -130,5 +168,77 @@ export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: nu
     forgot = out.forgot;
     return out.forgot ? out.list : undefined;
   });
+  await updateUndos(kv, now, (list) => list.filter((u) => u.workspace !== workspace));
   return forgot;
+}
+
+/** What a "Forget this value" removed, kept for an Undo (round ninety-five). */
+export interface CarriedUndo {
+  /** The id the forget answered, which the Undo asks with. */
+  id: string;
+  /** The workspace the forget ran in: only an Undo there brings it back. */
+  workspace: string;
+  /** When it was forgotten. */
+  at: number;
+  /** The entries it removed, as they were kept. */
+  entries: CarriedStain[];
+}
+
+const UNDO_ID = /^stu_[a-f0-9]{16,32}$/;
+
+/** A new id for a kept forget. */
+export const newUndoId = (): string => `stu_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+
+/** The `undo` input of `agent.stain.carried.restore.v1` when it is a well-formed id, else undefined. */
+export function restoreInputOf(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const keys = Object.keys(input);
+  const undo = (input as { undo?: unknown }).undo;
+  return keys.length === 1 && typeof undo === "string" && UNDO_ID.test(undo) ? undo : undefined;
+}
+
+/**
+ * Keep only well-formed records still within `UNDO_KEEP_MS` (none dated in the future), each with its entries cleaned as the
+ * kept list is (an entry past its 7 days goes) and at least one left, oldest first, capped. Pure.
+ */
+export function cleanUndos(raw: unknown, now: number): CarriedUndo[] {
+  const out: CarriedUndo[] = [];
+  for (const u of Array.isArray(raw) ? raw.slice(-50) : []) {
+    if (!u || typeof u !== "object" || Array.isArray(u)) continue;
+    const { id, workspace, at, entries } = u as Record<string, unknown>;
+    if (typeof id !== "string" || !UNDO_ID.test(id) || typeof workspace !== "string" || workspace.length > 200) continue;
+    if (typeof at !== "number" || !Number.isFinite(at) || at > now + 60_000 || now - at > UNDO_KEEP_MS) continue;
+    const kept = cleanCarried(entries, now).filter((e) => e.workspace === workspace);
+    if (kept.length) out.push({ id, workspace, at, entries: kept });
+  }
+  return out.sort((a, b) => a.at - b.at).slice(-MAX_UNDOS);
+}
+
+/** Change the kept forgets; writes only when the cleaned list changes. */
+async function updateUndos(kv: KvStore, now: number, change: (list: CarriedUndo[]) => CarriedUndo[]): Promise<void> {
+  await updateKv<unknown>(kv, STAIN_UNDO_KEY, (cur) => {
+    if (cur === undefined && change([]).length === 0) return undefined;
+    const before = cleanUndos(cur, now);
+    const after = change(before);
+    return JSON.stringify(after) === JSON.stringify(cur ?? []) ? undefined : after;
+  });
+}
+
+/**
+ * Undo a "Forget this value": put back the entries the forget with id `undo` removed in `workspace`, as they were, and drop
+ * its record. Answers how many came back: 0 when there is no such record any more (undone already, past its two minutes,
+ * forgotten again since, or another workspace's). An entry kept again meanwhile is merged with it, as any two writes are.
+ */
+export async function restoreCarriedIn(kv: KvStore, workspace: string, now: number, undo: string): Promise<number> {
+  const record = cleanUndos(await kv.get(STAIN_UNDO_KEY), now).find((u) => u.id === undo && u.workspace === workspace);
+  if (!record) return 0;
+  let back = 0;
+  await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
+    const next = cleanCarried([...cleanCarried(cur, now), ...record.entries], now);
+    const has = (e: CarriedStain) => next.some((n) => n.workspace === e.workspace && n.origin === e.origin && n.via === e.via && forgetKey(n.value) === forgetKey(e.value));
+    back = record.entries.filter(has).length;
+    return next;
+  });
+  await updateUndos(kv, now, (list) => list.filter((u) => u.id !== undo));
+  return back;
 }

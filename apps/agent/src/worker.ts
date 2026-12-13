@@ -102,7 +102,7 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
-import { forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
+import { forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, readCarriedFor, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
@@ -2891,16 +2891,32 @@ export default {
    * Stain (labs, round eighty): a Forget in the shell's "What Stain kept" sheet forgets the value for its site from the
    * values the Agent wrote into Mini (core/stain-notes.ts), in this workspace only, whatever app it went into, so its mark
    * leaves an open note or file. Only the person may ask; it only removes, so it works with the lab on or off. Round
-   * eighty-one: `{ all: true }` (the sheet's Forget all) forgets every value kept for this workspace.
+   * eighty-one: `{ all: true }` (the sheet's Forget all) forgets every value kept for this workspace. Round ninety-five: with
+   * `undo: true` (the sheet's "Forget this value"), what it removed is kept for two minutes and its `undo` id answered, so
+   * `agent.stain.carried.restore.v1` can put it back.
    */
-  async "agent.stain.carried.forget.v1"(input: { value?: string; origin?: string; all?: true } | undefined, ctx: WorkerCtx): Promise<{ forgot: number }> {
+  async "agent.stain.carried.forget.v1"(input: { value?: string; origin?: string; all?: true; undo?: true } | undefined, ctx: WorkerCtx): Promise<{ forgot: number; undo?: string }> {
     if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window forgets which values came from web pages."), { code: "forbidden" });
     const want = forgetInputOf(input);
-    if (!want) throw invalid("give value (1 to 200 characters) and origin (a lower-case site), or all: true alone");
+    if (!want) throw invalid("give value (1 to 200 characters) and origin (a lower-case site), with undo: true or without it, or all: true alone");
     const store = createWorkerPlatform(ctx).store;
     const workspace = ctx.context?.workspace ?? "";
     if ("all" in want) return { forgot: await forgetAllCarriedIn(store, workspace, Date.now()) };
-    return { forgot: await forgetCarriedIn(store, workspace, Date.now(), want.value, want.origin) };
+    return forgetCarriedIn(store, workspace, Date.now(), want.value, want.origin, want.undo ? newUndoId : undefined);
+  },
+
+  /**
+   * Stain (labs, round ninety-five): the Undo beside "Forget this value" in the shell's "What Stain kept" puts back what that
+   * forget removed (core/stain-notes.ts `restoreCarriedIn`), so the value's marks come back in open notes and files. Only the
+   * person may ask, only in the workspace the forget ran in, within two minutes, once, and only with the lab on (it only
+   * marks more). Answers how many entries came back: 0 when there is nothing to undo any more.
+   */
+  async "agent.stain.carried.restore.v1"(input: { undo?: string } | undefined, ctx: WorkerCtx): Promise<{ restored: number }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window brings back a value it forgot."), { code: "forbidden" });
+    const undo = restoreInputOf(input);
+    if (!undo) throw invalid("give undo, the id a forget answered");
+    if (!stainOn(ctx.settings)) return { restored: 0 };
+    return { restored: await restoreCarriedIn(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), undo) };
   },
 
   /**

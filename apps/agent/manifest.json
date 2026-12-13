@@ -2700,13 +2700,14 @@
     {
       "id": "agent.stain.carried.forget.v1",
       "title": "Forget a value from a web page",
-      "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
+      "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. With undo, what it removed is kept for two minutes and an undo id answered, so the person can bring it back. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
       "input": {
         "type": "object",
         "properties": {
           "value": { "type": "string", "minLength": 1, "maxLength": 200 },
           "origin": { "type": "string", "minLength": 1, "maxLength": 253 },
-          "all": { "type": "boolean", "const": true }
+          "all": { "type": "boolean", "const": true },
+          "undo": { "type": "boolean", "const": true }
         },
         "oneOf": [
           { "required": ["value", "origin"], "not": { "required": ["all"] } },
@@ -2717,9 +2718,32 @@
       "output": {
         "type": "object",
         "properties": {
-          "forgot": { "type": "integer", "minimum": 0 }
+          "forgot": { "type": "integer", "minimum": 0 },
+          "undo": { "type": "string", "maxLength": 40 }
         },
         "required": ["forgot"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.stain.carried.restore.v1",
+      "title": "Bring back a forgotten value from a web page",
+      "description": "Labs (Stain): undoes a forget that answered an undo id, within two minutes and once, so Mini marks that value from a web page in notes and files again. Only Mini's own window may ask, when the person presses Undo in What Stain kept; nothing while Stain is off. It only marks more.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "undo": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "required": ["undo"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["restored"]
       },
       "sideEffect": "local",
       "handler": "worker"

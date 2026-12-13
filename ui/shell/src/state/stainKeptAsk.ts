@@ -11,12 +11,17 @@
 // Round ninety-two: the sheet a press opened offers "Forget this value" for the pressed value whether or not the list has it.
 // It asks only the Agent (the same action, `{value, origin}`), and only with the lab on when it reads the switch again; the
 // relay is told only once the Agent forgot it, so a mark leaves only after the forget went through.
+// Round ninety-five: that forget asks with `undo: true`, so the Agent keeps what it removed for a short while and answers an
+// id; the sheet's Undo asks `agent.stain.carried.restore.v1` with it (again only with the lab on), and the relay is told
+// only once the Agent put the value back, so its marks come back in the open notes and files.
 import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { labById, readLab } from "./labs";
 
 /** The Agent's action that forgets a value for its site from what it wrote into Mini (only the person may call it). */
 export const STAIN_FORGET_ACTION = "agent.stain.carried.forget.v1";
+/** The Agent's action that undoes a "Forget this value" by the id its forget answered (only the person may call it). */
+export const STAIN_RESTORE_ACTION = "agent.stain.carried.restore.v1";
 
 /** The value a mark stands for and the site it came from, as the shell told the frame. `n` tells two asks apart. */
 export interface StainKeptAsk { value: string; origin: string; n: number }
@@ -91,15 +96,41 @@ export async function stainLabOn(): Promise<boolean> {
   try { return await readLab(lab); } catch { return false; }
 }
 
+/** The id an Undo of a forget asks with, as the Agent answered it; undefined when it answered none or something else. */
+const undoIdOf = (output: unknown): string | undefined => {
+  const undo = (output as { undo?: unknown } | null)?.undo;
+  return typeof undo === "string" && /^stu_[a-f0-9]{16,32}$/.test(undo) ? undo : undefined;
+};
+
 /**
  * Round ninety-two, "Forget this value" from a pressed mark: with the lab on, ask the Agent, as the person, to forget `value`
  * from `origin` in this workspace, then tell the relay so the value's marks leave the open notes and files (their text is
- * never touched). Answers "off" with the lab off, having asked and told no one; "forgot" once done. Throws when the Agent did
- * not forget it, having told no one, so the marks stay.
+ * never touched). Answers "off" with the lab off, having asked and told no one; once done, the id an Undo can bring the value
+ * back with (round ninety-five), when the Agent kept it for one. Throws when the Agent did not forget it, having told no one,
+ * so the marks stay.
  */
-export async function forgetValueMarks(value: string, origin: string, labOnNow: () => Promise<boolean> = stainLabOn): Promise<"off" | "forgot"> {
+export async function forgetValueMarks(value: string, origin: string, labOnNow: () => Promise<boolean> = stainLabOn): Promise<"off" | { undo?: string }> {
   if (!(await labOnNow())) return "off";
-  await forgetStainMark(value, origin);
+  const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { value, origin, undo: true } });
+  if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not forget it." : "The Agent did not forget it.");
   stainForgot();
-  return "forgot";
+  const undo = undoIdOf(r.output);
+  return undo ? { undo } : {};
+}
+
+/**
+ * Round ninety-five, Undo beside a "Forget this value" that went through: with the lab on, ask the Agent, as the person, to
+ * put back what that forget removed, then tell the relay so the value's marks come back in the open notes and files. Answers
+ * "off" with the lab off, having asked and told no one; "gone" when the Agent had nothing to put back any more (told no one);
+ * "back" once done. Throws when the Agent did not do it, having told no one.
+ */
+export async function restoreValueMarks(undo: string, labOnNow: () => Promise<boolean> = stainLabOn): Promise<"off" | "gone" | "back"> {
+  if (!(await labOnNow())) return "off";
+  const r = await api.invoke({ action: STAIN_RESTORE_ACTION, input: { undo } });
+  if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not bring it back." : "The Agent did not bring it back.");
+  const restored = (r.output as { restored?: unknown } | null)?.restored;
+  if (typeof restored !== "number" || restored <= 0) return "gone";
+  // The relay asks the Agent again whenever what it keeps changed, a value put back as much as one forgotten.
+  stainForgot();
+  return "back";
 }

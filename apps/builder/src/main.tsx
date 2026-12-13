@@ -13,6 +13,7 @@ import { applyVisual, visualOf } from "./core/visual";
 import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
 import { watchTouch } from "./core/touch";
+import type { AccessWord } from "./core/accessTaken";
 
 const root = document.getElementById("app")!;
 
@@ -99,6 +100,13 @@ async function boot() {
     settings: () => (inside ? mini.settings : null),
     onSettings: (f) => { if (inside) mini.on("settings", (s) => f(s as Record<string, unknown>)); },
     prefill: inside ? sentencePrefill(mini.view.params) : "",
+    // What it can touch (core/accessTaken.ts): the shell's word that the person took the workspace folder back, or put it back.
+    ...(inside ? {
+      onAccess: (f: (c: AccessWord) => void) => mini.on("access", f),
+      probeFs: probe,
+      onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
+      openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+    } : {}),
   };
   render(h(App, { initial: draft, host }), root);
 }
