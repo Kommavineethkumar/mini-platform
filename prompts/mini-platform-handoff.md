@@ -21019,8 +21019,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2442: Distinguish unconfirmed and last recorded outcomes in Agent Change Set review
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (ae5fac81d). Not deployed.
 
 **Prompt:** On the existing read-only Change Set outcome card, when known in-progress or interrupted evidence says a newer user-authorized operation has no confirmed result, do not label a missing row Not written yet. Show Outcome not confirmed. If an older row or summary remains, label it Last recorded rather than current. Leave idle and settled labels, execution, approvals, and operation tracking unchanged.
+
+**Verification:** Six rendered regressions showed unsettled states misrepresented as not written or current. Change Set now marks unconfirmed outcomes and separates last recorded results, with no approval or execution changes. All 13 selected display-only tests and Agent typechecking passed; five action-triggering cases were not run.
 
 **Acceptance:** Render synthetic existing claim-only and claim-with-older-result states, verify unconfirmed wording and older-result labels. Idle proposal and settled receipt retain their labels. Assert no action callbacks, tools, writes, or extra reads.
