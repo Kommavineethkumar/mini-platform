@@ -100,8 +100,8 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
           {!decided && (
             <>
               <Button size="sm" icon="eye" disabled={working} onClick={() => void act(() => c.proposeRunChangeSet(run.id))}>Show in Editor</Button>
-              <Button size="sm" kind="primary" icon="check" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "approved"))}>Approve and write</Button>
-              <Button size="sm" icon="x" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected"))}>Don’t allow</Button>
+              <Button size="sm" kind="primary" icon="check" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "approved", cs.proposal))}>Approve and write</Button>
+              <Button size="sm" icon="x" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected", cs.proposal))}>Don’t allow</Button>
             </>
           )}
           {canRevert && (
