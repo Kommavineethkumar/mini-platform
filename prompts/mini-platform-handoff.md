@@ -18428,3 +18428,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last saved status visible but label the new check as unconfirmed when it fails. Retry the same review once per deliberate press, update only when a check succeeds, and ignore replies after leaving the review.
 
 **Verification:** A rendered regression reproduced the swallowed failure. Two targeted UI and four status tests plus Portal TypeScript passed. One neighboring unread-thread assertion also fails on unchanged source; no live review or external service was contacted.
+
+## Prompt 2155: Keep new bookmark and folder names when an older inline rename finishes
+
+**Status:** Verified on main (2b350f5cb). Not deployed.
+
+**Prompt:** Compare the current stored name with the one originally displayed. If the title has since changed, keep it and tell the user why, without writing or offering a misleading Undo. Ordinary rename and untouched blur should still behave normally.
+
+**Verification:** Two rendered cases reproduced old editors overwriting newer bookmark and folder names. All 77 focused tests and Browser TypeScript passed; synthetic storage only, no native or live writes.
