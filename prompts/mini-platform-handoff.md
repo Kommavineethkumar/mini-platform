@@ -20956,3 +20956,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Ctrl and Cmd baseline regressions each showed repeated keydowns closing more tabs. Browser document now consumes repeats without closing another, and fresh separate presses still work. 105 offline checks and Browser typechecking passed. Native and Shell shortcuts were unchanged and not tested.
 
 **Acceptance:** Render two synthetic private tabs and a regular sentinel. A fresh press closes the selected first tab, a repeated keydown is prevented and leaves the second selected tab alive, and a second deliberate press closes it. Confirm the existing absence of private Undo. Synthetic DOM only.
+
+## Prompt 2436: Show only recorded timing for archived Agent runs
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Run Details’ run-level Trace and Receipt, do not derive elapsed time from the current clock for a non-live run without a supported end. If an interrupted run has a recorded observation, call it Last recorded, not Finished. Keep live timing and reliable completed durations, count labels, per-step timing and existing execution or recovery unchanged.
+
+**Acceptance:** Render an old archived run with no end, advance the clock, and verify there is still no duration or finished claim. Render an interrupted run with last observation and a confirmed completed run; only the latter displays its recorded finished duration. No tool, model or additional reads.
