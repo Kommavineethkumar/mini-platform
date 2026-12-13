@@ -21512,3 +21512,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On explicit keyboard Back, focus the returned list’s exact conversation row by ID, or the existing search box if the row no longer exists. Do not select a row, open a thread, change the draft, or create new reads, marks, and sends. Preserve pointer navigation.
 
 **Verification:** Two intended lost-focus cases reproduced on baseline. All 41 Inbox offline rendered tests and Team Board TypeScript passed, with pointer and explicit draft reopen controls. No live/native verification.
+
+## Prompt 2493: Keep keyboard focus in a shared Brief when the focused section disappears
+
+**Status:** Verified on main (59edf0f08b59e134f898193e5fc3712984eafda4). Not deployed.
+
+**Prompt:** If another teammate removes the focused read row in the same open shared Brief, focus a surviving section at the prior position. Do not steal focus already elsewhere, open another panel, touch a draft, or perform an extra read or write.
+
+**Verification:** The two-client offline fixture reproduced focus dropping to the body. After the fix, Arrow navigation and the outside-focus control passed; 79 Brief checks and Notes TypeScript passed, four opt-ins skipped. No native/deployment verification.
