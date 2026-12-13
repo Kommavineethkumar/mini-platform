@@ -181,8 +181,7 @@ export function App() {
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor === s.generation;
-  // Each answer is kept only while this effect still stands for its document (and page); a late one for an earlier document
-  // also rejects with an AbortError, which is dropped. Any other failure shows the rows as absent, not as an error.
+  // Answers stay with their exact open document (and page). Metadata refusal is distinct from a file with no metadata.
   useEffect(() => {
     if (!propertiesOpen) return;
     const gen = s.generation;
@@ -1034,6 +1033,7 @@ export function App() {
           properties={readProps?.gen === s.generation ? readProps.value : null}
           pageSize={readSize?.gen === s.generation && readSize.page === s.page ? readSize.value : null}
           loaded={readProps?.gen === s.generation && readSize?.gen === s.generation && readSize.page === s.page}
+          metadataUnavailable={readProps?.gen === s.generation && readProps.value === null}
           onClose={closeProperties} />
       )}
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}

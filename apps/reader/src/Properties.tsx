@@ -17,6 +17,8 @@ export interface PropertiesProps {
   pageSize: { w: number; h: number } | null;
   /** Whether reading the properties and the page size has finished. */
   loaded: boolean;
+  /** Present only after a failed metadata read, not if metadata is absent. */
+  metadataUnavailable?: boolean;
   onClose: () => void;
 }
 
@@ -48,7 +50,7 @@ function date(d: Date | null, calendar?: string): ComponentChildren {
 export function Properties(p: PropertiesProps) {
   const props = p.properties;
   /** A row read from the document: "…" while reading, "—" when absent or unreadable. */
-  const read = (show: (d: DocProperties) => ComponentChildren) => (props ? show(props) : p.loaded ? ABSENT : LOADING);
+  const read = (show: (d: DocProperties) => ComponentChildren) => (props ? show(props) : p.loaded || p.metadataUnavailable ? ABSENT : LOADING);
   const text = (v: string) => v || ABSENT;
   const rows: [string, ComponentChildren][] = [
     ["File name", text(p.name)],
@@ -67,6 +69,7 @@ export function Properties(p: PropertiesProps) {
   ];
   return (
     <Sheet title="Properties" sub={p.name} onClose={p.onClose}>
+      {p.metadataUnavailable && <p role="alert">Couldn’t read the PDF metadata.</p>}
       <dl class="props" aria-busy={p.loaded ? undefined : "true"}>
         {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
