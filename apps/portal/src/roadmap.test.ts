@@ -172,3 +172,39 @@ it("keeps a confirmed undated project visible while a same-name project’s mile
     loadMilestones.mockReset();
   }
 });
+
+it("applies each rapid Roadmap arrow to the latest logical date", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const onOpen = vi.fn();
+  loadMilestones.mockReset().mockResolvedValue(miles.get("p_a"));
+  const marks = () => [...root.querySelectorAll<HTMLButtonElement>(".portal-roadmap-mark")];
+  const press = (...keys: string[]) => act(() => {
+    for (const key of keys) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    }
+  });
+  const expectFocus = (index: number) => {
+    expect(document.activeElement).toBe(marks()[index]);
+    expect(marks().map(mark => mark.tabIndex)).toEqual(marks().map((_, i) => i === index ? 0 : -1));
+  };
+  try {
+    await act(() => render(h(Roadmap, { rows: rows.filter(row => row.key === "p_a"), today: TODAY, onOpen }), root));
+    await vi.waitFor(() => expect(marks()).toHaveLength(3));
+    await act(() => marks()[0]?.focus());
+    await press("ArrowRight");
+    expectFocus(1);
+    await press("End");
+    expectFocus(2);
+    await press("Home");
+    expectFocus(0);
+    await press("ArrowRight", "ArrowRight");
+    expectFocus(2);
+    expect(loadMilestones.mock.calls).toEqual([["p_a"]]);
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
