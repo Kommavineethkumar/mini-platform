@@ -18694,3 +18694,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Expose a read-only Retry for an incomplete file check. Retire the old restore plan and overwrite choice the moment a retry starts; writes still require a separate confirmation on the refreshed exact files.
 
 **Verification:** 75 offline Agent tests and scoped TypeScript passed. Rendered proof made no writes from stale Restore during retry; the fresh deliberate action restored only its two fixture files.
+
+## Prompt 2188: Compare the disk copy before recovering a full-disk save
+
+**Status:** Verified on main (bba54c769). Not deployed.
+
+**Prompt:** In the Files save recovery Lab, offer a read-only disk comparison after a full-disk error rather than inviting a retry with the old revision. Keep the draft open; only claim a checkpoint when it was found.
+
+**Verification:** 32 offline Files tests and strict TypeScript passed. Simulated partial-write fixture showed disk bytes versus intact draft with one read and no retry write. Lab off unchanged.
