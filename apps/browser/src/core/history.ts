@@ -102,7 +102,8 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
   return list;
 }
 
-const historySearchText = (value: string) => value.toLowerCase().normalize("NFC");
+// Match both Greek lowercase sigma forms, as in Bookmarks, without changing the original text.
+const historySearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 
 export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent"): HistoryEntry[] {
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);

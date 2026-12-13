@@ -1702,6 +1702,32 @@ it.each([
   } finally { S.history.value = []; }
 });
 
+it.each([
+  ["κόσμος", "κόσμοσ"],
+  ["κόσμοσ", "κόσμος"],
+  ["ΟΔΗΓΟΣ ΧΡΗΣΤΗ", "οδηγοσ"],
+] as const)("finds the original History title %s with equivalent Greek sigma", async (title, query) => {
+  const key = "browser.history";
+  const now = Date.now();
+  const row = { url: "https://sigma.fixture.invalid/Case", title, visitedAt: now - 1, by: "you" as const };
+  const other = { url: "https://other.fixture.invalid/", title: "Unrelated fixture visit", visitedAt: now, by: "you" as const };
+  const original = [row, other];
+  store.set(key, original);
+  S.history.value = original;
+  S.hostHistory.value = [];
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+    await act(() => { search.value = query; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...root.querySelectorAll(".hist-row .ti")].map(node => node.textContent)).toEqual([title]);
+    expect(S.history.value).toEqual(original);
+    expect(store.get(key)).toEqual(original);
+    expect(write.mock.calls.filter(([name]) => name === key)).toHaveLength(0);
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally { write.mockRestore(); S.history.value = []; }
+});
+
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
   const row = { id: "fixture-history", url: "https://history.fixture.invalid/page", title: "Recovered fixture visit", visitedAt: Date.now() };
   S.history.value = cached ? [{ url: "https://cached.fixture.invalid/", title: "Earlier local visit", visitedAt: Date.now() - 1, by: "you" }] : [];
