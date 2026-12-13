@@ -4,13 +4,13 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider, type Session } from "./session";
 import { Rollouts, availableActions } from "./sections/Rollouts";
-import type { Rollout } from "./portal";
+import { clearPortalGetCache, type Rollout } from "./portal";
 
 const world = vi.hoisted(() => ({ calls: [] as unknown[][], rows: [] as Rollout[] }));
 vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { portal: { request: async (...args: unknown[]) => { world.calls.push(args); if (args[1] === "GET" && typeof args[2] === "string" && args[2].endsWith("/rollouts")) return { rollouts: world.rows }; return {}; } } } }));
 const sample: Rollout = { id: "r", subject: { kind: "app", id: "app" }, fromVersion: "1.0.0", toVersion: "2.0.0", stage: "pilot", pilots: [], readyToPromote: false, waitingOn: ["ws"], history: [] };
 const root = document.createElement("div");
-afterEach(() => { render(null, root); root.remove(); world.calls.length = 0; world.rows = []; });
+afterEach(() => { render(null, root); root.remove(); clearPortalGetCache("account"); world.calls.length = 0; world.rows = []; });
 
 describe("rollouts", () => {
   it("offers only valid stage transitions and gates promotion", () => {
