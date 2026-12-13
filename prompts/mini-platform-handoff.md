@@ -19320,3 +19320,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the folder search response before treating it as settled. Preserve the exact query and folder, offer read-only Retry on malformed results, and only show No matches for a valid empty list.
 
 **Verification:** A fixture missing its result list shows Retry and keeps the query; retry makes the expected folder read, and a valid empty result still shows No matches. 78 focused tests and Files TypeScript passed.
+
+## Prompt 2264: Explain failed Open in Reader from Browser Downloads
+
+**Status:** Verified on main (39e396cc9). Not deployed.
+
+**Prompt:** Show a clear message when Reader is missing or declines the PDF. Preserve the download, let the user explicitly retry, and leave true cancellation silent.
+
+**Verification:** Mocked no-handler and refusal cases show the proper message and keep the item; Cancel remains silent. Exact post-#322 tests: 52 passed, one opt-in skipped, Browser TypeScript passed. No real file or native Reader acceptance tested.
