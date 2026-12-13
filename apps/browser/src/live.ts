@@ -155,7 +155,11 @@ export async function openDownloadInReader(d: Download): Promise<void> {
   openingDownloads.value = [...openingDownloads.value, d.id];
   try {
     const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(current) });
-    if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
+    if (!result.ok) {
+      if (result.status === "none") quietToast("Reader isn’t available to open this download.");
+      else if (result.status === "denied") quietToast(result.error?.message ?? "Browser wasn’t allowed to open this download in Reader.");
+      else if (result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
+    }
   } catch (e) { quietToast((e as Error).message); }
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }

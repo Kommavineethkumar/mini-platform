@@ -39,17 +39,52 @@ export function matchScore(q: string, title: string, url: string): number {
   return scoreOf(toks, q.trim().toLowerCase(), title.toLowerCase(), urlKey(url), hostOf(url).toLowerCase());
 }
 
+function isWordSep(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 45 || code === 95 || code === 47 || code === 46 || code === 58;
+}
+
 /** `matchScore` on a query split once and a page parsed once: `t` is the lowercased title, `host` the lowercased host. */
-function scoreOf(toks: string[], joined: string, t: string, key: string, host: string): number {
+function scoreOf(toks: string[], joined: string, t: string, key: string, host: string, hay?: string): number {
+  const n = toks.length;
+  if (n === 1) {
+    const tok = toks[0]!;
+    if (hay !== undefined && hay.indexOf(tok) < 0) return -1;
+    const inTitle = t.indexOf(tok);
+    const inUrl = key.indexOf(tok);
+    if (inTitle < 0 && inUrl < 0) return -1;
+    let score = 0;
+    if (host.startsWith(tok)) score += 30;
+    else if (host.indexOf(tok) >= 0) score += 14;
+    if (inTitle === 0) score += 24;
+    else if (inTitle > 0 && isWordSep(t.charCodeAt(inTitle - 1))) score += 14;
+    else if (inTitle > 0) score += 5;
+    if (inUrl === 0) score += 12;
+    else if (inUrl > 0) score += 4;
+    if (key.startsWith(joined)) score += 30;
+    if (t.startsWith(joined)) score += 15;
+    return score;
+  }
+  // Reject non-matching pages from last token first (most recently typed / most selective) before scoring host or boundaries.
+  if (hay !== undefined) {
+    for (let i = n - 1; i >= 0; i--) {
+      if (hay.indexOf(toks[i]!) < 0) return -1;
+    }
+  } else {
+    for (let i = n - 1; i >= 0; i--) {
+      const tok = toks[i]!;
+      if (t.indexOf(tok) < 0 && key.indexOf(tok) < 0) return -1;
+    }
+  }
   let score = 0;
-  for (const tok of toks) {
+  for (let i = 0; i < n; i++) {
+    const tok = toks[i]!;
     const inTitle = t.indexOf(tok);
     const inUrl = key.indexOf(tok);
     if (inTitle < 0 && inUrl < 0) return -1;
     if (host.startsWith(tok)) score += 30;
-    else if (host.includes(tok)) score += 14;
+    else if (host.indexOf(tok) >= 0) score += 14;
     if (inTitle === 0) score += 24;
-    else if (inTitle > 0 && /[\s\-_/.:]/.test(t[inTitle - 1]!)) score += 14;
+    else if (inTitle > 0 && isWordSep(t.charCodeAt(inTitle - 1))) score += 14;
     else if (inTitle > 0) score += 5;
     if (inUrl === 0) score += 12;
     else if (inUrl > 0) score += 4;
@@ -72,21 +107,35 @@ export const HISTORY_SCAN_MAX = 5000;
 export interface Addr { key: string; matchKey: string; host: string; lowHost: string }
 // Keep repeated keystrokes cheap without retaining closed tabs, removed bookmarks or typed queries.
 // The history index already owns the addresses for its current list.
-const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr }>();
+const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr; title: string; lowTitle: string; hay: string }>();
 function addrOf(url: string, owner?: Tab | Bookmark): Addr {
   const cached = owner && addrs.get(owner);
   if (cached && cached.url === url) return cached.addr;
   const parsed = parseUrl(url);
-  const host = parsed ? parsed.host.replace(/^www\./, "") : "";
+  const host = parsed ? (parsed.host.startsWith("www.") ? parsed.host.slice(4) : parsed.host) : "";
   const lowHost = host.toLowerCase();
-  const key = parsed ? lowHost + parsed.pathname.replace(/\/$/, "") + parsed.search : url;
+  const path = parsed ? (parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname) : "";
+  const key = parsed ? lowHost + path + parsed.search : url;
   const addr = { key, matchKey: key.toLowerCase(), host, lowHost };
-  if (owner) addrs.set(owner, { url, addr });
+  if (owner) {
+    const lowTitle = owner.title.toLowerCase();
+    addrs.set(owner, { url, addr, title: owner.title, lowTitle, hay: `${lowTitle}\0${addr.matchKey}` });
+  }
   return addr;
 }
 
+function ownerMetaOf(owner: Tab | Bookmark): { lowTitle: string; hay: string } {
+  const cached = addrs.get(owner)!;
+  if (cached.title === owner.title) return cached;
+  const lowTitle = owner.title.toLowerCase();
+  cached.title = owner.title;
+  cached.lowTitle = lowTitle;
+  cached.hay = `${lowTitle}\0${cached.addr.matchKey}`;
+  return cached;
+}
+
 /** One page of history: its newest visit, how many visits it has, and its parsed address. */
-export interface Page { h: HistoryEntry; n: number; a: Addr; t: string }
+export interface Page { h: HistoryEntry; n: number; a: Addr; t: string; hay?: string }
 
 /**
  * History grouped by page for the last list seen. `byKey` is in order of each page's newest visit, oldest first (so a
@@ -111,7 +160,8 @@ function buildIndex(list: readonly HistoryEntry[]): PageIndex {
     }
     const p = byKey.get(a.key);
     if (p) byKey.delete(a.key);
-    byKey.set(a.key, { h, n: (p?.n ?? 0) + 1, a, t: h.title.toLowerCase() });
+    const t = h.title.toLowerCase();
+    byKey.set(a.key, { h, n: (p?.n ?? 0) + 1, a, t, hay: `${t}\0${a.matchKey}` });
   }
   return { list, window, byKey, pages: null };
 }
@@ -129,14 +179,13 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   const prev = ix.window, next = windowOf(list);
   const head = next[0];
   if (!prev.length || !head) return false;
-  let d = prev.indexOf(head);
-  if (d < 0) {
-    // KV JSON reloads produce new object instances for identical history rows: scan a bounded prefix for the dropped head.
-    const scanMax = Math.min(prev.length, 64);
-    for (let i = 0; i < scanMax; i++) {
-      if (sameHistoryEntry(prev[i], head)) { d = i; break; }
-    }
+  // Fast check common prefix drops (0..64) by value before falling back to a full reference scan.
+  let d = -1;
+  const scanMax = Math.min(prev.length, 64);
+  for (let i = 0; i < scanMax; i++) {
+    if (sameHistoryEntry(prev[i]!, head)) { d = i; break; }
   }
+  if (d < 0) d = prev.indexOf(head, scanMax);
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
   const overlap = prev.length - d;
   const replaced: { was: HistoryEntry; now: HistoryEntry; page: Page }[] = [];
@@ -162,7 +211,11 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   }
   // Replaced in place by the same page: its count and position stay; it may be the page's newest visit.
   for (const { was, now, page } of replaced) {
-    if (sameHistoryEntry(page.h, was)) { page.h = now; page.t = now.title.toLowerCase(); }
+    if (sameHistoryEntry(page.h, was)) {
+      page.h = now;
+      page.t = now.title.toLowerCase();
+      page.hay = `${page.t}\0${page.a.matchKey}`;
+    }
   }
   // Appended: the newest visit of its page, which moves to the end.
   for (let i = overlap; i < next.length; i++) {
@@ -170,7 +223,9 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
     const a = addrOf(h.url);
     const p = ix.byKey.get(a.key);
     if (p) ix.byKey.delete(a.key);
-    ix.byKey.set(a.key, p ? Object.assign(p, { h, n: p.n + 1, t: h.title.toLowerCase() }) : { h, n: 1, a, t: h.title.toLowerCase() });
+    const t = h.title.toLowerCase();
+    const hay = `${t}\0${a.matchKey}`;
+    ix.byKey.set(a.key, p ? Object.assign(p, { h, n: p.n + 1, t, hay }) : { h, n: 1, a, t, hay });
   }
   ix.list = list;
   ix.window = next;
@@ -185,7 +240,12 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
 export function historyPages(list: readonly HistoryEntry[]): Page[] {
   const ix = index?.list === list || (index && patchIndex(index, list)) ? index : buildIndex(list);
   index = ix;
-  if (!ix.pages) ix.pages = [...ix.byKey.values()].reverse();
+  if (!ix.pages) {
+    const out = new Array<Page>(ix.byKey.size);
+    let idx = out.length;
+    for (const p of ix.byKey.values()) out[--idx] = p;
+    ix.pages = out;
+  }
   return ix.pages;
 }
 
@@ -218,7 +278,6 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   if (!q) return [];
   const toks = tokens(q);
   const joined = q.toLowerCase();
-  const score = (a: Addr, title: string) => scoreOf(toks, joined, title, a.matchKey, a.lowHost);
 
   const byKey = new Map<string, Suggestion>();
   const put = (k: string, s: Suggestion) => {
@@ -232,13 +291,15 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   for (const t of inp.tabs) {
     if (t.sleeping === undefined && !t.url) continue;
     const a = addrOf(t.url, t);
-    const sc = score(a, t.title.toLowerCase());
+    const meta = ownerMetaOf(t);
+    const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
     put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: a.host, score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
     const a = addrOf(b.url, b);
-    const sc = score(a, b.title.toLowerCase());
+    const meta = ownerMetaOf(b);
+    const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
     put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
   }
@@ -250,11 +311,13 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   let known = byKey.has(typedKey);
   const history: Suggestion[] = [];
   let floor = -Infinity;
-  for (const { h, n, a, t } of historyPages(inp.history)) {
-    const sc = score(a, t);
+  const pages = historyPages(inp.history);
+  for (let i = 0; i < pages.length; i++) {
+    const { h, n, a, t, hay } = pages[i]!;
+    const sc = scoreOf(toks, joined, t, a.matchKey, a.lowHost, hay);
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
-    const points = KIND_BASE.history! + sc + rel(h, now) + Math.min(8, Math.log2(n + 1) * 3);
+    const points = KIND_BASE.history! + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
     if (points < floor) continue;
     const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: points };
     if (byKey.has(a.key)) put(a.key, row);
@@ -262,7 +325,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     if (limit > 0 && history.length === 2 * limit) {
       history.sort(rank);
       history.length = limit;
-      floor = history.at(-1)?.score ?? -Infinity;
+      floor = history[limit - 1]?.score ?? -Infinity;
     }
   }
 

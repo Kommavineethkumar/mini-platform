@@ -42,7 +42,7 @@ function stub() {
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, data, views };
+  return { mini, data, views, listeners };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -742,6 +742,71 @@ describe("6 · Inspector", () => {
 });
 
 describe("7 · Navigator: filters, branches and forks", () => {
+  it.each(["saved chats", "confirmed empty"] as const)("recovers %s after an unreadable chat list at startup", async content => {
+    const { mini } = stub();
+    mini.model.models = async () => [];
+    const stream = vi.fn(mini.capStream);
+    mini.capStream = stream;
+    const c = new Controller(mini as never, init);
+    controllers.push(c);
+    if (content === "saved chats") {
+      await c.store.saveConversation(chat({ id: "conv_recovered", title: "Recovered fixture chat", items: [], history: [] }));
+    }
+    const listed = await c.store.listConversations();
+    const read = vi.spyOn(c.store, "listConversations").mockRejectedValue(new Error("Fixture chat list unavailable"));
+    const opened = vi.spyOn(c, "open");
+    await c.load({ openLast: true });
+    await show(c);
+    const list = byLabel("Chats", root)!;
+    expect(list.textContent).toContain("Could not read saved chats.");
+    expect(list.textContent).not.toContain("No chats yet.");
+    expect(opened).not.toHaveBeenCalled();
+
+    let finish!: (value: typeof listed) => void;
+    const held = new Promise<typeof listed>(resolve => { finish = resolve; });
+    read.mockReturnValueOnce(held);
+    const count = read.mock.calls.length;
+    const retry = btn("Retry chat list", list)!;
+    expect(retry).toBeDefined();
+    await act(() => { retry.click(); retry.click(); });
+    expect(read).toHaveBeenCalledTimes(count + 1);
+    expect(list.textContent).toContain("Reading saved chats…");
+    expect(list.textContent).not.toContain("No chats yet.");
+    await act(async () => { finish(listed); await held; });
+    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet.");
+    expect(btn("Retry chat list", list)).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("does not reveal a delayed startup chat list in the next workspace", async () => {
+    const { mini, listeners } = stub();
+    mini.model.models = async () => [];
+    const c = new Controller(mini as never, init);
+    controllers.push(c);
+    await c.store.saveConversation(chat({ id: "previous", title: "Previous workspace fixture", items: [], history: [] }));
+    const older = await c.store.listConversations();
+    const read = vi.spyOn(c.store, "listConversations").mockRejectedValue(new Error("Fixture list unavailable"));
+    await c.load({ openLast: false });
+    await show(c);
+    const list = byLabel("Chats", root)!;
+    const retry = btn("Retry chat list", list)!;
+    expect(retry).toBeDefined();
+
+    let finish!: (value: typeof older) => void;
+    const held = new Promise<typeof older>(resolve => { finish = resolve; });
+    read.mockImplementation(() => mini.context.workspace === "test" ? held : Promise.resolve([]));
+    await act(() => {
+      retry.click();
+      mini.context = { workspace: "next-fixture-workspace" };
+      for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
+    });
+    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    await act(async () => { finish(older); await held; });
+    expect(list.textContent).toContain("No chats yet.");
+    expect(list.textContent).not.toContain("Previous workspace fixture");
+  });
+
   it("offers one scoped chat search retry instead of saying there are no matches after a failed read", async () => {
     const { c } = await setup();
     await seed(c, chat({ id: "conv_report", title: "Fixture report", project: "Work" }), [], false);

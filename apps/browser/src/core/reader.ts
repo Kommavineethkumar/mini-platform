@@ -157,6 +157,7 @@ function prune(doc: Document) {
   // "header" inside <body> directly is site chrome; headers inside article keep their h1/byline
   doc.querySelectorAll("body > header, body > div > header").forEach((e) => { if (!e.closest("article,main")) e.remove(); });
   doc.querySelectorAll("div,section,ul,ol,span,p,li").forEach((e) => {
+    if (!e.isConnected) return;
     const id = `${e.getAttribute("class") ?? ""} ${e.getAttribute("id") ?? ""}`;
     if (id.trim() && UNLIKELY.test(id) && !LIKELY.test(id) && !e.matches("article,main,body")) {
       if (!e.querySelector("article,main")) e.remove();
@@ -213,7 +214,7 @@ function blocksOf(container: Element, title: string, typeset = false): Block[] {
   const pictures = new Set<string>();
   const sel = typeset ? `${BLOCK_SEL},figure,img` : BLOCK_SEL;
   const nodes = container.matches(sel) ? [container] : Array.from(container.querySelectorAll(sel));
-  const figures = () => out.filter((b) => b.t === "figure").length;
+  let figureCount = 0;
   for (const el of nodes) {
     const tag = el.tagName.toLowerCase();
     if (typeset) {
@@ -221,21 +222,23 @@ function blocksOf(container: Element, title: string, typeset = false): Block[] {
       const fig = el.closest("figure");
       const figImg = fig?.querySelector("img");
       if (tag === "figure") {
-        if (!figImg || figures() >= FIGURE_LIMITS.count) continue;
+        if (!figImg || figureCount >= FIGURE_LIMITS.count) continue;
         const key = figImg.getAttribute("data-mini-img") ?? figImg.getAttribute("src") ?? "";
         if (key && pictures.has(key)) continue;
         if (key) pictures.add(key);
         out.push(figureOf(figImg, norm(el.querySelector("figcaption")?.textContent)));
+        figureCount++;
         continue;
       }
       if (fig && figImg) continue;
       if (tag === "img") {
         const w = num(el, "data-mini-w"), h = num(el, "data-mini-h");
-        if (!w || !h || w < MIN_FIGURE.w || h < MIN_FIGURE.h || figures() >= FIGURE_LIMITS.count) continue;
+        if (!w || !h || w < MIN_FIGURE.w || h < MIN_FIGURE.h || figureCount >= FIGURE_LIMITS.count) continue;
         const key = el.getAttribute("data-mini-img") ?? "";
         if (pictures.has(key)) continue;
         pictures.add(key);
         out.push(figureOf(el, ""));
+        figureCount++;
         continue;
       }
     }

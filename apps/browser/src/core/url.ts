@@ -8,31 +8,148 @@ const PARSE_URL_CACHE_MAX = 2048;
 const CACHE_URL_LENGTH = 512;
 const parseUrlCache = new Map<string, ParsedUrl>();
 
+// Lookup table for fast ASCII URL path/query/hash safety (zero regex overhead).
+// 1 = safe in path/query/hash (not space/control/quote/angle/backslash/backtick/brace/caret/pipe)
+// 2 = safe in query/hash only (excludes `'`)
+const URL_CHAR_SAFE = new Uint8Array(128);
+for (let c = 0x21; c <= 0x7e; c++) URL_CHAR_SAFE[c] = 1;
+for (const bad of [34 /* " */, 60 /* < */, 62 /* > */, 92 /* \ */, 94 /* ^ */, 96 /* ` */, 123 /* { */, 124 /* | */, 125 /* } */]) {
+  URL_CHAR_SAFE[bad] = 0;
+}
+URL_CHAR_SAFE[39 /* ' */] = 2; // safe in path, encoded in query only on special cases (bail in query)
+
+/**
+ * Zero-regex linear charCode fast path for canonical lowercase ASCII http(s) URLs without
+ * credentials, ports, dot-segments, non-ASCII, or characters needing percent-encoding.
+ * Falls back to WHATWG `new URL()` for everything else.
+ */
+function fastParseHttpUrl(raw: string): ParsedUrl | null {
+  const len = raw.length;
+  if (len < 11 || len > 2048) return null;
+  let i: number;
+  let protocol: string;
+  if (raw.charCodeAt(0) === 104 && raw.charCodeAt(1) === 116 && raw.charCodeAt(2) === 116 && raw.charCodeAt(3) === 112) {
+    if (raw.charCodeAt(4) === 115 && raw.charCodeAt(5) === 58 && raw.charCodeAt(6) === 47 && raw.charCodeAt(7) === 47) {
+      protocol = "https:";
+      i = 8;
+    } else if (raw.charCodeAt(4) === 58 && raw.charCodeAt(5) === 47 && raw.charCodeAt(6) === 47) {
+      protocol = "http:";
+      i = 7;
+    } else {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  // Host: lowercase [a-z0-9.-]+ with at least one dot, no empty labels, and alphabetic TLD.
+  const hostStart = i;
+  let lastDot = -1;
+  let prevDot = true;
+  while (i < len) {
+    const c = raw.charCodeAt(i);
+    if (c === 47 /* / */ || c === 63 /* ? */ || c === 35 /* # */) break;
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      prevDot = false;
+    } else if (c === 46 /* . */) {
+      if (prevDot) return null;
+      lastDot = i;
+      prevDot = true;
+    } else if (c === 45 /* - */) {
+      if (prevDot) return null;
+    } else {
+      return null;
+    }
+    i++;
+  }
+  const hostEnd = i;
+  if (lastDot <= hostStart || prevDot || raw.charCodeAt(hostEnd - 1) === 45) return null;
+  // Require purely alphabetic TLD (len 2..24) so numeric/IPv4 forms always use WHATWG URL.
+  const tldLen = hostEnd - lastDot - 1;
+  if (tldLen < 2 || tldLen > 24) return null;
+  for (let k = lastDot + 1; k < hostEnd; k++) {
+    const c = raw.charCodeAt(k);
+    if (c < 97 || c > 122) return null;
+  }
+  const host = raw.slice(hostStart, hostEnd);
+
+  // Pathname
+  let hasPath = false;
+  let pathStart = i;
+  if (i < len && raw.charCodeAt(i) === 47 /* / */) {
+    hasPath = true;
+    let prevSlash = true;
+    i++;
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c === 63 /* ? */ || c === 35 /* # */) break;
+      if (c >= 128 || URL_CHAR_SAFE[c] === 0) return null;
+      if (prevSlash && c === 46 /* . */) return null; // bail on "/." or "/.."
+      prevSlash = c === 47;
+      i++;
+    }
+  }
+  const pathname = hasPath ? raw.slice(pathStart, i) : "/";
+
+  // Search
+  let search = "";
+  if (i < len && raw.charCodeAt(i) === 63 /* ? */) {
+    const qStart = i;
+    i++;
+    if (i === len || raw.charCodeAt(i) === 35 /* # */) return null; // bare "?" has search === ""
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c === 35 /* # */) break;
+      if (c >= 128 || URL_CHAR_SAFE[c] !== 1) return null;
+      i++;
+    }
+    search = raw.slice(qStart, i);
+  }
+
+  // Hash
+  const hashStart = i;
+  if (i < len && raw.charCodeAt(i) === 35 /* # */) {
+    i++;
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c >= 128 || URL_CHAR_SAFE[c] === 0) return null;
+      i++;
+    }
+  }
+  const href = hasPath ? raw : `${protocol}//${host}/${search}${hashStart < len ? raw.slice(hashStart) : ""}`;
+  return { href, protocol, host, pathname, search };
+}
+
+const NATIVE_URL = (globalThis as { URL?: typeof URL }).URL;
+
 /** Use the native URL parser where available and an HTTP(S) subset in QuickJS. */
 export function parseUrl(raw: string): ParsedUrl | null {
   const short = raw.length <= CACHE_URL_LENGTH;
   const hit = short ? parseUrlCache.get(raw) : undefined;
   if (hit !== undefined) return hit;
-  let parsed: ParsedUrl | null;
   const URLCtor = (globalThis as { URL?: typeof URL }).URL;
-  if (URLCtor) {
-    try { const u = new URLCtor(raw); parsed = { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { parsed = null; }
-  } else {
-    const m = /^(https?):\/\/([^/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
-    if (!m) {
-      parsed = null;
+  let parsed: ParsedUrl | null = URLCtor === NATIVE_URL ? fastParseHttpUrl(raw) : null;
+  if (parsed === null) {
+    if (URLCtor) {
+      try { const u = new URLCtor(raw); parsed = { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { parsed = null; }
     } else {
-      const protocol = `${m[1].toLowerCase()}:`;
-      const hostStart = m[2].lastIndexOf("@") + 1;
-      const host = m[2].slice(hostStart).toLowerCase();
-      const authority = m[2].slice(0, hostStart) + host;
-      const pathname = (m[3] || "/").replace(/ /g, "%20");
-      const search = (m[4] ?? "").replace(/ /g, "%20");
-      parsed = { href: `${protocol}//${authority}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+      const m = /^(https?):\/\/([^/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
+      if (!m) {
+        parsed = null;
+      } else {
+        const protocol = `${m[1].toLowerCase()}:`;
+        const hostStart = m[2].lastIndexOf("@") + 1;
+        const host = m[2].slice(hostStart).toLowerCase();
+        const authority = m[2].slice(0, hostStart) + host;
+        const pathname = (m[3] || "/").replace(/ /g, "%20");
+        const search = (m[4] ?? "").replace(/ /g, "%20");
+        parsed = { href: `${protocol}//${authority}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+      }
     }
   }
   // Keep credentials, search terms and fragments out of the shared cache.
-  if (short && parsed && parsed.href.length <= CACHE_URL_LENGTH && isWebUrl(raw) && !/[?#@]/.test(raw)) {
+  if (short && parsed && parsed.href.length <= CACHE_URL_LENGTH && isWebUrl(raw)
+    && raw.indexOf("?") < 0 && raw.indexOf("#") < 0 && raw.indexOf("@") < 0) {
     if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();
     parseUrlCache.set(raw, parsed);
   }
@@ -149,7 +266,8 @@ export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Pa
 
 export function hostOf(url: string): string {
   const u = parseUrl(url);
-  return u ? u.host.replace(/^www\./, "") : "";
+  if (!u) return "";
+  return u.host.startsWith("www.") ? u.host.slice(4) : u.host;
 }
 
 /** "github.com/mini/pull/18" – host and path, no scheme, no trailing slash. */
@@ -157,17 +275,22 @@ export function displayUrl(url: string): string {
   if (isInternal(url)) return url;
   const u = parseUrl(url);
   if (!u) return url;
-  return u.host.replace(/^www\./, "") + (u.pathname + u.search).replace(/\/$/, "");
+  const host = u.host.startsWith("www.") ? u.host.slice(4) : u.host;
+  const rest = u.search ? u.pathname + u.search : u.pathname;
+  return host + (rest.endsWith("/") ? rest.slice(0, -1) : rest);
 }
 
 /** Key used to compare URLs for de-duplication: no scheme, www, fragment or trailing slash. */
 export function urlKey(url: string): string {
   const u = parseUrl(url);
-  return u ? (u.host.replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search).toLowerCase() : url.toLowerCase();
+  if (!u) return url.toLowerCase();
+  const host = u.host.startsWith("www.") ? u.host.slice(4) : u.host;
+  const path = u.pathname.endsWith("/") ? u.pathname.slice(0, -1) : u.pathname;
+  return (host + path + u.search).toLowerCase();
 }
 
 export function isWebUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url);
+  return url.startsWith("https://") || url.startsWith("http://") || /^https?:\/\//i.test(url);
 }
 
 /** Normalise a URL given by an agent or API caller: must be http(s) (a bare host is accepted). */
@@ -189,9 +312,10 @@ export type Security = "secure" | "insecure" | "local" | "internal" | "none";
 /** What the lock in the address field says about a page. */
 export function securityOf(url: string): Security {
   if (!url) return "none";
+  if (url.startsWith("https://")) return "secure";
   if (isInternal(url)) return "internal";
   if (/^https:\/\//i.test(url)) return "secure";
-  if (/^http:\/\//i.test(url)) return isLocalHost(hostOf(url).replace(/:\d+$/, "")) ? "local" : "insecure";
+  if (url.startsWith("http://") || /^http:\/\//i.test(url)) return isLocalHost(hostOf(url).replace(/:\d+$/, "")) ? "local" : "insecure";
   return "none";
 }
 

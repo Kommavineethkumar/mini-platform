@@ -244,6 +244,29 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
   expect(send).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  ["none", "Reader isn’t available to open this download."],
+  ["denied", "Browser wasn’t allowed to open this download in Reader."],
+  ["cancelled", null],
+] as const)("handles Reader’s %s reply without losing the download", async (status, notice) => {
+  const send = vi.spyOn(mini.intents, "send").mockResolvedValueOnce({ ok: false, handler: null, status });
+  send.mockClear();
+  const prior = live.toasts.value.at(-1)?.id ?? 0;
+  const pdf = live.noteDownload({ downloadId: "reader-refused", state: "completed", path: "/fixture/review.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  await act(async () => { buttonWithText("Open in Reader").click(); });
+  expect(live.toasts.value.filter(t => t.id > prior).map(t => t.text)).toEqual(notice ? [notice] : []);
+  expect(live.downloads.value).toEqual([pdf]);
+  expect(buttonWithText("Open in Reader").disabled).toBe(false);
+  const exact = { intent: "open.file", data: { path: "/fixture/review.pdf", mime: "application/pdf" } };
+  expect(send).toHaveBeenCalledExactlyOnceWith(exact);
+
+  await act(async () => { buttonWithText("Open in Reader").click(); });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(exact);
+  expect(live.toasts.value.filter(t => t.id > prior).map(t => t.text)).toEqual(notice ? [notice] : []);
+});
+
 it("does not open a cleared download from an old Reader button", async () => {
   const send = vi.spyOn(mini.intents, "send");
   send.mockClear();

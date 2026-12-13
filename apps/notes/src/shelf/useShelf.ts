@@ -183,13 +183,20 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
     const provider = providerOf(k.appId);
     if (!provider) return;
     const mine = ++listAsk.current;
-    setRows({ ...cur, loading: true, moreReason: undefined });
-    void clientOf().list(provider, { source: k.source, limit: pageOf(k, railRef.current), cursor: cur.next, ...(cur.query ? { query: cur.query } : {}) }).then((r) => {
+    const client = clientOf();
+    if (cur.moreReason === "malformed") client.refresh({ appId: k.appId });
+    const loading: ShelfRows = { ...cur, loading: true, moreReason: undefined };
+    rowsRef.current = loading;
+    setRows(loading);
+    void client.list(provider, { source: k.source, limit: pageOf(k, railRef.current), cursor: cur.next, ...(cur.query ? { query: cur.query } : {}) }).then((r) => {
       if (mine !== listAsk.current) return;
-      if (!r.ok) { setRows({ ...cur, loading: false, moreReason: r.reason }); return; }
+      if (!r.ok || r.value.nextCursor === cur.next) {
+        setRows({ ...cur, loading: false, moreReason: r.ok ? "malformed" : r.reason });
+        return;
+      }
       const seen = new Set(cur.items.map((i) => i.id));
       const items = [...cur.items, ...r.value.items.filter((i) => i.source === k.source && !seen.has(i.id))];
-      const { next: _drop, ...rest } = cur;
+      const { next: _drop, moreReason: _oldFailure, ...rest } = cur;
       setRows({ ...rest, items, ...(r.value.total !== undefined ? { total: r.value.total } : {}), ...(r.value.nextCursor ? { next: r.value.nextCursor } : {}), loading: false });
     });
   }, []);

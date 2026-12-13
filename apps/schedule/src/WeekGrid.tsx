@@ -62,6 +62,12 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   // Open on the working day: an hour above now when today is showing, otherwise the morning.
   const firstDay = days[0];
   useLayoutEffect(() => {
+    // A pointer started on the old columns must not use their date or geometry after navigation.
+    if (live.current) {
+      live.current = null;
+      boxRef.current = null;
+      setGesture(null);
+    }
     const el = scroller.current;
     if (!el) return;
     const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60;

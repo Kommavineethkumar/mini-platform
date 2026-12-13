@@ -1966,7 +1966,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
         InvokeResponse::Pending { .. } => StatusCode::ACCEPTED,
         InvokeResponse::Denied { .. } => StatusCode::FORBIDDEN,
     };
-    Ok((code, Json(to_value(&resp))).into_response())
+    Ok((code, Json(&resp)).into_response())
 }
 
 async fn ui_result(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

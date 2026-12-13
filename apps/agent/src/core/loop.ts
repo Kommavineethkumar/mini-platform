@@ -3816,13 +3816,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // The host registers local agents under acp_* (agent_autoreg::model_providers).
         // A headless adapter may lose its entire buffered stream, including the first report.
         let externalAgent = req.provider?.startsWith("acp_") === true;
+        const reader = new StreamChunkReader(link.signal, signal);
         try {
           chunks = pricedPlatform.complete(req, link.signal)[Symbol.asyncIterator]();
           for (;;) {
             // A provider that goes quiet would otherwise hold the run in "working" until the person presses Stop.
             // An agent that has reported work may stay silent for minutes while it runs a build or tests, so it gets the long limit.
             const waitMs = firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
-            const next = await nextChunk(chunks, waitMs, link.signal, signal);
+            const next = await reader.next(chunks, waitMs);
             if (next === "aborted") break;
             if (next === "stalled") {
               stalled = true;
@@ -3854,6 +3855,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         } catch (e) {
           if (!link.signal.aborted) failure = e;
         } finally {
+          reader.dispose();
           // A stream the run walked away from (stop, stall, steer, error) is closed so it releases its connection. Never awaited:
           // `return()` on a generator parked at an await queues behind that step and may never settle.
           // A stall is billed as a failed call; a Stop or steer (the signal is aborted) as the usage the stream reported.
@@ -4228,23 +4230,90 @@ function closeDetached(it: AsyncIterator<unknown>, reason?: AbandonReason): void
   } catch { /* already closed */ }
 }
 
-/** Stop immediately. On steer, allow the provider to unwind until the existing deadline. */
-async function nextChunk<T>(it: AsyncIterator<T>, ms: number, reply: AbortSignal, stopped?: AbortSignal): Promise<IteratorResult<T> | "stalled" | "aborted"> {
-  if (stopped?.aborted) return "aborted";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      new Promise<"stalled" | "aborted">((resolve) => {
-        timer = setTimeout(() => resolve(reply.aborted ? "aborted" : "stalled"), ms);
-        onAbort = () => resolve("aborted");
-        stopped?.addEventListener("abort", onAbort, { once: true });
-      }),
-      it.next(),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    if (onAbort) stopped?.removeEventListener("abort", onAbort);
+/**
+ * Stop immediately on abort; enforce per-chunk idle timeout using one abort listener and one
+ * adaptive watchdog timer across the entire stream instead of allocating setTimeout + listener per token.
+ */
+class StreamChunkReader {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private armedUntil = Infinity;
+  private deadline = Infinity;
+  private onTimeout: ((status: "stalled" | "aborted") => void) | undefined;
+  private readonly abortPromise: Promise<"aborted"> | undefined;
+  private readonly onAbort: (() => void) | undefined;
+  private readonly reply: AbortSignal;
+  private readonly stopped?: AbortSignal;
+
+  constructor(reply: AbortSignal, stopped?: AbortSignal) {
+    this.reply = reply;
+    this.stopped = stopped;
+    if (stopped) {
+      if (stopped.aborted) {
+        this.abortPromise = Promise.resolve("aborted");
+      } else {
+        let resolveAbort!: (v: "aborted") => void;
+        this.abortPromise = new Promise<"aborted">((resolve) => { resolveAbort = resolve; });
+        this.onAbort = () => resolveAbort("aborted");
+        stopped.addEventListener("abort", this.onAbort, { once: true });
+      }
+    }
+  }
+
+  private arm(ms: number) {
+    const t = Date.now();
+    const target = t + ms;
+    this.deadline = target;
+    // Reuse the existing timer if it will wake at or before the new deadline; otherwise reschedule sooner.
+    if (this.timer !== undefined && this.armedUntil <= target) return;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.schedule(Math.max(0, ms), target);
+  }
+
+  private schedule(delay: number, at: number) {
+    this.armedUntil = at;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.armedUntil = Infinity;
+      if (!Number.isFinite(this.deadline)) return;
+      const remaining = this.deadline - Date.now();
+      if (remaining > 0) {
+        this.schedule(remaining, this.deadline);
+        return;
+      }
+      const cb = this.onTimeout;
+      this.onTimeout = undefined;
+      if (cb) cb(this.reply.aborted ? "aborted" : "stalled");
+    }, delay);
+  }
+
+  async next<T>(it: AsyncIterator<T>, ms: number): Promise<IteratorResult<T> | "stalled" | "aborted"> {
+    if (this.stopped?.aborted) return "aborted";
+    this.arm(ms);
+    let settled = false;
+    const timeoutPromise = new Promise<"stalled" | "aborted">((resolve) => {
+      this.onTimeout = (status) => { if (!settled) resolve(status); };
+    });
+    try {
+      const racers: Promise<IteratorResult<T> | "stalled" | "aborted">[] = this.abortPromise
+        ? [it.next(), this.abortPromise, timeoutPromise]
+        : [it.next(), timeoutPromise];
+      return await Promise.race(racers);
+    } finally {
+      settled = true;
+      this.onTimeout = undefined;
+      this.deadline = Infinity;
+    }
+  }
+
+  dispose() {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.armedUntil = Infinity;
+    this.deadline = Infinity;
+    this.onTimeout = undefined;
+    if (this.onAbort) this.stopped?.removeEventListener("abort", this.onAbort);
   }
 }
 
@@ -4264,6 +4333,13 @@ function wordCount(s: string): number {
 }
 
 function structuredCopy<T>(v: T): T {
+  if (typeof globalThis.structuredClone === "function") {
+    try {
+      return globalThis.structuredClone(v);
+    } catch {
+      // Values carrying optional function fields cannot be structured-cloned; fall back to JSON cloning.
+    }
+  }
   return JSON.parse(JSON.stringify(v)) as T;
 }
 

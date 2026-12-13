@@ -753,7 +753,15 @@ export function App() {
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        await api.create(destination, currentDraft.current);
+        const text = currentDraft.current;
+        const bytes = new TextEncoder().encode(text).byteLength;
+        const created = await api.create(destination, text);
+        if (created?.path !== destination || created.bytes !== bytes) {
+          if (workspace === mini.context?.workspace) {
+            setNameError("Files could not confirm this copy. Your draft is still open. Check the folder before trying again.");
+          } else setNameDialog(null);
+          return;
+        }
         setNameDialog(null);
         if (workspace !== mini.context?.workspace) return;
         if (path === folder && originalView === previewRequest.current) await loadFolder(folder, true);

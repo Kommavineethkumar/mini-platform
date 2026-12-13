@@ -273,7 +273,14 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
           compositionTarget.current=e.target;
           generation.current++; setPreview(undefined); setConfirm();
         }}
-        onCompositionEnd={e=>{ if (compositionTarget.current===e.target) compositionTarget.current=null; }}>
+        onCompositionEnd={e=>{
+          if (compositionTarget.current!==e.target) return;
+          compositionTarget.current=null;
+          // Commit the field's final value even when the platform has not delivered the final input event yet.
+          if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+            e.target.dispatchEvent(new Event("input", {bubbles:true}));
+          }
+        }}>
         <legend>Report draft</legend>
         <label>Report title <input value={draft.title} maxLength={200} onInput={e=>change(d=>({...d,title:e.currentTarget.value}))}/></label>
         {draft.sections.map((s,i)=><div key={i}>

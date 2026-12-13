@@ -185,6 +185,85 @@ it("finds a newly eligible teammate while the parked offer remains open", async 
   expect(await f.read()).toEqual(f.graph);
 });
 
+it("can recheck a changed teammate list without losing the private offer wording", async () => {
+  const f = await fixture();
+  const request = need(f.request.getMockImplementation(), "fixture request");
+  const replacement = { userId: "replacement", role: "member", name: "New teammate", email: "new@fixture.test" };
+  const sender = { userId: "sender", role: "manager", name: "Sender", email: "sender@fixture.test" };
+  let checks = 0;
+  f.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "/projects/project/members") {
+      checks++;
+      if (checks === 2) throw new Error("Could not read project teammates.");
+      if (checks === 3) return { members: [sender] };
+      if (checks === 4) return { members: [sender, replacement] };
+    }
+    if (method === "POST" && (body as { toUserId: string }).toUserId === "recipient")
+      throw Object.assign(new Error("The original teammate can no longer receive this offer."), { status: 403 });
+    return request(account, method, path, body);
+  });
+  const view = (graph: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={graph} onSaved={view} />, panel);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  const click = async (label: string) => await act(async () => { button(label).click(); });
+  const fields = () => [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  const wording = [copy.task, copy.note, copy.question];
+  const pick = (id: string) => {
+    const select = need(panel.querySelector("select"), "current teammate picker");
+    select.value = id;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(() => view(f.graph));
+  await click("Prepare teammate offer");
+  await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+  await act(() => {
+    pick("recipient");
+    fields().forEach((field, i) => {
+      field.value = wording[i];
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  await click("Review offer");
+  await click("Send offer");
+  await vi.waitFor(() => expect(panel.querySelector('[role="alert"]')?.textContent).toContain("can no longer receive"));
+  expect(fields().map(field => field.value)).toEqual(wording);
+  expect(posts(f.request)).toHaveLength(1);
+  const afterRefusal = await f.read();
+  expect(afterRefusal.handoffDraft?.offering).toBeUndefined();
+
+  const reload = button("Check teammates again");
+  await act(async () => { reload.click(); reload.click(); });
+  expect(checks).toBe(2);
+  await vi.waitFor(() => expect(panel.querySelector('[role="alert"]')?.textContent).toBe("Could not read project teammates."));
+  expect(button("Review offer").disabled).toBe(true);
+  expect(fields().map(field => field.value)).toEqual(wording);
+
+  await click("Check teammates again");
+  await vi.waitFor(() => expect(panel.textContent).toContain("There is no other member or manager"));
+  expect(fields().map(field => field.value)).toEqual(wording);
+  expect(button("Review offer").disabled).toBe(true);
+
+  await click("Check teammates again");
+  expect(checks).toBe(4);
+  await vi.waitFor(() => expect(panel.querySelector('option[value="replacement"]')).not.toBeNull());
+  expect(panel.querySelector('option[value="recipient"]')).toBeNull();
+  expect(panel.querySelector("select")?.value).toBe("");
+  expect(fields().map(field => field.value)).toEqual(wording);
+  expect(button("Review offer").disabled).toBe(true);
+  expect(await f.read(), "rechecking the list must not reserve or change the parked plan").toEqual(afterRefusal);
+  expect(posts(f.request)).toHaveLength(1);
+
+  await act(() => pick("replacement"));
+  await click("Review offer");
+  expect(panel.textContent).toContain("Review for New teammate");
+  expect(posts(f.request)).toHaveLength(1);
+  await click("Send offer");
+  await vi.waitFor(() => expect(panel.textContent).toContain("Portal: offered"));
+  expect(posts(f.request)).toHaveLength(2);
+  expect(posts(f.request)[1]?.[3]).toMatchObject({ toUserId: "replacement", summary: {
+    task: copy.task, note: copy.note, decision: { question: copy.question },
+  } });
+});
+
 it("does not send or reserve an offer from a closed Agent handoff panel", async () => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);

@@ -16,32 +16,45 @@ export function historyUrlKey(url: string): string {
 /** The host stores at most one MiB of UTF-8 JSON per KV value (mini-caps/src/kv.rs).
  * Keep the newest visits that fit. A single impossible row must not evict the entire list. */
 const HISTORY_BYTES = 1024 * 1024;
+const historyEncoder = new TextEncoder();
+const entryByteCache = new WeakMap<HistoryEntry, number>();
+
+function entryJsonBytes(row: HistoryEntry): number {
+  const cached = entryByteCache.get(row);
+  if (cached !== undefined) return cached;
+  const s = JSON.stringify(row);
+  let ascii = true;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) >= 0x80) { ascii = false; break; }
+  }
+  const bytes = ascii ? s.length : historyEncoder.encode(s).length;
+  entryByteCache.set(row, bytes);
+  return bytes;
+}
+
 export function historyWindow(entries: HistoryEntry[]): HistoryEntry[] {
-  const encoder = new TextEncoder();
   let remaining = HISTORY_BYTES - 1; // one array bracket plus a comma (or the second bracket) per row
   const first = Math.max(0, entries.length - HISTORY_CAP);
-  // Measure in batches so a full cache doesn't need a second one-MiB string and byte buffer.
-  for (let end = entries.length; end > first;) {
-    const start = Math.max(first, end - 128);
-    const bytes = encoder.encode(JSON.stringify(entries.slice(start, end))).length - 1;
-    if (bytes <= remaining) {
-      remaining -= bytes;
-      end = start;
+  let skippedOversized = false;
+  let kept: HistoryEntry[] | null = null;
+  for (let i = entries.length - 1; i >= first; i--) {
+    const row = entries[i];
+    if (!row) continue;
+    const size = entryJsonBytes(row) + 1;
+    if (size >= HISTORY_BYTES) {
+      // Skip a single impossible row without evicting older valid rows.
+      if (!kept) kept = entries.slice(i + 1).reverse();
+      skippedOversized = true;
       continue;
     }
-    // Only the boundary batch needs individual byte counts.
-    const kept: HistoryEntry[] = [];
-    for (let i = end - 1; i >= first; i--) {
-      const row = entries[i];
-      if (!row) continue;
-      const size = encoder.encode(JSON.stringify(row)).length + 1;
-      if (size >= HISTORY_BYTES) continue;
-      if (size > remaining) break;
-      remaining -= size;
-      kept.push(row);
+    if (size > remaining) {
+      if (kept) return kept.reverse();
+      return entries.slice(i + 1);
     }
-    return kept.reverse().concat(entries.slice(end));
+    remaining -= size;
+    if (kept) kept.push(row);
   }
+  if (skippedOversized && kept) return kept.reverse();
   return first ? entries.slice(first) : entries;
 }
 

@@ -82,11 +82,47 @@ export interface ToolbarInput {
 }
 
 const IDENTITY_ICON: Record<string, string> = { personal: "user", project: "folder", agent: "agent", private: "eyeoff" };
-const SNOOZE: [string, string][] = [["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]];
-const PAGE_ACTIONS: [string, string, string][] = [
-  ["askPage", "agent", "Ask Agent about Page"], ["notePage", "file", "Save Page to Notes"], ["recipe", "play", "Run Recipe on Page…"],
-  ["askSelection", "agent", "Ask Agent about Selection"], ["noteSelection", "file", "Save Selection to Notes"], ["editor", "code", "Open Selection in Editor"], ["speak", "play", "Read Selection Aloud"],
+const MENU_NEW_TAB_ITEM: ToolbarItem = { id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" };
+const MENU_NEW_PRIVATE: ToolbarMenuEntry = { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" };
+const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T" };
+const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
+const MENU_SEP_1: ToolbarMenuEntry = { id: "s1", kind: "sep" };
+const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
+const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
+const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
+const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
+const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
+const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send", disabled: true };
+const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
+const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
+const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" };
+const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" };
+const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
+const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
+  { id: "page:askPage", label: "Ask Agent about Page", icon: "agent" },
+  { id: "page:notePage", label: "Save Page to Notes", icon: "file" },
+  { id: "page:recipe", label: "Run Recipe on Page…", icon: "play" },
+  // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
+  { id: KEPT_ABOUT_ITEM, label: "Kept About This Page", icon: "note" },
+  { id: "page:askSelection", label: "Ask Agent about Selection", icon: "agent" },
+  { id: "page:noteSelection", label: "Save Selection to Notes", icon: "file" },
+  { id: "page:editor", label: "Open Selection in Editor", icon: "code" },
+  { id: "page:speak", label: "Read Selection Aloud", icon: "play" },
 ];
+const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer Tools", icon: "code", shortcut: "Mod+Alt+I" };
+const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect Element…", icon: "code", shortcut: "Mod+Shift+C" };
+const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
+  { id: "s3", kind: "sep" },
+  { id: "t1", kind: "title", label: "Snooze this tab" },
+  { id: "snooze:tonight", label: "Tonight", icon: "clock" },
+  { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
+  { id: "snooze:nextweek", label: "Next week", icon: "clock" },
+];
+const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
+const MENU_SEP_5: ToolbarMenuEntry = { id: "s5", kind: "sep" };
+const MENU_CLOSE_PRIVATE: ToolbarMenuEntry = { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true };
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
@@ -102,7 +138,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
       shortcut: "Mod+Alt+P",
     });
   }
-  list.push({ id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" });
+  list.push(MENU_NEW_TAB_ITEM);
   const closeTab: ToolbarItem = { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W" };
   if (i.tabId === null) closeTab.disabled = true;
   list.push(closeTab);
@@ -137,48 +173,35 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
-  const reopen: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T" };
-  if (i.closedCount === 0) reopen.disabled = true;
   const m: ToolbarMenuEntry[] = [
-    { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" },
-    reopen,
-    { id: "s1", kind: "sep" },
-    { id: "menu:history", label: "History", icon: "history" },
-    { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" },
-    { id: "s2", kind: "sep" },
+    MENU_NEW_PRIVATE,
+    i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED,
+    MENU_SEP_1,
+    MENU_HISTORY,
+    MENU_BOOKMARKS,
+    MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
-  m.push({ id: "menu:copyLink", label: "Copy link", icon: "link" });
+  m.push(MENU_COPY_LINK);
   if (!i.standalone) {
-    const share: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
-    if (!i.canShare) share.disabled = true;
-    const wt: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
-    if (i.walkthroughOn) wt.disabled = true;
-    m.push(share, wt);
+    m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
-  m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
-  if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
-  if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
-  if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
-  m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
+  m.push(MENU_OPEN_SYSTEM);
+  if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
+  if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
+  if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
+  m.push(MENU_FIND);
   if (i.web) {
-    for (const [id, icon, label] of PAGE_ACTIONS.slice(0, 3)) m.push({ id: `page:${id}`, label, icon });
-    // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
-    m.push({ id: KEPT_ABOUT_ITEM, label: "Kept About This Page", icon: "note" });
-    for (const [id, icon, label] of PAGE_ACTIONS.slice(3)) m.push({ id: `page:${id}`, label, icon });
+    for (let k = 0; k < MENU_PAGE_ENTRIES.length; k++) m.push(MENU_PAGE_ENTRIES[k]!);
   }
   if (i.inspectable) {
-    m.push({ id: "menu:inspect", label: "Developer Tools", icon: "code", shortcut: "Mod+Alt+I" });
-    m.push({ id: "menu:inspectPick", label: "Inspect Element…", icon: "code", shortcut: "Mod+Shift+C" });
+    m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
   if (i.canSnooze) {
-    m.push({ id: "s3", kind: "sep" }, { id: "t1", kind: "title", label: "Snooze this tab" });
-    for (const [id, label] of SNOOZE) {
-      m.push({ id: `snooze:${id}`, label, icon: "clock" });
-    }
+    for (let k = 0; k < MENU_SNOOZE_ENTRIES.length; k++) m.push(MENU_SNOOZE_ENTRIES[k]!);
   }
   if (i.snoozed.length) {
-    m.push({ id: "s4", kind: "sep" }, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
+    m.push(MENU_SEP_4, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
     const lim = Math.min(6, i.snoozed.length);
     for (let j = 0; j < lim; j++) {
       const t = i.snoozed[j];
@@ -186,7 +209,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
       m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
     }
   }
-  if (i.hasPrivateTabs) m.push({ id: "s5", kind: "sep" }, { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true });
+  if (i.hasPrivateTabs) m.push(MENU_SEP_5, MENU_CLOSE_PRIVATE);
   return m;
 }
 

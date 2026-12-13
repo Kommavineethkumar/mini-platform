@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { collabScopeKey } from "@mini/types";
 import { KIND_ICON, type Person, type ScheduleEvent, type Stored } from "../src/model";
 import { APP_ID, MAX_ROWS, glanceOf, islandsWidget, isPersonalContext, nextWidget, scheduleRooms, storedEvents } from "../src/widgets";
 
@@ -31,13 +32,22 @@ describe("scheduleRooms", () => {
   });
 
   it("reads the cache of the team workspace the person is in, and their Only me events", () => {
-    expect(scheduleRooms(keys, { account: "acc", workspace: "ws1" })).toEqual([{ prefix: ONLY_ME, private: true }, { prefix: TEAM, private: false }]);
-    expect(scheduleRooms(keys, { account: "acc", workspace: "org/ws1" })).toEqual([{ prefix: ONLY_ME, private: true }, { prefix: TEAM, private: false }]);
+    expect(scheduleRooms(keys, { account: "acc", org: "org", workspace: "ws1" })).toEqual([{ prefix: ONLY_ME, private: true }, { prefix: TEAM, private: false }]);
+    expect(scheduleRooms(keys, { account: "acc", workspace: "ws1" })).toEqual([{ prefix: ONLY_ME, private: true }]);
   });
 
   it("reads the project's schedule, not its workspace's, when the person is in a project", () => {
-    expect(scheduleRooms(keys, { account: "acc", workspace: "ws1", project: "pr1" })).toEqual([{ prefix: ONLY_ME, private: true }, { prefix: PROJECT, private: false }]);
-    expect(scheduleRooms(keys, { account: "acc", workspace: "ws1", project: "pr2" })).toEqual([{ prefix: ONLY_ME, private: true }]);
+    expect(scheduleRooms(keys, { account: "acc", org: "org", workspace: "ws1", project: "pr1" })).toEqual([{ prefix: ONLY_ME, private: true }, { prefix: PROJECT, private: false }]);
+    expect(scheduleRooms(keys, { account: "acc", org: "org", workspace: "ws1", project: "pr2" })).toEqual([{ prefix: ONLY_ME, private: true }]);
+  });
+
+  it("uses the same qualified workspace ID as the room writer", () => {
+    const context = { account: "acc", org: "org", workspace: "org/ws1" };
+    const scope = collabScopeKey("workspace", { account: context.account, orgId: context.org, workspaceId: context.workspace });
+    const exact = `collab/v1/t/${scope}/schedule`;
+    expect(scheduleRooms([...keys, `${exact}/e/review`], context)).toEqual([
+      { prefix: ONLY_ME, private: true }, { prefix: exact, private: false },
+    ]);
   });
 
   it("reads nothing of a workspace the person is not in", () => {
@@ -155,6 +165,37 @@ describe("the widget action", () => {
     cap: async (_c: string, op: string, args: { key?: string }) => op === "list" ? { keys: Object.keys(events) } : { value: events[args.key ?? ""] },
     invoke: async () => undefined,
     log: () => {},
+  });
+
+  it.each([false, true])("shows only this account and organization in the Schedule widget (River: %s)", async labsRiver => {
+    const { default: worker } = await import("../src/worker");
+    const start = at(5, 9), now = vi.spyOn(Date, "now").mockReturnValue(at(5, 8));
+    const context = { account: "acc", org: "org", workspace: "ws1", ...(labsRiver ? { project: "pr1" } : {}) };
+    const prefix = (account: string, org: string) => {
+      const scope = collabScopeKey(labsRiver ? "project" : "workspace", {
+        account, orgId: org, workspaceId: "ws1", ...(labsRiver ? { projectId: "pr1" } : {}),
+      });
+      return `collab/v1/t/${scope}/schedule`;
+    };
+    const saved = (title: string, offset: number) => ({ value: event({ title, start: start + offset, end: start + offset + 20 * 60_000 }), seq: 1 });
+    const data = {
+      [`${prefix("acc", "org")}/e/review`]: saved("Current team review", 0),
+      [`${prefix("different-account", "org")}/e/review`]: saved("Different account fixture", -10 * 60_000),
+      [`${prefix("acc", "different-org")}/e/review`]: saved("Different organization fixture", -5 * 60_000),
+      [`${ONLY_ME}/e/reminder`]: saved("Only me reminder", 40 * 60_000),
+    };
+    const fixture = ctx({ labsRiver }, data);
+    const cap = vi.fn(fixture.cap);
+    try {
+      const shown = await worker["schedule.widget.next.v1"](undefined, { ...fixture, context, cap } as never);
+      expect(shown.items?.map(item => [item.title, item.private]), "the widget must use the exact current team room").toEqual([
+        ["Current team review", false], ["Only me reminder", true],
+      ]);
+      expect(cap.mock.calls.filter((_call) => _call[1] === "get").map(([, , { key }]) => key).sort()).toEqual([
+        `${ONLY_ME}/e/reminder`, `${prefix("acc", "org")}/e/review`,
+      ].sort());
+      expect(cap.mock.calls.every(([, op]) => op === "list" || op === "get")).toBe(true);
+    } finally { now.mockRestore(); }
   });
 
   it("is Up next while the River lab is off, and the next two islands while it is on", async () => {

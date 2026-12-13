@@ -420,7 +420,7 @@ impl Chromium {
             if read_any { sites::data_summary(seen, &hosts) } else { Value::Null }
         };
         let page_fut = async {
-            match self.collect_frames(&t, &b).await.and_then(|frames| self.main_of(&t, &frames).map(|m| (m.session.clone(), m.id.clone()))) {
+            match self.main_session_frame(&t, &b).await {
                 Ok((session, frame)) => self.agent_call(&t, &b, &session, &frame, "stored", &[]).await.unwrap_or(Value::Null),
                 Err(_) => Value::Null,
             }
@@ -429,14 +429,21 @@ impl Chromium {
         Ok(json!({ "top": top, "cookies": cookies, "data": data, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
     }
 
+    async fn main_session_frame(&self, t: &Tab, b: &Arc<Browser>) -> MiniResult<(String, String)> {
+        if let Some(f) = t.main_frame.clone() {
+            return Ok((t.session.clone(), f));
+        }
+        let frames = self.collect_frames(t, b).await?;
+        let m = self.main_of(t, &frames)?;
+        Ok((m.session.clone(), m.id.clone()))
+    }
+
     /// `anchor` (Ask from where it asked): arm the top document to remember the person's last press, find what raised a
     /// permission request (`origin`), or clear its outline; run by the page agent in the top document's isolated world.
     pub async fn anchor_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let o = autoplan::parse_anchor(args)?;
         let (t, b) = self.owned(id, app)?;
-        let frames = self.collect_frames(&t, &b).await?;
-        let m = self.main_of(&t, &frames)?;
-        let (session, frame) = (m.session.clone(), m.id.clone());
+        let (session, frame) = self.main_session_frame(&t, &b).await?;
         self.agent_call(&t, &b, &session, &frame, "anchor", &[o]).await
     }
 
@@ -445,9 +452,7 @@ impl Chromium {
     pub async fn marks_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let mut o = autoplan::parse_marks(args)?;
         let (t, b) = self.owned(id, app)?;
-        let frames = self.collect_frames(&t, &b).await?;
-        let m = self.main_of(&t, &frames)?;
-        let (session, frame) = (m.session.clone(), m.id.clone());
+        let (session, frame) = self.main_session_frame(&t, &b).await?;
         // A press on a mark comes back over the page agent's own binding, as a fixed notice; the key stays in the page
         // agent's world until `take`.
         let setting = o.get("set").is_some() || o.get("clear").is_some();
@@ -471,18 +476,17 @@ impl Chromium {
         }
         if o["clear"] == json!(true) {
             t.auto.set_grab(None);
-            for (s, f, _) in t.auto.cached_worlds() {
-                let _ = self.agent_call(&t, &b, &s, &f, "overlay", &[json!({ "clear": true })]).await;
-            }
+            let worlds = t.auto.cached_worlds();
+            let clear_args = [json!({ "clear": true })];
+            let futs = worlds.iter().map(|(s, f, _)| {
+                self.agent_call(&t, &b, s, f, "overlay", &clear_args)
+            });
+            let _ = futures_util::future::join_all(futs).await;
             return Ok(json!({}));
         }
         let (session, frame) = match o["highlight"].as_str() {
             Some(r) => self.route_of(&t, &b, r).await?,
-            None => {
-                let frames = self.collect_frames(&t, &b).await?;
-                let m = self.main_of(&t, &frames)?;
-                (m.session.clone(), m.id.clone())
-            }
+            None => self.main_session_frame(&t, &b).await?,
         };
         // Visible hands: a press on the cursor comes back over the page agent's own binding, as a fixed notice.
         let grab = o.get("grab").and_then(Value::as_bool);
@@ -515,14 +519,7 @@ impl Chromium {
             }
             return Ok(json!({ "ok": true, "armed": false }));
         }
-        let (session, frame) = match t.main_frame.clone() {
-            Some(f) => (t.session.clone(), f),
-            None => {
-                let frames = self.collect_frames(&t, &b).await?;
-                let m = self.main_of(&t, &frames)?;
-                (m.session.clone(), m.id.clone())
-            }
-        };
+        let (session, frame) = self.main_session_frame(&t, &b).await?;
         t.auto.watch(Some((&session, &frame, Duration::from_millis(ms))), Instant::now());
         let r = self.agent_call(&t, &b, &session, &frame, "watch", &[json!(ms), event]).await;
         if !r.as_ref().is_ok_and(|v| v["armed"].as_bool() == Some(true)) {

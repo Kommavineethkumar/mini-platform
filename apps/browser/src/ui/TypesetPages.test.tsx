@@ -240,6 +240,24 @@ describe("pages", () => {
     expect(label()).toBe(`Page 6 of ${n}`);
   });
 
+  it.each([
+    ["Arabic-Indic", "٥"],
+    ["Persian", "۵"],
+    ["Devanagari", "५"],
+    ["fullwidth", "５"],
+  ])("goes to a page typed with %s digits", async (_script, digit) => {
+    await show();
+    const n = pageCountNow();
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    await act(() => {
+      box.value = digit;
+      box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(label()).toBe(`Page 5 of ${n}`);
+  });
+
   it("turns with the arrows under the page and jumps to a page typed in", async () => {
     await show();
     const n = pageCountNow();

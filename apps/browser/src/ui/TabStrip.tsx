@@ -1,6 +1,7 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { canPlace, type Owners } from "../core/ownership";
 import { tabActions } from "../core/sidebar";
@@ -179,10 +180,12 @@ function AskMark({ line }: { line: string }) {
  * The tab's sound control. While the host has not confirmed a mute it shows the request as pending (the page may still
  * play); when the host refused it, it says so and a click asks again for the same state instead of toggling.
  */
-function MuteButton({ tab: t }: { tab: Tab }) {
-  // Wherever the page runs: a view without it shows (and retries through) the holder's request.
-  const status = tabMuteStatus.value[t.id];
-  if (!t.muted && !audible.value.has(t.id) && !status) return null;
+const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
+  // Per-tab computed signals isolate sound/mute updates to the single affected tab chip.
+  const statusSig = useComputed(() => tabMuteStatus.value[t.id]);
+  const audibleSig = useComputed(() => audible.value.has(t.id));
+  const status = statusSig.value;
+  if (!t.muted && !audibleSig.value && !status) return null;
   const verb = (muted: boolean) => (muted ? "mute" : "unmute");
   if (status?.state === "failed") {
     return (
@@ -199,4 +202,4 @@ function MuteButton({ tab: t }: { tab: Tab }) {
       <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
     </button>
   );
-}
+});

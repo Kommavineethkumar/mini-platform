@@ -93,7 +93,7 @@ import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlayb
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
-import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
+import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSet } from "../core/change-set";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -524,6 +524,7 @@ export class Controller {
     this.state = {
       ready: false,
       convs: [],
+      chatListRead: { phase: "checking" },
       runs: {},
       session: idleSession(),
       sessions: {},
@@ -1004,7 +1005,7 @@ export class Controller {
       const found = await Promise.all(missing.map((id) => this.store.reindexConversation(id).catch(() => false)));
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
-    this.set({ convs: convs ?? [], ready: true });
+    this.set({ convs: convs ?? [], ready: true, chatListRead: convs ? undefined : { phase: "unavailable" } });
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -1054,11 +1055,14 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
+    const reading = { phase: "checking" } as const;
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     const nav = this.navSeq;
     const convs = await this.refreshList().catch(() => undefined);
     this.tasksChanged();
+    const currentWorkspace = () => !this.disposed && this.selWorkspace === next && this.mini.context?.workspace === next;
+    if (!convs && currentWorkspace() && this.state.chatListRead === reading) this.set({ chatListRead: { phase: "unavailable" } });
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
@@ -1699,6 +1703,36 @@ export class Controller {
     const loaded: Record<string, Run | undefined> = {};
     let historyUnreadable = false;
     const loadRunsP = (async () => {
+      const canBatchRuns = Boolean(this.platform.store.getMany) && this.store.getRun === AgentStore.prototype.getRun;
+      if (canBatchRuns) {
+        const toFetch = runIds.filter((r) => !(this.state.sessions[id]?.runId === r && this.state.runs[r]));
+        if (!toFetch.length) return true;
+        if (seq !== this.navSeq) return false;
+        let fetched: Map<string, Run>;
+        try {
+          fetched = await this.store.getRuns(toFetch);
+        } catch {
+          historyUnreadable = true;
+          return true;
+        }
+        if (seq !== this.navSeq) return false;
+        const entries = [...fetched.entries()];
+        for (let i = 0; i < entries.length; i += 8) {
+          if (seq !== this.navSeq) return false;
+          await Promise.all(entries.slice(i, i + 8).map(async ([r, run]) => {
+            if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
+            if (run.bgTasks?.length) {
+              loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+                historyUnreadable = true;
+                return run;
+              });
+            } else {
+              loaded[r] = run;
+            }
+          }));
+        }
+        return true;
+      }
       for (let i = 0; i < runIds.length; i += 8) {
         if (seq !== this.navSeq) return false;
         await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
@@ -1708,10 +1742,14 @@ export class Controller {
             return undefined;
           });
           if (run) {
-            loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
-              historyUnreadable = true;
-              return run;
-            });
+            if (run.bgTasks?.length) {
+              loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+                historyUnreadable = true;
+                return run;
+              });
+            } else {
+              loaded[r] = run;
+            }
           }
         }));
       }
@@ -8751,9 +8789,25 @@ export class Controller {
     this.announce();
   }
 
-  private async refreshList() {
+  /** Retry just the list that could not be read. Never choose a chat or restart workspace boot. */
+  async retryChatList(review: UiState["chatListRead"]): Promise<void> {
+    if (this.disposed || review?.phase !== "unavailable" || this.state.chatListRead !== review) return;
+    const workspace = this.selWorkspace, hostWorkspace = this.mini.context?.workspace;
+    if (workspace !== hostWorkspace) return;
+    const reading = { phase: "checking" } as const;
+    this.set({ chatListRead: reading });
     const convs = await this.store.listConversations().catch(() => undefined);
-    if (convs) this.set({ convs });
+    if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace ||
+        this.state.chatListRead !== reading) return;
+    if (convs) this.set({ convs, chatListRead: undefined });
+    else this.set({ chatListRead: { phase: "unavailable" } });
+  }
+
+  private async refreshList() {
+    const workspace = this.selWorkspace, hostWorkspace = this.mini.context?.workspace;
+    const convs = await this.store.listConversations().catch(() => undefined);
+    if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
+    if (convs) this.set({ convs, chatListRead: undefined });
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
     return convs;
@@ -9069,7 +9123,20 @@ export class Controller {
       if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) {
         const moved = s.updatedAt !== cur.updatedAt;
         changed ||= moved;
-        await this.open(cur.id);
+        if (!moved && s.lastRunId && this.state.runs[s.lastRunId]) {
+          // Only the live run's own record may have progressed; fetch just that 1 run instead of reloading the entire chat.
+          const runId = s.lastRunId, prev = this.state.runs[runId]!;
+          const nav = this.navSeq, scope = this.graphContextKey();
+          const freshRun = await this.store.getRun(runId).catch(() => undefined);
+          if (freshRun?.id === runId && freshRun.conversationId === cur.id && !this.disposed &&
+              this.navSeq === nav && this.graphContextKey() === scope && this.state.conv?.id === cur.id &&
+              this.state.runs[runId] === prev && foreignRunProgressed(prev, freshRun)) {
+            changed = true;
+            this.set({ runs: { ...this.state.runs, [runId]: freshRun } });
+          }
+        } else {
+          await this.open(cur.id);
+        }
         // A responsibility just ran (or one is going): its next run time moved.
         if (moved && cur.bot) void this.loadRoutines(cur.id);
       } else if (cur.bot) await this.refreshBotStatus(cur.id);

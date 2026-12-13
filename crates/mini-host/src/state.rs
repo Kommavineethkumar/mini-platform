@@ -273,6 +273,15 @@ pub struct HostCaches {
     pub portal_catalog_gen: std::sync::atomic::AtomicU64,
     /// Pre-serialized and pre-gzipped `/api/v1/catalog` body (`?swr=1` / `?local=1`) keyed by mode + context + revisions.
     pub catalog_swr_body: RwLock<Option<CachedCatalogBody>>,
+    /// `(app_revision, (app_id, workspace, project, org) -> visible Arc<InstalledApp>)` — eliminates
+    /// deep-cloning 80–135 KB manifests on every capability call.
+    #[allow(clippy::type_complexity)]
+    pub visible_apps: RwLock<(u64, HashMap<(String, String, Option<String>, Option<String>), Option<Arc<InstalledApp>>>)>,
+    /// `(kv_leash_flagged_revision, task -> flagged)` — O(1) check in `leash::run_flagged`.
+    pub leash_flagged: RwLock<(u64, HashMap<String, bool>)>,
+    /// `(leash_revision, (line_id, task) -> flagged_when_counted)` — skips 500-row SQLite scan in `leash::note_use`.
+    #[allow(clippy::type_complexity)]
+    pub leash_counted: RwLock<(u64, HashMap<(String, String), bool>)>,
 }
 
 pub struct CachedCatalogBody {
@@ -651,9 +660,9 @@ impl HostState {
         Ok(self.cached_accounts()?.iter().find(|a| a.id == id).cloned())
     }
 
-    /// Cached `core:data-version` per app_id (0 when none recorded), invalidated on any `core:*` KV mutation.
+    /// Cached `core:data-version` per app_id (0 when none recorded), invalidated only on `core:data-version` KV mutations.
     pub fn cached_data_version(&self, app_id: &str) -> MiniResult<u32> {
-        let rev = self.store.kv_core_revision();
+        let rev = self.store.kv_data_version_revision();
         if let Ok(g) = self.caches.data_versions.read() {
             if g.0 == rev {
                 if let Some(&v) = g.1.get(app_id) {
@@ -676,9 +685,9 @@ impl HostState {
         Ok(v)
     }
 
-    /// Cached raw `core:app-settings` JSON object per app_id, invalidated on any `core:*` KV mutation.
+    /// Cached raw `core:app-settings` JSON object per app_id, invalidated only on `core:app-settings` KV mutations.
     pub fn cached_app_settings_raw(&self, app_id: &str) -> MiniResult<Arc<Value>> {
-        let rev = self.store.kv_core_revision();
+        let rev = self.store.kv_app_settings_revision();
         if let Ok(g) = self.caches.app_settings.read() {
             if g.0 == rev {
                 if let Some(val) = g.1.get(app_id) {

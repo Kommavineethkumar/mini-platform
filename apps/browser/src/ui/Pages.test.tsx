@@ -1092,6 +1092,23 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(statusText()).toContain("Renamed “Travel” to “Trips”.");
   });
 
+  it.each([
+    ["CAFÉ notes", "café"],
+    ["CAFÉ notes", "café"],
+  ])("finds %s using canonically equivalent typed accents", async (title, query) => {
+    const bookmark = { id: "accented", title, url: "https://notes.fixture.invalid/", folder: null, addedAt: 1 };
+    const book = { folders: [], items: [bookmark] };
+    S.bookmarks.value = book;
+    store.set(key, structuredClone(book));
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");
+    await typeIn(search, query);
+    expect(q(".hist-row .ti")?.textContent).toBe(title);
+    expect(store.get(key)).toEqual(book);
+    await typeIn(search, "cafe");
+    expect(root.textContent).toContain("No matching bookmarks");
+  });
+
   it("finds bookmarks by name or address", async () => {
     await seed();
     const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");

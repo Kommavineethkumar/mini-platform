@@ -9,7 +9,10 @@ export function bookmarkUrlKey(url: string): string {
   if (!u) return url.toLowerCase();
   const hash = u.href.indexOf("#");
   const fragment = hash >= 0 && hash < u.href.length - 1 ? u.href.slice(hash) : "";
-  return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search + fragment;
+  const lowHost = u.host.toLowerCase();
+  const host = lowHost.startsWith("www.") ? lowHost.slice(4) : lowHost;
+  const path = u.pathname.endsWith("/") ? u.pathname.slice(0, -1) : u.pathname;
+  return host + path + u.search + fragment;
 }
 
 const bookmarkIndexCache = new WeakMap<readonly Bookmark[], Map<string, Bookmark>>();

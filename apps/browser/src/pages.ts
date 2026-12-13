@@ -1693,15 +1693,22 @@ export function startPageEffects() {
     })(),
     effect(() => {
       // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
-      const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
-      for (const id of Object.keys(pages.value)) if (!live.has(id)) void closePage(id);
-      for (const id of Object.keys(iframeSrc.value)) if (!live.has(id)) void closePage(id);
-      for (const id of [...trails.keys()]) if (!tabs.value.tabs.some((t) => t.id === id)) trails.delete(id);
-      for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
-      const open = new Set(tabs.value.tabs.map((t) => t.id));
+      const list = tabs.value.tabs;
+      const live = new Set<string>();
+      const open = new Set<string>();
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]!;
+        open.add(t.id);
+        if (!t.snoozedUntil) live.add(t.id);
+      }
+      // Peek page/frame maps so 5% load progress ticks do not rerun O(T) tab cleanup.
+      for (const id of Object.keys(pages.peek())) if (!live.has(id)) void closePage(id);
+      for (const id of Object.keys(iframeSrc.peek())) if (!live.has(id)) void closePage(id);
+      for (const id of [...trails.keys()]) if (!open.has(id)) trails.delete(id);
+      for (const id of Object.keys(blockedTabs.peek())) if (!open.has(id)) forgetBlocked(id);
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); endPopupOpenerMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -2560,4 +2567,4 @@ export const isNative = () => mode.value === "native";
 export const webviewIdOf = (tabId: string) => pages.value[tabId]?.wvId;
 
 /** Close every webview this instance owns (the host also closes them with the instance). */
-export async function closeAll() { for (const id of Object.keys(pages.value)) await closePage(id); }
+export async function closeAll() { await Promise.allSettled(Object.keys(pages.peek()).map((id) => closePage(id))); }

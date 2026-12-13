@@ -768,9 +768,18 @@ pub fn agent_id_card(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>, issu
 #[derive(Default)]
 struct CfgCache {
     stamp: Option<(SystemTime, u64)>,
-    servers: BTreeMap<String, ServerCfg>,
+    servers: Arc<BTreeMap<String, ServerCfg>>,
     /// A problem with the file as a whole (shown in Settings).
     problem: Option<String>,
+}
+
+type CachedToolsEntry = (String, Option<(Arc<Vec<Value>>, i64)>);
+
+#[derive(Default)]
+struct McpKvCache {
+    rev: u64,
+    consent: HashMap<String, (String, bool)>,
+    tools: HashMap<String, CachedToolsEntry>,
 }
 
 #[derive(Default)]
@@ -779,6 +788,7 @@ struct Inner {
     conns: HashMap<String, Arc<Conn>>,
     errors: HashMap<String, String>,
     start_locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+    kv_cache: McpKvCache,
 }
 
 pub struct McpHub {
@@ -800,21 +810,21 @@ impl McpHub {
         self.profile.join("mcp.json")
     }
 
-    /// The configured servers, re-read when the file changed. Running servers whose entry changed, was removed
+    /// The configured servers as an `Arc`, re-read when the file changed. Running servers whose entry changed, was removed
     /// or got disabled are killed here.
-    pub fn load(&self, state: &HostState) -> BTreeMap<String, ServerCfg> {
+    pub fn load_arc(&self, state: &HostState) -> Arc<BTreeMap<String, ServerCfg>> {
         let stamp = std::fs::metadata(self.path()).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())));
         let mut killed: Vec<(String, Arc<Conn>)> = Vec::new();
         let servers = {
             let mut g = self.inner.lock().unwrap();
             if g.cfg.stamp != stamp || (stamp.is_none() && !g.cfg.servers.is_empty()) {
                 let (servers, problem) = read_file(&self.path());
-                g.cfg = CfgCache { stamp, servers, problem };
-                let current = g.cfg.servers.clone();
+                let servers = Arc::new(servers);
+                g.cfg = CfgCache { stamp, servers: servers.clone(), problem };
                 let stale: Vec<String> = g
                     .conns
                     .iter()
-                    .filter(|(n, c)| current.get(server_of(n)).is_none_or(|s| s.disabled || s.hash() != c.hash))
+                    .filter(|(n, c)| servers.get(server_of(n)).is_none_or(|s| s.disabled || s.hash() != c.hash))
                     .map(|(n, _)| n.clone())
                     .collect();
                 for n in stale {
@@ -832,14 +842,45 @@ impl McpHub {
         servers
     }
 
+    /// The configured servers, re-read when the file changed.
+    pub fn load(&self, state: &HostState) -> BTreeMap<String, ServerCfg> {
+        (*self.load_arc(state)).clone()
+    }
+
     fn invalidate(&self) {
         self.inner.lock().unwrap().cfg.stamp = None;
     }
 
-    // ---- consent and tool cache (kv)
+    // ---- consent and tool cache (kv + in-memory cache keyed by kv_mcp_revision)
 
     fn consented(&self, state: &HostState, cfg: &ServerCfg) -> bool {
-        state.store.kv_get(NS, &format!("consent/{}", cfg.name)).ok().flatten().and_then(|v| v["hash"].as_str().map(|h| h == cfg.hash())).unwrap_or(false)
+        let rev = state.store.kv_mcp_revision();
+        let hash = cfg.hash();
+        {
+            let g = self.inner.lock().unwrap();
+            if g.kv_cache.rev == rev {
+                if let Some((h, ok)) = g.kv_cache.consent.get(&cfg.name) {
+                    if *h == hash {
+                        return *ok;
+                    }
+                }
+            }
+        }
+        let ok = state
+            .store
+            .kv_get(NS, &format!("consent/{}", cfg.name))
+            .ok()
+            .flatten()
+            .and_then(|v| v["hash"].as_str().map(|h| h == hash))
+            .unwrap_or(false);
+        let mut g = self.inner.lock().unwrap();
+        if g.kv_cache.rev != rev {
+            g.kv_cache.rev = rev;
+            g.kv_cache.consent.clear();
+            g.kv_cache.tools.clear();
+        }
+        g.kv_cache.consent.insert(cfg.name.clone(), (hash, ok));
+        ok
     }
 
     pub fn record_consent(&self, state: &HostState, name: &str, hash: &str) {
@@ -849,17 +890,47 @@ impl McpHub {
 
     /// A consent request was allowed: record it if the configuration is still the one that was shown.
     pub fn grant_for_request(&self, state: &HostState, server: &str, hash: &str) {
-        if self.load(state).get(server).is_some_and(|c| c.hash() == hash) {
+        if self.load_arc(state).get(server).is_some_and(|c| c.hash() == hash) {
             self.record_consent(state, server, hash);
         }
     }
 
-    fn cached_tools(&self, state: &HostState, cfg: &ServerCfg) -> Option<(Vec<Value>, i64)> {
-        let v = state.store.kv_get(NS, &format!("tools/{}", cfg.name)).ok().flatten()?;
-        if v["hash"].as_str()? != cfg.hash() {
-            return None;
+    fn cached_tools_arc(&self, state: &HostState, cfg: &ServerCfg) -> Option<(Arc<Vec<Value>>, i64)> {
+        let rev = state.store.kv_mcp_revision();
+        let hash = cfg.hash();
+        {
+            let g = self.inner.lock().unwrap();
+            if g.kv_cache.rev == rev {
+                if let Some((h, hit)) = g.kv_cache.tools.get(&cfg.name) {
+                    if *h == hash {
+                        return hit.clone();
+                    }
+                }
+            }
         }
-        Some((v["tools"].as_array().cloned().unwrap_or_default(), v["at"].as_i64().unwrap_or(0)))
+        let hit = state
+            .store
+            .kv_get(NS, &format!("tools/{}", cfg.name))
+            .ok()
+            .flatten()
+            .and_then(|v| {
+                if v["hash"].as_str()? != hash {
+                    return None;
+                }
+                Some((Arc::new(v["tools"].as_array().cloned().unwrap_or_default()), v["at"].as_i64().unwrap_or(0)))
+            });
+        let mut g = self.inner.lock().unwrap();
+        if g.kv_cache.rev != rev {
+            g.kv_cache.rev = rev;
+            g.kv_cache.consent.clear();
+            g.kv_cache.tools.clear();
+        }
+        g.kv_cache.tools.insert(cfg.name.clone(), (hash, hit.clone()));
+        hit
+    }
+
+    fn cached_tools(&self, state: &HostState, cfg: &ServerCfg) -> Option<(Vec<Value>, i64)> {
+        self.cached_tools_arc(state, cfg).map(|(t, at)| ((*t).clone(), at))
     }
 
     fn forget(&self, state: &HostState, name: &str) {
@@ -899,12 +970,12 @@ impl McpHub {
     /// Tool actions of every enabled server whose tools are cached for the current configuration.
     pub fn actions(&self, state: &HostState) -> Vec<ActionInfo> {
         let mut out = Vec::new();
-        for cfg in self.load(state).values() {
+        for cfg in self.load_arc(state).values() {
             if cfg.disabled {
                 continue;
             }
-            let Some((tools, _)) = self.cached_tools(state, cfg) else { continue };
-            for t in &tools {
+            let Some((tools, _)) = self.cached_tools_arc(state, cfg) else { continue };
+            for t in tools.iter() {
                 if let Some(def) = Self::tool_def(cfg, t) {
                     out.push(ActionInfo { app_id: APP_ID.into(), app_name: format!("MCP · {}", cfg.name), def });
                 }
@@ -917,12 +988,13 @@ impl McpHub {
     pub fn lookup(&self, state: &HostState, action: &str) -> Option<(ServerCfg, Value, ActionDef)> {
         let rest = action.strip_prefix("mcp.")?;
         let (server, tool) = rest.split_once('.')?;
-        let cfg = self.load(state).get(server)?.clone();
+        let servers = self.load_arc(state);
+        let cfg = servers.get(server)?.clone();
         if cfg.disabled {
             return None;
         }
-        let (tools, _) = self.cached_tools(state, &cfg)?;
-        let t = tools.into_iter().find(|t| t["name"].as_str() == Some(tool))?;
+        let (tools, _) = self.cached_tools_arc(state, &cfg)?;
+        let t = tools.iter().find(|t| t["name"].as_str() == Some(tool))?.clone();
         let def = Self::tool_def(&cfg, &t)?;
         Some((cfg, t, def))
     }

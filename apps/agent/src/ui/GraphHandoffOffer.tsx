@@ -10,6 +10,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
 }) {
   const scope = graph.handoffDraft?.scope, offering = graph.handoffDraft?.offering;
   const [members, setMembers] = useState<Awaited<ReturnType<typeof handoffMembers>> | null>(null);
+  const currentMembers = useRef<typeof members>(null);
   type Draft = { to: string; text: OfferText };
   const [draft, paintDraft] = useState<Draft>({ to: "", text: { task: "", note: "", question: "" } });
   const currentDraft = useRef(draft);
@@ -56,14 +57,22 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     finally { operation.current = false; if (visible.current) setBusy(false); }
   }
 
-  const checkMembers = () => work(async () => {
-    const found = await handoffMembers(mini, scope);
-    if (visible.current) setMembers(found);
-  });
+  const checkMembers = () => {
+    if (composing.current) return;
+    void work(async () => {
+      currentMembers.current = null;
+      setReviewing();
+      const found = await handoffMembers(mini, scope);
+      if (!visible.current) return;
+      changeDraft({}, "");
+      currentMembers.current = found;
+      setMembers(found);
+    });
+  };
 
   const member = members?.find(m => m.userId === (reviewing?.to ?? draft.to));
   const text = reviewing?.text ?? draft.text;
-  const ready = (candidate: Draft) => !!members?.some(m => m.userId === candidate.to) &&
+  const ready = (candidate: Draft) => members === currentMembers.current && !!members?.some(m => m.userId === candidate.to) &&
     candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
     <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
@@ -91,13 +100,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           )}
         </>
       ) : !members ? (
-        <Button size="sm" disabled={busy} onClick={() => void checkMembers()}>Prepare teammate offer</Button>
-      ) : !members.length ? (
-        <>
-          <p role="status">{busy ? "Checking for project teammates…" : error ? "No eligible teammates were found in the last completed check."
-            : "There is no other member or manager in this project to receive the offer."}</p>
-          <Button size="sm" disabled={busy} onClick={() => void checkMembers()}>Check teammates again</Button>
-        </>
+        <Button size="sm" disabled={busy} onClick={checkMembers}>Prepare teammate offer</Button>
       ) : reviewing && member ? (
         <>
           <p>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
@@ -115,13 +118,19 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         </>
       ) : (
         <>
-          <Select label="Project teammate" value={draft.to} disabled={busy} onChange={to => changeDraft({}, to)}
-            options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
-          <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
-          <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>
-          <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} /></div>
-          <Button size="sm" disabled={busy || isComposing || !ready(draft)}
-            onClick={() => { if (composing.current || !ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
+          {members.length ? (
+            <Select label="Project teammate" value={draft.to} disabled={busy || members !== currentMembers.current} onChange={to => changeDraft({}, to)}
+              options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
+          ) : <p role="status">{busy ? "Checking for project teammates…" : error ? "No eligible teammates were found in the last completed check."
+            : "There is no other member or manager in this project to receive the offer."}</p>}
+          <Button size="sm" disabled={busy || isComposing} onClick={checkMembers}>Check teammates again</Button>
+          {(members.length > 0 || Object.values(text).some(Boolean)) && <>
+            <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
+            <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>
+            <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} /></div>
+            <Button size="sm" disabled={busy || isComposing || !ready(draft)}
+              onClick={() => { if (composing.current || !ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
+          </>}
         </>
       )}
       {error && <div role="alert">{error}</div>}

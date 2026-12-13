@@ -2,6 +2,7 @@
 // keyboard, IME and paste. One per tab; the latest frame is restored when switching back.
 import { memo } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
+import { computed } from "@preact/signals";
 import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/offscreen";
 import { toPage } from "../engines/input";
 import { wv, type HitTest } from "../webview";
@@ -11,14 +12,26 @@ import { pages } from "../pages";
 import { tabs } from "../state";
 import { titleOf } from "./common";
 
-export function OffscreenPages({ shownId, interactive = true, onContextMenu }: { shownId: string | null; interactive?: boolean; onContextMenu?(menu: PageMenu): void }) {
-  const live = tabs.value.tabs.filter((t) => pages.value[t.id]?.adapter === "offscreen" && pages.value[t.id]?.wvId && !t.sleeping && !t.snoozedUntil);
+// Narrow subscription to offscreen (tabId, wvId) topology so 5% progress ticks never re-render OffscreenPages.
+const offscreenShape = computed(() => {
+  const ps = pages.value;
+  let sig = "";
+  for (const [id, p] of Object.entries(ps)) {
+    if (p.adapter === "offscreen" && p.wvId) sig += `${id}:${p.wvId};`;
+  }
+  return sig;
+});
+
+export const OffscreenPages = memo(function OffscreenPages({ shownId, interactive = true, onContextMenu }: { shownId: string | null; interactive?: boolean; onContextMenu?(menu: PageMenu): void }) {
+  void offscreenShape.value;
+  const ps = pages.peek();
+  const live = tabs.value.tabs.filter((t) => ps[t.id]?.adapter === "offscreen" && ps[t.id]?.wvId && !t.sleeping && !t.snoozedUntil);
   return (
     <>
-      {live.map((t) => <OffscreenPage key={`${t.id}:${pages.value[t.id]!.wvId}`} wvId={pages.value[t.id]!.wvId!} label={titleOf(t)} shown={t.id === shownId} tabId={t.id} interactive={interactive && (!t.agent || t.control === "person")} onContextMenu={onContextMenu} />)}
+      {live.map((t) => <OffscreenPage key={`${t.id}:${ps[t.id]!.wvId}`} wvId={ps[t.id]!.wvId!} label={titleOf(t)} shown={t.id === shownId} tabId={t.id} interactive={interactive && (!t.agent || t.control === "person")} onContextMenu={onContextMenu} />)}
     </>
   );
-}
+});
 
 const OffscreenPage = memo(function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }: { wvId: string; tabId: string; label: string; shown: boolean; interactive: boolean; onContextMenu?(menu: PageMenu): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);

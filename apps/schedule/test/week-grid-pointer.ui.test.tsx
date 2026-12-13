@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { HOUR_PX, WeekGrid } from "../src/WeekGrid";
-import { atMinute, dayKey, type Occurrence } from "../src/model";
+import { addDays, atMinute, dayKey, type Occurrence } from "../src/model";
 
 it.each(["pointerup", "pointercancel"] as const)("ignores a second pointer's %s during an event move", async release => {
   const day = +new Date(2026, 11, 9);
@@ -76,6 +76,44 @@ it.each(["moved remotely", "made read-only"] as const)("does not commit a drag a
     await act(() => fire(window, "pointerup", grab + HOUR_PX / 2));
     expect(onChange).not.toHaveBeenCalled();
     expect(root.querySelector(".dragging")).toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["next day", "week view"] as const)("does not make a draft from an old empty-grid drag after switching to %s", async destination => {
+  const day = +new Date(2026, 11, 9), next = addDays(day, 1);
+  const dates = destination === "next day" ? [next] : Array.from({ length: 7 }, (_, index) => addDays(day, index));
+  const root = document.body.appendChild(document.createElement("div"));
+  const onCreate = vi.fn();
+  const show = (days: number[]) => act(() => render(<WeekGrid days={days} entries={[]} overlays={[]} now={day}
+    hour12={false} readOnly={false} onOpen={() => {}} onOpenItem={() => {}} onCreate={onCreate} onChange={() => {}} />, root));
+  const fire = (target: EventTarget, name: string, pointerId: number, y: number, x = 20) => {
+    target.dispatchEvent(new PointerEvent(name, { pointerId, button: 0, clientX: x, clientY: y, bubbles: true }));
+  };
+  try {
+    await show([day]);
+    const cols = root.querySelector(".cols"), first = root.querySelector(".col");
+    if (!cols || !first) throw new Error("Missing Schedule day grid");
+    cols.getBoundingClientRect = () => new DOMRect(0, 0, 700, 24 * HOUR_PX);
+    await act(() => fire(first, "pointerdown", 11, 9 * HOUR_PX));
+    await act(() => fire(window, "pointermove", 11, 10 * HOUR_PX));
+    expect(root.querySelector(".ghost")).not.toBeNull();
+
+    await show(dates);
+    const ghostAfterSwitch = root.querySelector(".ghost");
+    await act(() => fire(window, "pointerup", 11, 10 * HOUR_PX));
+    expect(onCreate, "releasing the retired grid must not open a draft").not.toHaveBeenCalled();
+    expect(ghostAfterSwitch).toBeNull();
+
+    // A fresh pointer on the current layout uses the newly displayed day and coordinates.
+    const fresh = root.querySelector(".col:last-child"), freshDay = dates.at(-1)!;
+    if (!fresh) throw new Error("Missing updated Schedule grid");
+    await act(() => fire(fresh, "pointerdown", 12, 11 * HOUR_PX, 650));
+    await act(() => fire(window, "pointermove", 12, 11.5 * HOUR_PX, 650));
+    await act(() => fire(window, "pointerup", 12, 11.5 * HOUR_PX, 650));
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith({ start: atMinute(freshDay, 11 * 60), end: atMinute(freshDay, 11 * 60 + 30) });
   } finally {
     await act(() => render(null, root));
     root.remove();

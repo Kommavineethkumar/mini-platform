@@ -484,43 +484,68 @@ fn build_config(proxy_from_env: bool) -> ureq::config::Config {
     if proxy_from_env { b } else { b.proxy(None) }.build()
 }
 
-/// An agent for one provider call, so [`Hangup`] can close that call's connection and no other.
-/// Loopback and LAN servers (Ollama, LM Studio) are reached directly; everything else honours the system proxy.
-fn agent_for(url: &str) -> ureq::Agent {
-    static PROXIED: OnceLock<ureq::config::Config> = OnceLock::new();
-    static DIRECT: OnceLock<ureq::config::Config> = OnceLock::new();
+fn pooled_agent_slot(local: bool) -> &'static std::sync::RwLock<ureq::Agent> {
+    static PROXIED_POOL: OnceLock<std::sync::RwLock<ureq::Agent>> = OnceLock::new();
+    static DIRECT_POOL: OnceLock<std::sync::RwLock<ureq::Agent>> = OnceLock::new();
+    if local {
+        DIRECT_POOL.get_or_init(|| std::sync::RwLock::new(build_config(false).new_agent()))
+    } else {
+        PROXIED_POOL.get_or_init(|| std::sync::RwLock::new(build_config(true).new_agent()))
+    }
+}
+
+fn is_local_url(url: &str) -> bool {
     let host = url
         .parse::<ureq::http::Uri>()
         .ok()
         .and_then(|u| u.host().map(String::from))
         .unwrap_or_default();
-    if crate::net::is_local_host(host.trim_matches(|c| c == '[' || c == ']')) {
-        DIRECT.get_or_init(|| build_config(false))
-    } else {
-        PROXIED.get_or_init(|| build_config(true))
-    }
-    .new_agent()
+    crate::net::is_local_host(host.trim_matches(|c| c == '[' || c == ']'))
 }
 
-/// Closes a provider call's connection when dropped. The call itself runs on a blocking thread, which cannot be
-/// cancelled and, while the provider is silent, sits in a socket read that never looks at whether anyone still wants
-/// the answer. The caller's side (the future awaiting the call, then the stream it returned) holds this, so a caller
-/// that cancels, disconnects or is dropped as the host stops ends that read at once instead of after the read timeout.
-/// A name lookup or TCP connect in progress is not interrupted: the connect timeout bounds those.
-struct Hangup(ureq::Agent);
+/// Closes an in-flight provider call's connection when dropped BEFORE normal completion.
+/// When a call finishes normally, [`Hangup::complete`] marks it done so the warm TCP+TLS socket stays
+/// in the shared `ureq::Agent` pool for the next turn. If the caller cancels or drops mid-flight while
+/// the blocking socket read is silent, `Drop` replaces the shared pool slot with a fresh agent and calls
+/// `shutdown()` on the cancelled agent to unblock that read immediately.
+struct Hangup {
+    agent: ureq::Agent,
+    local: bool,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl Hangup {
-    /// The agent to make the call with (hand it to the blocking thread) and the guard to keep on the caller's side.
+    /// The pooled agent to make the call with and the cancellation guard to keep on the caller's side.
     fn for_call(url: &str) -> (ureq::Agent, Self) {
-        let agent = agent_for(url);
-        (agent.clone(), Self(agent))
+        let local = is_local_url(url);
+        let agent = pooled_agent_slot(local)
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let guard = Self {
+            agent: agent.clone(),
+            local,
+            done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        (agent, guard)
+    }
+
+    fn complete(&self) {
+        self.done.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
 impl Drop for Hangup {
     fn drop(&mut self) {
-        // After an answer that ran to its end this finds nothing in flight.
-        self.0.clone().shutdown();
+        if self.done.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        // Caller cancelled mid-flight: rotate the shared pool slot first so new calls never see a
+        // shutting-down agent, then shut down the cancelled agent to abort the blocked socket read.
+        if let Ok(mut slot) = pooled_agent_slot(self.local).write() {
+            *slot = build_config(!self.local).new_agent();
+        }
+        self.agent.clone().shutdown();
     }
 }
 
@@ -924,12 +949,18 @@ impl Capability for ModelCap {
                         })
                         .collect();
                     if call.context.is_local() {
-                        groups.extend(call.env.unavailable_model_providers()?.into_iter().map(|mut row| {
+                        let env = call.env.clone();
+                        let (unavail, (transcribe, speak)) = blocking(move || {
+                            let u = env.unavailable_model_providers()?;
+                            let s = crate::speech::local_models(&env.profile_dir());
+                            Ok((u, s))
+                        })
+                        .await?;
+                        groups.extend(unavail.into_iter().map(|mut row| {
                             row["available"] = json!(false);
                             row
                         }));
                         // The speech models installed on this computer, as a provider of their own.
-                        let (transcribe, speak) = crate::speech::local_models(&call.env.profile_dir());
                         if transcribe.is_some() || speak.is_some() {
                             let mut speech = serde_json::Map::new();
                             if let Some(id) = transcribe {
@@ -997,18 +1028,30 @@ impl Capability for ModelCap {
                     }
                     let plan = plan_for(provider, &model, req, call.env.as_ref(), !text_only)?;
 
-                    // Held here while the answer starts, then by the stream: whichever the caller drops closes the connection.
+                    // Held here while the answer starts, then by the stream: a mid-flight drop cancels the socket,
+                    // while normal EOF marks it complete so the keep-alive TCP/TLS connection stays pooled.
                     let (agent, hangup) = Hangup::for_call(&plan.url);
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
                     let policy = if text_only { retry::RetryPolicy::none() } else { retry.clone() };
                     tokio::task::spawn_blocking(move || pump(agent, plan, policy, tx, ready_tx));
-                    ready_rx
-                        .await
-                        .map_err(|_| MiniError::internal("the model request was dropped"))??;
+                    match ready_rx.await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            hangup.complete();
+                            return Err(e);
+                        }
+                        Err(_) => {
+                            hangup.complete();
+                            return Err(MiniError::internal("the model request was dropped"));
+                        }
+                    }
 
                     let stream = futures_util::stream::unfold((rx, run, runs, hangup), |(mut rx, run, runs, hangup)| async move {
-                        let v = rx.recv().await?;
+                        let Some(v) = rx.recv().await else {
+                            hangup.complete();
+                            return None;
+                        };
                         if let (Some(r), Some(u)) = (&run, v.get("usage").filter(|_| v["type"] == "done")) {
                             runs.add(r, u["inputTokens"].as_u64().unwrap_or(0).saturating_add(u["outputTokens"].as_u64().unwrap_or(0)));
                         }
@@ -1044,8 +1087,10 @@ impl Capability for ModelCap {
                     let (provider, model) = transcribe::select_transcriber(&own, routing.as_ref(), &req)?;
                     policy::check_use(&org, provider, &model)?;
                     let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let (agent, _hangup) = Hangup::for_call(&plan.url);
-                    let text = blocking(move || transcribe::run(&agent, plan)).await?;
+                    let (agent, hangup) = Hangup::for_call(&plan.url);
+                    let res = blocking(move || transcribe::run(&agent, plan)).await;
+                    hangup.complete();
+                    let text = res?;
                     json(json!({ "text": text }))
                 }
                 "speak" => {
@@ -1067,8 +1112,10 @@ impl Capability for ModelCap {
                     let (provider, model) = speak::select_speaker(&own, routing.as_ref(), &req)?;
                     policy::check_use(&org, provider, &model)?;
                     let plan = speak::plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let (agent, _hangup) = Hangup::for_call(&plan.url);
-                    let clip = blocking(move || speak::run(&agent, plan)).await?;
+                    let (agent, hangup) = Hangup::for_call(&plan.url);
+                    let res = blocking(move || speak::run(&agent, plan)).await;
+                    hangup.complete();
+                    let clip = res?;
                     json(clip.to_json())
                 }
                 other => Err(unknown_op("model", other)),

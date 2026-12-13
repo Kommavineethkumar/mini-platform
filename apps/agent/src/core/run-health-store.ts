@@ -222,12 +222,29 @@ export async function backfillStamps(
     let left = opts.batch ?? Number.POSITIVE_INFINITY;
     let tries = 0;
     const triesCap = opts.batch === undefined ? Number.POSITIVE_INFINITY : opts.batch * THRESHOLDS.sweepTriesPerBatch;
+    // Batch-read existing stamps in one getMany round-trip instead of up to 200 sequential kv.get RPCs.
+    let prefetchedStamps: Map<string, unknown> | undefined;
+    if (kv.getMany && listed.length > 1) {
+      const checkIds = listed
+        .filter((s) => {
+          const retryAt = opts.failed?.get(s.id);
+          return retryAt === undefined || retryAt <= now();
+        })
+        .map((s) => s.id);
+      if (checkIds.length > 1) {
+        const vals = await kv.getMany(checkIds.map(runStampKey)).catch(() => undefined);
+        if (vals) {
+          prefetchedStamps = new Map();
+          for (let i = 0; i < checkIds.length; i++) prefetchedStamps.set(checkIds[i], vals[i]);
+        }
+      }
+    }
     for (const summary of listed) {
       try {
         // A run whose stamp could not be written is left alone until `retryAt`, and it costs no read.
         const retryAt = opts.failed?.get(summary.id);
         if (retryAt !== undefined && retryAt > now()) { out.skipped += 1; continue; }
-        const stamp = await kv.get<unknown>(runStampKey(summary.id));
+        const stamp = prefetchedStamps ? prefetchedStamps.get(summary.id) : await kv.get<unknown>(runStampKey(summary.id));
         if (usableStamp(stamp) && stamp.status === summary.status) continue;
         if (left <= 0) { out.more = true; break; }
         if (tries >= triesCap) break; // bounded work: no `more`, only real stamps say there is progress to make

@@ -3943,6 +3943,8 @@ The actual My Requests component rendered against a restarted disposable Portal.
 **Status:** Signed `957f9b6d3`; 43 Walkthrough tests and typecheck passed, one opt-in skipped. Clipboard fixture only; no native test or deployment.
 
 
+**Clipboard fallback follow-up (34003e7a8):** If the platform write rejects after switching project, skip the fallback write as well as the toast. The exact current-session fallback still works. 102 focused tests and Browser TypeScript passed, one opt-in skipped. No real clipboard use; an already accepted platform write cannot be undone.
+
 ## Prompt 336: Keep Canvas chat unread when Portal cannot save the read mark
 
 **Task:** Clear unread messages only after a confirmed read mark in the current Canvas chat. Deduplicate matching in-flight marks. A refusal keeps the badge and leaves a retry available when the person reopens chat.
@@ -10571,6 +10573,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Rendered fixture previously posted unfinished section text to Portal Preview. Now it sends nothing during composition and retires an open confirmation; the completed section is sent once after another review. 31 Portal tests and typecheck passed.
 
+**Composition-end follow-up (2e9bba159):** The finished value is now captured before the final input event arrives. The focused regression and Portal TypeScript passed; exact broad comparison removed the target failure and added none. Diagnostic fixture normalization leaves two existing stale-read failures for exact delivery revisions. No live submissions.
+
 ## Prompt 1179: Keep confirmed Portal delivery visible after local cleanup errors
 
 **Status:** Implemented and verified in `cff65c359` on main. Not deployed.
@@ -14760,6 +14764,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a read-only receipt check returns successfully but there is no decision, say that clearly and make clear there was no resend. Let the user check again.
 
 **Verification:** 12 focused synthetic tests and exact focused Portal TypeScript. No actual decision.
+
+**Exact fresh-read follow-up (1ac7d2c88):** Refresh and Check now bypass the read cache only for the exact delivery revision. A mismatched fresh reply is refused, and a recorded decision after a lost reply is read without a second POST. With identical fixture normalization on both sides, 12/14 before and 14/14 after; Portal TypeScript passed. Fixture cleanup was committed separately (af6ca7ec0). No real action.
 
 ## Prompt 1698: Agent recovers other interrupted runs when one record cannot be read
 
@@ -19320,3 +19326,155 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the folder search response before treating it as settled. Preserve the exact query and folder, offer read-only Retry on malformed results, and only show No matches for a valid empty list.
 
 **Verification:** A fixture missing its result list shows Retry and keeps the query; retry makes the expected folder read, and a valid empty result still shows No matches. 78 focused tests and Files TypeScript passed.
+
+## Prompt 2264: Explain failed Open in Reader from Browser Downloads
+
+**Status:** Verified on main (39e396cc9). Not deployed.
+
+**Prompt:** Show a clear message when Reader is missing or declines the PDF. Preserve the download, let the user explicitly retry, and leave true cancellation silent.
+
+**Verification:** Mocked no-handler and refusal cases show the proper message and keep the item; Cancel remains silent. Exact post-#322 tests: 52 passed, one opt-in skipped, Browser TypeScript passed. No real file or native Reader acceptance tested.
+
+## Prompt 2265: Retry an unreadable private Portal packet correction record
+
+**Status:** Verified on main (b43a8c552). Not deployed.
+
+**Prompt:** If the recipient’s local record cannot load, let them explicitly retry that exact read. Do not contact Portal, write to local storage, or send another correction.
+
+**Verification:** A failed initial read offers Retry; two clicks perform one local read and recover Check saved correction for the original record. Two rendered checks and Portal TypeScript passed.
+
+## Prompt 2266: Cancel the old Schedule drag when the date or layout changes
+
+**Status:** Verified on main (1b5177d66). Not deployed.
+
+**Prompt:** Retire a pending grid pointer and preview when the viewed range changes so releasing the old gesture cannot draft an event on the previous date.
+
+**Verification:** Next day and switching to Week suppress the old create callback. A new drag opens exactly one correct event draft. 80 offline tests and Schedule TypeScript passed.
+
+## Prompt 2267: Let Agent retry loading a workspace’s saved chat list
+
+**Status:** Verified on main (712faa804). Not deployed.
+
+**Prompt:** Distinguish unreadable from confirmed empty in Navigator. Retry only the exact current workspace list and ignore responses from a workspace the user left. Do not open or send any chat as a side effect.
+
+**Verification:** Storage failure shows Retry rather than No chats yet. Two clicks read once, genuine empty is shown after a successful check, and a held previous workspace never appears. 16 focused tests and Agent TypeScript passed; no model or real chats.
+
+## Prompt 2268: Stop Notes shelf pagination when a source repeats its cursor
+
+**Status:** Verified on main (3f4297fcb). Not deployed.
+
+**Prompt:** Keep already-loaded rows, stop automatic pagination on a self-repeating cursor, and allow one deliberate read of the same cursor rather than looping.
+
+**Verification:** A synthetic source that repeats the cursor shows a warning without changing rows. A subsequent advancing page clears it and continues. 39 focused tests and Notes TypeScript passed. Longer cursor cycles are not covered.
+
+## Prompt 2269: Ignore a delayed Canvas mind-map paste after the board changes
+
+**Status:** Verified on main (a2f92af5c). Not deployed.
+
+**Prompt:** Bind the async command-palette clipboard result to the original writable board, exact generation and latest Paste request. Do not insert from older results after a replacement or another paste.
+
+**Verification:** Two rendered synthetic relay cases produce zero stale board writes and allow one fresh paste. 71 focused checks and Canvas TypeScript passed, with the two key cases reverified after upstream runtime changes. No real clipboard, native or Host acceptance.
+
+## Prompt 2270: Refresh saved Agent reply growth and ownership across panes
+
+**Status:** Verified on main (214ee10ff). Not deployed.
+
+**Prompt:** Detect saved changes in the current reply or owner heartbeat without reopening the conversation or scanning all past turns. Ignore late reads after a scope change.
+
+**Verification:** Three synthetic regressions cover growing tail text, text before a thinking segment, and renewed heartbeat. No-change polling stays a no-op. 21 offline checks and Agent TypeScript passed; two model cases filtered, no performance or live-provider claim.
+
+## Prompt 2271: Preserve Reader pinned places stored in an unreadable or newer format
+
+**Status:** Verified on main (e99bf1e07). Not deployed.
+
+**Prompt:** If the existing top-level pin record cannot be read by this build, refuse to change it. Do not treat it as empty, publish replacement sidebar state, or report success.
+
+**Verification:** Newer version and malformed pin-list fixtures preserve every original byte and issue no writes. One fresh retry after reading a compatible record retains the existing pin and adds the deliberate one. 37 focused tests and Reader TypeScript passed.
+
+## Prompt 2272: Accept localized page numbers in Browser Typeset
+
+**Status:** Verified on main (b3f56f26b). Not deployed.
+
+**Prompt:** Normalize Arabic-Indic, Persian, Devanagari and fullwidth decimal digits for the article Typeset Go to page control. Preserve existing input validation, clamping and composition rules.
+
+**Verification:** Each rendered script-specific digit for 5 opens page 5 rather than staying on page 1. 71 focused tests and Browser TypeScript passed; no native smoke.
+
+## Prompt 2273: Wait for finished text when adding a Portal milestone
+
+**Status:** Verified on main (e3cee2595). Not deployed.
+
+**Prompt:** Block Add and Enter while the name is being composed and capture the finished name at composition end. Keep the duplicate-submit guard.
+
+**Verification:** A synthetic Japanese composition creates nothing while unfinished, then sends exactly one request with the completed name. Three focused milestone checks and Portal TypeScript passed; no real milestones.
+
+## Prompt 2274: Scope cached Schedule widgets to the exact active calendar
+
+**Status:** Verified on main (fb2715f4b). Not deployed.
+
+**Prompt:** Use the same account, organisation, workspace and project identity as the room writer. Match a qualified room exactly; retain Only me reminders without guessing another shared room.
+
+**Verification:** Synthetic Up next and River show only this scope’s events and personal reminders. Exact qualified IDs never fall back. 91 focused checks and Schedule TypeScript passed; no real data exposure observed or tested.
+
+## Prompt 2275: Keep Agent’s streamed numbered lists together
+
+**Status:** Verified on main (64c471c99). Not deployed.
+
+**Prompt:** When a streamed marker becomes a list item, recheck the cached block boundary. Keep separate replies and CRLF continuations correct without discarding a valid cache cut.
+
+**Verification:** Two rendered failures reproduced; 10 Markdown tests and Agent TypeScript passed. No provider or native run.
+
+## Prompt 2276: Keep unsaved task notes when opening a sidebar assignment
+
+**Status:** Verified on main (f52d0a364). Not deployed.
+
+**Prompt:** Use the existing unsaved task guard for Shell sidebar navigation before opening another task or changing project after assignment lookup. Preserve the current draft and explain what to do.
+
+**Verification:** 58 Team Board planning tests and TypeScript passed; exact dependencies checked against integration base.
+
+## Prompt 2277: Find bookmarks with equivalent typed accents
+
+**Status:** Verified on main (898ed8aa3). Not deployed.
+
+**Prompt:** Normalize Unicode only for bookmark comparison. Keep original saved titles and accents; keep folder and address filters intact.
+
+**Verification:** Both rendered regressions reproduced. All 89 Browser page tests and full Browser TypeScript passed.
+
+## Prompt 2278: Do not overwrite teammates when leaving an untouched Canvas label
+
+**Status:** Verified on main (519492ef8). Not deployed.
+
+**Prompt:** Keep the original draft value for the exact on-canvas text edit. Closing without a local change must not write a teammate’s newer label or delete a text shape they filled. Keep deliberate edits and new blank-shape cleanup.
+
+**Verification:** Two-member synthetic App relay reproduced both unwanted writes. Five selected collaboration checks plus 45 pointer and mindmap checks passed; full Canvas TypeScript passed. No live or native run.
+
+## Prompt 2279: Keep Home app listings tied to the selected Portal workspace
+
+**Status:** Verified on main (af800c9cc). Not deployed.
+
+**Prompt:** Key the required/suggested and Catalog read states to the selected account, organization and workspace. Switching must never leave the previous workspace’s app rows under the new selection; expose retry for the new read without changing data.
+
+**Verification:** Synthetic workspace switch showed wrong rows before the fix. Held read, failure, independent exact retries, zero writes and existing Home retry check passed; full Portal TypeScript passed.
+
+## Prompt 2280: Refresh a teammate offer without losing the draft
+
+**Status:** Verified on main (604d22dbe). Not deployed.
+
+**Prompt:** After a recipient refusal, let the sender recheck the project roster without resending. Keep the title, note and question, retire the old review, and require explicit recipient selection and review.
+
+**Verification:** One rendered recovery failure reproduced; 11 offline tests and full Agent scoped TypeScript passed; one opt-in live proof skipped. No real offer sent.
+
+## Prompt 2281: Only confirm a file copy with the exact returned receipt
+
+**Status:** Verified on main (d09f6fc8f). Not deployed.
+
+**Prompt:** Check the intended sibling path and UTF-8 bytes of the submitted draft. If the reply doesn’t match, keep the draft and ask the user to check the folder before retrying. Never silently retry the create.
+
+**Verification:** Wrong path and byte count each reproduced false success. Exact receipt confirms once; 26 focused Files tests and strict TypeScript passed.
+
+## Prompt 2282: Keep a Browser region when Agent can’t open its draft
+
+**Status:** Verified on main (e52583f2a). Not deployed.
+
+**Prompt:** Preserve the exact selected crop on missing or refused draft handoff; prevent repeat activation while pending, and close only after successful opening or approval handoff. Keep the retry deliberate.
+
+**Verification:** Two rendered regressions reproduced. All 31 focused checks and Browser TypeScript passed with synthetic image payload and mock intent. No native capture, real draft or model call.

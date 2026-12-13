@@ -19,20 +19,26 @@ export function splitLines(text: string): string[] {
 }
 
 /** Myers' O(ND) diff of `a` and `b` (between `lo` and the ends); undefined when it would exceed `maxD` edits. */
-function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, bHi: number, maxD: number): DiffOp[] | undefined {
+function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, bHi: number, maxD: number, out: DiffOp[]): boolean {
   const n = aHi - aLo;
   const m = bHi - bLo;
+  if (n === 0 && m === 0) return true;
+  if (n === 0) {
+    for (let j = 0; j < m; j++) out.push({ kind: "insert", line: b[bLo + j], a: aLo, b: bLo + j });
+    return true;
+  }
+  if (m === 0) {
+    for (let i = 0; i < n; i++) out.push({ kind: "delete", line: a[aLo + i], a: aLo + i, b: bLo });
+    return true;
+  }
   const max = Math.min(n + m, maxD);
   const offset = max + 1;
   let v = new Int32Array(2 * max + 3);
   let next = new Int32Array(2 * max + 3);
-  // Store only the active diagonal window [-d..d] (2d + 1 ints) per step instead of full 2*max+3 copies.
   const trace: Int32Array[] = [];
   let found = -1;
   outer: for (let d = 0; d <= max; d++) {
-    const start = offset - d;
-    const end = offset + d + 1;
-    trace.push(v.slice(start, end));
+    trace.push(v.slice(offset - d, offset + d + 1));
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
       let y = x - k;
@@ -50,15 +56,13 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
     v = next;
     next = tmp;
   }
-  if (found < 0) return undefined;
-  // Walk back through the trace from (n, m) to (0, 0).
+  if (found < 0) return false;
   const ops: DiffOp[] = [];
   let x = n;
   let y = m;
   for (let d = found; d > 0; d--) {
     const pv = trace[d];
     const k = x - y;
-    // In `pv`, index `i` corresponds to diagonal `k = i - d` (so diagonal `k` is at `d + k`).
     const prevK = k === -d || (k !== d && pv[d + k - 1] < pv[d + k + 1]) ? k + 1 : k - 1;
     const prevX = pv[d + prevK];
     const prevY = prevX - prevK;
@@ -80,26 +84,116 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
     y--;
     ops.push({ kind: "equal", line: a[aLo + x], a: aLo + x, b: bLo + y });
   }
-  return ops.reverse();
+  for (let i = ops.length - 1; i >= 0; i--) out.push(ops[i]);
+  return true;
+}
+
+/**
+ * Patience unique-line anchors: find lines that appear exactly once in `a[aLo..aHi)` and once in `b[bLo..bHi)`
+ * and compute their Longest Increasing Subsequence in O(K log K), breaking large O(D^2) diffs into tiny O(1) gaps.
+ */
+function diffRange(a: string[], b: string[], aLo: number, aHi: number, bLo: number, bHi: number, maxD: number, out: DiffOp[]): void {
+  // Trim common prefix and suffix of this range.
+  const headStartA = aLo;
+  while (aLo < aHi && bLo < bHi && a[aLo] === b[bLo]) {
+    out.push({ kind: "equal", line: a[aLo], a: aLo, b: bLo });
+    aLo++;
+    bLo++;
+  }
+  let tail = 0;
+  while (aHi - 1 - tail >= aLo && bHi - 1 - tail >= bLo && a[aHi - 1 - tail] === b[bHi - 1 - tail]) tail++;
+  const midAHi = aHi - tail;
+  const midBHi = bHi - tail;
+  const n = midAHi - aLo;
+  const m = midBHi - bLo;
+
+  if (n === 0) {
+    for (let j = bLo; j < midBHi; j++) out.push({ kind: "insert", line: b[j], a: aLo, b: j });
+  } else if (m === 0) {
+    for (let i = aLo; i < midAHi; i++) out.push({ kind: "delete", line: a[i], a: i, b: bLo });
+  } else if (n + m > 64) {
+    // Map unique lines in `a` to their index (-1 marks duplicates).
+    const aPos = new Map<string, number>();
+    for (let i = aLo; i < midAHi; i++) {
+      const line = a[i];
+      aPos.set(line, aPos.has(line) ? -1 : i);
+    }
+    const bPos = new Map<string, number>();
+    for (let j = bLo; j < midBHi; j++) {
+      const line = b[j];
+      const ai = aPos.get(line);
+      if (ai === undefined || ai < 0) continue;
+      bPos.set(line, bPos.has(line) ? -1 : j);
+    }
+    // Collect matching unique pairs in `a` order and find LIS on their `b` indices.
+    const pairA: number[] = [];
+    const pairB: number[] = [];
+    for (let i = aLo; i < midAHi; i++) {
+      const line = a[i];
+      const ai = aPos.get(line);
+      if (ai !== i) continue;
+      const bj = bPos.get(line);
+      if (bj !== undefined && bj >= 0) {
+        pairA.push(i);
+        pairB.push(bj);
+      }
+    }
+    const kLen = pairA.length;
+    if (kLen > 0) {
+      const tails = new Int32Array(kLen);
+      const prev = new Int32Array(kLen);
+      let len = 0;
+      for (let idx = 0; idx < kLen; idx++) {
+        const bj = pairB[idx];
+        let lo = 0;
+        let hi = len;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (pairB[tails[mid]] < bj) lo = mid + 1;
+          else hi = mid;
+        }
+        prev[idx] = lo > 0 ? tails[lo - 1] : -1;
+        tails[lo] = idx;
+        if (lo === len) len++;
+      }
+      const lisA = new Int32Array(len);
+      const lisB = new Int32Array(len);
+      let cur = tails[len - 1];
+      for (let p = len - 1; p >= 0; p--) {
+        lisA[p] = pairA[cur];
+        lisB[p] = pairB[cur];
+        cur = prev[cur];
+      }
+      let curA = aLo;
+      let curB = bLo;
+      for (let p = 0; p < len; p++) {
+        const ancA = lisA[p];
+        const ancB = lisB[p];
+        if (curA < ancA || curB < ancB) diffRange(a, b, curA, ancA, curB, ancB, maxD, out);
+        out.push({ kind: "equal", line: a[ancA], a: ancA, b: ancB });
+        curA = ancA + 1;
+        curB = ancB + 1;
+      }
+      if (curA < midAHi || curB < midBHi) diffRange(a, b, curA, midAHi, curB, midBHi, maxD, out);
+    } else if (!myers(a, b, aLo, midAHi, bLo, midBHi, maxD, out)) {
+      for (let i = aLo; i < midAHi; i++) out.push({ kind: "delete", line: a[i], a: i, b: bLo });
+      for (let j = bLo; j < midBHi; j++) out.push({ kind: "insert", line: b[j], a: midAHi, b: j });
+    }
+  } else if (!myers(a, b, aLo, midAHi, bLo, midBHi, maxD, out)) {
+    for (let i = aLo; i < midAHi; i++) out.push({ kind: "delete", line: a[i], a: i, b: bLo });
+    for (let j = bLo; j < midBHi; j++) out.push({ kind: "insert", line: b[j], a: midAHi, b: j });
+  }
+
+  for (let t = tail; t > 0; t--) {
+    out.push({ kind: "equal", line: a[aHi - t], a: aHi - t, b: bHi - t });
+  }
+  void headStartA;
 }
 
 /** The edit script turning `a` into `b`, line by line. */
 export function diffLines(a: string[], b: string[]): DiffOp[] {
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   const ops: DiffOp[] = [];
-  for (let i = 0; i < head; i++) ops.push({ kind: "equal", line: a[i], a: i, b: i });
-  const aHi = a.length - tail;
-  const bHi = b.length - tail;
-  const middle = myers(a, b, head, aHi, head, bHi, MAX_EDIT_DISTANCE);
-  if (middle) ops.push(...middle);
-  else {
-    for (let i = head; i < aHi; i++) ops.push({ kind: "delete", line: a[i], a: i, b: head });
-    for (let j = head; j < bHi; j++) ops.push({ kind: "insert", line: b[j], a: aHi, b: j });
-  }
-  for (let t = tail; t > 0; t--) ops.push({ kind: "equal", line: a[a.length - t], a: a.length - t, b: b.length - t });
+  diffRange(a, b, 0, a.length, 0, b.length, MAX_EDIT_DISTANCE, ops);
   return ops;
 }
 

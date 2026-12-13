@@ -471,3 +471,31 @@ it.each(["title", "body"] as const)("posts only the final composed check-in %s",
   await act(async () => { post.click(); post.click(); });
   expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ [field]: "設計を完了" }));
 });
+
+it("adds a milestone only after its name finishes composing", async () => {
+  const row = rollupProjects({ workspaces: (session as { org: { workspaces: MeWorkspace[] } }).org.workspaces, meId: "u1", tasks: [],
+    today: "2026-12-08", orgAdmin: true }).find(r => r.projectId === "p1");
+  if (!row) throw new Error("Missing project fixture");
+  spy.createMilestone.mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await vi.waitFor(() => expect(button("New milestone")).toBeTruthy());
+  await act(() => button("New milestone")?.click());
+  const field = root.querySelector<HTMLInputElement>('input[placeholder="Beta"]');
+  const add = button("Add milestone");
+  if (!field || !add) throw new Error("Missing milestone editor");
+  await act(() => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    field.value = "設";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    add.click();
+  });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  await act(() => {
+    field.value = "設計完了";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    add.click();
+    add.click();
+  });
+  expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "設計完了" });
+});

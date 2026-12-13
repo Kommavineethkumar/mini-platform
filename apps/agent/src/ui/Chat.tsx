@@ -512,10 +512,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   }, [s.convs, s.sessions, openId, project, filter, s.showArchived]);
   const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
+  const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   useEffect(() => {
+    if (listRead) return;
     timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
     return () => clearTimeout(timer.current);
-  }, [c, q, eligibleKey]);
+  }, [c, q, eligibleKey, listRead]);
   const query = q.trim();
   const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
   const retrySearch = () => {
@@ -558,7 +560,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
       </div>
       <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
-        {query ? (
+        {listRead ? (
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
+            {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
+              <span role="alert">Could not read saved chats.</span>
+              <Button size="sm" onClick={() => void c.retryChatList(listRead)}>Retry chat list</Button>
+            </>}
+          </div>
+        ) : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
               <span role="alert">Could not search chats.</span>
@@ -743,7 +752,10 @@ export function Chat({ c }: { c: Controller }) {
   const pillStatus = shownRunStatus(s, liveRun ?? currentRun);
   // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
   const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
-  const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
+  const lastSeg = carryingRun?.segments[carryingRun.segments.length - 1] as { text?: string } | undefined;
+  const tick = conv
+    ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
+    : "";
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);

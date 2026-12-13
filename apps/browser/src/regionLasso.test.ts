@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
 
 vi.mock("./mini", () => ({ mini: { intents: { send: vi.fn() }, ui: { toastError: vi.fn() }, kv: { get: vi.fn(), set: vi.fn() } }, standalone: false, viewInstance: () => "v1", viewParams: () => ({}), ready: async () => ({}) }));
 vi.mock("./pages", () => ({ capturePageRect: vi.fn(), pageContainerRect: vi.fn() }));
 vi.mock("./live", () => ({ quietToast: vi.fn() }));
+vi.mock("./shell", () => ({ occlude: () => () => {} }));
 
 const S = await import("./state");
 const R = await import("./regionLasso");
+const { mini } = await import("./mini");
+const { RegionLasso } = await import("./ui/RegionLasso");
 
 const bounds = { x: 0, y: 80, w: 1000, h: 600 };
 const page = { mediaType: "image/png" as const, data: "UEFHRQ==" };
@@ -61,6 +66,47 @@ describe("lasso a region, live (BRW-22)", () => {
     const data = (deps.ask.mock.calls[0] as unknown as [{ prompt: string; attachments: { kind: string; data?: string }[] }])[0];
     expect(data.prompt).toBe("");
     expect(data.attachments[0]).toMatchObject({ kind: "image", data: "Q1VU" });
+  });
+
+  it.each(["none", "denied"] as const)("keeps the selected region through the Agent’s %s reply", async (status) => {
+    type Reply = Awaited<ReturnType<typeof mini.intents.send>>;
+    let reply!: (value: Reply) => void;
+    const pending = new Promise<Reply>(resolve => { reply = resolve; });
+    const send = vi.mocked(mini.intents.send);
+    send.mockReset();
+    send.mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true, status: "opened", handler: "dev.mini.agent" });
+    const toast = vi.mocked(mini.ui.toastError);
+    toast.mockClear();
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    const original = R.regionLasso.value;
+    const root = document.createElement("div");
+    document.body.append(root);
+    const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask about it");
+    try {
+      await act(() => render(h(RegionLasso, {}), root));
+      const first = ask();
+      expect(first).toBeDefined();
+      await act(() => { first?.click(); first?.click(); });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('[aria-label="Region selected"]')).not.toBeNull();
+      await act(async () => { reply({ ok: false, status, handler: null }); await pending; });
+      expect(R.regionLasso.value).toBe(original);
+      expect(ask()?.disabled).toBe(false);
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Your selection was kept"));
+      const exact = send.mock.calls[0]?.[0];
+      expect(exact).toMatchObject({ intent: "ask.agent", data: { prompt: "", attachments: [expect.objectContaining({ data: cut.data }), expect.anything()] } });
+      await act(async () => { ask()?.click(); });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(exact);
+      expect(root.querySelector('[aria-label="Region selected"]')).toBeNull();
+      expect(deps.capture).toHaveBeenCalledTimes(1);
+    } finally {
+      reply({ ok: false, status: "cancelled", handler: null });
+      await pending;
+      render(null, root);
+      root.remove();
+    }
   });
 
   it("keeps the exact cut for an explicit retry when the clipboard refuses", async () => {

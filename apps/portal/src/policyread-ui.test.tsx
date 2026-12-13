@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
   effectiveFails: false,
   skillsFail: false,
+  workspaces: [] as { id: string; name: string; role: string; projects: never[] }[],
+  workspaceApps: undefined as ((path: string, workspace: string) => Promise<unknown>) | undefined,
   skillReads: 0,
   heldEffective: undefined as Promise<unknown> | undefined,
 }));
@@ -43,7 +45,11 @@ vi.mock("./host", async (orig) => {
       portal: {
         async request(_: string, method: string, path: string, body?: unknown) {
           if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
-          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: state.workspaces }] };
+          const url = new URL(path, "https://fixture.invalid");
+          if (state.workspaceApps && (url.pathname === "/orgs/acme/templates/effective" || url.pathname === "/catalog")) {
+            return state.workspaceApps(url.pathname, url.searchParams.get("workspace") ?? "");
+          }
           if (path === "/orgs/acme/policy" && state.heldEffective) {
             const prior = state.heldEffective;
             state.heldEffective = undefined;
@@ -304,6 +310,55 @@ describe("Home, through the real page", () => {
     return h(SessionProvider, { session: boot.session }, h(Home, {}), h(ConfirmHost, {}), h(ToastHost, {}));
   }
   const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
+
+  it("shows only the selected workspace’s apps while another workspace loads, fails, and retries", async () => {
+    const { clearPortalGetCache } = await import("./portal");
+    clearPortalGetCache("acct");
+    state.workspaces = [
+      { id: "a", name: "Workspace A", role: "member", projects: [] },
+      { id: "b", name: "Workspace B", role: "member", projects: [] },
+    ];
+    let fail!: () => void;
+    const held = new Promise<never>((_resolve, reject) => { fail = () => reject(new Error("Workspace B apps unavailable")); });
+    const routes: string[] = [];
+    let canReadB = false;
+    state.workspaceApps = async (path, workspace) => {
+      routes.push(`${path}:${workspace}`);
+      if (workspace === "b" && !canReadB) return held;
+      if (path.endsWith("/effective")) return { apps: [{ packageId: `default-${workspace}`, name: `Default app ${workspace}`, required: true }] };
+      return { listings: [{ packageId: `catalog-${workspace}`, name: `Catalog app ${workspace}`, version: "1.0.0" }] };
+    };
+    try {
+      await act(() => render(h(HomeHarness, {}), root));
+      await vi.waitFor(() => expect(root.textContent).toContain("Default app a"));
+      await vi.waitFor(() => expect(root.textContent).toContain("Catalog app a"));
+      const selectB = root.querySelector<HTMLButtonElement>('[aria-label="Workspace B: show its apps"]');
+      if (!selectB) throw new Error("Missing Workspace B button");
+      await act(() => selectB.click());
+      expect(selectB.getAttribute("aria-pressed")).toBe("true");
+      expect(root.textContent).not.toContain("Default app a");
+      expect(root.textContent).not.toContain("Catalog app a");
+      await vi.waitFor(() => expect(routes.filter(route => route.endsWith(":b"))).toHaveLength(2));
+      await act(async () => { fail(); await held.catch(() => undefined); });
+      await vi.waitFor(() => expect(root.textContent?.match(/Workspace B apps unavailable/g)).toHaveLength(2));
+      expect(root.textContent).not.toContain("Default app a");
+      expect(root.textContent).not.toContain("Catalog app a");
+      const retries = [...root.querySelectorAll("button")].filter(button => button.textContent?.trim() === "Try again");
+      expect(retries).toHaveLength(2);
+      canReadB = true;
+      await act(() => { for (const retry of retries) retry.click(); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Default app b"));
+      await vi.waitFor(() => expect(root.textContent).toContain("Catalog app b"));
+      expect(routes.filter(route => route.endsWith(":b"))).toEqual([
+        "/orgs/acme/templates/effective:b", "/catalog:b", "/orgs/acme/templates/effective:b", "/catalog:b",
+      ]);
+      expect(state.writes).toEqual([]);
+    } finally {
+      state.workspaceApps = undefined;
+      state.workspaces = [];
+      clearPortalGetCache("acct");
+    }
+  });
 
   it("lets a member retry unavailable team skills from Home", async () => {
     state.skillsFail = true;

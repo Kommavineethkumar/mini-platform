@@ -77,9 +77,9 @@ function Layer() {
           style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.max(8, Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 176)) }}>
           <h4 class="region-title">Region selected <span class="muted">· {st.share} of the page</span></h4>
           <div class="region-acts">
-            <Button kind="primary" size="sm" icon="agent" onClick={() => void askAboutRegion()}>Ask about it</Button>
-            <Button size="sm" icon="copy" onClick={() => void copyRegion()}>Copy image</Button>
-            <Button size="sm" icon="note" busy={!!st.reading} onClick={() => void saveRegionText()}>Save text to Notes</Button>
+            <Button kind="primary" size="sm" icon="agent" busy={!!st.asking} disabled={!!st.reading} onClick={() => void askAboutRegion()}>Ask about it</Button>
+            <Button size="sm" icon="copy" disabled={!!st.asking} onClick={() => void copyRegion()}>Copy image</Button>
+            <Button size="sm" icon="note" busy={!!st.reading} disabled={!!st.asking} onClick={() => void saveRegionText()}>Save text to Notes</Button>
             <Button size="sm" kind="ghost" onClick={cancelRegionLasso}>Cancel</Button>
           </div>
           {st.notice && <p class="region-notice" role="status">{st.notice}</p>}

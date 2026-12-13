@@ -435,9 +435,16 @@ export const tombstoneDigest = (id: string): string => {
 export function tombstoneKey(id: string): string {
   return K.deleted(tombstoneDigest(id));
 }
+const runRegistryKeyCache = new Map<string, string>();
 /** The key of chat `id`'s registry of unindexed runs (`K.runRegistry`): a digest, as the tombstone's. */
 export function runRegistryKey(id: string): string {
-  return K.runRegistry(sha256Hex(`mini-agent/conv-runs/${id}`));
+  let k = runRegistryKeyCache.get(id);
+  if (k === undefined) {
+    if (runRegistryKeyCache.size >= 4096) runRegistryKeyCache.clear();
+    k = K.runRegistry(sha256Hex(`mini-agent/conv-runs/${id}`));
+    runRegistryKeyCache.set(id, k);
+  }
+  return k;
 }
 /** A bot's deletion claim in its outbox (`withBotDeletion`): a fence older versions understand, so it is never removed. */
 const isDeletionClaim = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && (v as { deleted?: unknown }).deleted === true;
@@ -484,7 +491,9 @@ function canon(v: unknown): string {
 export const unsupportedAtomic = (e: unknown) => {
   const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
   if (code === "not_found" || code === "unsupported_atomic_response") return true;
-  return code === "invalid_input" && typeof message === "string" && message.includes("no operation `compareExchange`");
+  return code === "invalid_input" && typeof message === "string" && (
+    message.includes("no operation `compareExchange`") || message.includes("no operation `compareExchangeMany`")
+  );
 };
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
@@ -1605,8 +1614,13 @@ export class AgentStore {
             const next = o.raw ? c : withStoredListFields(c, current);
             const fences = fencesOf(observed);
             const stored = { ...stamped(next, observed, v), [WRITE_ID]: `${attempt}:0`, ...(fences.length ? { [FENCE]: fences } : {}) };
-            const nextIndex = await this.upsertChat(index, convSummary(next));
-            const indexChanged = JSON.stringify(nextIndex) !== JSON.stringify(index);
+            const nextSummary = convSummary(next);
+            const prevIdx = index.findIndex((x) => x.id === id);
+            const nextIndex = await this.upsertChat(index, nextSummary);
+            const indexChanged = nextIndex.length !== index.length
+              || prevIdx < 0
+              || nextIndex[prevIdx]?.id !== id
+              || JSON.stringify(index[prevIdx]) !== JSON.stringify(nextSummary);
             const ops: { key: string; expected: unknown; value: unknown }[] = [
               { key: tKey, expected: undefined, value: undefined },
               { key: cKey, expected: observed, value: stored },
@@ -2519,9 +2533,46 @@ export class AgentStore {
    */
   private async casConversation(id: string, edit: (c: Conversation) => Conversation | false): Promise<Conversation | undefined> {
     const key = K.conv(id);
+    const v = globalThis.crypto.randomUUID();
+    // Fast 2-RPC atomic path when the host supports getMany + compareExchangeMany and the chat is already listed.
+    if (this.kv.getMany && this.kv.compareExchangeMany) {
+      const tKey = tombstoneKey(id);
+      const batch = await this.kv.getMany([K.convIndex, key, tKey]).catch(() => undefined);
+      if (batch) {
+        const [indexRaw, observed, tomb] = batch;
+        if (tomb !== undefined && tomb !== null) return undefined;
+        const stored = isRecord(observed) ? bareRecord(observed) : undefined;
+        if (!stored) return undefined;
+        const index = indexRaw as ConversationSummary[] | undefined;
+        const prevIdx = Array.isArray(index) ? index.findIndex((x) => x.id === id) : -1;
+        if (Array.isArray(index) && prevIdx >= 0) {
+          const clone = typeof globalThis.structuredClone === "function"
+            ? globalThis.structuredClone(stored)
+            : (JSON.parse(JSON.stringify(stored)) as Conversation);
+          const next = edit(clone);
+          if (next === false) return stored;
+          const fences = fencesOf(observed);
+          const value = { ...stamped(next, observed, v), ...(fences.length ? { [FENCE]: fences } : {}) };
+          const nextSummary = convSummary(next);
+          const nextIndex = await this.upsertChat(index, nextSummary);
+          const indexChanged = nextIndex.length !== index.length
+            || nextIndex[prevIdx]?.id !== id
+            || JSON.stringify(index[prevIdx]) !== JSON.stringify(nextSummary);
+          const ops: { key: string; expected: unknown; value: unknown }[] = [
+            { key: tKey, expected: undefined, value: undefined },
+            { key, expected: observed, value },
+          ];
+          if (indexChanged) ops.push({ key: K.convIndex, expected: index, value: nextIndex });
+          try {
+            if (await this.kv.compareExchangeMany(ops)) return withoutTokens(next);
+          } catch (e) {
+            if (!unsupportedAtomic(e)) throw e;
+          }
+        }
+      }
+    }
     // Marked before its first swap, like every save (`IndexMark`); a change that ends up writing nothing clears its mark.
     let mark: IndexMark | undefined;
-    const v = globalThis.crypto.randomUUID();
     const unmark = async () => { if (mark) await this.clearIndexMarks([mark]).catch(() => undefined); };
     for (let tries = 0; tries < 100; tries++) {
       const observed = await this.rawRecord(id);
@@ -2531,7 +2582,10 @@ export class AgentStore {
         await unmark();
         return undefined;
       }
-      const next = edit(JSON.parse(JSON.stringify(stored)) as Conversation);
+      const clone = typeof globalThis.structuredClone === "function"
+        ? globalThis.structuredClone(stored)
+        : (JSON.parse(JSON.stringify(stored)) as Conversation);
+      const next = edit(clone);
       if (next === false) {
         await unmark();
         return stored;
@@ -2708,6 +2762,38 @@ export class AgentStore {
     if (this.kv.compareExchange && !await this.kv.compareExchange(K.run(id), original, run)) return this.getRun(id);
     return run;
   }
+  /** Batch-fetch multiple runs in one `kv.getMany` round-trip, falling back to `getRun` only for orphaned childJobs repair. */
+  async getRuns(ids: readonly string[]): Promise<Map<string, Run>> {
+    const out = new Map<string, Run>();
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (id && !seen.has(id)) { seen.add(id); unique.push(id); }
+    }
+    if (!unique.length) return out;
+    const raw = await this.readMany(unique.map((id) => K.run(id)));
+    const now = Date.now();
+    const needsRepair: string[] = [];
+    for (let i = 0; i < unique.length; i++) {
+      const v = raw[i];
+      if (v === undefined || v === null || isRunTombstone(v)) continue;
+      const original = v as Run;
+      const ownerGone = !["running", "waiting"].includes(original.status)
+        || (original.resume !== undefined && now - original.resume.heartbeatAt > 30_000);
+      const hasOrphan = original.childJobs?.some((job) => job.state === "running"
+        && job.ownerDeadlineAt !== undefined && (ownerGone || now >= job.ownerDeadlineAt));
+      if (hasOrphan) needsRepair.push(unique[i]);
+      else out.set(unique[i], original);
+    }
+    if (needsRepair.length) {
+      const repaired = await Promise.all(needsRepair.map((id) => this.getRun(id)));
+      for (let i = 0; i < needsRepair.length; i++) {
+        const r = repaired[i];
+        if (r) out.set(needsRepair[i], r);
+      }
+    }
+    return out;
+  }
   /** Repair an index entry without rewriting a run a live owner may be changing. */
   async refreshRunIndex(id: string): Promise<void> {
     const run = await this.getRun(id);
@@ -2734,10 +2820,59 @@ export class AgentStore {
   saveRun(r: Run, index = true): Promise<void> {
     return this.serial(K.run(r.id), async () => {
       const owner = runOwner(r);
-      if (owner) {
-        await this.registerRun(owner, r.id);
-        await this.refuseRunOfDeleted(r, owner);
+      if (owner) await this.registerRun(owner, r.id);
+      // Fast 2-RPC atomic path: read run + optional tombstone + optional runIndex in 1 getMany,
+      // then atomically guard against deletion + swap run + update runIndex in 1 compareExchangeMany.
+      if (this.kv.getMany && this.kv.compareExchangeMany) {
+        const signature = index ? indexSignature(r) : "";
+        const needIndex = index && this.indexed.get(r.id) !== signature;
+        const rKey = K.run(r.id);
+        const tKey = owner ? tombstoneKey(owner) : undefined;
+        const keys = [rKey];
+        if (tKey) keys.push(tKey);
+        if (needIndex) keys.push(K.runIndex);
+        const batch = await this.kv.getMany(keys).catch(() => undefined);
+        if (batch) {
+          let cursor = 0;
+          const cur = batch[cursor++];
+          const tomb = tKey ? batch[cursor++] : undefined;
+          const indexRaw = needIndex ? batch[cursor++] : undefined;
+          if (tomb !== undefined && tomb !== null) {
+            await this.refuseRunOfDeleted(r, owner!);
+          }
+          if (isRunTombstone(cur)) throw new ConversationDeletedError(owner ?? r.conversationId);
+          const held = cur && typeof cur === "object" ? (cur as Run).resume : undefined;
+          if (held && (!r.resume || held.ownerId !== r.resume.ownerId || held.generation !== r.resume.generation)) {
+            throw new Error("This run was taken over by another owner.");
+          }
+          let canFastCommit = true;
+          let nextList: RunSummary[] | undefined;
+          if (needIndex) {
+            const list = Array.isArray(indexRaw) ? (indexRaw as RunSummary[]) : [];
+            nextList = upsert(list, runSummary(r), (x) => x.startedAt);
+            // Fall back to admitIndexEntry only on the rare save that evicts a displaced entry from MAX_INDEX.
+            if (list.length >= MAX_INDEX) {
+              const kept = new Set(nextList.map((x) => x.id));
+              if (list.some((x) => x && !kept.has(x.id) && x.id !== r.id)) canFastCommit = false;
+            }
+          }
+          if (canFastCommit) {
+            const ops: { key: string; expected: unknown; value: unknown }[] = [];
+            if (tKey) ops.push({ key: tKey, expected: undefined, value: undefined });
+            ops.push({ key: rKey, expected: cur, value: r });
+            if (needIndex && nextList) ops.push({ key: K.runIndex, expected: indexRaw, value: nextList });
+            try {
+              if (await this.kv.compareExchangeMany(ops)) {
+                if (needIndex) this.indexed.set(r.id, signature);
+                return;
+              }
+            } catch (e) {
+              if (!unsupportedAtomic(e)) throw e;
+            }
+          }
+        }
       }
+      if (owner) await this.refuseRunOfDeleted(r, owner);
       await this.writeRun(r, owner);
       if (index) await this.admitIndexEntry(r, owner);
       if (owner) await this.refuseRunOfDeleted(r, owner);

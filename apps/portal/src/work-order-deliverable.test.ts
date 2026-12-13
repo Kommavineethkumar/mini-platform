@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 import { DeliverySubmission } from "./sections/DeliverySubmission";
 
@@ -24,9 +24,9 @@ const fx = vi.hoisted(() => {
     }),
   }};
 });
-vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:{workspace:"fixture-host"},kv:fx.kv,portal:{request:fx.request}}}));
+vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:{workspace:"fixture-host"},kv:fx.kv,portal:{request:async (...args: unknown[]) => fx.request(...args)}}}));
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null,root); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); });
+afterEach(() => { render(null,root); clearPortalGetCache(); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); });
 const show = async (account:string, workspace:string, person?:string) => {
   setAccount(account);
   await act(async () => { render(h(WorkOrderHistory,{key:[account,workspace,person].join("/"),account,workspace,person,workspaceName:"Team",onClose:vi.fn()}),root); });
@@ -444,7 +444,7 @@ it("keeps unfinished delivery text off Portal until a user previews and confirms
   await act(() => { press("Preview delivery report"); });
   expect(previews).toEqual([]);
   await act(() => {
-    fill(details,"確認済み");
+    details.value = "確認済み";
     details.dispatchEvent(new Event("compositionend",{bubbles:true}));
   });
   await click("Preview delivery report");

@@ -1063,6 +1063,31 @@ it("P110 does not fall back to an ordinary Agent prompt when an older Portal lac
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 });
 
+it("keeps unsaved task notes when a different assignment opens from the Shell sidebar", async () => {
+  tasks.push(mk("other", "Check release status", "todo", 9, { assignee: "user:u1" }));
+  await mount();
+  await click(host.querySelector('[data-task="a1"]'));
+  const notes = await vi.waitFor(() => must(sheet()?.querySelector<HTMLTextAreaElement>("#ts-notes")));
+  const original = notes.value;
+  const activate = must(sdk.handlers.get("sidebar.activate")?.values().next().value);
+  await act(() => {
+    notes.value = "Keep these private notes";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    activate({ id: "other" });
+  });
+  await flush();
+  expect(notes.isConnected).toBe(true);
+  expect(notes.value).toBe("Keep these private notes");
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Finish or close the current task before opening another task.");
+  await act(() => {
+    notes.value = original;
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => activate({ id: "other" }));
+  await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Check release status"));
+});
+
 it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {
   const target = { ...mk("target", "Write docs", "todo", 0, {
     workspaceId: outcome === "wrong workspace" ? "other" : "ws_1", projectId: "prj_other", assignee: "user:u1",

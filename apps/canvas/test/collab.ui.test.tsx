@@ -385,6 +385,75 @@ describe("Canvas in a team workspace", () => {
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
   });
 
+  it.each([
+    ["existing label", "First shared label", "rect"],
+    ["existing blank text", "", "text"],
+  ] as const)("does not restore untouched on-canvas %s over a teammate's edit", async (_name, initial, kind) => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const original = rect({ kind, text: initial });
+    await asha.update(id, original);
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let mine: CanvasRoom | undefined;
+    client.collab.room = (async (name, opts) => {
+      const room = await open(name, opts);
+      if (name === "canvas") mine = room as unknown as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const edit = async () => {
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+      return must(editor(), "on-canvas Text editor");
+    };
+    const first = await edit();
+    expect(first.value).toBe(initial);
+    await act(async () => { await asha.update(id, { ...original, text: "Asha’s newer wording" }); });
+    await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "Asha’s newer wording" }));
+    expect(first.value).toBe(initial);
+    const writes = net.log.length;
+
+    await act(() => { first.dispatchEvent(new FocusEvent("blur")); });
+    await tick(60);
+    expect(editor()).toBeNull();
+    expect(net.log, "leaving an untouched text editor must not send a write").toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ text: "Asha’s newer wording" });
+
+    const fresh = await edit();
+    expect(fresh.value).toBe("Asha’s newer wording");
+    await act(() => {
+      fresh.value = kind === "text" ? "" : "My deliberate wording";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      fresh.dispatchEvent(new FocusEvent("blur"));
+    });
+    if (kind === "text") await waitFor(() => expect(asha.get(id)).toBeUndefined());
+    else await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "My deliberate wording" }));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
+    const asha = await teammate();
+    await mount(teamScope("member"));
+    const writes = net.log.length;
+    await click(tab("Text"));
+    await pointer("pointerdown", 80, 60); await pointer("pointerup", 80, 60);
+    await waitFor(() => expect(asha.entries()).toHaveLength(1));
+    const entry = must(asha.entries()[0], "fresh blank text shape");
+    expect(entry.value).toMatchObject({ kind: "text", text: "" });
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new text editor");
+    expect(field.value).toBe("");
+    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await waitFor(() => expect(asha.entries()).toHaveLength(0));
+    expect(net.log.slice(writes)).toEqual([
+      expect.objectContaining({ op: "set", id: entry.id }),
+      expect.objectContaining({ op: "del", id: entry.id }),
+    ]);
+  });
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
@@ -3701,4 +3770,42 @@ it("dismisses just one Canvas refused message before the panel repaint", async (
     expect(buttons()[0]?.disabled).toBe(false);
     expect(send).not.toHaveBeenCalled();
   } finally { await act(async () => { finish(true); }); }
+});
+
+it.each(["board replacement", "a newer paste"] as const)("drops the late mind-map clipboard result after %s", async change => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  let release!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const readText = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce("Current fixture map\n- Next step");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+  const runPaste = async () => {
+    await click(button("Command menu"));
+    const field = must(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "Command search");
+    await act(() => { field.value = "Paste as mind map"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click([...host.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes("Paste as mind map")) ?? null);
+  };
+  try {
+    await mount(teamScope("member"));
+    await runPaste();
+    expect(readText).toHaveBeenCalledTimes(1);
+    if (change === "board replacement") {
+      net.replace();
+      await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+    } else {
+      await runPaste();
+      await waitFor(() => expect(net.log).toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Current fixture map" }) })));
+    }
+    const before = net.log.length;
+    await act(async () => { release("Retired fixture map\n- Old step"); await pending; });
+    await tick(50);
+    expect(net.log, "the retired clipboard response must not write").toHaveLength(before);
+    if (change === "board replacement") await runPaste();
+    await waitFor(() => expect(net.log.filter(op => op.op === "set" && (op.value as Shape).text === "Current fixture map")).toHaveLength(1));
+    expect(readText).toHaveBeenCalledTimes(2);
+    expect(net.log).not.toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Retired fixture map" }) }));
+  } finally {
+    release("");
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });

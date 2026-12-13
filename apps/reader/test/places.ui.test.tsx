@@ -250,6 +250,29 @@ it("coalesces repeated Pin clicks while saving and lets a later Unpin through", 
   expect(kvHost.set.mock.calls.length).toBe(calls + 2);
 });
 
+it.each([
+  { v:2, pins:[{ path:"other.pdf", title:"Existing", at:1 }], newerField:"keep this" },
+  { v:1, pins:{ backup:"keep this" } },
+])("keeps an unreadable or newer saved PDF-place record untouched: %j", async saved => {
+  const key = `ws-a|${placesKey("ws-a")}`;
+  kvHost.data.set(key, structuredClone(saved));
+  await open("papers/paper.pdf");
+  const writes = kvHost.set.mock.calls.length;
+  const publications = sidebar.set.mock.calls.length;
+  await press("Pin to the sidebar");
+  await flush();
+  expect(kvHost.data.get(key)).toEqual(saved);
+  expect(host.textContent).toContain("Existing saved places could not be read. Nothing was changed.");
+  expect(kvHost.set.mock.calls).toHaveLength(writes);
+  expect(sidebar.set.mock.calls).toHaveLength(publications);
+  expect(fx.toasts).toEqual([]);
+  const other = { path:"other.pdf", title:"Existing", at:1 };
+  kvHost.data.set(key, {v:1, pins:[other]});
+  await press("Pin to the sidebar");
+  await vi.waitFor(() => expect(kept()?.pins.map(p => p.path)).toEqual(["other.pdf","papers/paper.pdf"]));
+  expect(kvHost.set.mock.calls).toHaveLength(writes + 1);
+});
+
 it("does not replace a different PDF pin saved by another Reader pane", async () => {
   await open("papers/paper.pdf");
   const key = placesKey("ws-a");

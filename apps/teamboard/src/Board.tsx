@@ -446,13 +446,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const { id, sidebar, epoch } = wanted.current;
     wanted.current = undefined;
     const current = () => openEpoch.current === epoch;
-    if (!current()) return;
+    const canLeaveCurrentTask = () => {
+      if (openIdNow.current === id || !blockFollowing.current?.()) return true;
+      mini.ui.toastError("Finish or close the current task before opening another task.");
+      return false;
+    };
+    if (!current() || !canLeaveCurrentTask()) return;
     if (data.tasks.some(t => t.id === id)) { setOpenId(id); return; }
     const missing = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
     if (!sidebar || personal) { missing(); return; }
     // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board.
     void api.orgTasks({ assignee: "me" }).then(rows => {
-      if (!current()) return;
+      if (!current() || !canLeaveCurrentTask()) return;
       const task = rows.find(row => row.id === id && !row.done);
       const workspace = bare(ctx.workspace), project = bare(task?.scope.project?.id);
       if (!task || bare(task.scope.workspace.id) !== workspace || project === bare(ctx.project)) { missing(); return; }

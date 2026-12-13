@@ -166,7 +166,19 @@
   }
 
   // ------------------------------------------------------------------------------------ visibility
-  function styleOf(el) { return safe(() => win(el).getComputedStyle(el), null); }
+  var snapStyleCache = null;
+  var snapLabelCache = null;
+  var snapActiveEl = undefined;
+
+  function styleOf(el) {
+    if (snapStyleCache) {
+      if (snapStyleCache.has(el)) return snapStyleCache.get(el);
+      var cs = safe(() => win(el).getComputedStyle(el), null);
+      snapStyleCache.set(el, cs);
+      return cs;
+    }
+    return safe(() => win(el).getComputedStyle(el), null);
+  }
 
   /** True when the element and its whole subtree are not exposed (display:none, hidden, aria-hidden, inert). */
   function subtreeHidden(el) {
@@ -302,6 +314,29 @@
     return norm(out.join(' '));
   }
 
+  function labelsForId(root, id) {
+    if (!snapLabelCache) {
+      var all = safe(() => root.querySelectorAll('label[for]'), []);
+      var found = [];
+      for (var j = 0; j < all.length; j++) if (attr(all[j], 'for') === id) found.push(all[j]);
+      return found;
+    }
+    var map = snapLabelCache.get(root);
+    if (!map) {
+      map = new Map();
+      var list = safe(() => root.querySelectorAll('label[for]'), []);
+      for (var k = 0; k < list.length; k++) {
+        var f = attr(list[k], 'for');
+        if (!f) continue;
+        var arr = map.get(f);
+        if (arr) arr.push(list[k]);
+        else map.set(f, [list[k]]);
+      }
+      snapLabelCache.set(root, map);
+    }
+    return map.get(id) || [];
+  }
+
   function labelsOf(el) {
     var out = [];
     var labels = safe(() => el.labels, null);
@@ -309,8 +344,8 @@
       for (var i = 0; i < labels.length; i++) out.push(nameFrom(labels[i], false, [], true));
     } else if (el.id) {
       var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
-      var all = safe(() => root.querySelectorAll('label[for]'), []);
-      for (var j = 0; j < all.length; j++) if (attr(all[j], 'for') === el.id) out.push(nameFrom(all[j], false, [], true));
+      var matched = labelsForId(root, el.id);
+      for (var j = 0; j < matched.length; j++) out.push(nameFrom(matched[j], false, [], true));
       if (!out.length) {
         var p = el.closest ? el.closest('label') : null;
         if (p) out.push(nameFrom(p, false, [], true));
@@ -574,7 +609,8 @@
     else if (tagOf(el) === 'details') node.expanded = !!el.open;
     else if (tagOf(el) === 'summary' && el.parentElement && tagOf(el.parentElement) === 'details') node.expanded = !!el.parentElement.open;
     if (isDisabled(el)) node.disabled = true;
-    if (el === activeDeep()) node.focused = true;
+    var active = snapActiveEl !== undefined ? snapActiveEl : activeDeep();
+    if (el === active) node.focused = true;
     if (el.required === true || attr(el, 'aria-required') === 'true') node.required = true;
     if (role === 'heading') {
       var lvl = attr(el, 'aria-level');
@@ -690,7 +726,14 @@
   }
 
   function snapshot(opts) {
-    try { return buildSnapshot(opts && typeof opts === 'object' ? opts : {}); } catch (e) { return fail('internal', `snapshot failed: ${e?.message}`); }
+    snapStyleCache = new WeakMap();
+    snapLabelCache = new WeakMap();
+    snapActiveEl = activeDeep();
+    try { return buildSnapshot(opts && typeof opts === 'object' ? opts : {}); } catch (e) { return fail('internal', `snapshot failed: ${e?.message}`); } finally {
+      snapStyleCache = null;
+      snapLabelCache = null;
+      snapActiveEl = undefined;
+    }
   }
 
   function frames() {

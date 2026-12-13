@@ -4,6 +4,7 @@
 //   collab/v1/p/schedule-private/e/<id>  "Only me" events kept next to a team's schedule
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
+import { collabScopeKey } from "@mini/types";
 import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type ScheduleEvent, type Stored } from "./model";
 import { islandsWords, nextIslands } from "./river";
 
@@ -14,7 +15,7 @@ export const MAX_ROWS = 4;
 /** How far ahead a series is expanded to find what comes next. */
 export const LOOKAHEAD_DAYS = 30;
 
-export interface WidgetContext { account?: string; workspace: string; project?: string }
+export interface WidgetContext { account?: string; org?: string; workspace: string; project?: string }
 
 export interface ScheduleWidget {
   kind: "timeline" | "empty";
@@ -26,7 +27,6 @@ export interface ScheduleWidget {
   glance: { text: string; icon: string };
 }
 
-const bare = (id?: string | null) => (id ?? "").split("/").pop() ?? "";
 /** A local workspace (or none): its schedule is personal. */
 export const isPersonalContext = (c: WidgetContext) => !c.account || !c.workspace || c.workspace.startsWith("local:");
 
@@ -39,22 +39,20 @@ export interface Room { prefix: string; /** Whose eyes only: shown redacted whil
 export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   const found = new Map<string, Room>();
   const personal = isPersonalContext(c);
+  const { account, org, workspace, project } = c;
+  // Use the same complete identity as the room writer, not matching names or suffixes.
+  const team = !personal && account ? `collab/v1/t/${collabScopeKey(project ? "project" : "workspace", {
+    account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
+  })}/schedule` : null;
   for (const k of keys) {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
     const prefix = m[1]!;
     if (prefix === "collab/v1/p/schedule-private") found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
-    else if (!personal && teamPrefixIsHere(prefix, c)) found.set(prefix, { prefix, private: false });
+    else if (prefix === team) found.set(prefix, { prefix, private: false });
   }
   return [...found.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
-}
-
-/** `collab/v1/t/w:<account>/<org>/<workspace>/schedule` or `…/t/j:<account>/<org>/<workspace>/<project>/schedule`. */
-function teamPrefixIsHere(prefix: string, c: WidgetContext): boolean {
-  const scope = prefix.slice("collab/v1/t/".length, -"/schedule".length);
-  const [workspace, project] = [bare(c.workspace), bare(c.project)];
-  return project ? scope.startsWith("j:") && scope.endsWith(`/${workspace}/${project}`) : scope.startsWith("w:") && scope.endsWith(`/${workspace}`);
 }
 
 /** The events in a room's entries: tombstones, malformed values and anything this app could not draw are not events. */
