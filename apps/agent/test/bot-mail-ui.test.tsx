@@ -209,6 +209,53 @@ describe("saved mail reads", () => {
     failed.mockRestore();
   });
 
+  it("undoes one saved-mail deletion once while an independent Undo remains available", async () => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "First fixture");
+    seed(data, sibling, "Second fixture");
+    const button = (verb: string, subject: string) => {
+      const element = root.querySelector<HTMLButtonElement>(`button[aria-label="${verb} “${subject}”"]`);
+      if (!element) throw new Error(`Missing ${verb} for ${subject}`);
+      return element;
+    };
+    const original = c.restoreMail.bind(c);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const restore = vi.spyOn(c, "restoreMail").mockImplementation(async (bot, mail) => {
+      if (bot === id) await hold;
+      return original(bot, mail);
+    });
+    try {
+      await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+      await act(() => { heldTab()?.click(); });
+      await act(async () => { button("Delete", "First fixture").click(); });
+      await vi.waitFor(() => expect(button("Undo deleting", "First fixture")).toBeTruthy());
+      await act(async () => { button("Delete", "Second fixture").click(); });
+      await vi.waitFor(() => expect(button("Undo deleting", "Second fixture")).toBeTruthy());
+      const oldUndo = button("Undo deleting", "First fixture");
+      await act(() => { oldUndo.click(); oldUndo.click(); });
+      expect(restore).toHaveBeenCalledExactlyOnceWith(id, `mail:${id}`);
+      expect(oldUndo.disabled).toBe(true);
+
+      const otherUndo = button("Undo deleting", "Second fixture");
+      expect(otherUndo.disabled).toBe(false);
+      await act(async () => { otherUndo.click(); });
+      await vi.waitFor(() => expect(section("Builder")?.textContent).toContain("Second fixture"));
+      expect((data.get(journal(id)) as BotMailRecord[])[0]?.reason).toBe("deleted");
+      await act(async () => { release(); await hold; });
+      await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("First fixture"));
+      await act(() => oldUndo.click());
+      expect(restore.mock.calls).toEqual([[id, `mail:${id}`], [sibling, `mail:${sibling}`]]);
+      expect(root.textContent).not.toContain("can't be brought back");
+      expect(model).toEqual([]);
+      expect(log.mail).toEqual([]);
+      expect(log.replies).toEqual([]);
+    } finally { release(); restore.mockRestore(); }
+  });
+
   it("does not leave old Held decisions available when a refresh cannot verify saved mail", async () => {
     const { messages } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
