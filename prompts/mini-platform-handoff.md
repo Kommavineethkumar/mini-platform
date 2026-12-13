@@ -17896,3 +17896,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disable and guard Save while the current note editor is composing text. When composition ends, save the final characters once.
 
 **Verification:** Baseline rendered fixture called Save prematurely. All 24 focused Review Notes tests and full Agent TypeScript passed. No live provider call.
+
+## Prompt 2089: Retry temporary Browser X-ray Quick View count failures
+
+**Status:** Verified on main (f147ebf12). Not deployed.
+
+**Prompt:** Offer Retry counts within the open view when a read fails. Re-read only the same active pane and preserve existing unsupported and navigation behavior.
+
+**Verification:** Rendered baseline lacked retry; eight focused tests and full Browser TypeScript passed. No live browsing.
