@@ -8,6 +8,7 @@ import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/type
 import { Chat } from "../src/ui/Chat";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
+import { SAVE_SELECTION_MAX } from "../src/ui/notesFromChat";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -138,6 +139,47 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
     expect(btn("Save to Notes")).toBeUndefined();
+  });
+
+  it("keeps an oversized answer selection in Agent until a shorter passage is chosen", async () => {
+    const { c, mini, failures, sent } = await setup();
+    const long = "a".repeat(SAVE_SELECTION_MAX) + " tail";
+    const views = vi.fn();
+    mini.ui.openView = views;
+    await seed(c, chat(), [run("r1", long), must(runs[1])]);
+    await show(c);
+    const item = must(root.querySelector('[data-item="i1"]'));
+    const paragraph = must(item.querySelector(".msg-agent p"));
+    const text = must(paragraph.firstChild);
+    const selected = must(document.getSelection());
+    const menu = must(byLabel("More actions for this answer", item));
+    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')]
+      .find(button => button.querySelector(".l")?.textContent?.trim() === "Save to Notes");
+    const select = (start: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, end);
+      selected.removeAllRanges();
+      selected.addRange(range);
+    };
+    try {
+      select(0, long.length);
+      expect(selected.toString()).toBe(long);
+      await click(menu);
+      await click(save());
+      expect(views).not.toHaveBeenCalled();
+      expect(failures).toEqual(["Select a shorter passage to save to Notes."]);
+      expect(selected.toString()).toBe(long);
+
+      select(SAVE_SELECTION_MAX + 1, long.length);
+      await click(menu);
+      await click(save());
+      expect(views).toHaveBeenCalledExactlyOnceWith({
+        app: "dev.mini.notes", view: "capture", slot: "pane",
+        params: { capture: { title: "Q3 invoices vs budget", text: long, selection: "tail", app: "Agent", prefer: "clip" }, kinFrom: "conv_1" },
+      });
+      expect(sent).toHaveLength(0);
+    } finally { selected.removeAllRanges(); }
   });
 
   it("Copy puts the message, or the answer's reply, on the clipboard and says so", async () => {

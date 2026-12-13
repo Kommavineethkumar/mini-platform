@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractSources, storable } from "../src/core/prompt";
 import type { Run, Step } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
+import { SAVE_SELECTION_MAX } from "../src/ui/notesFromChat";
 import { RunBody } from "../src/ui/parts";
 import { ResearchReport } from "../src/ui/ResearchReport";
 import { citedSources, isResearchReport, reportText } from "../src/ui/researchCite";
@@ -119,6 +120,40 @@ describe("the cited report under the answer", () => {
       capture: { title: "Vendor consolidation", text: reportText("Most firms cut vendors by a third [1].", citedSources(run().sources)), app: "Agent", prefer: "page" },
       kinFrom: "conv_x",
     } }]);
+  });
+
+  it("keeps an oversized report selection in Agent until a shorter passage is chosen", async () => {
+    const { c, mini, views } = await setup();
+    const long = "a".repeat(SAVE_SELECTION_MAX) + " tail";
+    const result = run({ segments: [{ type: "text", text: long }] });
+    await act(() => render(<div data-item="report"><RunBody run={result} c={c} /></div>, root));
+    const text = must(must(root.querySelector(".msg-agent p")).firstChild);
+    const selected = must(document.getSelection());
+    const save = must([...root.querySelectorAll<HTMLButtonElement>(".research-report button")]
+      .find(button => button.textContent === "Save to Notes"));
+    const select = (start: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, end);
+      selected.removeAllRanges();
+      selected.addRange(range);
+    };
+    try {
+      select(0, long.length);
+      expect(selected.toString()).toBe(long);
+      await act(() => save.click());
+      expect(views).toHaveLength(0);
+      expect(mini.ui.toastError).toHaveBeenCalledExactlyOnceWith("Select a shorter passage to save to Notes.");
+      expect(selected.toString()).toBe(long);
+
+      select(SAVE_SELECTION_MAX + 1, long.length);
+      await act(() => save.click());
+      expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
+        capture: { title: "Vendor consolidation", text: reportText(long, citedSources(result.sources)), selection: "tail", app: "Agent", prefer: "clip" },
+        kinFrom: "conv_x",
+      } }]);
+      expect(mini.invoke).not.toHaveBeenCalled();
+    } finally { selected.removeAllRanges(); }
   });
 
   it("says so with the error toast when the sheet cannot be opened", async () => {

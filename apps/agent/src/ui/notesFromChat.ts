@@ -34,26 +34,32 @@ export const SAVE_TEXT_MAX = 100_000;
 /** The most of a selection the sheet keeps (apps/notes/src/capture/capture.ts MAX_SELECTION). */
 export const SAVE_SELECTION_MAX = 20_000;
 
-/** The sheet to open for an answer: the whole text, the selection when there is one, and the chat it came from. Pure. */
+/** Prepare the sheet, or refuse a selection that Notes cannot keep whole. */
 export function saveToNotesView(chat: { id: string; title: string }, text: string, selection?: string) {
-  const sel = (selection ?? "").trim().slice(0, SAVE_SELECTION_MAX);
+  const sel = (selection ?? "").trim();
+  if (sel.length > SAVE_SELECTION_MAX) return undefined;
+  const whole = text.trim();
   const capture = {
     title: chat.title.replace(/\s+/g, " ").trim().slice(0, 200) || "Agent chat",
-    text: text.trim().slice(0, SAVE_TEXT_MAX), ...(text.trim().length > SAVE_TEXT_MAX ? { textCut: true } : {}),
+    text: whole.slice(0, SAVE_TEXT_MAX), ...(whole.length > SAVE_TEXT_MAX ? { textCut: true } : {}),
     ...(sel ? { selection: sel } : {}), app: "Agent", prefer: sel ? "clip" : "page",
   };
   return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture, kinFrom: chat.id } } as const;
 }
 
-/** Open the sheet. False when there is nothing to keep or no shell to ask. */
-export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, text: string, selection?: string): boolean {
-  if (!text.trim() && !selection?.trim()) return false;
-  try {
-    c.mini.ui.openView(saveToNotesView(chat, text, selection) as never);
-    return true;
-  } catch {
-    return false;
+/** Ask the shell to open the sheet. Return any immediate problem, not a save receipt. */
+export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, text: string, selection?: string): string | undefined {
+  const view = saveToNotesView(chat, text, selection);
+  if (!view) return "Select a shorter passage to save to Notes.";
+  if (view.params.capture.text || view.params.capture.selection) {
+    try {
+      c.mini.ui.openView(view as never);
+      return undefined;
+    } catch {
+      // The shell could not open the sheet.
+    }
   }
+  return "Notes could not be opened from here.";
 }
 
 /** The text selected inside `within` (an answer), or "" when the selection is elsewhere or empty. */

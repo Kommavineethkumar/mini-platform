@@ -127,7 +127,9 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
   const toNotes = () => {
     const picked = open?.picked;
     close();
-    if (notes && !openSaveToNotes(c, notes, text, picked)) toastError(c, "Notes could not be opened from here.");
+    if (!notes) return;
+    const problem = openSaveToNotes(c, notes, text, picked);
+    if (problem) toastError(c, problem);
   };
   const label = `More actions for this ${what}`;
   return (
