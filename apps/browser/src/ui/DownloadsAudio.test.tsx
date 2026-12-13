@@ -214,6 +214,30 @@ it("keeps a transfer visible when removal is refused or completion wins the race
   expect(document.querySelector('[role="progressbar"]')).toBeNull();
 });
 
+it.each([false, true])("preserves keyboard focus after a download cancellation (deliberate move: %s)", async (moved) => {
+  let finish!: (result: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending);
+  live.noteDownload({ downloadId: "target-fixture", state: "started", suggestedFilename: "cancel-fixture.pdf" }, { wvId: "fixture-view", private: true });
+  live.noteDownload({ downloadId: "other-fixture", state: "started", suggestedFilename: "other-fixture.pdf" }, { wvId: "fixture-view", private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const row = (filename: string) => must([...document.querySelectorAll(".dl-row")].find(row => row.querySelector(".dl-name")?.textContent === filename));
+  const target = row("cancel-fixture.pdf");
+  const trigger = must([...target.querySelectorAll("button")].find(button => button.textContent === "Cancel"));
+  const elsewhere = must(row("other-fixture.pdf").querySelector<HTMLButtonElement>('[aria-label^="Cancel and remove"]'));
+  trigger.focus();
+  expect(document.activeElement).toBe(trigger);
+  await act(() => { trigger.click(); });
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("fixture-view", "target-fixture");
+  if (moved) elsewhere.focus();
+  await act(async () => { finish({ ok: true }); await pending; });
+  expect(target.textContent).toContain("Cancelled");
+  expect(trigger.isConnected).toBe(false);
+  const remove = must(target.querySelector<HTMLButtonElement>('[aria-label="Remove cancel-fixture.pdf from the list"]'));
+  expect(document.activeElement?.getAttribute("aria-label")).toBe((moved ? elsewhere : remove).getAttribute("aria-label"));
+  expect(document.activeElement).toBe(moved ? elsewhere : remove);
+});
+
 it("keeps downloading when cancellation is refused and allows one deliberate retry", async () => {
   let reply!: (value: { ok: boolean }) => void;
   const pending = new Promise<{ ok: boolean }>(resolve => { reply = resolve; });
