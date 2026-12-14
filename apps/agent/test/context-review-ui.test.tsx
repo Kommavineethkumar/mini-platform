@@ -231,6 +231,58 @@ describe("context review panel (Prompt 35)", () => {
     expect(c.launchReview).not.toHaveBeenCalled();
   });
 
+  it("announces an exact stale context rebuild without blocking edits or carrying it into another review", async () => {
+    const c = controller();
+    const stale = (text: string) => {
+      const draft = review({ text });
+      const changed = draft.preview.items[0];
+      return { ...draft, recheck: { clean: false, scopeChanged: false, destinationChanged: false, items: [
+        { item: changed, state: "changed" as const, removed: false },
+      ] } };
+    };
+    const original = stale("First reviewed message");
+    const replacement = stale("Replacement message");
+    let finishFirst!: () => void;
+    let finishReplacement!: () => void;
+    const first = new Promise<void>(resolve => { finishFirst = resolve; });
+    const second = new Promise<void>(resolve => { finishReplacement = resolve; });
+    c.refreshReview.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const show = (r: ContextReviewState) => act(() => render(<ContextReviewPanel c={c as never}
+      s={{ contextReview: r } as UiState} />, root));
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    const pending = () => [...root.querySelectorAll('[role="status"]')].some(el => el.textContent === "Rebuilding this context review…");
+    try {
+      await show(original);
+      const rebuild = control("Review again");
+      await act(() => { rebuild.click(); rebuild.click(); });
+      expect(pending()).toBe(true);
+      expect(rebuild.disabled).toBe(true);
+      expect(c.refreshReview.mock.calls).toEqual([[original]]);
+      expect(control("Launch").disabled).toBe(true);
+      expect(control("Cancel review").disabled).toBe(false);
+      expect(control("Remove").disabled).toBe(false);
+      await act(() => control("Remove").click());
+      expect(c.toggleReviewItem).toHaveBeenCalledExactlyOnceWith(original.preview.items[0].id, original);
+
+      await show(replacement);
+      expect(pending()).toBe(false);
+      expect(control("Review again").disabled).toBe(false);
+      await act(() => control("Review again").click());
+      expect(c.refreshReview.mock.calls).toEqual([[original], [replacement]]);
+      await act(async () => { finishFirst(); await first; });
+      expect(pending()).toBe(true);
+      expect(control("Review again").disabled).toBe(true);
+      await act(async () => { finishReplacement(); await second; });
+      expect(pending()).toBe(false);
+      expect(control("Launch").disabled).toBe(true);
+      await act(() => control("Cancel review").click());
+      expect(c.discardReview).toHaveBeenCalledExactlyOnceWith(replacement);
+      expect(c.launchReview).not.toHaveBeenCalled();
+    } finally {
+      finishFirst(); finishReplacement();
+    }
+  });
+
   it("a reopened draft that changed is marked, cannot launch, and offers a fresh review", async () => {
     const c = controller();
     const r = review();

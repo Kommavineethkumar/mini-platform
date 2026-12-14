@@ -140,16 +140,16 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const unconfirmed = useRef(new WeakSet<NonNullable<UiState["contextReview"]>>());
   const [, repaint] = useState(0);
   const [sending, setSending] = useState<UiState["contextReview"]>();
-  const retrying = useRef<UiState["contextReview"]>();
+  const refreshing = useRef<UiState["contextReview"]>();
   const [checking, setChecking] = useState<UiState["contextReview"]>();
   if (!r) return null;
-  const retry = async () => {
-    if (retrying.current === r) return;
-    retrying.current = r;
+  const refresh = async () => {
+    if (refreshing.current === r) return;
+    refreshing.current = r;
     setChecking(r);
     try { await c.refreshReview(r); }
     finally {
-      if (retrying.current === r) { retrying.current = undefined; setChecking(undefined); }
+      if (refreshing.current === r) { refreshing.current = undefined; setChecking(undefined); }
     }
   };
   const launching = sending === r;
@@ -198,14 +198,14 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
           </ul>
         </div>
       )}
-      {checking === r && <p role="status">Checking saved context…</p>}
+      {checking === r && <p role="status">{r.savedCheckFailed ? "Checking saved context…" : "Rebuilding this context review…"}</p>}
       {launching && <p role="status">Sending this reviewed run…</p>}
       {uncertain && <p role="alert">Mini could not confirm whether this run started. Please check the chat before trying again.</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" disabled={!!r.error || stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
         {r.savedCheckFailed
-          ? <Button size="sm" disabled={checking === r} onClick={() => void retry()}>Retry saved context check</Button>
-          : stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
+          ? <Button size="sm" disabled={checking === r} onClick={() => void refresh()}>Retry saved context check</Button>
+          : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={() => void refresh()}>Review again</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>
