@@ -27,6 +27,8 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import { placesKey, type BoardSpot, type Places } from "../src/place";
 import { validShape, type BoxShape as Shape } from "../src/model";
+import type { Coords } from "../src/collab";
+import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -229,6 +231,53 @@ it("goes back to the view, zoom and selection kept, and never writes to the boar
   expect(await command("action", { id: SCOPE.key, action: "spot" })).toEqual({ done: true });
   expect(kept()?.pins[0]?.spot).toMatchObject({ cx: spot.cx, cy: spot.cy, zoom: spot.zoom, sel: [RIGHT] });
   expect(toasts()).toContain("Mini will bring you back to this selection on My space");
+});
+
+it.each(["place", "forgetSpot"] as const)("does not %s an unconfirmed missing spot on an offline shared Canvas", async action => {
+  await act(() => render(null, host));
+  mocks.handlers.clear();
+  mocks.set.mockClear();
+  const net = relay(), scope = teamScope("member");
+  const teammate = fakeTeam(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+  const board = await teammate.collab.room<Shape, Coords>("canvas", { validate: validShape });
+  try {
+    await board.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: LEFT, value: shape({ x: 100, y: 100 }), ifSeq: 0 },
+    ]);
+    const spot: BoardSpot = { v: 1, cx: 450, cy: 150, zoom: 1.2, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 }, at: 2 };
+    const pins: Places = { v: 1, pins: [{ key: scope.key, title: "Design", kind: "workspace", at: 1, spot }] };
+    const storage = placesKey(scope.workspaceId);
+    appKv.store.set(storage, pins);
+    const own = fakeTeam(scope, net);
+    mocks.collab = own.collab; mocks.workspace = scope.workspaceId;
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(lastRows()[0]?.actions.some(a => a.id === "forgetSpot")).toBe(true));
+    const writes = net.log.length;
+    const save = vi.spyOn(appKv, "set");
+    await act(() => net.status("offline"));
+    await vi.waitFor(() => expect(host.textContent).toMatch(/offline/i));
+    const view = canvas().getAttribute("aria-label"), zoom = zoomLabel();
+    expect(await command("action", { id: scope.key, action })).toEqual({ done: false });
+    expect(canvas().getAttribute("aria-label")).toBe(view);
+    expect(zoomLabel()).toBe(zoom);
+    expect(toasts()).not.toContain("Your spot here moved, so the board opens to fit everything.");
+    expect(appKv.store.get(storage)).toEqual(pins);
+    expect(save).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(lastRows()[0]?.actions.some(a => a.id === "forgetSpot")).toBe(false));
+    expect(net.log).toHaveLength(writes);
+
+    await act(() => net.status("live"));
+    await act(async () => { await board.update(RIGHT, shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } })); });
+    await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
+    expect(await command("action", { id: scope.key, action: "place" })).toEqual({ done: true, found: "exact" });
+    expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+    await act(() => net.status("offline"));
+    expect(await command("action", { id: scope.key, action: "place" })).toEqual({ done: true, found: "exact" });
+    expect(appKv.store.get(storage)).toEqual(pins);
+    expect(save).not.toHaveBeenCalled();
+    expect(net.log).toHaveLength(writes + 1);
+  } finally { board.close(); }
 });
 
 it("fits the board and says so when what the spot was on is gone, and offers to forget it", async () => {

@@ -14,6 +14,10 @@ export const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: 
 export const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const placeBoardIn = (r: CanvasRoom | null, ws: string): r is CanvasRoom =>
   placeBoard(r) && !!ws && r.scope.workspaceId === ws && (r.status === "live" || r.status === "offline");
+// Missing anchors in an explicitly offline shared replica are not proof of a deletion.
+const canJudgeMissingSpot = (r: CanvasRoom) =>
+  r.status === "live" || (r.scope.kind === "personal" && r.status === "offline");
+
 
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 
@@ -97,7 +101,7 @@ export function usePins(host: PinsHost): PinsApi {
       if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places, ws);
     }, 500);
     return () => clearTimeout(t);
-  }, [rs.entries, room]);
+  }, [rs.entries, room, room?.status]);
   // A pinned board is a sidebar row with the place actions; its spot (view, zoom, selection) stays in Canvas's own storage
   // on this device and is written only here, on the person's press. Going back sets the view and the selection, never an
   // entry, so it never edits the board. No action reads or writes the spot, and nothing of it goes into the entry.
@@ -118,7 +122,7 @@ export function usePins(host: PinsHost): PinsApi {
   /** How each pinned board stands: the open one is read from the board as it is now, the others say nothing new. */
   const stateOf = (key: string, spot: unknown): PlaceState => {
     const r = roomRef.current;
-    return placeStateOf(spot, placeBoard(r) && r.scope.key === key && r.status !== "loading" ? boundsNow : null);
+    return placeStateOf(spot, placeBoard(r) && r.scope.key === key && canJudgeMissingSpot(r) ? boundsNow : null);
   };
   /** Publish every pinned board to Mini's sidebar. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, ws: string) => {
@@ -216,6 +220,10 @@ export function usePins(host: PinsHost): PinsApi {
       if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
       if (!spot) return { done: true, found: "none" };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
+      if (at.found !== "exact" && !canJudgeMissingSpot(r)) {
+        tell("Reconnect before checking this saved spot. The saved spot was kept.");
+        return { done: false };
+      }
       setSelection(at.sel as ShapeId[]);
       if (at.vp) setViewport(at.vp, true); else fitBoard();
       canvasRef.current?.focus();
@@ -246,18 +254,21 @@ export function usePins(host: PinsHost): PinsApi {
       return { done: true };
     }
     if (action === "forgetSpot") {
-      const ws = workspaceNow();
+      const ws = workspaceNow(), r = roomRef.current;
       const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find((p) => p.key === id);
-      if (!reviewed || !reviewed.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
+      if (!r || !reviewed || !reviewed.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
       const expected = JSON.stringify(reviewed);
       let forgotten = false;
       const current = await changePlaces((p) => {
         // A concurrent Remember must not be erased when the storage comparison is retried.
-        forgotten = JSON.stringify(p.pins.find(pin => pin.key === id)) === expected;
+        forgotten = roomRef.current === r && stateOf(id, reviewed.spot) === "moved" &&
+          JSON.stringify(p.pins.find(pin => pin.key === id)) === expected;
         return forgotten ? withoutSpot(p, id) : p;
       });
       if (!current) return { done: false };
-      if (!forgotten) setToast("This board's saved spot changed in another pane. Check the pin again.");
+      if (!forgotten && roomRef.current === r) setToast(canJudgeMissingSpot(r)
+        ? "This board's saved spot changed in another pane. Check the pin again."
+        : "Reconnect before checking this saved spot. The saved spot was kept.");
       return { done: forgotten };
     }
     if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
