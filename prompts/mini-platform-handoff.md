@@ -24476,3 +24476,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For an existing Memory note, Save or Enter must use the latest input even before repaint. Suppress duplicate submits and keep edits typed after the save began private in the editor.
 
 **Verification:** The old rendered test submitted the earlier text on a same-turn edit/save. The candidate sends the exact reviewed text once and leaves newer input untouched. 28 focused UI tests and scoped TypeScript passed. No controller, policy, provider or access changes.
+
+## Prompt 2863: Canvas Inspect: keep your numeric edit if a teammate wins the save race
+
+**Status:** Verified on main (d393040bf3f45fa66e90d7a8290c0181cc6bccb1). Not deployed.
+
+**Prompt:** Treat a local optimistic change as pending, not a confirmed shared write. Keep the typed draft on a refusal, show the teammate’s current value and require an explicit Apply to write again. Don’t retry on blur or repeated Enter.
+
+**Verification:** Two synthetic Canvas editors reproduce width 240 being lost when the teammate’s 180 wins. Candidate retains 240, respects shared 180 until explicit Apply, and sends no duplicate write. 42 focused cases and Canvas TypeScript passed; remaining cases filtered or opt-in. No deployed or native verification.
+
+## Prompt 2864: Team Board: let decision readers check the latest approved version in place
+
+**Status:** Verified on main (badd8eae6415aa4fe9a780319459121f75d8f51b). Not deployed.
+
+**Prompt:** Offer a deliberate Check current decision to ordinary readers. Use one no-store read for the exact mounted decision, label the old version as last confirmed while waiting, and ignore late replies after a scope change. Don’t mutate the decision or interfere with writer drafts.
+
+**Verification:** Rendered read-only teammate checks pick up v3 after opening on v2, without a repeated GET on double click. A leave-and-return race discards the old response; Retry makes an exact read. 115 focused tests and TypeScript passed, one opt-in skipped. No deployed or native verification.
+
+## Prompt 2865: Browser Walkthrough: keep teammates on the loaded page when a highlight changes
+
+**Status:** Verified on main (4e90bc94eefe62212e1b286c683427df96bcfcd2). Not deployed.
+
+**Prompt:** For another highlight on the exact same already confirmed, healthy page, skip navigation and apply the latest highlight in that tab. Still navigate when the page failed, never loaded, or the fragment changed.
+
+**Verification:** Rendered teammate fixture proves the original did a redundant navigate. Candidate keeps one tab and avoids navigation for a loaded exact address; failed-page control still navigates and the latest highlight applies. 119 focused tests and TypeScript passed, one host opt-in skipped. This proves Browser commands, not native form-state behavior.
