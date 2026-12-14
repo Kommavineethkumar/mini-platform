@@ -1562,3 +1562,42 @@ it.each(["newer Search focus", "newer message log focus", "Message focus retaine
     }
   },
 );
+
+it.each(["Channel", "Direct message"] as const)(
+  "ignores an old New Conversation footer after switching away from %s", async from => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab(from));
+    const to = from === "Channel" ? "Direct message" : "Channel";
+    const footer = (kind: typeof from) => need([...host.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="New conversation"] button')]
+      .find(button => button.textContent?.trim() === (kind === "Channel" ? "Create channel" : "Message")));
+    const prepare = async (kind: typeof from) => {
+      if (kind === "Channel") await type(need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), "Release planning");
+      else {
+        const member = need(host.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+        await focus(member);
+        await type(member, "Pri");
+        await key(member, "Enter");
+      }
+    };
+    await prepare(from);
+    const retired = footer(from);
+    const next = need(tab(to));
+    await act(async () => {
+      (next as HTMLElement).click();
+      retired.click();
+    });
+
+    expect(fake.created).toEqual([]);
+    expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
+    expect(next.getAttribute("aria-selected")).toBe("true");
+    await prepare(to);
+    await click(footer(to));
+    expect(fake.created).toEqual([to === "Channel"
+      ? { kind: "channel", title: "Release planning", scope: { kind: "workspace", id: "ws1" }, members: [] }
+      : { kind: "dm", members: [PRIYA] }]);
+    expect(fake.sent).toEqual([]);
+    expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
+  },
+);

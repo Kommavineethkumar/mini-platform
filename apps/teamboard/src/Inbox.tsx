@@ -997,8 +997,9 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   };
   const submit = async (reopen?: SentMail) => {
     if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
+    if (!reopen && latestKind.current !== kind) return;
     if (!reopen && kind === "channel" && titleComposition.current) return;
-    if (!reopen && kind === "mail" && (latestKind.current !== kind || mailComposition.current.size > 0)) return;
+    if (!reopen && kind === "mail" && mailComposition.current.size > 0) return;
     submitting.current = true;
     setError("");
     try {
