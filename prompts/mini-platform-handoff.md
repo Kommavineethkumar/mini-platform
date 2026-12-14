@@ -23000,3 +23000,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If ordinary Reopen Closed Tab receives an unreadable or incomplete history, report that it could not be confirmed rather than reopening the wrong older tab or replacing the history. Retry after a complete read.
 
 **Verification:** Two intended failures and two passing failure controls. 54 related tests, 16 navigation tests and Browser TypeScript passed. Synthetic data only; no native or durable atomic restore claim.
+
+## Prompt 2679: Portal Agent Services can retry an unconfirmed list
+
+**Status:** Verified on main (ec8170089d3fb18d83eaee2df213c64011cc8e8f). Not deployed.
+
+**Prompt:** Keep the directory usable when Portal omits the offered-services list. Show the existing recoverable error, allow Refresh, and distinguish a legitimate empty list.
+
+**Verification:** One intended render failure before the fix; 18 offline Portal tests and TypeScript passed. Only existing scoped reads, no live services or work-order writes.
