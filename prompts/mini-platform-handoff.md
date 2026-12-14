@@ -25776,3 +25776,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While an ordinary shared card move is pending, explain when a second move for that exact card must wait. Keep other cards usable and release after success or refusal without automatic replay. Preserve reviewed completion and personal moves.
 
 **Verification:** Two intended old regressions issued competing POSTs. 102 simulated tests and Team Board TypeScript passed; two opt-ins skipped. No real service changes.
+
+## Prompt 3025: Files search keeps keyboard focus on the filter after an owned Retry
+
+**Status:** Verified on main (3526560e6b7d5e8e0477a5ce08125f1d7eec83ab). Not deployed.
+
+**Prompt:** If Retry held focus when it disappears, return focus to the existing editable filter without changing its query. Never move focus that is already elsewhere or moved during the read, and do not auto-open results.
+
+**Verification:** Old rendered focused Retry lost focus. All 172 offline tests and Files TypeScript passed; one deliberate retry and no automatic opens.
+
+## Prompt 3026: Portal rollout drafts keep valid pilots while removing unavailable ones
+
+**Status:** Verified on main (656587bd3ac8ecc6de4cec2385294ce67d597f28). Not deployed.
+
+**Prompt:** Remove only unavailable pilot workspaces from the exact draft after confirming the current roster. Preserve valid checked pilots, version and note. Never silently reselect a returning workspace or start a rollout without explicit action.
+
+**Verification:** Old UI unchecked a still-valid pilot. All eight focused fixture tests and Portal TypeScript passed. No live rollout started.
+
+## Prompt 3027: Agent keeps local handoff wording copyable beside a different saved preparation
+
+**Status:** Verified on main (cb7eef109edd37cf2a7bf9636304d747ca28ec96). Not deployed.
+
+**Prompt:** When another view saved a different preparation, preserve the exact local instruction as a private read-only copy. Do not duplicate identical text or require discarding the saved step to retrieve the local wording. No added calls or changes to Start/Discard.
+
+**Verification:** Old rendered case lost the private copy. Five focused offline tests and Agent TypeScript passed; 39 outside filter. No live provider or native check.
