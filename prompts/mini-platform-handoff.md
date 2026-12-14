@@ -24604,3 +24604,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply the same local-save guard to private replies as to review comments. While Keep reply draft awaits storage, Close and Escape must not destroy the only editable reply. If saving fails, preserve the text and restore ordinary discard review.
 
 **Verification:** Rendered X and Escape regressions both prematurely closed the original. Candidate preserves exact reply after a refused save and returns normal discard options afterward. 143 focused tests and TypeScript passed, two opt-in skipped. No deployed or native verification.
+
+## Prompt 2879: Portal invitations: fetch fresh status on an explicit recheck
+
+**Status:** Verified on main (75c5316b99768b70e7a809a05cd3147412bb6a98). Not deployed.
+
+**Prompt:** After a lost invitation reply, Check invitation must read the exact operation or replacement afresh rather than repeat an incomplete cached receipt. Never resend, reveal an accepted token, or change authorization.
+
+**Verification:** Synthetic lost create reply, exact receipt check twice, then accepted status; only the original synthetic create request occurs and the code stays hidden. All 24 focused tests and TypeScript passed. No actual invitations or deployment.
+
+## Prompt 2880: Agent Review Notes: choose the saved wording after a conflict
+
+**Status:** Verified on main (1faf69051b4ea91e8959731d2128586fbd3260f9). Not deployed.
+
+**Prompt:** Offer Use saved wording instead beside Keep my draft when the saved note has changed. Adopt the exact visible wording into the current editor only; do not resave, close, send, pin, or change another note.
+
+**Verification:** Rendered conflict fixture adopts exact visible wording without writes, preserves the sibling and focus, and still validates a later deliberate Save. 38 focused tests and scoped TypeScript passed. No real model or provider verification.
