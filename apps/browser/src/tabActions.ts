@@ -280,6 +280,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
   const now = Date.now();
   await dispatch({
     type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: false, now,
+    ...(entry.muted ? { muted: true } : {}),
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
   });

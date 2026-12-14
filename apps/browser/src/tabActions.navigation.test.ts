@@ -258,6 +258,28 @@ it("keeps the colliding live tab unchanged when replaying the closed mute intent
   } finally { compare.mockRestore(); }
 });
 
+it.each(["muted", "default"] as const)("keeps the %s sound choice on a background Kin reopen", async sound => {
+  const url = "mini://bookmarks";
+  const id = await openTab(url);
+  if (sound === "muted") await setTabMuted(id, true);
+  const inFront = await openTab("mini://history");
+  expect(await closeTab(id)).toBe(true);
+  expect(await handleSidebarCommand("sidebar.action", { id, action: "kin:reopen" })).toMatchObject({ ok: true, ids: [id] });
+  expect(tabs.peek().activeId).toBe(inFront);
+
+  const reopened = tabs.peek().tabs.find(t => t.id === id);
+  const stored = (await browser.mini.kv.get<TabsState>(KV.tabs))?.tabs.find(t => t.id === id);
+  expect(reopened).toMatchObject({ id, url });
+  expect(stored).toMatchObject({ id, url });
+  if (sound === "muted") {
+    expect(reopened?.muted).toBe(true);
+    expect(stored?.muted).toBe(true);
+  } else {
+    expect(reopened).not.toHaveProperty("muted");
+    expect(stored).not.toHaveProperty("muted");
+  }
+});
+
 it("reopens an older closed tab entry without adding mute intent", async () => {
   const id = "t_fixture_legacy_unmuted";
   await browser.mini.kv.set(KV.closed, [{ tabId: id, url: "https://quiet.fixture.invalid/", title: "Old fixture", closedAt: Date.now() }]);
