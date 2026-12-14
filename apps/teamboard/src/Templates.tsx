@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
-import { explain } from "./core";
+import { bare, explain } from "./core";
 import type { Board, BoardCan, SettingsLevel, Template } from "./core";
 import { columnsInUse } from "./portal";
 import { focusOnMount } from "./parts";
@@ -107,8 +107,14 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
     retireReview();
     setBusy(id); setProblem(null);
     try {
-      await api.applyTemplate(id, options);
+      const expectedScope = options.level === "project" ? options.projectId
+        : options.level === "workspace" ? options.workspaceId : board.orgId || bare(mini.context?.org);
+      const result = await api.applyTemplate(id, options);
       if (!current()) return;
+      if (!expectedScope || result?.dryRun || result?.applied?.template !== id ||
+          result.applied.level !== options.level || result.applied.scopeId !== expectedScope) {
+        throw new Error("Team Board could not confirm this template was applied. Check the board settings before applying it again.");
+      }
       mini.ui.toast("Template applied");
       onApplied();
     } catch (e) {

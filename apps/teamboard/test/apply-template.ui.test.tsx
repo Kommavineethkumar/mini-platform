@@ -4,14 +4,16 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ChooseTemplateCard, TemplatePicker } from "../src/Templates";
 
-const toastError = vi.hoisted(() => vi.fn());
-vi.mock("@mini/sdk", () => ({ mini: { ui: { toast: vi.fn(), toastError } } }));
+const { toast, toastError } = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { ui: { toast, toastError } } }));
 
 it.each(["cancel", "confirm", "change scope", "switch board"] as const)("keeps the current template move decision when you %s", async action => {
   const blocked = { detail: { reason: "columns_in_use", boards: [
     { board: "Review board", column: "Doing", tasks: 2, firstColumn: "Ready" },
   ] } };
-  const applyTemplate = vi.fn().mockRejectedValueOnce(blocked).mockResolvedValue({});
+  const applyTemplate = vi.fn().mockRejectedValueOnce(blocked).mockImplementation(async (template, { level, workspaceId, projectId }) => ({
+    applied: { template, level, scopeId: level === "project" ? projectId : workspaceId },
+  }));
   const api = { applyTemplate, templates: async () => [{ id: "fixture", name: "Review", columns: [], fields: [], builtin: true }] };
   const board = { workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Review board" } };
   const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: true, org: false } };
@@ -77,7 +79,7 @@ it.each(["already visible", "still loading"] as const)("never offers the previou
   const oldRead = new Promise<typeof old>(resolve => { finishOld = resolve; });
   const freshRead = new Promise<typeof fresh>(resolve => { finishFresh = resolve; });
   const prior = { applyTemplate: vi.fn().mockResolvedValue({}), templates: () => oldRead };
-  const current = { applyTemplate: vi.fn().mockResolvedValue({}), templates: () => freshRead };
+  const current = { applyTemplate: vi.fn().mockResolvedValue({ applied: { template: "fresh", level: "project", scopeId: "same-project" } }), templates: () => freshRead };
   const board = { workspaceId: "same-workspace", projectId: "same-project", project: { id: "same-project", name: "Board" } };
   const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: false, org: false } };
   const show = (api: typeof prior) => act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={vi.fn()} />, root));
@@ -154,7 +156,9 @@ it("retires an organisation template move when only project access remains", asy
   const blocked = { detail: { reason: "columns_in_use", boards: [
     { board: "Review board", column: "Doing", tasks: 2, firstColumn: "Ready" },
   ] } };
-  const applyTemplate = vi.fn().mockRejectedValueOnce(blocked).mockResolvedValue({});
+  const applyTemplate = vi.fn().mockRejectedValueOnce(blocked).mockImplementation(async (template, { level, workspaceId, projectId }) => ({
+    applied: { template, level, scopeId: level === "project" ? projectId : workspaceId },
+  }));
   const api = { applyTemplate, templates: async () => [{ id: "fixture", name: "Review", columns: [], fields: [], builtin: true }] };
   const board = { workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Review board" } };
   const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: false, org: true } };
@@ -202,7 +206,7 @@ it("retires an organisation template move when only project access remains", asy
 it("recovers a failed template list in the open setup without applying anything", async () => {
   const templates = vi.fn().mockRejectedValueOnce(new Error("Templates temporarily unavailable"))
     .mockResolvedValue([{ id: "restored", name: "Sprint planning", columns: [], fields: [], builtin: true }]);
-  const applyTemplate = vi.fn().mockResolvedValue({});
+  const applyTemplate = vi.fn().mockResolvedValue({ applied: { template: "restored", level: "workspace", scopeId: "fixture-ws" } });
   const api = { templates, applyTemplate };
   const board = { workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Board" } };
   const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: true, org: false } };
@@ -225,6 +229,46 @@ it("recovers a failed template list in the open setup without applying anything"
     expect(applyTemplate).not.toHaveBeenCalled();
     await act(() => button("Use this template")?.click());
     expect(applyTemplate).toHaveBeenCalledExactlyOnceWith("restored", expect.objectContaining({ level: "workspace", moveTasks: false }));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([
+  { kind: "missing", level: "project", scopeId: "fixture-project" },
+  { kind: "preview only", level: "project", scopeId: "fixture-project" },
+  { kind: "confirmed", level: "project", scopeId: "fixture-project" },
+  { kind: "confirmed", level: "workspace", scopeId: "fixture-ws" },
+  { kind: "confirmed", level: "org", scopeId: "fixture-org" },
+] as const)("checks the exact shared template apply result: $kind at $level", async ({ kind, level, scopeId }) => {
+  toast.mockClear();
+  const data = { template: "fixture", level, scopeId };
+  const receipt = kind === "missing" ? {} : kind === "preview only" ? { dryRun: true, ...data, moves: [] } : { applied: data };
+  const applyTemplate = vi.fn().mockResolvedValue(receipt);
+  const api = { applyTemplate, templates: async () => [{ id: "fixture", name: "Release review", columns: [], fields: [], builtin: true }] };
+  const board = { orgId: "fixture-org", workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Release" } };
+  const can = { write: true, columns: true, delete: false, levels: { project: level === "project", workspace: level === "workspace", org: level === "org" } };
+  const applied = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={applied} />, root));
+    const button = await vi.waitFor(() => {
+      const control = [...root.querySelectorAll("button")].find(button => button.textContent === "Use this template");
+      if (!control) throw new Error("Expected the template control");
+      return control;
+    });
+    await act(async () => { button.click(); button.click(); });
+    expect(applyTemplate).toHaveBeenCalledExactlyOnceWith("fixture", expect.objectContaining({ level, moveTasks: false }));
+    if (kind === "confirmed") {
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Template applied");
+      expect(applied).toHaveBeenCalledOnce();
+    } else {
+      expect.soft(toast).not.toHaveBeenCalled();
+      expect.soft(applied).not.toHaveBeenCalled();
+      expect.soft(root.textContent).toContain("Check the board settings before applying it again.");
+      expect(button.disabled).toBe(false);
+    }
   } finally {
     await act(() => render(null, root));
     root.remove();

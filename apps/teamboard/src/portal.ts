@@ -227,7 +227,7 @@ const taskIn = (r: unknown): Task | null => {
 export interface LevelTarget { level: SettingsLevel; workspaceId?: string; projectId?: string }
 export interface ApplyOptions extends LevelTarget { moveTasks?: boolean; resetBelow?: boolean; dryRun?: boolean }
 export interface ApplyResult {
-  applied?: { template: string; level: SettingsLevel };
+  applied?: { template: string; level: SettingsLevel; scopeId: string };
   moves?: unknown[];
   dryRun?: boolean;
   overridesCleared?: number;
