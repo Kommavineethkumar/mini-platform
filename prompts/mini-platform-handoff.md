@@ -23080,3 +23080,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not take focus from a composing editor or an open Rename dialog in wide Files when Ctrl or Command+P is pressed. A fresh shortcut works once composition or Rename is finished.
 
 **Verification:** Two intended failures and five passing behavior controls before the fix. 153 offline Files tests and TypeScript passed. No real files or native input claims.
+
+## Prompt 2689: Agent Review Notes protects an active edit during bulk clearing
+
+**Status:** Verified on main (47e006283a0ec8464a76d5f35fd3ac6381cf9561). Not deployed.
+
+**Prompt:** Do not remove a comment in a bulk clear while that group contains a dirty or composing edit. The other group and deliberate clear after finishing or canceling remain available.
+
+**Verification:** Four intended failures before the fix; 72 offline Agent Review Notes and Changes tests plus TypeScript passed. No sending or change to queue policy.
