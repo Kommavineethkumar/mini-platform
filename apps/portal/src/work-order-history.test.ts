@@ -438,6 +438,60 @@ it("clearing a verification outcome before Review leaves the next choice editabl
   expect(fx.saved.size).toBe(0);
 });
 
+it.each([false, true])("retries only local cleanup of a confirmed verification (competing check: %s)", async competing => {
+  const account = "verify-cleanup-fixture", viewer = "cleanup-provider";
+  const order = { ...row("verify-cleanup", "Verified result"), status: "delivered" };
+  const binding = "a".repeat(64);
+  const checkpoint = { id: "cleanup-result", revision: 2, outcome: "failed", state: "awaiting_review", scope: "not_reported",
+    portalObservedRun: false, reportedBy: { id: viewer, name: "Provider" }, reportedAt: 1, review: null };
+  fx.request.mockImplementation(async (owner, method, route: string) => {
+    expect(owner).toBe(account);
+    if (route.endsWith("/work-orders") && method === "GET") return { sent: [], received: [order] };
+    if (route.endsWith("/timeline") && method === "GET") return timeline(order.id, "fixture-delivery");
+    if (route.endsWith("/verification-checkpoints") && method === "GET") return {
+      acceptedRevision: { number: 2, binding }, canPropose: true, canReview: false, checkpoints: [],
+    };
+    if (route.endsWith("/verification-checkpoints") && method === "POST") {
+      // Only fail the exact local cleanup, not the pre-submit reservation.
+      fx.failSave = true;
+      return { checkpoint };
+    }
+    throw new Error(`Unexpected call ${method} ${route}`);
+  });
+  await show(account, "support", viewer);
+  await click("View timeline for Verified result (verify-cleanup)");
+  await click("Open verification checkpoints");
+  await choose("Reported verification outcome", "failed");
+  await click("Review verification report");
+  await click("Send for review");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(button("Retry local cleanup"), "Confirmed verification needs local cleanup only").toBeDefined();
+  expect(button("Check Portal for this verification")).toBeUndefined();
+  const attempts = fx.request.mock.calls.length;
+  const marker = need([...fx.saved.keys()][0], "reserved marker");
+  await click("Retry local cleanup");
+  await vi.waitFor(() => expect(button("Retry local cleanup")?.disabled).toBe(false));
+  expect(fx.saved.has(marker)).toBe(true);
+  expect(fx.request.mock.calls).toHaveLength(attempts);
+
+  const replacement = { kind: "proposal", id: "competing-receipt", revision: { number: 2, binding }, outcome: "passed" };
+  if (competing) fx.saved.set(marker, replacement);
+  fx.failSave = false;
+  await click("Retry local cleanup");
+  await vi.waitFor(() => expect(root.textContent).toContain("Verification report saved; awaiting its own review."));
+  expect(button("Retry local cleanup")).toBeUndefined();
+  expect(fx.request.mock.calls).toHaveLength(attempts);
+  expect(fx.request.mock.calls.filter(([,method]) => method === "POST")).toHaveLength(1);
+  if (competing) {
+    expect(fx.saved.get(marker)).toEqual(replacement);
+    expect(button("Check Portal for this verification")).toBeDefined();
+  } else {
+    expect(fx.saved.has(marker)).toBe(false);
+    expect(button("Check Portal for this verification")).toBeUndefined();
+  }
+});
+
 it("recovers the exact verification receipt without another write after a lost reply", async () => {
   const order = { ...row("verify-order", "Verification fixture"), status: "delivered" };
   const binding = "a".repeat(64);
