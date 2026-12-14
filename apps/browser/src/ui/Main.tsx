@@ -713,9 +713,12 @@ export function Main() {
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
-      const current = ask.edit && findBookmark(s, ask.url);
-      problem = ask.edit && (current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder)
-        ? "bookmark-changed"
+      const current = findBookmark(s, ask.url);
+      // Add is not permission to edit a bookmark saved by another view while this dialog was open.
+      const changed = ask.edit
+        ? current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder
+        : !!current;
+      problem = changed ? "bookmark-changed"
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
       return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
