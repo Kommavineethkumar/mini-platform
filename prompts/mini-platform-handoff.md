@@ -23184,3 +23184,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish an incomplete Browser session hint from an absent hint, offer a same-key retry, and defer pane startup until the check is confirmed.
 
 **Verification:** Two mocked regressions failed before the change; 31 focused offline tests and Browser TypeScript passed. Valid old or missing hints still permit first-pane startup. Boot was mocked; no native startup or private data cleanup was tested.
+
+## Prompt 2702: Portal: wait for a finished partner-share reference
+
+**Status:** Verified on main (37b75ada8cef467db526488af0c7501a762bb5e3). Not deployed.
+
+**Prompt:** For manually entered partner-share references, defer Open during text composition and use the exact committed value on deliberate activation; leave direct links unchanged.
+
+**Verification:** The old editor invoked the mocked resolver for partial input. All 26 focused offline tests and Portal TypeScript passed, including exact same-turn final activation and direct link handling. No live Portal or native input method tested.
