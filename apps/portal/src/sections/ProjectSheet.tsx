@@ -489,7 +489,13 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
 
 function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Milestone; onClose: () => void; onSaved: () => Promise<void> }) {
   const [draft, paintDraft] = useState({ title: m?.title ?? "", description: m?.description ?? "", dueDate: m?.dueDate ?? "" });
+  const openingDraft = useRef(draft).current;
   const currentDraft = useRef(draft);
+  const changedFields = (next: typeof draft): Parameters<typeof api.patchMilestone>[1] => ({
+    ...(next.title.trim() !== openingDraft.title.trim() ? { title: next.title.trim() } : {}),
+    ...(next.description.trim() !== openingDraft.description.trim() ? { description: next.description.trim() || null } : {}),
+    ...(next.dueDate !== openingDraft.dueDate ? { dueDate: next.dueDate || null } : {}),
+  });
   const live = useRef(true);
   const writing = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -526,11 +532,13 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     const next = currentDraft.current;
     if (Object.keys(milestoneErrors(next)).length) return;
     const title = next.title.trim(), description = next.description.trim(), dueDate = next.dueDate;
+    const patch = m ? changedFields(next) : undefined;
+    if (patch && Object.keys(patch).length === 0) return;
     const project = row.projectId;
     writing.current = true;
     try {
       await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}` },
-        () => m ? api.patchMilestone(m.id, { title, description: description || null, dueDate: dueDate || null })
+        () => m && patch ? api.patchMilestone(m.id, patch)
                 : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
         () => {
           if (!live.current) return;
@@ -541,7 +549,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
   };
   return (
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || (!!m && !Object.keys(changedFields(draft)).length)} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
       <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}

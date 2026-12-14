@@ -202,6 +202,42 @@ it("adds only the current milestone draft and honors Cancel", async () => {
   expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "Latest milestone", description: "Latest description" });
 });
 
+it.each(["title", "description"] as const)("changes only the edited Portal milestone field: %s", async field => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1")!;
+  let stored = { id: "m1", title: "Original milestone", description: "Opening notes", dueDate: "2026-12-15", status: "open", doneTasks: 0, totalTasks: 0 };
+  spy.getMilestones.mockImplementation(async () => [{ ...stored }]);
+  spy.patchMilestone.mockImplementation(async (_id, patch) => (stored = { ...stored, ...patch }));
+  try {
+    await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+    await advance(0);
+    const edit = root.querySelector<HTMLButtonElement>('[aria-label="Edit Original milestone"]')!;
+    await act(() => edit.click());
+    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save milestone")!;
+    const initiallyDisabled = save.disabled;
+    if (field === "title") stored = { ...stored, description: "Teammate notes", dueDate: "2027-01-12", status: "closed" };
+    else stored = { ...stored, title: "Teammate title", dueDate: "2027-01-12", status: "closed" };
+    const input = field === "title" ? root.querySelector<HTMLInputElement>('input[placeholder="Beta"]')!
+      : root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Optional: what is done when this is done"]')!;
+    await act(() => {
+      input.value = field === "title" ? "Renamed milestone" : "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => save.click());
+    expect(spy.patchMilestone, "only reviewed milestone fields are sent")
+      .toHaveBeenCalledExactlyOnceWith("m1", field === "title" ? { title: "Renamed milestone" } : { description: null });
+    expect(stored).toMatchObject({
+      title: field === "title" ? "Renamed milestone" : "Teammate title",
+      description: field === "title" ? "Teammate notes" : null,
+      dueDate: "2027-01-12", status: "closed",
+    });
+    expect(initiallyDisabled).toBe(true);
+  } finally {
+    spy.getMilestones.mockReset();
+    spy.patchMilestone.mockReset();
+  }
+});
+
 it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
   const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
   const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
