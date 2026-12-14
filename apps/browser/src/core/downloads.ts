@@ -14,6 +14,8 @@ export interface Download {
   tabId?: string;
   /** The organization's policy does not allow downloads (browser.downloads = block): the row says so. */
   blocked?: boolean;
+  /** The page address the download started from: kept in memory for Try again, never saved. */
+  pageUrl?: string;
 }
 
 export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
@@ -30,7 +32,7 @@ export function fileName(e: DownloadEvent): string {
 }
 
 /** Chromium events carry a stable download id; WebKit correlates by page/path/address. */
-export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: number; id: () => string; private?: boolean; tabId?: string; wvId?: string; blocked?: boolean }): Download[] {
+export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: number; id: () => string; private?: boolean; tabId?: string; wvId?: string; blocked?: boolean; pageUrl?: string }): Download[] {
   const url = typeof e.url === "string" ? e.url.slice(0, 2000) : "";
   let i = -1;
   if (e.downloadId) {
@@ -58,6 +60,8 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
+    // The first event's page wins (the row spreads `previous`); a later event never replaces it.
+    ...(!previous?.pageUrl && ctx.pageUrl ? { pageUrl: ctx.pageUrl.slice(0, 2000) } : {}),
   };
   return retainDownloads(i < 0 ? [row, ...list] : list.map((d, index) => index === i ? row : d), row);
 }
@@ -71,6 +75,29 @@ export function retainDownloads(rows: Download[], report?: Download): Download[]
 }
 
 export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
+
+/**
+ * Try again for a failed row: the same address is sent to the page that started it, and only while that page is still the
+ * one the person is on and is not busy. Anything less certain gets no button, and the row keeps its text.
+ */
+export function canRetry(
+  d: Download,
+  tab: { id: string; url: string; private: boolean; agent: boolean } | undefined,
+  page: { wvId?: string; loading?: boolean } | undefined,
+): boolean {
+  // Only a plain failure: a block by the organization stays a block.
+  if (d.state !== "failed" || d.blocked) return false;
+  // Only web addresses (not blob:, data:, file:), and not one that the 2000-character cut may have shortened.
+  let web = false;
+  try { web = /^https?:$/.test(new URL(d.url).protocol); } catch { /* not an address */ }
+  if (!web || d.url.length >= 2000) return false;
+  // The tab that started it, still on the page it started from (a row from an earlier run recorded no page).
+  if (!tab || !d.tabId || tab.id !== d.tabId || !d.pageUrl || tab.url !== d.pageUrl) return false;
+  // Never an agent's tab, and a private row only in a private tab (and the other way round).
+  if (tab.agent || tab.private !== !!d.private) return false;
+  // The same page as before, and not in the middle of a load that this would interrupt.
+  return !!page?.wvId && page.wvId === d.wvId && !page.loading;
+}
 
 /**
  * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
@@ -98,8 +125,8 @@ export function statusLine(d: Download, now: number): string {
   return `Done${took}`;
 }
 
-/** Persisted list: never private downloads, and no in-progress rows (the app may have closed mid-way). */
-export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map((d) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+/** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */
+export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
 
 /** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {

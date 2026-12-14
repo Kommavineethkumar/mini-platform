@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
-import { canOpenInReader, inProgress, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
+import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, reviewedDownload } from "../live";
+import { control, pages } from "../pages";
+import { pageLeftBy } from "../lookAgainPageSignIn";
+import { blockFor } from "../orgPolicy";
+import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
@@ -15,6 +19,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
+  const retrying = retryingDownloads.value;
   const live = useRef(true);
   const reading = useRef(false);
   const cancelFocus = useRef<{ id: string; row: Element; trigger: HTMLButtonElement }>();
@@ -128,6 +133,28 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       }
     });
   };
+  const retryFrom = (d: Download, event: MouseEvent) => {
+    if (!live.current) return;
+    const tabId = d.tabId;
+    const tab = tabs.peek().tabs.find(t => t.id === tabId);
+    const page = tabId ? pages.peek()[tabId] : undefined;
+    const trigger = event.currentTarget;
+    let restore: typeof dismissFocus.current;
+    if (trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
+      const row = trigger.closest(".dl-row");
+      const neighbours = [row?.nextElementSibling, row?.previousElementSibling]
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
+      // `awaitsCancel` is reused: the layout effect then waits while this row is still here, as the new download's row arrives beside it.
+      restore = dismissFocus.current = { trigger, neighbours, awaitsCancel: true };
+    }
+    // The Browser sends the page on, not the page itself: said right before the engine is told, as pages.ts does for its own moves.
+    void retryDownload(d, tab, page, tabId ? () => pageLeftBy(tabId, "browser") : undefined).then(result => {
+      if (result !== "started" && restore && dismissFocus.current === restore) dismissFocus.current = undefined;
+      // A refused request can leave the page marked as loading with nothing to finish it: stop that, only for the same page.
+      const now = tabId ? pages.peek()[tabId] : undefined;
+      if (result === "refused" && tabId && page?.wvId && now?.wvId === page.wvId && now.loading) void control(tabId, "stop").catch(() => {});
+    });
+  };
   const clearFrom = (event: MouseEvent) => {
     if (!live.current) return;
     const trigger = event.currentTarget;
@@ -160,6 +187,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
+        const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
         return (
         <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
@@ -179,6 +207,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
+            {retryable && <Button size="sm" kind="ghost" disabled={retrying.includes(d.id)} onClick={(e) => retryFrom(d, e)}>{retrying.includes(d.id) ? "Trying again…" : "Try again"}</Button>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}

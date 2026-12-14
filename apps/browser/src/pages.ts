@@ -2653,7 +2653,7 @@ function onEvent(e: WebviewEvent) {
     case "download": {
       if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
-      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block" });
+      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
       if (policy.rule === "block") {
         if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
         else if (e.state === "started") void wv.stop(e.id).catch(() => {});

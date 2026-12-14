@@ -2,18 +2,28 @@
 // Labs, Ask from where it asked, round sixty: a row in the Downloads list says where the download came from (core/askDownload.ts
 // `downloadOriginLine`), for as long as the row is in the list. It only tells: nothing to press, nothing answered, never stored.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import { applyDownload, canRetry, statusLine, storable, type Download } from "../core/downloads";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const kvSet = vi.fn(async (..._a: unknown[]) => {});
+const tabsState = signal<{ tabs: { id: string; url: string; private: boolean; agent: boolean }[] }>({ tabs: [] });
+const pagesState = signal<Record<string, { wvId?: string; loading: boolean }>>({});
+const navigate = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ navigated: true }));
+const control = vi.fn(async (..._a: unknown[]) => {});
+const pageLeftBy = vi.fn((..._a: unknown[]) => {});
 
-vi.mock("../state", () => ({ settings }));
-vi.mock("../webview", () => ({ wv: { answerPermission: vi.fn(async () => ({})) } }));
+vi.mock("../state", () => ({ settings, tabs: tabsState }));
+vi.mock("../pages", () => ({ pages: pagesState, webviewIdOf: (id: string) => pagesState.value[id]?.wvId, control }));
+vi.mock("../webview", () => ({ wv: { answerPermission: vi.fn(async () => ({})), navigate } }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn() }));
 vi.mock("../landing", () => ({ downloadsLandOn: signal(false), openShelf: vi.fn() }));
+vi.mock("../lookAgainPageSignIn", () => ({ pageLeftBy }));
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true,
   mini: {
@@ -24,6 +34,7 @@ vi.mock("../mini", () => ({
 
 const live = await import("../live");
 const W = await import("../askWhere");
+const { orgPolicy, NO_POLICY } = await import("../orgPolicy");
 const { noteDownloadStart } = await import("../askDownload");
 const { DownloadsPopover } = await import("./Downloads");
 
@@ -105,5 +116,313 @@ describe("a from line in the Downloads list", () => {
     // Kept beside the list, never on the row the list stores.
     for (const d of live.downloads.value) expect(JSON.stringify(d)).not.toMatch(/from|Download”/i);
     expect(JSON.stringify(kvSet.mock.calls)).not.toMatch(/Mini couldn't tell|Download”/);
+  });
+});
+
+// Try again on a failed download: the same address is sent to the page that started it, never anywhere else.
+const PAGE = "https://www.files.example/q3";
+const failedRow = (name: string, over: Partial<Download> = {}): Download =>
+  ({ id: `r-${name}`, name, url: `https://files.example/${name}`, state: "failed", startedAt: 1000, endedAt: 2000, tabId: "t1", wvId: "w1", pageUrl: PAGE, ...over });
+const onTab = { id: "t1", url: PAGE, private: false, agent: false };
+const onPage = { wvId: "w1", loading: false };
+
+describe("canRetry", () => {
+  it("offers Try again only for a failed row whose page is still open and unchanged", () => {
+    expect(canRetry(failedRow("a.zip"), onTab, onPage)).toBe(true);
+  });
+
+  it("gives no retry for started, completed or cancelled rows", () => {
+    for (const state of ["started", "completed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
+  });
+
+  it("gives no retry when the organization blocked the download", () => {
+    expect(canRetry(failedRow("a.zip", { blocked: true }), onTab, onPage)).toBe(false);
+  });
+
+  it("retries only web addresses", () => {
+    for (const url of ["blob:https://files.example/1", "data:text/plain,hi", "file:///tmp/a.zip", "ftp://files.example/a.zip", "", "/a.zip", "not an address"]) {
+      expect(canRetry(failedRow("a.zip", { url }), onTab, onPage), url).toBe(false);
+    }
+    for (const url of ["http://files.example/a.zip", "https://files.example/a.zip"]) expect(canRetry(failedRow("a.zip", { url }), onTab, onPage), url).toBe(true);
+  });
+
+  it("gives no retry for an address that may have been cut short", () => {
+    const long = (n: number) => `https://files.example/${"a".repeat(n - "https://files.example/".length)}`;
+    expect(canRetry(failedRow("a.zip", { url: long(2000) }), onTab, onPage)).toBe(false);
+    expect(canRetry(failedRow("a.zip", { url: long(1999) }), onTab, onPage)).toBe(true);
+  });
+
+  it("gives no retry when the tab is gone or is not the tab that started it", () => {
+    expect(canRetry(failedRow("a.zip"), undefined, onPage)).toBe(false);
+    expect(canRetry(failedRow("a.zip"), { ...onTab, id: "t2" }, onPage)).toBe(false);
+    expect(canRetry(failedRow("a.zip", { tabId: undefined }), onTab, onPage)).toBe(false);
+  });
+
+  it("gives no retry once the person has moved on in that tab", () => {
+    expect(canRetry(failedRow("a.zip"), { ...onTab, url: "https://www.files.example/q4" }, onPage)).toBe(false);
+    // A row from an earlier run never recorded its page.
+    expect(canRetry(failedRow("a.zip", { pageUrl: undefined }), onTab, onPage)).toBe(false);
+  });
+
+  it("gives no retry when the page is gone, replaced or loading", () => {
+    expect(canRetry(failedRow("a.zip"), onTab, undefined)).toBe(false);
+    expect(canRetry(failedRow("a.zip"), onTab, { wvId: "w2", loading: false })).toBe(false);
+    expect(canRetry(failedRow("a.zip", { wvId: undefined }), onTab, { loading: false })).toBe(false);
+    expect(canRetry(failedRow("a.zip"), onTab, { ...onPage, loading: true })).toBe(false);
+  });
+
+  it("keeps private and agent tabs apart", () => {
+    const priv = { ...onTab, private: true };
+    expect(canRetry(failedRow("a.zip", { private: true }), onTab, onPage)).toBe(false);
+    expect(canRetry(failedRow("a.zip"), priv, onPage)).toBe(false);
+    expect(canRetry(failedRow("a.zip", { private: true }), priv, onPage)).toBe(true);
+    expect(canRetry(failedRow("a.zip"), { ...onTab, agent: true }, onPage)).toBe(false);
+  });
+
+  it("does not change what a failed row says", () => {
+    expect(statusLine(failedRow("a.zip"), 3000)).toBe("Failed. Try the link again");
+  });
+});
+
+describe("the page a download came from", () => {
+  const ctx = (pageUrl?: string) => ({ now: 5, id: () => "n1", tabId: "t1", wvId: "w1", pageUrl });
+
+  it("is never saved", () => {
+    const saved = storable([failedRow("a.zip"), failedRow("b.zip", { private: true }), failedRow("c.zip", { state: "started" })]);
+    expect(saved.map((d) => d.name)).toEqual(["a.zip", "c.zip"]);
+    for (const d of saved) expect("pageUrl" in d).toBe(false);
+    expect(saved[1]?.state).toBe("failed");
+  });
+
+  it("keeps the first page address", () => {
+    let list = applyDownload([], { downloadId: "x", state: "started", url: "https://files.example/a.zip" }, ctx("https://a.example/"));
+    list = applyDownload(list, { downloadId: "x", state: "failed" }, ctx("https://b.example/"));
+    expect(list).toHaveLength(1);
+    expect(list[0]?.pageUrl).toBe("https://a.example/");
+  });
+
+  it("is left off when the page is not known, and cut at 2000 characters", () => {
+    const row = applyDownload([], { downloadId: "x", state: "started", url: "https://files.example/a.zip" }, ctx())[0];
+    expect(row).toBeDefined();
+    expect("pageUrl" in (row ?? {})).toBe(false);
+    expect(applyDownload([], { downloadId: "y", state: "started", url: "https://files.example/a.zip" }, ctx(`https://a.example/${"p".repeat(3000)}`))[0]?.pageUrl).toHaveLength(2000);
+  });
+
+  it("is handed on by noteDownload", () => {
+    const row = live.noteDownload({ downloadId: "n", state: "failed", url: "https://files.example/n.zip" }, { tabId: "t1", wvId: "w1", pageUrl: PAGE });
+    expect(row.pageUrl).toBe(PAGE);
+  });
+
+  // pages.ts is mocked here and is too large to run for one line, so this reads its download case: the one place a real row is
+  // given the page it started from. Without it no row ever has a pageUrl and Try again never shows.
+  it("is given by the download event in pages.ts, from the tab's address", () => {
+    const source = readFileSync(resolve(__dirname, "../pages.ts"), "utf8");
+    const at = source.indexOf('case "download":');
+    expect(at).toBeGreaterThan(-1);
+    const call = /noteDownload\(e, \{[^}]*\}\)/.exec(source.slice(at, at + 1500))?.[0] ?? "";
+    expect(call).toMatch(/\bpageUrl: tab\.url\b/);
+  });
+});
+
+describe("Try again on a failed download", () => {
+  const buttons = () => [...document.body.querySelectorAll("button")].filter((b) => /^Try(ing)? again/.test(b.textContent ?? ""));
+  const rowText = () => document.body.textContent ?? "";
+  const hold = () => {
+    let release!: (v?: unknown) => void; let fail!: (e: unknown) => void;
+    const done = new Promise<unknown>((res, rej) => { release = res; fail = rej; });
+    return { done, release, fail };
+  };
+  const press = (b: Element | undefined) => act(async () => { (b as HTMLButtonElement).click(); });
+  const shows = async (r: Download) => {
+    live.downloads.value = [r];
+    await mount();
+    const n = buttons().length;
+    render(null, root);
+    return n;
+  };
+
+  beforeEach(() => {
+    tabsState.value = { tabs: [{ ...onTab }] };
+    pagesState.value = { t1: { ...onPage } };
+    navigate.mockReset(); navigate.mockImplementation(async () => ({ navigated: true }));
+    control.mockClear(); kvSet.mockClear(); pageLeftBy.mockReset();
+    orgPolicy.value = NO_POLICY;
+    live.toasts.value = [];
+    live.retryingDownloads.value = [];
+  });
+
+  it("shows Try again only on a retryable failed row", async () => {
+    expect(await shows(failedRow("a.zip"))).toBe(1);
+    for (const over of [{ state: "completed" as const, path: "/x/a.zip" }, { state: "cancelled" as const }, { state: "started" as const }, { blocked: true }, { url: "blob:https://files.example/1" }]) {
+      expect(await shows(failedRow("a.zip", over)), JSON.stringify(over)).toBe(0);
+    }
+    tabsState.value = { tabs: [] };
+    expect(await shows(failedRow("a.zip"))).toBe(0);
+    tabsState.value = { tabs: [{ ...onTab, url: "https://www.files.example/q4" }] };
+    expect(await shows(failedRow("a.zip"))).toBe(0);
+    tabsState.value = { tabs: [{ ...onTab }] };
+    pagesState.value = { t1: { wvId: "w2", loading: false } };
+    expect(await shows(failedRow("a.zip"))).toBe(0);
+    pagesState.value = { t1: { wvId: "w1", loading: true } };
+    expect(await shows(failedRow("a.zip"))).toBe(0);
+    pagesState.value = { t1: { ...onPage } };
+    live.downloads.value = [failedRow("a.zip")];
+    await mount();
+    expect(rowText()).toContain("Failed. Try the link again");
+    expect(buttons().map((b) => b.textContent)).toEqual(["Try again"]);
+  });
+
+  it("loads the same address in the same page once and removes the failed row", async () => {
+    live.downloads.value = [failedRow("a.zip"), failedRow("b.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/a.zip");
+    expect(live.downloads.value.map((d) => d.name)).toEqual(["b.zip"]);
+    expect(control).not.toHaveBeenCalled();
+  });
+
+  it("says the Browser sent the page on, once, before the engine is told", async () => {
+    const order: string[] = [];
+    pageLeftBy.mockImplementation((...a) => { order.push(`left:${a.join(",")}`); });
+    navigate.mockImplementation(async () => { order.push("navigate"); return { navigated: true }; });
+    live.downloads.value = [failedRow("a.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(pageLeftBy).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["left:t1,browser", "navigate"]);
+  });
+
+  it("says nothing about the page when nothing is sent", async () => {
+    live.downloads.value = [failedRow("a.zip", { pageUrl: "https://www.files.example/moved" })];
+    expect(await live.retryDownload(failedRow("a.zip", { pageUrl: "https://www.files.example/moved" }), onTab, onPage, pageLeftBy)).toBe("skipped");
+    expect(pageLeftBy).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing and sends nothing for an address the organization blocks or only allows over https", async () => {
+    const cases: [typeof NO_POLICY, Partial<Download>][] = [
+      [{ ...NO_POLICY, blockedDomains: ["files.example"] }, {}],
+      [{ ...NO_POLICY, httpsOnly: true }, { url: "http://files.example/a.zip" }],
+    ];
+    for (const [policy, over] of cases) {
+      orgPolicy.value = policy;
+      const row = failedRow("a.zip", over);
+      expect(await shows(row), JSON.stringify(over)).toBe(0);
+      live.downloads.value = [row];
+      expect(await live.retryDownload(row, onTab, onPage, pageLeftBy)).toBe("skipped");
+    }
+    expect(navigate).not.toHaveBeenCalled();
+    expect(pageLeftBy).not.toHaveBeenCalled();
+    orgPolicy.value = NO_POLICY;
+    expect(await shows(failedRow("a.zip", { url: "http://files.example/a.zip" }))).toBe(1);
+  });
+
+  it("does nothing on a second press while it is running", async () => {
+    const gate = hold();
+    navigate.mockImplementation(() => gate.done);
+    const a = failedRow("a.zip");
+    live.downloads.value = [a];
+    await mount();
+    await press(buttons()[0]);
+    expect(buttons()[0]?.textContent).toBe("Trying again…");
+    expect((buttons()[0] as HTMLButtonElement).disabled).toBe(true);
+    await press(buttons()[0]);
+    expect(await live.retryDownload(a, onTab, onPage)).toBe("skipped");
+    expect(navigate).toHaveBeenCalledTimes(1);
+    await act(async () => { gate.release({ navigated: true }); });
+    expect(live.downloads.value).toEqual([]);
+    expect(live.retryingDownloads.value).toEqual([]);
+  });
+
+  it("keeps the row and says so when the engine refuses", async () => {
+    navigate.mockImplementation(async () => { throw new Error("blocked https://files.example/a.zip"); });
+    const a = failedRow("a.zip"); const b = failedRow("b.zip");
+    live.downloads.value = [a, b];
+    await mount();
+    await press(buttons()[0]);
+    expect(live.downloads.value).toEqual([a, b]);
+    expect(live.toasts.value.map((t) => t.text)).toEqual(["Couldn’t start that download again."]);
+    expect(buttons().map((x) => x.textContent)).toEqual(["Try again", "Try again"]);
+    expect(buttons().some((x) => (x as HTMLButtonElement).disabled)).toBe(false);
+    expect(control).not.toHaveBeenCalled();
+  });
+
+  it("stops the page that a refused retry left loading", async () => {
+    navigate.mockImplementation(async () => { pagesState.value = { t1: { wvId: "w1", loading: true } }; throw new Error("refused"); });
+    live.downloads.value = [failedRow("a.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(control).toHaveBeenCalledTimes(1);
+    expect(control).toHaveBeenCalledWith("t1", "stop");
+  });
+
+  it("does not call the engine, or stop a page, when the row cannot be retried", async () => {
+    const a = failedRow("a.zip");
+    live.downloads.value = [a];
+    pagesState.value = { t1: { wvId: "w1", loading: true } };
+    expect(await live.retryDownload(a, onTab, pagesState.value.t1)).toBe("skipped");
+    expect(await live.retryDownload({ ...a, url: "https://files.example/other.zip" }, onTab, onPage)).toBe("skipped");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(control).not.toHaveBeenCalled();
+  });
+
+  it("leaves other rows alone if the row changed while it ran", async () => {
+    const a = failedRow("a.zip"); const b = failedRow("b.zip");
+    const gate = hold();
+    navigate.mockImplementation(() => gate.done);
+    live.downloads.value = [a, b];
+    const gone = live.retryDownload(a, onTab, onPage);
+    live.downloads.value = [b];
+    gate.release({ navigated: true });
+    expect(await gone).toBe("started");
+    expect(live.downloads.value).toEqual([b]);
+    const again = hold();
+    navigate.mockImplementation(() => again.done);
+    live.downloads.value = [a, b];
+    const changed = live.retryDownload(a, onTab, onPage);
+    const finished = { ...a, state: "completed" as const, path: "/x/a.zip" };
+    live.downloads.value = [finished, b];
+    again.release({ navigated: true });
+    expect(await changed).toBe("started");
+    expect(live.downloads.value).toEqual([finished, b]);
+  });
+
+  it("retries a private row only in its own private tab, and never saves", async () => {
+    const secret = failedRow("s.zip", { private: true });
+    expect(await shows(secret)).toBe(0);
+    tabsState.value = { tabs: [{ ...onTab, private: true }] };
+    live.downloads.value = [secret];
+    await mount();
+    await press(buttons()[0]);
+    expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/s.zip");
+    expect(live.downloads.value).toEqual([]);
+    expect(kvSet).not.toHaveBeenCalled();
+  });
+
+  it("saves the list as Remove does, only after success, and never with the page address", async () => {
+    const gate = hold();
+    navigate.mockImplementation(() => gate.done);
+    live.downloads.value = [failedRow("a.zip"), failedRow("b.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(kvSet).not.toHaveBeenCalled();
+    await act(async () => { gate.release({ navigated: true }); });
+    expect(kvSet).toHaveBeenCalledTimes(1);
+    const saved = kvSet.mock.calls[0]?.[1] as Download[];
+    expect(saved.map((d) => d.name)).toEqual(["b.zip"]);
+    expect(JSON.stringify(kvSet.mock.calls)).not.toMatch(/pageUrl|files\.example\/q3/);
+  });
+
+  it("moves focus to a neighbouring row or the heading after the failed row goes", async () => {
+    live.downloads.value = [failedRow("a.zip"), failedRow("b.zip")];
+    await mount();
+    const first = buttons()[0] as HTMLButtonElement;
+    first.focus();
+    await press(first);
+    expect(first.isConnected).toBe(false);
+    const active = document.activeElement;
+    expect(active === document.querySelector('fieldset[aria-label="b.zip"]') || active?.tagName === "H2").toBe(true);
+    expect(active?.tagName).not.toBe("BUTTON");
   });
 });
