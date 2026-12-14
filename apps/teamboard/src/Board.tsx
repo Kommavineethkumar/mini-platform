@@ -717,7 +717,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
-    replaceTask(t);
+    replaceTask(t, { keepNewer: !personal });
     void sync(true);
     if (old && (old.column !== t.column || (old.milestoneId ?? null) !== (t.milestoneId ?? null))) reloadMilestones(); // its counts changed
   };
@@ -779,7 +779,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }
   };
-  const replaceTask = (t: Task) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, ...t } : x)) } : d));
+  const replaceTask = (t: Task, { keepNewer = false } = {}) => setData(d => {
+    if (!d) return d;
+    const current = d.tasks.find(task => task.id === t.id);
+    // The original save can succeed before a newer board read, but arrive back at the sheet after it.
+    if (!current || (keepNewer && current.updatedAt > t.updatedAt)) return d;
+    return { ...d, tasks: d.tasks.map(task => task === current ? { ...task, ...t } : task) };
+  });
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }

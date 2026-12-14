@@ -39,7 +39,7 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-it.each(["still open", "replaced after refresh"] as const)("applies a delayed task Save only to its originating sheet: %s", async scenario => {
+it.each(["still open", "newer teammate edit", "replaced after refresh"] as const)("handles a delayed task Save for the originating sheet: %s", async scenario => {
   let tasks = [original, replacement];
   const board = (): BoardData => ({
     board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
@@ -84,6 +84,24 @@ it.each(["still open", "replaced after refresh"] as const)("applies a delayed ta
     await vi.waitFor(() => expect(notes()).toBeNull());
     expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
     await act(() => row(saved)!.click());
+    expect(notes()?.value).toBe(saved.notes);
+  } else if (scenario === "newer teammate edit") {
+    // The first save was accepted, but its older acknowledgement is still in flight.
+    // The existing Board refresh already saw the teammate's subsequent edit to that same task.
+    const newer = { ...saved, title:"Release candidate retitled by B", updatedAt:3 };
+    tasks = [newer, replacement];
+    const title = () => row(original)?.querySelector(".t-title")?.textContent;
+    await act(() => fx.poll());
+    await vi.waitFor(() => expect(title()).toBe(newer.title));
+    expect(button("Saving…")?.disabled).toBe(true);
+
+    await deliver();
+    expect(notes()).toBeNull();
+    expect(title()).toBe(newer.title);
+    expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
+    expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
+    await act(() => row(newer)!.click());
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(newer.title);
     expect(notes()?.value).toBe(saved.notes);
   } else {
     // Another teammate's confirmed Board change removed the first row, not the same-title second task.
