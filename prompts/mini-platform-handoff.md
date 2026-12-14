@@ -22512,3 +22512,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make Ctrl/⌘+P reveal and focus the Files filter without losing the editor draft or interrupting text composition or a name dialog.
 
 **Verification:** Four intent-matching failures before the fix; 137 offline tests and Files TypeScript passed. No native keyboard or file-system interaction tested.
+
+## Prompt 2618: Browser Walkthrough shows Explore before the first page is shared
+
+**Status:** Verified on main (a7d3a9be5d4d3e219ba5a1aa41d0296f93ea8919). Not deployed.
+
+**Prompt:** Respect the teammate’s explicit Explore choice even if no page has arrived. Rejoin restores waiting; a first page arriving while paused does not open it.
+
+**Verification:** One intended offline regression; 111 tests and Browser TypeScript passed. Installed-Host opt-in skipped; no actual walkthrough or native behavior claimed.
