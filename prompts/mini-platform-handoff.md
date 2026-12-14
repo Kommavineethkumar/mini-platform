@@ -24684,3 +24684,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the current in-editor draft when the user presses Done or Add, not the last rendered copy. Wait for text composition to finish, reject names that are now reserved or duplicates, and keep Portal untouched until the separate Board Settings Save.
 
 **Verification:** Three rendered old failures cover missing newest label, accepting a reserved replacement, and closing while composition is unfinished. Fixed 114 focused tests and TypeScript passed with no Portal write. No live or native verification.
+
+## Prompt 2889: Browser Look Again: preserve keyboard focus on Retry during a local check
+
+**Status:** Verified on main (220f8af4788a79d1e4ba5f16e1ee1a790a7069b0). Not deployed.
+
+**Prompt:** Keep the same Retry button mounted during a local saved-text read and after another failed read. Show pending state, block duplicate reads, and keep the focused user on Retry if it fails again.
+
+**Verification:** Rendered kept-text storage fixture rejects an initial read, holds and then rejects one Retry, and succeeds on the next. Exact button focus, accessible pending state and no duplicate calls verified. 47 focused tests and TypeScript passed; not native verified.
+
+## Prompt 2890: Files: show Retry if a preview response names a different file
+
+**Status:** Verified on main (730a63e4028368ec504e1e3a26660f57af91c226). Not deployed.
+
+**Prompt:** When a preview explicitly identifies a different path than the selected file, don’t display it, offer editing or Reader, or mark the selection Recent. Keep the exact Retry action and existing compatibility for older replies without a path field.
+
+**Verification:** Mocked preview-result tests cover text and PDF; exact Retry restores the expected controls and Recent entry. All 206 focused tests and TypeScript passed. Verification used fixture data, not live path access or deployment.
+
+## Prompt 2891: Portal Project Home: verify the requested evidence pin before showing success
+
+**Status:** Verified on main (d47766ce8fd1c6af32dfa8eeeb909ca5b051f4ee). Not deployed.
+
+**Prompt:** Require a pin result for the exact snapshot, project and requested state, with an explicit changed flag. If Portal cannot confirm it, refresh the project evidence without sending the pin again.
+
+**Verification:** Rendered tests cover incomplete and mismatched responses. Candidate performs one synthetic POST and a scoped read, without false success. All 25 focused tests and TypeScript passed. No live or deployed verification.
