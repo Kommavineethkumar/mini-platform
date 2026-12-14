@@ -22816,3 +22816,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In large sessions, keep the scrolled window visible while retaining the selected and focused chips. Arrow keys reach the next logical tab without activating it.
 
 **Verification:** Two intended failures with 80 synthetic tabs; 78 related offline tests and Browser TypeScript passed. No native scrolling, layout performance or benchmark claim.
+
+## Prompt 2656: Portal Edit Project keeps unsaved edits on incidental dismissal
+
+**Status:** Verified on main (410daf9506ec0c77842d2a1294b77f75edd8d891). Not deployed.
+
+**Prompt:** Preserve metadata and any description still being composed when using Escape, backdrop click or header Close. Keep explicit Cancel, clean close and Save semantics.
+
+**Verification:** Two intended regressions; 23 offline tests and TypeScript passed with one existing skip. No actual metadata write or native IME test.
