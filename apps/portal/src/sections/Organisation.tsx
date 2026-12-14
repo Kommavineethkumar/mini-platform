@@ -57,23 +57,30 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
 
   const { name, color, logo } = draft;
   const badColor = (color: string) => color !== "" && !HEX.test(color);
-  const dirty = (d: typeof draft) => d.name.trim() !== savedName || d.color !== savedColor || d.logo.trim() !== savedLogo;
+  const brandingChanges = (d: typeof draft) => {
+    const name = d.name.trim(), logo = d.logo.trim();
+    return {
+      ...(name !== savedName.trim() ? { name } : {}),
+      ...(d.color !== savedColor ? { color: d.color || null } : {}),
+      ...(logo !== savedLogo.trim() ? { logoSvg: logo || null } : {}),
+    };
+  };
+  const dirty = Object.keys(brandingChanges(draft)).length > 0;
   const colorBad = badColor(color);
   const logoBad = logoProblem(logo);
   const save = async () => {
     const next = currentDraft.current;
-    if (scope.signal.aborted || !editable || writing.current || composingName.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
+    const changes = brandingChanges(next);
+    if (scope.signal.aborted || !editable || writing.current || composingName.current || !Object.keys(changes).length || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
     writing.current = true;
     try {
-      await wrap(() => run({ done: "Organisation saved", signal: scope.signal }, () => api.patchOrg(org, {
-        name: next.name.trim(), color: next.color || null, logoSvg: next.logo.trim() || null,
-      }), async () => { await s.reloadOrg(); if (!scope.signal.aborted) await s.reloadMe(); }));
+      await wrap(() => run({ done: "Organisation saved", signal: scope.signal }, () => api.patchOrg(org, changes), async () => { await s.reloadOrg(); if (!scope.signal.aborted) await s.reloadMe(); }));
     } finally { writing.current = false; }
   };
 
   return (
     <Page>
-      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty(draft) || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
+      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
