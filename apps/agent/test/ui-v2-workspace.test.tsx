@@ -748,6 +748,36 @@ describe("6 · Inspector", () => {
     expect(made.textContent).toContain("New");
   });
 
+  it("Context pin: submits the visible wording once while an acknowledgement is pending", async () => {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const save = vi.spyOn(c, "pinContext").mockReturnValueOnce(held).mockResolvedValue(undefined);
+    const pin = byLabel<HTMLInputElement>("Context to pin", pane())!;
+    const submit = () => pin.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    try {
+      await type(pin, "Old wording");
+      await act(() => {
+        pin.value = "Final review wording";
+        pin.dispatchEvent(new Event("input", { bubbles: true }));
+        submit();
+        submit();
+      });
+      expect(save).toHaveBeenCalledExactlyOnceWith({ kind: "text", label: "Final review wording", content: "Final review wording" });
+      expect(btn("Pinning…", pane())?.disabled).toBe(true);
+      await type(pin, "A separate context note");
+      await act(() => { submit(); });
+      expect(save).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); await held; });
+      await vi.waitFor(() => expect(btn("Pin", pane())?.disabled).toBe(false));
+      expect(pin.value).toBe("A separate context note");
+      await act(async () => { submit(); });
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save).toHaveBeenLastCalledWith({ kind: "text", label: "A separate context note", content: "A separate context note" });
+    } finally { finish(); }
+  });
+
   async function startContextPin() {
     const { c } = await openOn();
     await click(tab("Context"));

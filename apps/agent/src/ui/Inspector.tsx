@@ -9,7 +9,7 @@ import { downloadText } from "./export";
 // and the open bot's health.
 import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
@@ -446,7 +446,13 @@ const CTX_PARTS: [keyof ContextBreakdown, string, string][] = [
 function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiState; conv?: Conversation; scope: string; currentVisit: () => boolean }) {
   const [pin, setPin] = useState("");
   const pinEdit = useRef(0);
-  useLayoutEffect(() => () => { pinEdit.current++; }, [c, conv?.id, scope]);
+  const pinTarget = useMemo(() => ({}), [c, conv?.id, scope]);
+  const pinFlight = useRef<object>();
+  const [pinBusy, setPinBusy] = useState<object>();
+  useLayoutEffect(() => () => {
+    pinEdit.current++;
+    if (pinFlight.current === pinTarget) pinFlight.current = undefined;
+  }, [pinTarget]);
   const [pattern, setPattern] = useState("");
   const [everywhere, setEverywhere] = useState(false);
   const [decision, setDecision] = useState<PermissionDecision>("ask");
@@ -457,14 +463,24 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   const locked = s.session.running;
   const pins = conv?.pinnedContext ?? [];
   const rules = conv?.permissionRules ?? [];
-  const addPin = () => {
-    const text = pin.trim();
-    if (!text) return;
+  const addPin = async (value: string) => {
+    const text = value.trim();
+    if (!text || !currentVisit() || c.state.session.running || pinFlight.current === pinTarget) return;
     const submitted = pinEdit.current;
-    void c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text }).then(() => {
+    pinFlight.current = pinTarget;
+    setPinBusy(pinTarget);
+    try {
+      await c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text });
       // A late acknowledgement clears exactly the edit that was submitted, not even identical retyped words.
       if (pinEdit.current === submitted && currentVisit()) setPin("");
-    }, fail);
+    } catch (e) {
+      if (currentVisit()) fail(e);
+    } finally {
+      if (pinFlight.current === pinTarget) {
+        pinFlight.current = undefined;
+        setPinBusy(undefined);
+      }
+    }
   };
   const shared = s.workspaceRules ?? [];
   useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
@@ -532,9 +548,9 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
           </ul>
         )}
         {conv ? (
-          <form style={{ display: "flex", gap: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); addPin(); }}>
-            <input class="inp" aria-label="Context to pin" placeholder="A fact, a path, a constraint…" value={pin} disabled={locked} onInput={(e) => { pinEdit.current++; setPin(e.currentTarget.value); }} style={{ flex: 1, minWidth: 0 }} />
-            <Button size="sm" type="submit" disabled={locked || !pin.trim()}>Pin</Button>
+          <form style={{ display: "flex", gap: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); void addPin(String(new FormData(e.currentTarget).get("pin") ?? "")); }}>
+            <input class="inp" name="pin" aria-label="Context to pin" placeholder="A fact, a path, a constraint…" value={pin} disabled={locked} onInput={(e) => { pinEdit.current++; setPin(e.currentTarget.value); }} style={{ flex: 1, minWidth: 0 }} />
+            <Button size="sm" type="submit" disabled={locked || pinBusy === pinTarget || !pin.trim()}>{pinBusy === pinTarget ? "Pinning…" : "Pin"}</Button>
           </form>
         ) : empty("Send a first message to pin context to this chat.")}
       </div>
