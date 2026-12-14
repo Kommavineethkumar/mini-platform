@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import { planFeedback, type AssignedAgentReviewPlan, type PublishedAgentRevision, type PublishedAgentSuccessor, type RevisedPlanChoice } from "./portal";
-import type { PlanReviewScope } from "./AssignedAgentPlanReview";
+import type { PlanReviewScope, ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 
 type Pending = { witness: string };
 const digest = async (value: unknown) => [...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value))))]
   .map(b => b.toString(16).padStart(2,"0")).join("");
 const witnessFor = (key: string, decision: RevisedPlanChoice) => digest([key,decision.decision,decision.feedback ?? null]);
 
-export function RevisedPlanDecision({scope,original,plan,current,decide,children}: {
+export function RevisedPlanDecision({scope,original,plan,current,decide,children,feedbackDraft}: {
   scope:PlanReviewScope; original:AssignedAgentReviewPlan; plan:PublishedAgentRevision | PublishedAgentSuccessor; current:() => boolean; children?:ComponentChildren;
   decide:(input?:RevisedPlanChoice) => Promise<RevisedPlanChoice | null>;
+  feedbackDraft?: { current: ReadPlanFeedbackDraft | undefined };
 }) {
   const active = useRef(true), lock = useRef(false);
   const [phase,setPhase] = useState<"busy"|"ready"|"pending"|"unmatched"|"error"|"recorded">("busy");
@@ -29,9 +30,24 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
   const draft = review?.decision;
   const [note,showNote] = useState("");
   const currentNote = useRef("");
-  const setNote = (next: string) => { currentNote.current = next; showNote(next); };
+  const feedbackVersion = useRef(Symbol());
+  const setNote = (next: string) => {
+    if (next !== currentNote.current) feedbackVersion.current = Symbol();
+    currentNote.current = next;
+    showNote(next);
+  };
   const [receipt,setReceipt] = useState<RevisedPlanChoice>();
   const here = () => active.current && current();
+  useLayoutEffect(() => {
+    if (!feedbackDraft) return;
+    const read = () => {
+      if (!here() || lock.current || phase !== "ready" || exactReview.current?.decision !== "changes-requested") return;
+      if (composingNow.current) return "composing" as const;
+      if (currentNote.current) return feedbackVersion.current;
+    };
+    feedbackDraft.current = read;
+    return () => { if (feedbackDraft.current === read) feedbackDraft.current = undefined; };
+  });
   const keyFor = async () => `teamboard.revised-plan-decision:${await digest([
     scope.account,scope.workspace,scope.project ?? "",scope.reviewer,scope.task,scope.workflow,scope.revision,
     original.id,original.digest,plan.id,plan.digest,...(plan.version === 3 ? [3,plan.parentId] : []),

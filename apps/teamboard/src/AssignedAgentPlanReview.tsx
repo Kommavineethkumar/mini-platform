@@ -41,6 +41,8 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     currentFeedback.current = value;
     showFeedback(value);
   };
+  const revisedFeedbackDraft = useRef<ReadPlanFeedbackDraft>();
+  const successorFeedbackDraft = useRef<ReadPlanFeedbackDraft>();
   const [revision,setRevision] = useState<"loading" | "absent" | "error" | PublishedAgentRevision>();
   const [successor,setSuccessor] = useState<"loading" | "absent" | "error" | PublishedAgentSuccessor>();
   const [editing,showEditing] = useState<symbol>();
@@ -56,7 +58,9 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
   useLayoutEffect(() => {
     if (!feedbackDraft) return;
     const read = () => {
-      if (!active() || lock.current || decision !== "missing" || !exactEdit.current) return;
+      if (!active()) return;
+      if (decision === "changes") return successorFeedbackDraft.current?.() ?? revisedFeedbackDraft.current?.();
+      if (lock.current || decision !== "missing" || !exactEdit.current) return;
       if (composingNow.current) return "composing" as const;
       if (currentFeedback.current) return feedbackVersion.current;
     };
@@ -245,7 +249,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
           <AgentPlanComparison key={JSON.stringify([state.id, state.digest, revision.id, revision.digest])}
             from={1} to={revision.version} current={active} load={() => reread(state,revision)} />
           {revision.supportsRevisionDecision && <RevisedPlanDecision key={revision.id}
-            scope={scope} original={state} plan={revision} current={active}
+            scope={scope} original={state} plan={revision} current={active} feedbackDraft={revisedFeedbackDraft}
             decide={input => decideRevision(state,revision,input)}>
               {readSuccessor && typeof successor !== "object" &&
                 <Button disabled={successor === "loading"} onClick={() => void openSuccessor()}>Open version 3</Button>}
@@ -260,7 +264,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
             <AgentPlanComparison key={JSON.stringify([revision.id, revision.digest, successor.id, successor.digest])}
               from={revision.version} to={successor.version} current={active} load={() => reread(state,revision,successor)} />
             {decideSuccessor && successor.supportsRevisionDecision && <RevisedPlanDecision key={successor.id}
-              scope={scope} original={state} plan={successor} current={active}
+              scope={scope} original={state} plan={successor} current={active} feedbackDraft={successorFeedbackDraft}
               decide={input => decideSuccessor(state,successor,input)} />}
           </section>}
         </section>}

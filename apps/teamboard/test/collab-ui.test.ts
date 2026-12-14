@@ -1666,7 +1666,25 @@ it("checks the exact sign-off before allowing a reopened plan to be signed again
   expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/sign-off"))).toEqual([]);
 });
 
-describe("unsent original Team Board plan feedback on passive close", () => {
+describe("unsent Team Board plan feedback on passive close", () => {
+  let planVersion: 1 | 2 | 3;
+  const revisedField = (version: 2 | 3) => must(document.querySelector<HTMLTextAreaElement>(
+    version === 2 ? 'textarea[aria-label="Revised plan feedback"]' : 'textarea[aria-label="Version 3 plan feedback"]'));
+  const requestRevised = (version: 2 | 3) => version === 2 ? "Request changes to revised plan" : "Request changes to version 3";
+  async function openRevisedFeedback(id: string, version: 2 | 3) {
+    await previewDone(id);
+    await act(() => must(button("Open Agent text plan")).click());
+    await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+    await act(() => must(button("Open revised plan")).click());
+    if (version === 3) {
+      await vi.waitFor(() => expect(button("Open version 3")?.disabled).toBe(false));
+      await act(() => must(button("Open version 3")).click());
+    }
+    await vi.waitFor(() => expect(button(requestRevised(version))?.disabled).toBe(false));
+    await act(() => must(button(requestRevised(version))).click());
+    return revisedField(version);
+  }
+
   async function openFeedback(id: string) {
     await previewDone(id);
     await act(() => must(button("Open Agent text plan")).click());
@@ -1687,6 +1705,7 @@ describe("unsent original Team Board plan feedback on passive close", () => {
   };
 
   beforeEach(() => {
+    planVersion = 1;
     const workflowRevision = "workflow-feedback";
     reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: workflowRevision, requireExactReview: true };
     tasks = [mk("feedback-a", "Review release", "review", 0), mk("feedback-b", "Review release", "review", 1)];
@@ -1696,13 +1715,33 @@ describe("unsent original Team Board plan feedback on passive close", () => {
       if (method === "GET" && id) {
         const reviewedRevision = (id === "feedback-a" ? "a" : "b").repeat(64);
         if (!tail) return { task: structuredClone(tasks.find(task => task.id === id)), completionReviewedRevision: reviewedRevision,
-          completionAuthority: { workflowRevision, canComplete: true } };
-        if (tail === "/assigned-agent/review-plan") {
-          const output = `Plan for ${id}`;
-          return { taskId: id, workflowRevision, reviewedRevision, supportsChangeRequests: true,
-            plan: { id: `plan-${id}`, digest: createHash("sha256").update(output).digest("hex"), output } };
-        }
-        if (tail?.endsWith("/sign-off") || tail?.endsWith("/request-changes"))
+          completionAuthority: { workflowRevision, canComplete: true },
+          ...(planVersion > 1 ? { assignedPlanCompletion: { status: "awaiting-decision" } } : {}) };
+        const route = "/assigned-agent/review-plan";
+        const record = { taskId: id, workflowRevision, reviewedRevision };
+        const originalId = `plan-${id}`, revisionId = `revision-${id}`;
+        const plan = (planId: string, output: string) => ({ id: planId, output,
+          digest: createHash("sha256").update(output).digest("hex") });
+        const rootPlan = plan(originalId, `Plan for ${id}`);
+        const revisedPlan = plan(revisionId, `Version 2 for ${id}`);
+        const review = { ...record, reviewerId: "u1", recordedAt: 1 };
+        if (tail === route) return { ...record, supportsChangeRequests: true, plan: rootPlan };
+        const originalRoute = `${route}/${originalId}`, revisionRoute = `${originalRoute}/published-revision`;
+        const successorRoute = `${revisionRoute}/${revisionId}/successor`;
+        if (planVersion > 1 && tail === `${originalRoute}/request-changes`) return {
+          kind: "text-plan-changes-requested", receipt: { ...review, resultId: originalId,
+            planDigest: rootPlan.digest, feedback: "Recorded feedback on the original plan." },
+        };
+        if (planVersion > 1 && tail === revisionRoute) return { ...record, originalResultId: originalId, version: 2,
+          publishedAt: 2, supportsRevisionDecision: true, plan: revisedPlan };
+        if (planVersion === 3 && tail === `${revisionRoute}/${revisionId}/decision`) return {
+          kind: "revised-text-plan-decision", version: 2, receipt: { ...review, originalResultId: originalId,
+            draftId: revisionId, planDigest: revisedPlan.digest, decision: "changes-requested", feedback: "Recorded version 2 feedback." },
+        };
+        if (planVersion === 3 && tail === successorRoute) return { ...record, kind: "assigned-plan-published-successor",
+          originalResultId: originalId, version: 3, parentVersion: 2, parentId: revisionId, publishedAt: 3,
+          supportsRevisionDecision: true, plan: plan(`successor-${id}`, `Version 3 for ${id}`) };
+        if (tail?.endsWith("/sign-off") || tail?.endsWith("/request-changes") || tail?.endsWith("/decision"))
           throw new MiniApiError("not_found", "No decision recorded", 404);
       }
       return original(account, method, path, body);
@@ -1754,6 +1793,60 @@ describe("unsent original Team Board plan feedback on passive close", () => {
     await dismiss("backdrop", field);
     expect(review()).toBeNull();
     expectNoWrites();
+  });
+
+  describe.each([2, 3] as const)("published Agent plan version %s", version => {
+    it.each(["Escape", "backdrop", "header close"] as const)("keeps unsent revised feedback after %s", async way => {
+      planVersion = version;
+      await mount();
+      const field = await openRevisedFeedback("feedback-a", version);
+      const text = "  Check the revised rollout.\nKeep the rollback note.  ";
+      await act(() => { field.focus(); field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      const reads = sdk.mini.portal.request.mock.calls.length;
+      const localWrites = sdk.mini.kv.set.mock.calls.length;
+
+      await dismiss(way, field);
+      expect(review(), "the exact review dialog stayed open").not.toBeNull();
+      expect(review()?.textContent).toContain("Discard unsent plan feedback?");
+      expect(revisedField(version)).toBe(field);
+      expect(field.value).toBe(text);
+      await act(() => must(button("Keep editing", must(review()))).click());
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe(text);
+      expect(review()?.textContent).toContain(`Version ${version} for feedback-a`);
+      expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+      expect(sdk.mini.kv.set).toHaveBeenCalledTimes(localWrites);
+      expectNoWrites();
+
+      await dismiss(way, field);
+      await act(() => must(button("Discard draft", must(review()))).click());
+      expect(review()).toBeNull();
+      const decoy = await openRevisedFeedback("feedback-b", version);
+      expect(review()?.textContent).toContain(`Version ${version} for feedback-b`);
+      expect(decoy.value).toBe("");
+      expectNoWrites();
+    });
+
+    it("continues composing revised feedback on passive close and explicit Cancel still discards it", async () => {
+      planVersion = version;
+      await mount();
+      const field = await openRevisedFeedback("feedback-a", version);
+      await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+      await dismiss("backdrop", field);
+      expect(review()).not.toBeNull();
+      expect(revisedField(version)).toBe(field);
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      await act(() => { field.value = "Exact finished feedback"; field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+      await act(() => must(button("Cancel revised decision", must(review()))).click());
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      await act(() => must(button(requestRevised(version), must(review()))).click());
+      const fresh = revisedField(version);
+      expect(fresh.value).toBe("");
+      await dismiss("backdrop", fresh);
+      expect(review()).toBeNull();
+      expectNoWrites();
+    });
   });
 });
 
