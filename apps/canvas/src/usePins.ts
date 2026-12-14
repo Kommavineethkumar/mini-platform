@@ -171,15 +171,25 @@ export function usePins(host: PinsHost): PinsApi {
     if (pinFlight.current.has(intent)) return;
     pinFlight.current.add(intent);
     const was = pinnedKeys.has(board.key);
+    const reviewed = was && placesWorkspace.current === ws ? placesRef.current?.pins.find(pin => pin.key === board.key) : undefined;
     try {
       const spot = was ? null : spotHere();
-      let alreadyPinned = false;
+      let alreadyPinned = false, removed = false;
+      const expected = reviewed && JSON.stringify(reviewed);
       if (!await changePlaces((p) => {
-        if (was) return withoutPin(p, board.key);
+        if (was) {
+          // A lost compare can expose a newer saved spot; do not delete that newer pin on retry.
+          removed = !!expected && JSON.stringify(p.pins.find(pin => pin.key === board.key)) === expected;
+          return removed ? withoutPin(p, board.key) : p;
+        }
         // A pin made in another pane already has its own spot; changing that spot is a separate action.
         alreadyPinned = p.pins.some(pin => pin.key === board.key);
         return alreadyPinned ? p : withPin(p, board, spot);
       }) || roomRef.current !== r) return;
+      if (was && !removed) {
+        setToast("This board's pin changed in another pane. Check the pin before unpinning.");
+        return;
+      }
       tell(was ? `Unpinned ${board.title}` : alreadyPinned ? "This board was already pinned. Nothing was changed." : `Pinned ${board.title} to the sidebar`);
     } catch (e) {
       if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`);

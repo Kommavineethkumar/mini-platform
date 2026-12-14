@@ -486,6 +486,46 @@ it("does not replace saved pins when an atomic write returns no confirmation", a
   } finally { plain.mockRestore(); }
 });
 
+it("does not unpin the spot another pane saves during a toolbar Unpin", async () => {
+  await pinOnRight();
+  const original = must(kept()?.pins[0], "the visible pin");
+  const newSpot = { ...must(original.spot), zoom: 2, at: original.at + 2 };
+  const newPin = { ...original, spot: newSpot };
+  const other = { key: "j:acc/org/ws/other", title: "Other board", kind: "project", at: original.at + 1 };
+  const shared = appKv as typeof appKv & { compareExchange?: (key: string, expected: unknown, next: unknown, ws?: string) => Promise<boolean> };
+  const key = placesKey("local:ws_1");
+  const save = vi.spyOn(shared, "set");
+  let raced = false;
+  const swap = vi.fn(async (where: string, expected: unknown, next: unknown) => {
+    if (!raced && where === key) {
+      raced = true;
+      shared.store.set(key, { v: 1, pins: [newPin, other] });
+    }
+    if (JSON.stringify(shared.store.get(where)) !== JSON.stringify(expected)) return false;
+    await shared.set(where, next);
+    return true;
+  });
+  shared.compareExchange = swap;
+  const before = roomState();
+  try {
+    await click(button("Pin this board"));
+    expect(kept()?.pins, "the other pane's newer spot must not be unpinned").toEqual([newPin, other]);
+    expect(swap).toHaveBeenCalledTimes(1); // Lost CAS, then no stale deletion in the retry.
+    expect(save).not.toHaveBeenCalled();
+    expect(lastRows().map(row => row.id)).toContain(SCOPE.key);
+    expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("This board's pin changed in another pane.");
+    expect(toasts()).not.toContain("Unpinned My space");
+
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toEqual([other]); // Deliberate click now acts on the freshly painted pin.
+    expect(swap).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(toasts()).toContain("Unpinned My space");
+    expect(roomState()).toBe(before);
+  } finally { save.mockRestore(); }
+});
+
 it("unpins from the sidebar and from the Pin button", async () => {
   await pinOnRight();
   expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: true });
