@@ -24596,3 +24596,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A default-profile read started before your explicit choice or while it saves must not overwrite that choice. Still accept the refreshed profile list and keep the established fallback for a subsequent read of a removed profile.
 
 **Verification:** Real new-tab reducer regressions open an ordinary tab after a stale read both before choice and during save. Both now use the chosen identity; isolated storage confirms the write and the refreshed list still includes a new profile. 26 focused tests and TypeScript passed. No native profile or sign-in persistence claim.
+
+## Prompt 2878: Reader: protect an unsent reply while keeping it on this device
+
+**Status:** Verified on main (23a385269a216b49ccd701231d108fe2df3e01e8). Not deployed.
+
+**Prompt:** Apply the same local-save guard to private replies as to review comments. While Keep reply draft awaits storage, Close and Escape must not destroy the only editable reply. If saving fails, preserve the text and restore ordinary discard review.
+
+**Verification:** Rendered X and Escape regressions both prematurely closed the original. Candidate preserves exact reply after a refused save and returns normal discard options afterward. 143 focused tests and TypeScript passed, two opt-in skipped. No deployed or native verification.
