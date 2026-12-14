@@ -985,6 +985,10 @@ export function App() {
   const { openWebLink, openLinkInWrite } = useKin(refs, keepsSpots);
 
   const copy = async () => {
+    if (composingNote()) {
+      announce("Finish typing before copying the note.");
+      return false;
+    }
     const ta = taRef.current, nav = navigation.current, ws = workspace.current;
     const account = mini.context?.account, source = store.current;
     const stillCopying = () => nav === navigation.current && taRef.current === ta && draftRef.current === draft &&

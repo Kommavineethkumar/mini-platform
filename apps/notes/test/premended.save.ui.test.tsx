@@ -237,6 +237,33 @@ describe("a failed save in Notes with Pre-mended", () => {
     }
   });
 
+  it("does not copy unfinished Notes text while the input method is composing", async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const field = editor();
+      const copy = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Copy note Markdown"]'));
+      await act(() => {
+        field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        field.value = "Plan\nunfinished";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => copy().click());
+      expect(writeText).not.toHaveBeenCalled();
+      await act(() => {
+        field.value = "Plan\n完成";
+        field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+      expect(writeText).not.toHaveBeenCalled();
+      await act(() => copy().click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Plan\n完成");
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("no storage permission has no button and points to Settings", async () => {
     await say(true);
     apiMocks.update.mockRejectedValueOnce(fail("capability_not_granted", "storage.kv not granted"));
