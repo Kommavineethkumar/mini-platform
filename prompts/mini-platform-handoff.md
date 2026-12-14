@@ -22880,3 +22880,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep shapes picked for copying tied to the exact history moment the reviewer saw, even when a teammate records a later version. Clear the picks when moving to a different moment.
 
 **Verification:** One intended failure before the fix; 79 offline Canvas History tests and Canvas TypeScript passed. The test verifies the exact moment passed to the copy callback, not a live board write or native UI.
+
+## Prompt 2664: Reader keeps the newer review after sending a comment
+
+**Status:** Verified on main (b7bf20bdd0e1f43450ab9cd190628703549610c1). Not deployed.
+
+**Prompt:** Ignore an older review snapshot returned by the existing post-send refresh. Keep the selected PDF, confirmed send, and known discussion; still apply a current response without requiring manual refresh.
+
+**Verification:** One intended failure and a passing current-response control before the fix; 132 offline Reader tests and TypeScript passed, two live opt-ins skipped. No extra requests, native, or live Portal test.
