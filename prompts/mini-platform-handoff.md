@@ -22376,3 +22376,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the screen-reader count synchronized when teammates add a task that does not match the current search. Preserve the search, results and focus.
 
 **Verification:** One intended offline failure; 58 focused tests and Team Board TypeScript passed. Two live opt-ins and one unrelated baseline fixture were excluded. No native screen reader tested.
+
+## Prompt 2601: Portal offers the right retry when teammate lookup is temporarily unavailable
+
+**Status:** Verified on main (2d2618eb5c16ee35cca2d33704df5c2aa4587a44). Not deployed.
+
+**Prompt:** Keep the query and point to Find teammate after a temporary directory failure; leave other failure guidance and assignment checks unchanged.
+
+**Verification:** One intended failure against old text; 3 focused offline tests plus scoped TypeScript passed. Explicit retry reused the query, with no automatic request, live action or mutation.
