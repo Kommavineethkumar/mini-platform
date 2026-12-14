@@ -368,8 +368,9 @@ function ReviewPane(p: ReviewPanelProps) {
     const rows = await savedReplyStorage.list();
     if (!scopeCurrent() || visibleKey.current !== key) return;
     setSavedReplies(rows);
-    const exact = rows.find(row => row.id === saved.id && matchesReplyDraft(row, replyAnchor(note)));
-    if (exact) setReplies(previous => {
+    const exact = rows.find(row => row.id === saved.id && row.body === saved.body && matchesReplyDraft(row, replyAnchor(note)));
+    if (!exact) throw new Error("The saved reply changed in another Reader view. Nothing was restored.");
+    setReplies(previous => {
       const slot = replyKey(reviewId, note.id);
       if (previous.has(slot) || previous.size >= MAX_REPLY_DRAFTS) return previous;
       return new Map(previous).set(slot, exact.body);

@@ -149,6 +149,36 @@ describe("review panel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each(["removed", "replaced"] as const)("explains a stale Reader reply restore after another view %s the draft", async outcome => {
+    const { c, request } = client();
+    const kv = draftDevice(), hash = "a".repeat(64), workspace = "fixture-workspace";
+    const storage = savedReplyStore(kv, "acct", workspace);
+    const anchor = { reviewId:"drv_1", commentId:"note_1", revision:1, contentHash:hash, page:2 };
+    const [old] = await storage.keep({ ...anchor, body:"First private reply" });
+    const note: Note = { id:"note_1", revision:1, contentHash:hash, body:"Fixture question", author:meta.createdBy, createdAt:1,
+      anchor:{kind:"page", page:2, quote:null, prefix:null, suffix:null}, outdated:false,
+      onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
+      reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+    await storage.remove(must(old));
+    if (outcome === "replaced") await storage.keep({ ...anchor, body:"Replacement private reply" });
+    const writes = vi.spyOn(kv, "compareExchange");
+    await press("Restore saved reply");
+    const field = must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
+    expect(field.value).toBe("");
+    await vi.waitFor(() => expect(host.textContent).toContain("The saved reply changed in another Reader view."));
+    if (outcome === "replaced") {
+      await press("Restore saved reply");
+      await vi.waitFor(() => expect(field.value).toBe("Replacement private reply"));
+    } else {
+      expect(control("Restore saved reply")).toBeUndefined();
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it("recovers saved reply drafts after a failed device read without posting or autosaving", async () => {
     const { c, request } = client();
     const kv = draftDevice();
