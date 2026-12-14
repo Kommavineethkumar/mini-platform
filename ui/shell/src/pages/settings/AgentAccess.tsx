@@ -47,7 +47,9 @@ export function AgentAccess(props: PageProps) {
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
+      {/* Round two hundred and sixty-eight: a later read of the rules that failed is said by the ledger where its lines come from them. */}
       {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
+        rulesFailed={rules.error ? { error: rules.error, cause: rules.cause, retry: rules.reload } : undefined}
         focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} focusAreas={ledgerAreasFrom(props.params?.areasOf)} />}
 
       {/* Simple first: the rule table is for people who write their own rules. Open by itself once a rule exists (yours or

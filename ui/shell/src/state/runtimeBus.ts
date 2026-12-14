@@ -10,6 +10,10 @@
 //   desktop → shell   __MINI_SHELL__.runtimeSendAll({to, edge})      (the other side of a pull)
 // Kin round two hundred and thirty-four: between browser windows only, `{t:"showTab", to, tab:{view, id}}` asks the window
 // that holds a Browser view to bring one of its tabs to the front (`showTab`, ids only); the desktop's IPC has no such message.
+// Kin round two hundred and sixty-seven: between browser windows only, `{t:"kinMoved", moves, to?}` tells the other windows
+// (or the one window that asked) the renames the person made in Files that this window heard for the Agent, and
+// `{t:"kinMovedAsk"}` asks the others for theirs (frame/kinMoves.ts). The channel is the shell's own origin: app frames are
+// sandboxed without same-origin, so no app can hear or send either.
 // Browser (`mini serve`): the same conversation over BroadcastChannel("mini.runtimes"), plus window positions
 // (screenX/screenY/outerWidth/outerHeight) so the magnetic offer works without a desktop. Only a focused window that
 // really moved starts an offer; changing focus alone never starts or flips one.
@@ -42,6 +46,13 @@ export interface RuntimePeer { windowId: string; runtimeId?: string; title: stri
  * holds it (its item id in that window, the tab row's `ownerInstance`) and the tab row's own id. Never a title or an address.
  */
 export interface ShowTab { view: string; id: string }
+/**
+ * Kin round two hundred and sixty-seven: a rename the person made in Files, as one window heard it for the Agent's found rows:
+ * `from` became `to` in `workspace`, heard at `at` (unix ms). Two workspace paths, a workspace id and a time; nothing else.
+ */
+export interface KinMovedWord { workspace: string; from: string; to: string; at: number }
+/** The most renames one `kinMoved` message carries (frame/kinMoves.ts keeps at most 50 per workspace for 20 workspaces). */
+export const KIN_MOVED_MAX = 1000;
 /** What a window says about itself. */
 export interface SelfInfo { runtimeId?: string; title: string; views: PeerView[]; main?: boolean }
 
@@ -60,6 +71,13 @@ export interface RuntimeBus {
    * a bus that talks to nobody have none.
    */
   showTab?(windowId: string, tab: ShowTab): void;
+  /**
+   * Kin round two hundred and sixty-seven: tell the other windows (or only `to`, the window that asked) renames this one
+   * heard. Browser windows only, as `showTab`; the desktop's bus and a bus that talks to nobody have none.
+   */
+  kinMoved?(moves: readonly KinMovedWord[], to?: string): void;
+  /** Kin round two hundred and sixty-seven: ask every other window for the renames it heard (each answers this one only). */
+  askKinMoved?(): void;
   /** Ask `windowId` to send everything it holds here. */
   pull(windowId: string, edge?: AbsorbEdge): void;
   /** Tell the others what this window shows now. */
@@ -92,6 +110,28 @@ export function parseShowTab(raw: unknown): ShowTab | null {
   if (!view || !plain(view)) return null;
   if (typeof id !== "string" || !id || id.length > TAB_ID_MAX || !plain(id)) return null;
   return { view, id };
+}
+
+/** A workspace path as the shell takes one from Files (state/bridgeMsg.ts `movedPath`): relative, no empty, `.` or `..` part, no control character. */
+const movedPathOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096 && plain(v)
+  && v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+/**
+ * Kin round two hundred and sixty-seven: the renames a `kinMoved` message carries, checked: at most KIN_MOVED_MAX, each a
+ * workspace id of 1–4096 plain characters, two different workspace paths and a positive whole time, only those four kept;
+ * entries that fail are dropped. Null when it is not a list.
+ */
+export function parseKinMoved(raw: unknown): KinMovedWord[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: KinMovedWord[] = [];
+  for (const m of raw.slice(0, KIN_MOVED_MAX)) {
+    if (!isObj(m)) continue;
+    const { workspace, from, to, at } = m;
+    if (typeof workspace !== "string" || !workspace || workspace.length > 4096 || !plain(workspace)) continue;
+    if (!movedPathOk(from) || !movedPathOk(to) || from === to) continue;
+    if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0) continue;
+    out.push({ workspace, from, to, at });
+  }
+  return out;
 }
 
 /** Validate an absorb message. */
@@ -204,6 +244,10 @@ export interface BrowserEnv {
   magnet?: (raw: unknown) => void;
   /** Kin round two hundred and thirty-four: where another window's ask to bring a tab to the front goes, already checked. */
   showTab?: (t: ShowTab) => void;
+  /** Kin round two hundred and sixty-seven: where another window's renames go, already checked. */
+  kinMoved?: (moves: KinMovedWord[]) => void;
+  /** Kin round two hundred and sixty-seven: another window (`from`) asked for the renames this one heard. */
+  kinMovedAsk?: (from: string) => void;
 }
 export interface BrowserBus extends RuntimeBus { /** One geometry sample (the bus runs it every SAMPLE_MS). */ sample(): void }
 
@@ -266,6 +310,17 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
         if (!mine) break;
         const t = parseShowTab(m.tab);
         if (t) { try { env.showTab?.(t); } catch (e) { console.warn("[mini] showTab failed", e); } }
+        break;
+      }
+      case "kinMoved": {
+        // To every window, or only the one that asked.
+        if (m.to !== undefined && !mine) break;
+        const moves = parseKinMoved(m.moves);
+        if (moves?.length) { try { env.kinMoved?.(moves); } catch (e) { console.warn("[mini] kinMoved failed", e); } }
+        break;
+      }
+      case "kinMovedAsk": {
+        try { env.kinMovedAsk?.(m.from); } catch (e) { console.warn("[mini] kinMovedAsk failed", e); }
         break;
       }
       case "magnet": {
@@ -370,6 +425,12 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => say({ t: "focus", to: resolve(windowId) }),
     showTab: (windowId, tab) => { const t = parseShowTab(tab); if (t) say({ t: "showTab", to: resolve(windowId), tab: t }); },
+    kinMoved(moves, to) {
+      const checked = parseKinMoved(moves);
+      if (!checked?.length || (to !== undefined && !win(to))) return;
+      say({ t: "kinMoved", moves: checked, ...(to !== undefined ? { to } : {}) });
+    },
+    askKinMoved: () => say({ t: "kinMovedAsk" }),
     pull: (windowId, e = "auto") => say({ t: "pull", to: resolve(windowId), edge: e }),
     publish(next) { const same = JSON.stringify(next) === JSON.stringify(info); info = next; if (!same) state(); },
     close() {
@@ -394,6 +455,16 @@ let current: RuntimeBus | null = null;
 let showTabHere: (t: ShowTab) => void = () => {};
 /** Set what this window does with another window's ask to bring a tab to the front. Reads nothing; the handler checks the lab. */
 export function setShowTabHandler(fn: (t: ShowTab) => void): void { showTabHere = fn; }
+/** Kin round two hundred and sixty-seven: what this window does with other windows' renames and asks (frame/kinMoves.ts). */
+export interface KinMovedHandlers { heard(moves: KinMovedWord[]): void; asked(from: string): void }
+const noKinMoved: KinMovedHandlers = { heard() {}, asked() {} };
+let kinMovedHere: KinMovedHandlers = noKinMoved;
+/** Set (or with null, clear) what this window does with other windows' renames. Reads nothing; the handlers check the lab. */
+export function setKinMovedHandlers(h: KinMovedHandlers | null): void { kinMovedHere = h ?? noKinMoved; }
+/** What this window's bus calls for another window's renames: the handlers set now. Exported so tests make the same bus. */
+export const kinMovedHeardHere = (moves: KinMovedWord[]): void => { kinMovedHere.heard(moves); };
+/** What this window's bus calls for another window's ask. */
+export const kinMovedAskedHere = (from: string): void => { kinMovedHere.asked(from); };
 let desktop: DesktopBus | null = null;
 const inert = (): RuntimeBus => ({ self: selfWindowId(), peers: signal<RuntimePeer[]>([]), send: async () => ({ accepted: [], reason: "Windows cannot talk to each other in this browser." }), onAbsorb() {}, onSendAll() {}, focus() {}, pull() {}, publish() {}, close() {} });
 
@@ -415,10 +486,15 @@ export function runtimeBus(): RuntimeBus {
     raise: () => { try { window.focus(); } catch { /* the browser said no */ } },
     magnet: receiveMagnet,
     showTab: (t) => showTabHere(t),
+    kinMoved: kinMovedHeardHere,
+    kinMovedAsk: kinMovedAskedHere,
   });
   window.addEventListener("pagehide", () => bus.close());
   return (current = bus);
 }
+
+/** This window's bus if one was made already, else null; never makes one (Kin round two hundred and sixty-seven). */
+export const existingRuntimeBus = (): RuntimeBus | null => current;
 
 /** The desktop's calls (`__MINI_SHELL__.runtimeAbsorb` / `runtimeSent` / `runtimeSendAll`). False when not on the desktop. */
 export const receiveRuntimeAbsorb = (raw: unknown): boolean => { runtimeBus(); return desktop?.receiveAbsorb(raw) ?? false; };

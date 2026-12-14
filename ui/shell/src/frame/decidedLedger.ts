@@ -9,7 +9,9 @@
 // at that line. When the line cannot be found (an older host, a failed read, a task yes that already ended) it opens the whole
 // ledger, never a line said to be gone. It only opens: nothing is struck, restored, granted or widened, and with the switch
 // off the toast is as before.
-import type { Decision, TrustLine } from "@mini/types";
+// Round two hundred and sixty-five: the Requests page's own decisions do the same (pages/requests/index.tsx): its toast after a
+// lasting yes, and a decided request's card, offer this one button by the rules above (`madeLine`).
+import type { ApprovalRequest, Decision, TrustLine } from "@mini/types";
 import { api } from "../api/client";
 import { labTouch } from "../state/labs";
 import { openCore } from "../state/store";
@@ -21,6 +23,9 @@ const LASTING: readonly Decision[] = ["allow_task", "allow_task_site", "allow_ta
 
 /** Whether a decision leaves a line in the ledger (Allow once and Don't allow leave none a person can strike). */
 export const leavesLine = (d: Decision): boolean => LASTING.includes(d);
+
+/** Whether a decided request was allowed with a decision that leaves a line (round 265: the Requests page's decided card). */
+export const madeLine = (r: Pick<ApprovalRequest, "status" | "decision">): boolean => r.status === "allowed" && !!r.decision && leavesLine(r.decision);
 
 /**
  * The line a yes on request `requestId` made: an allow line whose `createdFrom.requestId` names it, a live one before a struck

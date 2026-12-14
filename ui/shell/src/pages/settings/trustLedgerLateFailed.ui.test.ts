@@ -184,6 +184,28 @@ describe("the Trust ledger when a later read fails", () => {
     expect(document.activeElement).toBe(rows()[0]);
   });
 
+  // Round two hundred and sixty-eight: on an older host the lines are built from the rules, so a later read of the rules that
+  // failed (`rulesFailed`, as Settings and a pane's sheet pass it) leaves them old the same way; Try again reads the rules again.
+  it("says the lines are as last read when a later read of the rules fails on an older host", async () => {
+    answers.push(() => Promise.resolve(null), () => Promise.resolve(null));
+    const rules = [{ id: "r1", actorKind: "agent" as const, actionPattern: "notes.create.v1", where: "*", decision: "allow" as const, source: "local" as const, createdAt: Date.now() - DAY }];
+    const retryRules = vi.fn(async () => {});
+    act(() => { render(h(TrustLedger, { ...props(), rules }), root); });
+    await flush(); await flush();
+    expect(card()).toBeNull();
+    act(() => { render(h(TrustLedger, { ...props(), rules, rulesFailed: { error: "The host could not read the rules.", retry: retryRules } }), root); });
+    await flush();
+    expect(must(card()).textContent).toContain("The host could not read the rules.");
+    expect(rows()).toHaveLength(1);
+    expect(summaryLine()).toContain("Until the ledger loads again, the 1 yes is shown as Mini last read it at ");
+    await pressRetry();
+    expect(retryRules).toHaveBeenCalledTimes(1);
+    act(() => { render(h(TrustLedger, { ...props(), rules: [...rules] }), root); });
+    await flush();
+    expect(card()).toBeNull();
+    expect(said()).toBe(LOADED_AGAIN);
+  });
+
   it("is unchanged for an older host without the read model", async () => {
     answers.push(() => Promise.resolve(null));
     await mount();

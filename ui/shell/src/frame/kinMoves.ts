@@ -27,9 +27,24 @@
 // Agent frame that gets ready later, or that is shown another workspace, is told that workspace's, oldest first; the Agent
 // keeps each once (apps/agent/src/ui/kinMovedHeard.ts). Only while Kin is on: off, nothing is told and what was heard is
 // dropped. A reload of Mini's window forgets them.
+//
+// Round two hundred and sixty-seven: renames heard in another of Mini's windows, or before this window reloaded. Each window
+// heard only its own Files frames and bar, so a chat open in another window kept the old name, and a reload of this window
+// forgot what it had heard. Now, between browser windows (`mini serve`), each rename this window hears is also said to the
+// other windows over the window bus (`RuntimeBus.kinMoved`, state/runtimeBus.ts), the same four fields, with the time this
+// window heard it; and the first time an Agent frame gets ready here with Kin on (or Kin goes on with one ready), this window
+// asks the others once for what they heard (`askKinMoved`), each answering this window only. What comes from another window
+// joins this window's bounded memory (`heardElsewhere`: each rename once, by its workspace, paths and time, in time order) and
+// is told to this window's ready Agent frames of its workspace as a rename heard here would be; it is never passed to the
+// Editor (Files' own window did that) and never said on again. So a window that reloaded hears them back while any other
+// window of Mini is open. Nothing is written to disk, no app but the Agent is told, and only while Kin is on in both windows:
+// a window with Kin off says nothing, asks nothing, answers nothing and drops what it is told. The window uses only a bus the
+// shell already made and never makes one. Not on the desktop (its IPC carries no such message), and a reload of Mini's only
+// window still forgets them.
 import { effect } from "@preact/signals";
 import { labKin, labsKnown } from "../state/labSignals";
 import { movedPath } from "../state/bridgeMsg";
+import { existingRuntimeBus, setKinMovedHandlers, type KinMovedWord } from "../state/runtimeBus";
 import { framesOf, onFrameContext, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 
 /** The Files app (its manifest id): the only sender. */
@@ -64,6 +79,8 @@ let undo: (() => void) | null = null;
 let heardForAgent: HeardKinMove[] = [];
 /** The workspace each Agent frame was last told the renames of (a ready, or a `context` this window posted it). */
 const agentToldIn = new WeakMap<FrameCtx, string>();
+/** Round two hundred and sixty-seven: whether this document asked the other windows for their renames yet. */
+let askedOthers = false;
 
 /** A workspace id as the shell keeps it: a non-empty string of at most 4096 characters. */
 const workspaceOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096;
@@ -122,14 +139,60 @@ function tellAgent(ctx: FrameCtx, workspace: string): void {
   for (const m of heardForAgent) if (m.workspace === workspace) post(ctx, agentMovedCommand(m));
 }
 
+/** Tell this window's ready Agent frames of `heard`'s workspace of it. */
+function tellReadyAgents(heard: HeardKinMove): void {
+  for (const c of framesOf(AGENT_APP)) {
+    if (c.ready && (agentToldIn.get(c) ?? workspaceOf(c)) === heard.workspace) post(c, agentMovedCommand(heard));
+  }
+}
+
 /** Round two hundred and thirty-seven: keep a heard rename for the Agent and tell its ready frames of that workspace now. */
 function passToAgents(move: KinMove, at: number): void {
   if (!workspaceOk(move.workspace)) return;
   const heard: HeardKinMove = { workspace: move.workspace, from: move.from, to: move.to, at };
   heardForAgent = boundMoves([...heardForAgent, heard]);
-  for (const c of framesOf(AGENT_APP)) {
-    if (c.ready && (agentToldIn.get(c) ?? workspaceOf(c)) === move.workspace) post(c, agentMovedCommand(heard));
+  tellReadyAgents(heard);
+  // Round two hundred and sixty-seven: and the other windows, for their Agent frames.
+  existingRuntimeBus()?.kinMoved?.([heard]);
+}
+
+const sameHeard = (a: HeardKinMove, b: HeardKinMove): boolean => a.workspace === b.workspace && a.from === b.from && a.to === b.to && a.at === b.at;
+const heardOk = (m: KinMovedWord): boolean => moveOk(m) && Number.isSafeInteger(m.at) && m.at > 0;
+
+/**
+ * Round two hundred and sixty-seven: renames another window heard (said live, or its answer to this window's ask). With Kin
+ * on, each one not kept yet joins this window's memory in time order, within the same bounds, and is told to this window's
+ * ready Agent frames of its workspace, oldest first. Never passed to the Editor or said on. Answers how many were new.
+ */
+export function heardElsewhere(moves: readonly KinMovedWord[]): number {
+  if (!labKin.peek()) return 0;
+  const fresh: HeardKinMove[] = [];
+  for (const m of moves) {
+    if (!heardOk(m)) continue;
+    const heard: HeardKinMove = { workspace: m.workspace, from: m.from, to: m.to, at: m.at };
+    if (!heardForAgent.some((h) => sameHeard(h, heard)) && !fresh.some((h) => sameHeard(h, heard))) fresh.push(heard);
   }
+  if (!fresh.length) return 0;
+  // In time order (stable), so the bound keeps the newest and frames are told the oldest first.
+  heardForAgent = boundMoves([...heardForAgent, ...fresh].sort((a, b) => a.at - b.at));
+  const kept = fresh.filter((h) => heardForAgent.includes(h)).sort((a, b) => a.at - b.at);
+  for (const h of kept) tellReadyAgents(h);
+  return kept.length;
+}
+
+/** Round two hundred and sixty-seven: another window (`from`) asked for what this one heard; answer it alone, with Kin on. */
+function answerAsk(from: string): void {
+  if (!labKin.peek() || !heardForAgent.length) return;
+  existingRuntimeBus()?.kinMoved?.(heardForAgent, from);
+}
+
+/** Round two hundred and sixty-seven: ask the other windows once for what they heard, with Kin on and a bus already made. */
+function askOthersOnce(): void {
+  if (askedOthers || !labKin.peek()) return;
+  const bus = existingRuntimeBus();
+  if (!bus?.askKinMoved) return;
+  askedOthers = true;
+  bus.askKinMoved();
 }
 
 /** Pass a move to an Editor of its workspace, or keep it until one is ready; and to the Agent's frames (round 237). */
@@ -170,10 +233,14 @@ export function wireKinMoves(): void {
   try { pending = readKeptMoves(localStorage.getItem(KEPT_MOVES_KEY)); } catch { pending = []; }
   const stopOff = effect(() => {
     if (!labsKnown.value) return; // the core settings are not read yet: "off" would only mean "not known"
-    if (!labKin.value) { if (pending.length) pending = []; heardForAgent = []; store(); return; }
+    if (!labKin.value) { if (pending.length) pending = []; heardForAgent = []; askedOthers = false; store(); return; }
     // On: an Editor already ready hears what was kept for its workspace.
     for (const c of framesOf(EDITOR_APP)) if (c.ready) deliver(c);
+    // Round two hundred and sixty-seven: an Agent frame already ready may miss renames another window heard.
+    if (framesOf(AGENT_APP).some((c) => c.ready)) askOthersOnce();
   });
+  // Round two hundred and sixty-seven: other windows' renames and asks. Setting them reads nothing; each checks the lab.
+  setKinMovedHandlers({ heard: (moves) => { heardElsewhere(moves); }, asked: answerAsk });
   const stopTap = tapFrameMessages((ctx, msg) => {
     if (msg.type !== "files.moved" || ctx.appId !== FILES_APP || !labKin.peek()) return;
     pass({ workspace: workspaceOf(ctx), from: msg.from, to: msg.to });
@@ -188,8 +255,10 @@ export function wireKinMoves(): void {
   const stopAgentReady = onFrameReady((ctx) => {
     if (ctx.appId !== AGENT_APP) return;
     agentToldIn.delete(ctx);
-    if (!labKin.peek() || !heardForAgent.length) return;
-    tellAgent(ctx, workspaceOf(ctx));
+    if (!labKin.peek()) return;
+    if (heardForAgent.length) tellAgent(ctx, workspaceOf(ctx));
+    // Round two hundred and sixty-seven: then, once per document, what the other windows heard (told as it comes).
+    askOthersOnce();
   });
   // An Agent frame shown another workspace while it stays open hears that workspace's.
   const stopAgentContext = onFrameContext((ctx, context) => {
@@ -198,7 +267,7 @@ export function wireKinMoves(): void {
     if (!workspaceOk(workspace) || agentToldIn.get(ctx) === workspace) return;
     tellAgent(ctx, workspace);
   });
-  undo = () => { stopOff(); stopTap(); stopReady(); stopAgentReady(); stopAgentContext(); };
+  undo = () => { stopOff(); stopTap(); stopReady(); stopAgentReady(); stopAgentContext(); setKinMovedHandlers(null); };
 }
 
 /** Test hook: the moves kept for an Editor that is not ready yet. */
@@ -212,4 +281,5 @@ export function resetKinMovesForTest(): void {
   undo = null;
   pending = [];
   heardForAgent = [];
+  askedOthers = false;
 }

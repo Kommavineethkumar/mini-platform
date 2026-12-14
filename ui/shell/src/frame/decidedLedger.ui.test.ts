@@ -14,7 +14,7 @@ import { apps, focusedId, layout, pendingRequests, reviewRequestId, setLedgerLin
 import { CORE, type ViewItem } from "../state/layout";
 import { RequestReview } from "./Overlays";
 import { paneTrustFor, paneTrustLines, wireLedgerLinks } from "./PaneTouch";
-import { decidedLedgerAction, decidedLedgerParams, leavesLine, lineMadeFrom, openLineMadeFrom } from "./decidedLedger";
+import { decidedLedgerAction, decidedLedgerParams, leavesLine, lineMadeFrom, madeLine, openLineMadeFrom } from "./decidedLedger";
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -126,6 +126,15 @@ describe("the line a yes made", () => {
     expect(decidedLedgerAction("req_a", "deny")).toBeUndefined();
     expect(decidedLedgerAction("req_a", "allow_always")?.action).toBe("Open the Trust ledger");
     expect(trust).not.toHaveBeenCalled();
+  });
+
+  it("a decided request made a line only when it was allowed with such a decision (round 265, the Requests page)", () => {
+    expect(madeLine({ status: "allowed", decision: "allow_always" })).toBe(true);
+    expect(madeLine({ status: "allowed", decision: "allow_task_site" })).toBe(true);
+    expect(madeLine({ status: "allowed", decision: "allow_once" })).toBe(false);
+    expect(madeLine({ status: "allowed" })).toBe(false);
+    expect(madeLine({ status: "denied", decision: "deny" })).toBe(false);
+    expect(madeLine({ status: "expired" })).toBe(false);
   });
 
   it("reads the ledger once on the press, and opens the whole ledger for an older host or a failed read", async () => {

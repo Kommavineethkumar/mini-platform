@@ -1,7 +1,6 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { redactSecrets } from "../common/redact";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -22,7 +21,7 @@ import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, eventSummaryShown, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventSummaryShown, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
@@ -112,7 +111,9 @@ export function ActivityPage(props: PageProps) {
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
   // one button only opens a page; nothing here runs the action again.
-  const why = labPremended.value && selected && !denial ? whyFailed(selected) : undefined;
+  // Round two hundred and sixty-six: shown with a card or routing number in the host's or app's own words masked.
+  const whyFailedAt = labPremended.value && selected && !denial ? whyFailed(selected) : undefined;
+  const why = whyFailedAt ? whyShown(whyFailedAt) : undefined;
   const whyFix = why?.fix;
   const total = sum.allowed + sum.denied;
   const selCall = selected ? callOf(selected) : null;
@@ -180,7 +181,7 @@ export function ActivityPage(props: PageProps) {
                   return (
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                       <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>
-                      <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{call.line}</code>
+                      <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{callLineShown(call.line)}</code>
                     </span>
                   );
                 } },
@@ -216,7 +217,7 @@ export function ActivityPage(props: PageProps) {
             <div data-testid="activity-call">
               <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Run it from a terminal</div>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{selCall.line}</code>
+                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
                 <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
               </div>
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
@@ -234,7 +235,7 @@ export function ActivityPage(props: PageProps) {
           )}
           <div>
             <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
-            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
+            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
           </div>
         </Sheet>
       )}

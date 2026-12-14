@@ -8,7 +8,9 @@ import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
-import { labLeash } from "../../state/labs";
+import { labLeash, labTouch } from "../../state/labs";
+import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
+import { PANE_TRUST_BUTTON } from "../settings/trustForApp";
 import { LeashStrip } from "../settings/LeashStrip";
 import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
@@ -111,7 +113,7 @@ export function RequestsPage(props: PageProps) {
           <RequestsLeash />
           {current
             ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg) => { props.toast(msg); setSel(undefined); void list.reload(); }} />
+                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
             : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
         </div>}
       </div>
@@ -159,7 +161,9 @@ function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: 
 
 const fullDay = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string) => void }) {
+type ToastAction = { label: string; run: () => void };
+
+function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
@@ -187,7 +191,12 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
     });
     if (no) { const said = no; setRefused((x) => [...x, said]); return; }
-    if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
+    if (!res) return;
+    // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
+    // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
+    const ledger = decidedLedgerAction(r.id, d.decision);
+    onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
+      ledger && { label: ledger.action, run: ledger.onAction });
   };
 
   return (
@@ -269,6 +278,10 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             ["When", r.decidedAt ? fullTime(r.decidedAt) : "Unknown"],
             ...(limitsText(r.limits) ? [["Limits", limitsText(r.limits)] as [string, string]] : []),
           ]} />
+        )}
+        {/* Round two hundred and sixty-five: a decided yes that left a line opens it; the ledger is read only on the press. */}
+        {labTouch.value && madeLine(r) && (
+          <div><Button class="req-ledger" onClick={() => { void openLineMadeFrom(r.id); }}>{PANE_TRUST_BUTTON}</Button></div>
         )}
         {canDecide && refused.length > 0 && <Banner tone="warn" role="status" icon="shield" class="req-refusal">{refused.at(-1)?.text}</Banner>}
         <ErrorNote error={act.error} />
