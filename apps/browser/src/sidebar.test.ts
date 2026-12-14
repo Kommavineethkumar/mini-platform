@@ -598,6 +598,35 @@ describe("Reopen closed tabs (tab menu): everything this Browser view closed tod
     expect(new Set(S.tabs.value.tabs.map((t) => t.id)).size).toBe(S.tabs.value.tabs.length);
   });
 
+  it.each(["malformed", "unavailable"] as const)("does not batch reopen or rewrite the %s closed history", async when => {
+    const { mini } = await import("./mini");
+    await open("a");
+    const first = rec("one", 1000), second = rec("two", 2000), old = rec("old", 2 * 3_600_000);
+    await seed(first, second, old);
+    expect(rowOn("a")).toBe(true);
+    const latest = when === "malformed" ? [first, null, second, old] : [first, second, old];
+    store.set("browser.closed", latest);
+    const before = JSON.stringify(latest);
+    const original = mini.kv.get.bind(mini.kv);
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async (k, ...args) => {
+      if (when === "unavailable" && k === "browser.closed") throw new Error("Fixture read unavailable");
+      return original(k, ...args);
+    });
+    try {
+      await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" });
+      expect(S.tabs.peek().tabs.map(t => t.id)).toEqual(["a"]);
+      expect(JSON.stringify(store.get("browser.closed"))).toBe(before);
+      expect(toast).not.toHaveBeenCalled();
+      expect(toastError).toHaveBeenCalledWith("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
+    } finally { read.mockRestore(); }
+
+    store.set("browser.closed", [first, second, old]);
+    await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" });
+    expect(S.tabs.peek().tabs.map(t => t.url).sort()).toEqual(["https://a.example/", first.url, second.url]);
+    expect(store.get("browser.closed")).toEqual([old]);
+    expect(toast).toHaveBeenCalledWith("Reopened 2 tabs.");
+  });
+
   it("opens nothing on a second press and says so", async () => {
     await open("a");
     await seed(rec("one", 1000), rec("two", 2000));

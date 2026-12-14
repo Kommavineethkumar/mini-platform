@@ -21,7 +21,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -257,12 +257,14 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "reopenClosedAll": {
-      // The row is hidden with the lab off, but a menu published earlier (or a direct command) can still press it: do nothing then.
-      // Otherwise another view may have changed the ring since this one last read it.
-      if (closedTabsOn.value) await loadClosed().catch(() => {});
-      const ids = closedTabsOn.value ? sessionClosed(Date.now()).map((x) => x.id) : [];
-      const back = ids.length ? await reopenClosed(ids) : [];
-      mini.ui.toast(back.length === 0 ? "No closed tabs to reopen." : back.length === 1 ? "Reopened 1 tab." : `Reopened ${back.length} tabs.`);
+      // A published row may outlive the Labs switch; check again before consuming the current history.
+      const enabled = () => closedTabsOn.peek();
+      try {
+        const back = enabled() ? await reopenSessionClosed(sessionStart, enabled) : [];
+        mini.ui.toast(back.length === 0 ? "No closed tabs to reopen." : back.length === 1 ? "Reopened 1 tab." : `Reopened ${back.length} tabs.`);
+      } catch {
+        mini.ui.toastError("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
+      }
       break;
     }
     case "sleep": await sleepNow(e.id); break;

@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, closedIds, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { closedEntry, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, type TabAction } from "./core/tabs";
 import { cleanZoom } from "./core/siteZoom";
@@ -186,13 +186,27 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
  * found it and the room that remembers it find it again. When a tab with that id is open already (another view reopened it, or
  * an older record), it opens with a new id and no links, as Shift+Cmd+T always did: never a second tab with one id.
  */
-export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+export function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+  return reopenFromHistory(list => {
+    if (ids) return takeClosedById(list, ids);
+    const { entry, rest } = popClosed(list);
+    return { taken: entry ? [entry] : [], rest };
+  }, ids === undefined);
+}
+
+/** Batch Reopen selects today's session entries from the same complete read that it consumes. */
+export function reopenSessionClosed(since: number, enabled: () => boolean) {
+  return reopenFromHistory(list => takeClosedById(list, enabled()
+    ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since).map(x => x.id)
+    : []), true);
+}
+
+async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeof takeClosedById>, requireComplete: boolean) {
   const taken = await closedSerial(async () => {
-    // Ordinary Reopen tells the user whether history was empty or unreadable. Keep the existing
-    // no-match behavior for exact sidebar/Undo requests.
-    const list = ids === undefined ? await readStored(true) : await tryReadStored();
+    // Keep the established no-match behavior for exact sidebar/Undo requests.
+    const list = requireComplete ? await readStored(true) : await tryReadStored();
     if (!list) return [];
-    const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
+    const pick = select(list);
     if (!pick.taken.length) { keepClosed(list); return []; }
     await mini.kv.set(KV.closed, pick.rest);
     keepClosed(pick.rest);
