@@ -16,7 +16,6 @@ import { pastChatLine, pastChatTitle } from "./pastChatWords";
 
 /** How a turn ended when that needs saying: it failed, it was stopped, or it left no words. */
 function endedLine(run: Run | undefined, name: string, replied: boolean): string {
-  // A branch can name a saved reply outside the runs loaded for the main archived thread.
   if (!run) return "This reply is unavailable in this past chat.";
   if (run.status === "error") return `${name}'s run failed: ${run.error ?? "unknown error"}`;
   if (run.status === "stopped" || run.status === "interrupted") return replied ? "The run was stopped here." : "The run was stopped before it replied.";
@@ -45,35 +44,75 @@ function PastItem({ s, conv, it, first, run }: { s: UiState; conv: Conversation;
   );
 }
 
-/** One filed chat, read from where it is kept each time it is opened. */
-function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiState; conv: Conversation; past: BotPastChatSummary; onClose: () => void }) {
+/** Each opening reads one saved thread until it is closed. The branch picker owns separate reads. */
+function usePastChat(c: Controller, botId: string, pastId: string, current: () => boolean, branch?: string) {
   const [read, setRead] = useState<{ chat: BotPastChat; runs: Record<string, Run> } | "missing" | undefined>();
   const [failed, setFailed] = useState("");
-  const [branch, setBranch] = useState("");
-  const pickId = useFieldId("bot-past-branch");
-  const loading = useRef(false);
+  const active = useRef(true), loading = useRef(false);
+  useLayoutEffect(() => () => { active.current = false; }, []);
   const load = useCallback(async () => {
-    if (loading.current) return;
+    const live = () => active.current && current();
+    if (!live() || loading.current) return;
     loading.current = true;
     setFailed("");
     try {
-      setRead(await c.readBotPastChat(conv.id, past.id) ?? "missing");
+      const result = branch === undefined
+        ? await c.readBotPastChat(botId, pastId)
+        : await c.readBotPastChat(botId, pastId, branch);
+      if (live()) setRead(result ?? "missing");
     } catch (e) {
-      setFailed(errText(e));
+      if (live()) setFailed(errText(e));
     } finally {
       loading.current = false;
     }
-  }, [c, conv.id, past.id]);
+  }, [c, botId, pastId, current, branch]);
   useEffect(() => { void load(); }, [load]);
+  return { read, failed, load };
+}
 
+function PastThread({ items, runs, s, conv }: { items: readonly ConvItem[]; runs: Record<string, Run>; s: UiState; conv: Conversation }) {
+  return <div class="bot-past-thread">
+    {items.map((it, i) => <PastItem key={it.id} s={s} conv={conv} it={it} first={items[i - 1]?.kind !== "run"} run={it.kind === "run" ? runs[it.runId] : undefined} />)}
+  </div>;
+}
+
+function PastBranch({ c, s, conv, pastId, branch, current }: { c: Controller; s: UiState; conv: Conversation; pastId: string; branch: string; current: () => boolean }) {
+  const { read, failed, load } = usePastChat(c, conv.id, pastId, current, branch);
+  if (failed) return <LoadFailed what="this branch" reason={failed} onRetry={() => void load()} />;
+  if (!read) return <div class="muted" role="status"><Spinner size={12} /> Loading…</div>;
+  if (read !== "missing") {
+    const items = read.chat.branches?.find(b => b.id === branch)?.items;
+    if (items) return <PastThread items={items} runs={read.runs} s={s} conv={conv} />;
+  }
+  return <div class="muted" role="status">This branch is unavailable in this past chat.</div>;
+}
+
+const archiveScope = (c: Controller) => {
+  const scope = c.mini?.context;
+  return JSON.stringify([scope?.account, scope?.org, scope?.workspace, scope?.project]);
+};
+
+function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiState; conv: Conversation; past: BotPastChatSummary; onClose: () => void }) {
+  const [branch, setBranch] = useState("");
+  const [retired, setRetired] = useState(false);
+  const opening = useRef({ c, scope: archiveScope(c), retired: false });
+  const current = useCallback(() => opening.current.c === c && !opening.current.retired && opening.current.scope === archiveScope(c), [c]);
+  useLayoutEffect(() => {
+    const off = c.mini?.on("context", () => {
+      if (!current()) { opening.current.retired = true; setRetired(true); }
+    });
+    return () => { opening.current.retired = true; off?.(); };
+  }, [c, current]);
+  const { read, failed, load } = usePastChat(c, conv.id, past.id, current);
+  const pickId = useFieldId("bot-past-branch");
   const chat = read && read !== "missing" ? read : undefined;
   const branches = chat?.chat.branches ?? [];
-  const items = (branch && branches.find((b) => b.id === branch)?.items) || chat?.chat.items || [];
   const title = pastChatTitle(past);
   return (
     <Dialog title={title} label={`Past chat: ${title}`} sub={`${pastChatLine(past)} · Filed ${stampText(past.filedAt)} · Read-only`} width={640} onClose={onClose}
       footer={<Button size="sm" onClick={onClose}>Close</Button>}>
-      {failed ? <LoadFailed what="this chat" reason={failed} onRetry={() => void load()} />
+      {retired || !current() ? <div class="muted" role="status">The workspace context changed. Open this past chat again to read it.</div>
+        : failed ? <LoadFailed what="this chat" reason={failed} onRetry={() => void load()} />
         : read === "missing" ? <div class="muted" role="status">This chat is no longer kept.</div>
         : !chat ? <div class="muted" role="status"><Spinner size={12} /> Loading…</div>
         : (
@@ -81,15 +120,14 @@ function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiSta
             {branches.length > 1 && (
               <div class="bot-past-branch">
                 <label class="lbl" for={pickId}>Branch</label>
-                <select id={pickId} class="inp" value={branch} onChange={(e) => setBranch(e.currentTarget.value)}>
+                <select id={pickId} class="inp" value={branch} onChange={(e) => { if (current()) setBranch(e.currentTarget.value); }}>
                   <option value="">As it was left</option>
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                 </select>
               </div>
             )}
-            <div class="bot-past-thread">
-              {items.map((it, i) => <PastItem key={it.id} s={s} conv={conv} it={it} first={items[i - 1]?.kind !== "run"} run={it.kind === "run" ? chat.runs[it.runId] : undefined} />)}
-            </div>
+            {branch ? <PastBranch key={branch} c={c} s={s} conv={conv} pastId={past.id} branch={branch} current={current} />
+              : <PastThread items={chat.chat.items} runs={chat.runs} s={s} conv={conv} />}
           </>
         )}
     </Dialog>

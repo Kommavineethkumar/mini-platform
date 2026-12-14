@@ -202,16 +202,27 @@ export class BotActions {
     return r.past;
   }
 
-  /** One filed chat in full, with the runs its thread names, for reading. Undefined when it is no longer kept. */
-  async readBotPastChat(id: string, pastId: string): Promise<{ chat: BotPastChat; runs: Record<string, Run> } | undefined> {
-    const chat = await this.h.store.getBotPastChat(id, pastId);
+  /** Read only the main thread or one explicitly selected branch of the exact filed chat. */
+  async readBotPastChat(id: string, pastId: string, branchId?: string): Promise<{ chat: BotPastChat; runs: Record<string, Run> } | undefined> {
+    const store = this.h.store;
+    const chat = await store.getBotPastChat(id, pastId);
     if (!chat) return undefined;
-    const ids = chat.items.flatMap((it) => (it.kind === "run" ? [it.runId] : []));
-    const runs: Record<string, Run> = {};
+    if (chat.id !== pastId) throw new Error("Could not confirm this past chat.");
+    let items = chat.items;
+    if (branchId !== undefined) {
+      const matches = Array.isArray(chat.branches) ? chat.branches.filter(b => b?.id === branchId) : [];
+      if (matches.length !== 1 || !Array.isArray(matches[0]?.items)) throw new Error("This branch is unavailable in this past chat.");
+      items = matches[0].items;
+    }
+    const ids = [...new Set(items.flatMap(it => it?.kind === "run" && typeof it.runId === "string" && it.runId ? [it.runId] : []))];
+    const runs: Record<string, Run> = Object.create(null);
     for (let i = 0; i < ids.length; i += 8) {
       await Promise.all(ids.slice(i, i + 8).map(async (runId) => {
-        const run = await this.h.store.getRun(runId);
-        if (run) runs[runId] = run;
+        // History must not settle child jobs or look past the exact archived thread's references.
+        const run = await store.getRun(runId, { readOnly: true });
+        if (run?.id === runId && run.conversationId === id && (run.rootConversationId === undefined || run.rootConversationId === id)) {
+          runs[runId] = run;
+        }
       }));
     }
     return { chat, runs };
