@@ -630,3 +630,36 @@ it.each([false, true])("can retry an unreadable delivery check before exposing a
     expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
   }
 });
+
+it("keeps active report composition mounted until a deliberate context refresh", async () => {
+  let reads = 0;
+  fx.request.mockImplementation((_account, method, path) => {
+    if (method === "GET" && path.endsWith("/submission-context")) {
+      return { workOrderId:"order", deliverableId:"dlv_fixture", contractVersion:++reads, latestRevision:null, checks:[] };
+    }
+    throw new Error("Unexpected delivery route");
+  });
+  setAccount("provider");
+  await act(() => render(h(DeliverySubmission, { account:"provider", person:"fixture", workspace:"support", order:"order", onClose:vi.fn() }),root));
+  const reportText = () => root.querySelector<HTMLTextAreaElement>("textarea");
+  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract revision 1."));
+  const before = need(reportText(), "report section text");
+  const refresh = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh submission context"), "refresh submission context");
+  clearPortalGetCache();
+  await act(() => {
+    before.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+    before.value = "途中";
+    refresh.click();
+  });
+  expect(reads, "Context refresh must wait for composed report text").toBe(1);
+  expect(reportText()).toBe(before);
+  await act(() => {
+    before.value = "確認済み";
+    before.dispatchEvent(new Event("compositionend", { bubbles:true }));
+  });
+  await click("Refresh submission context");
+  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract revision 2."));
+  expect(reportText()?.value).toBe("確認済み");
+  expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET","GET"]);
+  expect(fx.receipts.size).toBe(0);
+});

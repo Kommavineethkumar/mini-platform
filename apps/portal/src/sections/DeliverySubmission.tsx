@@ -330,7 +330,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         {!referencesReady && <p>Refresh eligible evidence before previewing this report.</p>}
       </fieldset>
       <Button size="sm" disabled={busy || !referencesReady || !draft.title.trim() || !draft.sections.every(s=>s.heading.trim())} onClick={prepare}>Preview delivery report</Button>{" "}
-      <Button size="sm" disabled={busy} onClick={()=>run(contextRead)}>Refresh submission context</Button>
+      <Button size="sm" disabled={busy} onClick={()=>{ if (!composing()) void run(contextRead); }}>Refresh submission context</Button>
       {preview && <section aria-label="Exact submission preview">
         <h5>{preview.report.artifact.title} · proposed revision {preview.report.candidateRevision}</h5>
         <p>{preview.report.checks.passed ? "Contract checks passed" : "Contract checks failed; this report cannot be accepted as is."}</p>
