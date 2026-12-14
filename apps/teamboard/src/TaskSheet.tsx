@@ -476,6 +476,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     try {
       const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
       if (!sheet.open) return;
+      if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
+          c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
+          (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
+        setPostError("Team Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
+        return;
+      }
       commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);

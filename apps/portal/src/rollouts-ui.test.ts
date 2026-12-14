@@ -432,6 +432,41 @@ it("retries an unverified pilot report as a read only, even after two immediate 
   expect(writes).toBe(1);
 });
 
+it("keeps the pilot report draft on incidental dismissal until the reporter explicitly closes it", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const onClose = vi.fn();
+  fx.request.mockImplementation(async (_account, method) => {
+    expect(method).toBe("GET");
+    return { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }] }] };
+  });
+  await act(() => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  const dialog = root.querySelector('[role="dialog"]')!;
+  const scrim = dialog.previousElementSibling as HTMLElement;
+  const note = dialog.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')!;
+  const headerClose = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  expect(scrim.classList.contains("mini-scrim")).toBe(true);
+  await act(() => {
+    note.value = "Pilot review notes not yet submitted";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Your pilot report draft is still here.");
+  await act(() => {
+    headerClose.click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(note.value).toBe("Pilot review notes not yet submitted");
+  await act(() => button("Close").click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET"]);
+});
+
 it("retires a Portal pilot report and refresh immediately after Close", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const onClose = vi.fn();

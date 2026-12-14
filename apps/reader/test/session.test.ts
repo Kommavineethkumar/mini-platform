@@ -390,12 +390,12 @@ describe("ReaderSession", () => {
     expect(s.state.rotation).toBe(0);
   }, 10_000);
 
-  it("does not send a rotation it does not know: a failed library lookup leaves the stored one alone until the person rotates", async () => {
+  it("does not send a rotation it does not know: an explicit page open leaves stored rotation alone until the person rotates", async () => {
     h.files.set("${workspace}/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
     h.libraryFails = true;
     const s = new ReaderSession();
-    await s.openPath("a.pdf");
+    await s.openPath("a.pdf", 1);
     await new Promise((r) => setTimeout(r, 20)); // the first save after opening
     expect(h.saved.at(-1)).toBeDefined();
     expect(h.saved.at(-1)).not.toHaveProperty("rotation");
@@ -1045,6 +1045,25 @@ describe("ReaderSession: the position is saved when a document is left", () => {
     for (let i = 0; i < 100 && !done; i++) await vi.advanceTimersByTimeAsync(5);
     return p;
   };
+
+  it("does not overwrite a saved reading place when opening during a library lookup failure", async () => {
+    const path = "docs/a.pdf";
+    put(path, PAGED);
+    h.openPdf.mockImplementation(() => openFixture(PAGED));
+    h.library.push({ path, page: 4, pages: 5, rotation: 90 });
+    h.onSave = record => { h.library[0]!.page = record.page; };
+    h.libraryFails = true;
+    const s = new ReaderSession();
+    try {
+      expect(await s.openPath(path)).toMatchObject({ status: "ready", page: 1 });
+      s.close();
+      await Promise.resolve();
+      expect(h.library[0]?.page).toBe(4);
+      expect(saves()).toEqual([]);
+      h.libraryFails = false;
+      expect(await s.openPath(path)).toMatchObject({ status: "ready", page: 4, rotation: 90 });
+    } finally { s.close(); }
+  });
 
   it("Close PDF saves a waiting page turn once, as the closed document's own place", async () => {
     const s = await settled();

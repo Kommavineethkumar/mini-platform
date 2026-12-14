@@ -287,6 +287,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
 }
 
 function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
+  const { account } = useSession();
   const [draft, paintDraft] = useState({ health: row.health, title: "", body: "" });
   const latestDraft = useRef(draft);
   const openingHealth = useRef(draft.health).current;
@@ -331,7 +332,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
     try {
       await wrap(async () => {
         try {
-          const recent = await api.projectUpdates(row.projectId!);
+          const recent = await api.checkRecentProjectUpdates(account, row.projectId!);
           if (active.current) setConfirmation({ recent: recent.slice(0, 3) });
         } catch {
           if (active.current) setConfirmation({ error: true });

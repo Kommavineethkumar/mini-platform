@@ -123,6 +123,56 @@ describe("tab groups in an overflow shard", () => {
   });
 });
 
+it.each(["read refused", "read missing", "incomplete rows"] as const)(
+  "does not rewrite the Browser session when a saved overflow shard has %s", async (failure) => {
+    const before = await start();
+    const rows = Array.from({ length: 1503 }, (_, i) => ({
+      id: `fixture-overflow-${i}`, url: "mini://newtab", title: `Fixture tab ${i}`, now: i + 1,
+    }));
+    await before.S.dispatch({ type: "openMany", items: rows, activateLast: true });
+    const shardKey = `${KV.tabs}.shard.1`;
+    const ids = rows.map(row => row.id);
+    const active = ids.at(-1);
+    const get = before.mini.kv.get.bind(before.mini.kv);
+    const storedRoot = await get<TabsState & { shards: number }>(KV.tabs);
+    const storedShard = await get<TabsState>(shardKey);
+    expect(storedRoot?.tabs).toHaveLength(1500);
+    expect(storedRoot?.shards).toBe(1);
+    expect(storedShard?.tabs.map(t => t.id)).toEqual(ids.slice(1500));
+    if (!storedShard) throw new Error("Expected the fixture overflow shard");
+
+    const read = vi.spyOn(before.mini.kv, "get").mockImplementation(async (key, ...rest) => {
+      if (key !== shardKey) return get(key, ...rest);
+      if (failure === "read refused") throw new Error("Fixture shard read unavailable");
+      if (failure === "read missing") return undefined;
+      return { ...storedShard, tabs: [storedShard.tabs[0], null, storedShard.tabs[2]] };
+    });
+    const write = vi.spyOn(before.mini.kv, "set");
+    const compare = vi.spyOn(before.mini, "cap");
+    const retitle = { type: "update", id: rows[0].id, patch: { title: "Fixture updated title" } } as const;
+    try {
+      await before.S.dispatch(retitle);
+      expect(read.mock.calls.some(([k]) => k === shardKey)).toBe(true);
+      expect((await get<typeof storedRoot>(KV.tabs))?.shards, "an incomplete read must not change which shards the root references").toBe(1);
+      expect(await get(KV.tabs)).toEqual(storedRoot);
+      expect(await get(shardKey)).toEqual(storedShard);
+      expect(write.mock.calls.filter(([k]) => k === KV.tabs || k.startsWith(`${KV.tabs}.shard.`))).toEqual([]);
+      expect(compare.mock.calls.filter(([cap, op]) => cap === "storage.kv" && op === "compareExchange")).toEqual([]);
+      expect(before.S.tabs.peek().tabs.map(t => t.id)).toEqual(ids);
+    } finally { read.mockRestore(); write.mockRestore(); compare.mockRestore(); }
+
+    const reopened = await start();
+    expect(reopened.S.tabs.peek().tabs.map(t => t.id)).toEqual(ids);
+    expect(reopened.S.tabs.peek().activeId).toBe(active);
+    expect(reopened.S.tabs.peek().tabs[0]?.title).toBe(rows[0].title);
+    await reopened.S.dispatch(retitle);
+    const savedNormally = await start();
+    expect(savedNormally.S.tabs.peek().tabs[0]?.title).toBe(retitle.patch.title);
+    expect(savedNormally.S.tabs.peek().tabs.map(t => t.id)).toEqual(ids);
+    expect(savedNormally.S.tabs.peek().activeId).toBe(active);
+  },
+);
+
 describe("per-project profiles", () => {
   it("come back after a restart: the profile list, the profile new tabs use, and each tab's own profile", async () => {
     const before = await start();

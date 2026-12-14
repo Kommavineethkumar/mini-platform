@@ -68,6 +68,22 @@ describe("the review notes list", () => {
     } finally { outside.remove(); }
   });
 
+  it("keeps focus in an open note after an unaccepted Save", async () => {
+    const h = await show(queue({}));
+    h.onEdit.mockReturnValue(false);
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    await type("Edit comment", "Unaccepted fixture wording");
+    const save = byText("Save")!;
+    save.focus();
+    await click(save);
+    expect(document.activeElement).toBe(save);
+    expect(byLabel("Edit comment")).toBe(editor);
+    expect(editor.value).toBe("Unaccepted fixture wording");
+    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "n1" }), "Unaccepted fixture wording");
+    expect(h.onSend).not.toHaveBeenCalled();
+  });
+
   it("renders nothing for an empty queue", async () => {
     await show([]);
     expect(root.innerHTML).toBe("");
@@ -344,6 +360,33 @@ describe("sending the queue from the Changes pane", () => {
     expect(delivered).not.toContain("Old wording");
   });
 
+  it.each(["same note", "outside control"] as const)("leaves focus on the %s after a successful Save", async where => {
+    reviewNoteQueues.update(key, () => queue({ text: "First fixture note" }, { line: 8, text: "Second fixture note" }));
+    const p = pane();
+    await open(p);
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const edit = byLabel("Edit comment on src/a.ts line 8")!;
+      edit.focus();
+      await click(edit);
+      expect(document.activeElement).toBe(byLabel("Edit comment"));
+      await type("Edit comment", "Revised second fixture note");
+      const save = byText("Save")!;
+      expect(save.disabled).toBe(false);
+      await act(() => {
+        save.focus();
+        save.click();
+        if (where === "outside control") outside.focus();
+      });
+      expect(byLabel("Edit comment")).toBeNull();
+      expect(reviewNoteQueues.get(key).map(note => [note.id, note.text])).toEqual([
+        ["n1", "First fixture note"], ["n2", "Revised second fixture note"],
+      ]);
+      expect(p.pinContext).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(where === "same note" ? edit : outside);
+    } finally { outside.remove(); }
+  });
+
   it.each(["before repaint", "after repaint"] as const)("does not overwrite a review note changed by another pane %s", async when => {
     reviewNoteQueues.update(key, () => queue({ text: "Original wording" }));
     const p = pane();
@@ -363,7 +406,17 @@ describe("sending the queue from the Changes pane", () => {
     expect(byText("Save")?.disabled).toBe(true);
     expect(p.pinContext).not.toHaveBeenCalled();
 
-    await click(byText("Keep my draft"));
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    const keep = byText("Keep my draft")!;
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const focusOwner = when === "before repaint" ? keep : outside;
+      focusOwner.focus();
+      expect(document.activeElement).toBe(focusOwner);
+      await click(keep);
+      expect(keep.isConnected).toBe(false);
+      expect(document.activeElement).toBe(when === "before repaint" ? editor : outside);
+    } finally { outside.remove(); }
     expect(reviewNoteQueues.get(key)[0]?.text).toBe("Newer saved wording");
     expect((byLabel("Edit comment") as HTMLTextAreaElement).value).toBe("My unsaved wording");
     await click(byText("Save"));

@@ -6,6 +6,7 @@ import { activate, closeTab, newTab, openTab, reopenClosed, reopenClosedTab, spl
 import { OWNER_TTL } from "./core/ownership";
 import { KV, type TabsState } from "./core/types";
 import { handleSidebarCommand } from "./sidebar";
+import { closeTabWithUndo } from "./closeUndo";
 
 beforeEach(async () => {
   localStorage.clear();
@@ -76,6 +77,32 @@ it("leaves a local start page when only a different pane's tab remains", async (
   await closeTab(id);
   expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.url).toBe("mini://newtab");
   expect(tabs.value.tabs.some(t => t.id === remote)).toBe(true);
+});
+
+it("closes without offering Undo or overwriting an incomplete recently closed list", async () => {
+  const older = { tabId: "t_saved", url: "mini://history", title: "History", closedAt: Date.now() };
+  const incomplete = [older, { futureRecord: "keep without decoding" }];
+  const previous = await browser.mini.kv.get(KV.closed);
+  try {
+    await browser.mini.kv.set(KV.closed, incomplete);
+    const current = await openTab("mini://bookmarks");
+    const toast = vi.fn();
+
+    const offered = await closeTabWithUndo(current, { toast });
+    expect(tabs.peek().tabs.some(t => t.id === current)).toBe(false);
+    expect(await browser.mini.kv.get(KV.closed)).toEqual(incomplete);
+    expect(offered).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+
+    await browser.mini.kv.set(KV.closed, [older]);
+    const next = await openTab("mini://bookmarks");
+    expect(await closeTabWithUndo(next, { toast })).toBe(true);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(await browser.mini.kv.get(KV.closed)).toMatchObject([{ tabId: next }, { tabId: older.tabId }]);
+  } finally {
+    if (previous === undefined) await browser.mini.kv.delete(KV.closed);
+    else await browser.mini.kv.set(KV.closed, previous);
+  }
 });
 
 it("reserves the closing tab before a same-turn reopen and ignores a repeated close", async () => {

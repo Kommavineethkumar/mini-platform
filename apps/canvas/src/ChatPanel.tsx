@@ -150,7 +150,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   useLayoutEffect(() => {
     if (closeReview && currentDraft.current !== closeReview.draft) retireCloseReview();
   });
-  const closeFromHeader = () => {
+  const requestClose = () => {
     if (closed.current || writing.current || !live.current) return;
     const current = currentDraft.current;
     if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(); return; }
@@ -339,14 +339,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     }
     if (reviewed && currentActive.current !== null && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return; }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
-    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); requestClose(); }
   };
 
   return (
     <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
         <span class="chat-title">Chat</span>
-        <IconButton icon="x" label="Close chat" onClick={closeFromHeader} disabled={busy} />
+        <IconButton icon="x" label="Close chat" onClick={requestClose} disabled={busy} />
       </header>
       {closeReview && <Dialog alert title="Close without keeping your message?"
         onClose={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}

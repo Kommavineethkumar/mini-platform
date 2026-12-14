@@ -14,11 +14,14 @@ import { BotTurn } from "./Thread";
 import { errText } from "./actions";
 import { pastChatLine, pastChatTitle } from "./pastChatWords";
 
-/** How a turn ended when that needs saying: it failed, it was stopped, or it left no words. */
+/** How a turn ended when that needs saying: it failed, stopped, was interrupted, or left no words. */
 function endedLine(run: Run | undefined, name: string, replied: boolean): string {
   if (!run) return "This reply is unavailable in this past chat.";
   if (run.status === "error") return `${name}'s run failed: ${run.error ?? "unknown error"}`;
-  if (run.status === "stopped" || run.status === "interrupted") return replied ? "The run was stopped here." : "The run was stopped before it replied.";
+  if (run.status === "interrupted") return replied
+    ? "This run was interrupted. The saved reply may be incomplete."
+    : "This run was interrupted before it left a written reply.";
+  if (run.status === "stopped") return replied ? "The run was stopped here." : "The run was stopped before it replied.";
   return replied ? "" : "The run finished without a written reply.";
 }
 
@@ -148,18 +151,28 @@ function PastChatsForBot({ c, s, conv }: PastChatsProps) {
   const [asking, setAsking] = useState<BotPastChatSummary | undefined>();
   // Only the newest read counts: a slow one that fails after a later one worked must not say the list is missing.
   const reads = useRef(0);
-  const load = useCallback(async () => {
+  const pending = useRef(false);
+  const [retrying, setRetrying] = useState(false);
+  const load = useCallback(async (retry = false) => {
+    if (!active.current || pending.current) return;
+    pending.current = true;
+    setRetrying(retry);
     const mine = ++reads.current;
     try {
       await c.loadBotPastChats(conv.id);
       if (mine === reads.current) setFailed("");
     } catch (e) {
       if (mine === reads.current) setFailed(errText(e));
+    } finally {
+      if (mine === reads.current) {
+        pending.current = false;
+        setRetrying(false);
+      }
     }
   }, [c, conv.id]);
   useEffect(() => {
     void load();
-    return () => { reads.current++; };
+    return () => { reads.current++; pending.current = false; };
   }, [load]);
 
   const name = conv.title.trim() || "this bot";
@@ -167,7 +180,8 @@ function PastChatsForBot({ c, s, conv }: PastChatsProps) {
   return (
     <section class="bs-card" aria-label="Past chats">
       <div class="bs-card-title">Past chats</div>
-      {failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load()} />
+      {retrying ? <div class="muted bs-note" role="status">Loading…</div>
+        : failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load(true)} />
         : !list ? <div class="muted bs-note" role="status">Loading…</div>
         : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet." body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
         : (

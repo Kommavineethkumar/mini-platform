@@ -50,7 +50,9 @@ export function reviewDraftStore(kv: DraftKv, account: string, workspace: string
       const rows = before ?? [];
       if (rows.some(x => draftKey(x.draft.ref, x.hash) === draftKey(draft.ref, hash))) throw new Error("A draft for this revision is already saved on this device.");
       if (rows.length >= MAX_SAVED_DRAFTS) throw new Error("Finish a saved review draft before keeping another.");
-      await replace(before, [...rows, entry]);
+      const next = [...rows, entry];
+      await replace(before, next);
+      return next;
     },
     async beginPending(hash: string, draft: Draft, requestId: string) {
       const entry = { id:requestId, state:"pending" as const, hash, draft, requestId };

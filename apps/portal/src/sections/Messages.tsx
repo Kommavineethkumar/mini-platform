@@ -423,7 +423,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   };
 
   const [linkAttempt, setLinkAttempt] = useState(0);
-  const [linkFailure, setLinkFailure] = useState<{ focus: string; handle: ConversationHandle }>();
+  const [linkFailure, setLinkFailure] = useState<{ focus: string; handle: ConversationHandle; reason: "read-error" | "more" }>();
   const retryableLink = useRef<typeof linkFailure>();
   const retryLinkedMessage = () => {
     if (!linkFailure || retryableLink.current !== linkFailure ||
@@ -440,18 +440,20 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     let current = true;
     void (async () => {
       let list = items;
+      let reachedStart = false;
+      const pause = (reason: "read-error" | "more") => {
+        const paused = { focus, handle: h, reason };
+        retryableLink.current = paused;
+        setLinkFailure(paused);
+      };
       for (let i = 0; i < FIND_PAGES && !list.some((m) => !m.pending && m.id === focus); i++) {
-        if (!olderPage(oldestSeq(list))) break;
+        const oldest = oldestSeq(list);
+        if (!olderPage(oldest)) break;
         const got = await loadOlder();
         if (!current || handle.current !== h) return;
-        if (!got) {
-          const failed = { focus, handle: h };
-          retryableLink.current = failed;
-          setLinkFailure(failed);
-          return;
-        }
-        if (got === list) break;
+        if (!got) { pause("read-error"); return; }
         list = got;
+        if (oldestSeq(list) >= oldest) { reachedStart = true; break; }
       }
       if (list.some((m) => !m.pending && m.id === focus)) {
         setHighlight(focus);
@@ -462,6 +464,9 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
           el?.scrollIntoView({ block: "center" });
           el?.focus({ preventScroll: true });
         });
+      } else if (!reachedStart && olderPage(oldestSeq(list))) {
+        pause("more");
+        return;
       } else toast("That message is no longer in this conversation.", "error");
       onFocused();
     })();
@@ -558,7 +563,8 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         </ol>
       </div>
       {status === "ready" && linkFailure?.focus === focus && <div class="msg-note" role="status">
-        Earlier messages could not be checked. <Button size="sm" onClick={retryLinkedMessage}>Retry linked message</Button>
+        {linkFailure.reason === "more" ? "Earlier messages remain to be checked." : "Earlier messages could not be checked."}{" "}
+        <Button size="sm" onClick={retryLinkedMessage}>{linkFailure.reason === "more" ? "Continue linked message search" : "Retry linked message"}</Button>
       </div>}
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
@@ -773,7 +779,7 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
       setActive(0);
       return;
     }
-    if (e.key === "Backspace" && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
+    if (e.key === "Backspace" && !e.repeat && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
     if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
   };
   return (

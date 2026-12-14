@@ -413,6 +413,33 @@ describe("Past chats on the bot's profile", () => {
     expect(document.querySelector(".bot-past-ended")?.textContent).toBe("Scout's run failed: model offline");
   });
 
+  it.each([
+    ["interrupted", true, "This run was interrupted. The saved reply may be incomplete."],
+    ["interrupted", false, "This run was interrupted before it left a written reply."],
+    ["stopped", true, "The run was stopped here."],
+  ] as const)("distinguishes an archived %s run with reply=%s from a completed reply", async (status, hasReply, evidence) => {
+    const { c, id } = await setup();
+    await chatted(c, id);
+    const first = await c.store.getRun("r1", { readOnly: true });
+    if (!first) throw new Error("Missing saved fixture run");
+    await c.store.saveRun({ ...first, status, segments: hasReply ? first.segments : [] });
+    await c.store.saveRun({ ...first, id: "r2", segments: [{ type: "text", text: "Later completed reply." }] });
+    await c.store.modifyConversation(id, conv => {
+      conv.items.push({ kind: "user", id: "later-input", text: "Later question", at: 21 }, { kind: "run", id: "later-reply", runId: "r2", at: 22 });
+      conv.lastRunId = "r2";
+      conv.lastStatus = "done";
+    });
+    await c.startBotFresh(id);
+    await profile(c, id);
+    await click(labelled(`Read ${QUESTION}`));
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect([...dialog!.querySelectorAll(".msg-agent")].map(x => x.textContent)).toEqual(hasReply ? [ANSWER, "Later completed reply."] : ["Later completed reply."]);
+    expect(dialog?.querySelector(".bot-past-ended")?.textContent).toBe(evidence);
+    expect(dialog?.querySelectorAll(".bot-past-ended")).toHaveLength(1);
+    expect(button("Resume", dialog!)).toBeUndefined();
+  });
+
   it("deletes one after asking, and leaves the bot and its chat alone", async () => {
     const { c, id } = await setup();
     await chatted(c, id);
@@ -428,6 +455,26 @@ describe("Past chats on the bot's profile", () => {
     expect(past()?.textContent).toContain("None yet.");
     expect(await c.store.listBotPastChats(id)).toEqual([]);
     expect((await c.store.getConversation(id))?.title).toBe("Scout");
+  });
+
+  it("shows one pending Past chats list retry and allows another after failure", async () => {
+    const { c, id } = await setup();
+    let fail = () => {};
+    const pending = new Promise<BotPastChatSummary[]>((_, reject) => { fail = () => reject(new Error("Still offline")); });
+    const read = vi.spyOn(c.store, "listBotPastChats").mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(pending);
+    await profile(c, id);
+    const retry = button("Retry", past() ?? undefined);
+    if (!retry) throw new Error("Missing list Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(past()?.querySelector('[role="status"]')?.textContent).toContain("Loading");
+    expect(past()?.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { fail(); await settle(); });
+    expect(past()?.querySelector('[role="alert"]')?.textContent).toContain("Still offline");
+    await click(button("Retry", past() ?? undefined));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(past()?.textContent).toContain("None yet.");
   });
 
   it("says so when the list cannot be read, instead of showing none, and reads it again on Retry", async () => {

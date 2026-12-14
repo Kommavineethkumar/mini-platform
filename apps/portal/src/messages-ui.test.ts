@@ -614,6 +614,31 @@ describe("new conversations", () => {
     expect(world.calls.filter(([op]) => op === "create")).toEqual([["create", { kind: "dm", members: ["user:cameron"] }]]);
   });
 
+  it("keeps channel recipients when Backspace repeats after erasing the query", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    const members = dialog().querySelector<HTMLInputElement>("#msg-new-members")!;
+    const chips = () => [...dialog().querySelectorAll(".msg-chip")].map(chip => chip.getAttribute("title"));
+    for (const address of ["bea@acme.test", "user:alex"]) {
+      await type(members, address);
+      await key(members, "Enter");
+    }
+    expect(chips()).toEqual(["user:bea", "user:alex"]);
+    await type(members, "typo");
+    await key(members, "Backspace");
+    await type(members, "");
+    const backspace = (repeat: boolean) => act(() => {
+      members.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", repeat, bubbles: true, cancelable: true }));
+    });
+    await backspace(true);
+    await backspace(true);
+    expect(chips()).toEqual(["user:bea", "user:alex"]);
+    await backspace(false);
+    expect(chips()).toEqual(["user:bea"]);
+    expect(world.calls.filter(([op]) => op === "create" || op === "send")).toEqual([]);
+  });
+
   it("starts a channel in a workspace or project", async () => {
     await mount();
     await newOne();
@@ -816,6 +841,25 @@ describe("members and links", () => {
     await settle();
     expect(world.calls.filter(([kind, id, since, limit]) => kind === "history" && id === "c1" && since === 0 && limit === 10)).toHaveLength(2);
     expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
+    expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
+  });
+
+  it("lets a reader continue a bounded search for a real linked message in older history", async () => {
+    world.messages.c1 = Array.from({ length: 1055 }, (_, i) => stored("c1", i + 1));
+    world.convs[0].head = 1055;
+    const olderReads = () => world.calls.filter(([kind, id, since, limit]) => kind === "history" && id === "c1" && since !== undefined && limit !== 1);
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(olderReads()).toHaveLength(20);
+    expect(root.querySelector(".msg-item[data-highlight]")).toBeNull();
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(root.textContent).toContain("Earlier messages remain to be checked.");
+    const next = button(/^Continue linked message search$/);
+    await act(() => { next.click(); next.click(); });
+    await settle();
+    expect(olderReads()).toHaveLength(21);
+    expect(olderReads().at(-1)).toEqual(["history", "c1", 0, 5]);
+    expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
+    expect(root.textContent).not.toContain("Earlier messages remain to be checked.");
     expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
   });
 

@@ -498,7 +498,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const saveLocal = (d: OpenDraft) => run(async () => {
     if (!storage || !meta || !scopeCurrent() || saved) return;
     const { ref, body, passage } = d;
-    await storage.keep(meta.sha256, { ref, body, passage });
+    const rows = await storage.keep(meta.sha256, { ref, body, passage });
     if (!scopeCurrent() || !visibleKey.current) return;
     setDrafts(previous => {
       if (previous[key] !== d) return previous;
@@ -506,8 +506,7 @@ function ReviewPane(p: ReviewPanelProps) {
       delete next[key];
       return next;
     });
-    const rows = await storage.list();
-    if (scopeCurrent() && visibleKey.current) setStored(rows);
+    setStored(rows);
   });
   const restore = () => run(async () => {
     const current = () => scopeCurrent() && currentNavigation();
@@ -718,7 +717,7 @@ function ReviewPane(p: ReviewPanelProps) {
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <LinkButton size="inline" disabled={busy} onClick={() => openRef(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              ? <LinkButton size="inline" disabled={busy} onClick={() => returnToDraftPage(saved.draft.ref, saved.hash)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
               : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">

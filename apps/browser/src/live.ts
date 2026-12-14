@@ -135,8 +135,12 @@ export const removeDownload = (id: string) => {
   dismissDownload(id);
 };
 const dismissDownload = (id: string) => {
-  downloads.value = downloads.value.filter(d => d.id !== id);
-  saveDismissedHistory();
+  const list = downloads.peek();
+  const item = list.find(d => d.id === id);
+  if (!item) return;
+  downloads.value = list.filter(d => d.id !== id);
+  // Removing a session-only item must not rewrite or invalidate the saved Downloads list.
+  if (!item.private) saveDismissedHistory();
 };
 export const openingDownloads = signal<string[]>([]);
 

@@ -1927,11 +1927,14 @@ export function startPageEffects() {
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // A reopened page's queued scroll must not carry into an address the person chooses instead.
+  if (tab.url !== url) scrollRestore.delete(tabId);
   // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
   void readOnGoing(tabId).catch(() => false);
   pageLeftBy(tabId, "browser");
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
-  const t = tabs.value.tabs.find((x) => x.id === tabId)!;
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t) return; // The tab may have closed in the same save.
   if (isInternal(url)) { forgetBlocked(tabId); return; }
   // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
   if (enforceTab(t, orgPolicy.value, { before: true })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }

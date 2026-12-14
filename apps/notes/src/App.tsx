@@ -817,7 +817,7 @@ export function App() {
       if (!current.pinned) await place.keepSpot(current.id);
       if (!currentView()) return;
       const note = await source.update(current.id, { pinned: !current.pinned }, ws);
-      if (sameStore()) upsert(note);
+      if (sameStore()) upsert(note, true);
     } catch (e) { if (currentView()) setError(explain(e)); }
     finally { pinChanges.current.delete(key); }
   };
@@ -986,6 +986,10 @@ export function App() {
   const { openWebLink, openLinkInWrite } = useKin(refs, keepsSpots);
 
   const copy = async () => {
+    if (composingNote()) {
+      announce("Finish typing before copying the note.");
+      return false;
+    }
     const ta = taRef.current, nav = navigation.current, ws = workspace.current;
     const account = mini.context?.account, source = store.current;
     const stillCopying = () => nav === navigation.current && taRef.current === ta && draftRef.current === draft &&

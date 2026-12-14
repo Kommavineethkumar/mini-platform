@@ -134,6 +134,12 @@ it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as con
         expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm this share. Check the sharing record before trying again.", "error");
         expect(button("Share").disabled).toBe(true);
         if (action === "missing receipt") {
+          const editor = document.body.querySelector('[role="dialog"][aria-label="Share with a partner"]');
+          const scrim = editor?.previousElementSibling;
+          if (!(scrim instanceof HTMLElement) || !scrim.classList.contains("mini-scrim")) throw new Error("Missing share backdrop");
+          await act(() => scrim.click());
+          expect(close).not.toHaveBeenCalled();
+          expect(note.value).toBe("Reviewed note");
           const match = { id: "psh_earlier", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, createdAt: 1, state: "live", delivery: { state: "delivered" } };
           const actual = await vi.importActual<typeof import("./portal")>("./portal");
           actual.clearPortalGetCache("account");

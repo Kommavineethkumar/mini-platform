@@ -57,12 +57,29 @@ export function switchableTabs() {
     && t.private === !!current?.private && canPlace(held, t.id, me, now));
 }
 
-function replacementTab(id: string) {
+function replacementTab(id: string, preferredId?: string) {
   let best: Tab | undefined;
-  for (const t of switchableTabs()) {
-    if (t.id !== id && (!best || t.lastActive > best.lastActive)) best = t;
+  for (const candidate of switchableTabs()) {
+    if (candidate.id === id) continue;
+    if (candidate.id === preferredId) return candidate;
+    if (!best || candidate.lastActive > best.lastActive) best = candidate;
   }
   return best;
+}
+
+/** Keep the remaining selection in this pane; for Peek, prefer the opener if it is still here. */
+export function closeActions(tab: Tab, preferredId?: string): TabAction[] {
+  const close: TabAction = { type: "close", id: tab.id };
+  const { activeId, tabs: list } = tabs.peek();
+  if (activeId !== tab.id) return [close];
+  const best = replacementTab(tab.id, preferredId);
+  const now = Date.now();
+  if (best) return [close, { type: "activate", id: best.id, now }];
+  // The reducer cannot see pane ownership. Never show another pane's page while the local one closes.
+  if (list.some(x => x.id !== tab.id && !x.snoozedUntil && !canPlace(owners.peek(), x.id, viewInstance(), now))) {
+    return [close, { type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`, private: tab.private, profile: tab.profile, now }];
+  }
+  return [close];
 }
 
 // ---------------------------------------------------------------- recently closed tabs (B1b)
@@ -121,22 +138,14 @@ export async function closeTab(id: string): Promise<boolean> {
   const stored = closedSerial(async () => {
     const entry = await capture;
     if (!entry) return false;
-    // A failed read is not an empty history: keep the already saved entries intact.
-    const next = pushClosed(await readStored(), entry);
+    // Do not rewrite the saved ring from a failed or partial read. The tab still closes without Undo.
+    const next = pushClosed(await readStored(true), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
     return entry.tabId === id;
   }).catch(() => false);
   const page = capture.then(async () => {
-    const other = tabs.value.activeId === id ? replacementTab(id) : undefined;
-    const close: TabAction = { type: "close", id };
-    if (other) await dispatch(close, { type: "activate", id: other.id, now: Date.now() });
-    else if (tabs.value.activeId === id && tabs.value.tabs.some(x => x.id !== id && !x.snoozedUntil
-      && !canPlace(owners.peek(), x.id, viewInstance(), Date.now()))) {
-      // The reducer cannot see pane ownership. Never show another pane's page while the local one closes.
-      await dispatch(close, { type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`,
-        private: t.private, profile: t.profile, now: Date.now() });
-    } else await dispatch(close);
+    await dispatch(...closeActions(t));
     await reading;
     await closePage(id);
   }).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });

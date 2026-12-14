@@ -4,13 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const kv = vi.hoisted(() => new Map<string, unknown>());
 const s = vi.hoisted(() => ({ tabs: [] as Array<Record<string, unknown>>, groups: [] as Array<Record<string, unknown>>, activeId: "t_front" as string | null, dispatch: [] as unknown[], scroll: [] as unknown[] }));
-vi.mock("./mini", () => ({ mini: { kv: { get: async (k: string) => kv.get(k) ?? null, set: async (k: string, v: unknown) => { kv.set(k, v); } }, ui: { toast: () => {}, toastError: () => {} } }, openBrowserView: () => {}, viewInstance: () => "b" }));
+vi.mock("./mini", () => ({ mini: { kv: { get: async (k: string) => kv.get(k) ?? undefined, set: async (k: string, v: unknown) => { kv.set(k, v); } }, ui: { toast: () => {}, toastError: () => {} } }, openBrowserView: () => {}, viewInstance: () => "b" }));
 vi.mock("./pages", () => ({ closePage: async () => {}, hidePageNow: () => {}, navigate: async () => {}, restoreScrollOnLoad: (id: string, at: unknown) => { s.scroll.push([id, at]); }, scrollOf: async () => undefined, sleepTab: async () => {} }));
 vi.mock("./shell", () => ({ occlude: () => () => {} }));
 vi.mock("./profileState", () => ({ newTabIdentity: { value: null } }));
 vi.mock("./clipboard", () => ({ copyText: async () => true }));
 vi.mock("./state", () => ({
-  tabs: { get value() { return { tabs: s.tabs, groups: s.groups, activeId: s.activeId, rev: 0 }; } },
+  tabs: {
+    get value() { return { tabs: s.tabs, groups: s.groups, activeId: s.activeId, rev: 0 }; },
+    peek() { return this.value; },
+  },
   uid: (p: string) => `${p}_new`,
   homeUrl: () => "mini://newtab",
   dispatch: async (...actions: Array<Record<string, unknown>>) => {

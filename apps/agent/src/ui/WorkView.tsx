@@ -313,10 +313,15 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
           <textarea id={label} class="inp" rows={3} readOnly value={old.text} />
         </span>;
       })}
-      {showReport && previousEdit && <Button size="sm" disabled={busy || !ready} onClick={() => {
+      {showReport && previousEdit && <Button size="sm" disabled={busy || !ready} onClick={event => {
         if (!current() || running.current) return;
+        const target = reportBox.current;
+        const from = event.currentTarget;
         setPriorDrafts((saved) => keep(saved, previousEdit));
         setEditing(null);
+        if (target?.isConnected && !target.disabled && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
+          target.focus({ preventScroll: true });
+        }
       }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy || !ready} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
       {showReport && <Button size="sm" kind="primary" disabled={busy || !ready || !!previousEdit || !draft.trim()} onClick={() => void act("post", reportBox.current?.value)}>Post report</Button>}

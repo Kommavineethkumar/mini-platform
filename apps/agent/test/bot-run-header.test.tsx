@@ -659,18 +659,34 @@ it("retries only the exact Agent run Activity read when its receipt is unavailab
   const { c, id } = await setup();
   const activity = vi.spyOn(c.mini.activity, "list");
   activity.mockRejectedValueOnce(new Error("Synthetic Activity read unavailable"));
-  activity.mockResolvedValue([
-    { id: "this-event", task: "activity-retry", at: 5, summary: "Recovered fixture event", result: "ok" },
-    { id: "other-event", task: "other-run", at: 6, summary: "Other run must stay hidden", result: "ok" },
-  ] as never);
+  let release = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  activity.mockImplementation(async () => {
+    await pending;
+    return [
+      { id: "this-event", task: "activity-retry", at: 5, summary: "Recovered fixture event", result: "ok" },
+      { id: "other-event", task: "other-run", at: 6, summary: "Other run must stay hidden", result: "ok" },
+    ] as never;
+  });
   await started(c, run("activity-retry", id));
   await vi.waitFor(() => expect(root.textContent).toContain("Could not load this run’s activity"));
   expect(root.textContent).toContain("Tidy my notes");
   const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run activity");
   if (!retry) throw new Error("Missing Activity Retry");
-  await act(() => { retry.click(); retry.click(); });
+  retry.focus();
+  try {
+    await act(() => { retry.click(); retry.click(); });
+    expect(activity).toHaveBeenCalledTimes(2);
+    expect([...root.querySelectorAll('[role="status"]')].map(el => el.textContent)).toContain("Checking this run’s activity…");
+    expect(root.textContent).not.toContain("Could not load this run’s activity");
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+  } finally {
+    await act(async () => { release(); await pending; });
+  }
   await vi.waitFor(() => expect(root.textContent).toContain("Recovered fixture event"));
   expect(root.textContent).not.toContain("Other run must stay hidden");
+  expect(root.textContent).not.toContain("Checking this run’s activity");
   expect(activity.mock.calls).toEqual([[{ actor: "agent:activity-retry", limit: 100 }], [{ actor: "agent:activity-retry", limit: 100 }]]);
 });
 

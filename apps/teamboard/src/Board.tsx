@@ -832,7 +832,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- adding
   const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
     const t = title.trim();
-    if (!t || quickAddFlight.current) return false;
+    if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
     const fields = fieldsPatch(shownDefs, {}, values);
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
@@ -841,8 +841,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
     quickAddFlight.current = true;
     try {
-      const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
-      if (!made || liveBoardApi.current !== api) return false;
+      const result = await write(async () => ({
+        task: await api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined,
+          fields: Object.keys(fields).length ? fields : undefined, milestoneId }),
+      }));
+      if (!result || liveBoardApi.current !== api) return false;
+      const made = result.task;
+      const expectedTitle = data.board.personal ? t.slice(0, 200) : t.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      // The response must describe a new card, not a card present when the draft was submitted.
+      if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
+          made.title !== expectedTitle || data.tasks.some(task => task.id === made.id)) {
+        mini.ui.toastError("Team Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
+        return false;
+      }
       // A refresh may already show this card, including changes made after creation.
       setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);
@@ -943,7 +954,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const done = reviewed
         ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
         : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
-      if (saved && checkStore) await forgetCheck(checkStore, saved);
+      if (saved && checkStore) {
+        // A fulfilled PATCH can still leave completion unconfirmed. Keep the recovery check until
+        // the exact destination is acknowledged or Portal independently confirms this review.
+        if (done?.id !== id || done.boardId !== cur.boardId || done.column !== column) {
+          await readCompletion(checkStore, saved);
+          return;
+        }
+        await forgetCheck(checkStore, saved);
+      }
       if (reviewed && !currentChecks(checkStore)) return;
       if (staleReviewedView.current?.taskId === id) staleReviewedView.current = undefined;
       if (confirmCompletion && done.column === column) place();

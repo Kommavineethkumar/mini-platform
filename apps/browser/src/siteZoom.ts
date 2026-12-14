@@ -3,7 +3,7 @@
 // zoom chip, the menu's percent) puts the site back to 100% and forgets it. Private and agent tabs neither read nor write it
 // (their zoom stays on the tab, as before). Nothing leaves the device and nothing reaches the agent.
 import { effect, signal } from "@preact/signals";
-import { cleanZoom, parseSiteZooms, tabKeepsSiteZoom, withSiteZoom, zoomForUrl, type SiteZooms } from "./core/siteZoom";
+import { cleanZoom, parseSiteZooms, tabKeepsSiteZoom, withSiteZoom, withSiteZoomKey, zoomForUrl, type SiteZooms } from "./core/siteZoom";
 import { KV, type Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
 import { mini } from "./mini";
@@ -39,8 +39,19 @@ function change(fn: (m: SiteZooms) => SiteZooms, current: () => boolean): Promis
   return run;
 }
 
+let loadingZooms: Set<string> | undefined;
 export async function loadSiteZooms() {
-  try { siteZooms.value = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom)); } catch { /* none kept */ }
+  const edited = new Set(pendingBySite.keys());
+  loadingZooms = edited;
+  try {
+    let saved = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom));
+    if (loadingZooms !== edited) return;
+    // A startup snapshot can predate a local change. Restore other sites, but never undo a change or Reset.
+    const current = siteZooms.peek();
+    for (const key of edited) saved = withSiteZoomKey(saved, key, current[key] ?? 1);
+    siteZooms.value = saved;
+  } catch { /* none kept */ }
+  finally { if (loadingZooms === edited) loadingZooms = undefined; }
 }
 
 const sameSite = (a: string, b: string) => { const k = siteKey(a); return !!k && k === siteKey(b); };
@@ -57,6 +68,7 @@ export async function zoomTab(tabId: string, factor: number): Promise<void> {
   if (!site || !key) { await setZoom(tabId, f); return; }
   const request = Symbol();
   pendingBySite.set(key, request);
+  loadingZooms?.add(key);
   const current = () => pendingBySite.get(key) === request;
   try {
     // This view knows at once, so the tab watcher never puts the old factor back while the store is written.

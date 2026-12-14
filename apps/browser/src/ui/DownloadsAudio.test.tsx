@@ -239,6 +239,33 @@ it.each(["next", "previous", "heading", "deliberate move"] as const)("keeps keyb
   }
 });
 
+it("keeps saved Downloads history when removing only a session item before history loads", async () => {
+  const earlier: Download = { id: "saved-public", state: "completed", name: "saved.pdf", url: "", startedAt: 1 };
+  const session: Download = { id: "session-only", state: "completed", name: "session.pdf", url: "", startedAt: 2, private: true };
+  const key = "browser.downloads";
+  storage.set(key, [earlier]);
+  live.downloads.value = [session];
+  let release!: (rows: Download[]) => void;
+  const held = new Promise<Download[]>(resolve => { release = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockReturnValueOnce(held);
+  const write = vi.spyOn(mini.kv, "set");
+  const remove = (name: string) => must(document.querySelector<HTMLButtonElement>(`[aria-label="Remove ${name} from the list"]`));
+  try {
+    await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+    expect(read).toHaveBeenCalledWith(key);
+    await act(() => remove("session.pdf").click());
+    expect(live.downloads.peek()).toEqual([]);
+    expect(storage.get(key)).toEqual([earlier]);
+    expect(write).not.toHaveBeenCalled();
+
+    await act(async () => { release([earlier]); await held; });
+    expect(live.downloads.peek()).toEqual([earlier]);
+    await act(() => remove("saved.pdf").click());
+    await vi.waitFor(() => expect(storage.get(key)).toEqual([]));
+    expect(write).toHaveBeenCalledExactlyOnceWith(key, []);
+  } finally { release([earlier]); }
+});
+
 it("reports when removing a Browser download from saved history cannot be confirmed", async () => {
   live.downloads.value = [{ id: "remove-failure", state: "completed", name: "fixture.pdf", path: "/fixture/fixture.pdf", url: "", startedAt: 1 }];
   const save = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture storage unavailable"));

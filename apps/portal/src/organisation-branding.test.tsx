@@ -76,7 +76,7 @@ it("uses the finished organisation name on invitations, not text still being com
       name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
       save.click(); save.click();
     });
-    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "設計チーム", color: null, logoSvg: null });
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "設計チーム" });
   } finally {
     await act(() => render(null, root));
     fixture.patch.mockReset();
@@ -145,6 +145,32 @@ it("preserves an unsaved organisation name when only the saved colour changes", 
   }
 });
 
+it("saves only the edited branding field so another administrator’s update is preserved", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  // The form has not received the other administrator’s newly saved colour.
+  fixture.savedColor = "#1f4fd1";
+  const stored = { name: fixture.savedName, color: "#2c9f6b", logoSvg: "<svg/>" };
+  fixture.patch.mockReset().mockImplementation(async (_org, changes) => { Object.assign(stored, changes); });
+  try {
+    await act(() => render(<Organisation />, root));
+    const name = root.querySelector<HTMLInputElement>("input:not([aria-label])");
+    const save = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save changes");
+    if (!name || !save) throw new Error("Missing branding controls");
+    await act(() => {
+      name.value = "Engineering";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => save.click());
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "Engineering" });
+    expect(stored).toEqual({ name: "Engineering", color: "#2c9f6b", logoSvg: "<svg/>" });
+  } finally {
+    fixture.savedColor = "";
+    await act(() => render(null, root));
+    fixture.patch.mockReset();
+    root.remove();
+  }
+});
+
 it("keeps a late branding save from refreshing another organisation", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let finish!: () => void;
@@ -163,7 +189,7 @@ it("keeps a late branding save from refreshing another organisation", async () =
     await show();
     await act(() => changeName("Original branding draft"));
     await act(() => save()?.click());
-    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "Original branding draft", color: null, logoSvg: null });
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "Original branding draft" });
     fixture.orgId = "other-org";
     await show();
     await act(() => finish());
@@ -172,7 +198,7 @@ it("keeps a late branding save from refreshing another organisation", async () =
     fixture.patch.mockResolvedValue(undefined);
     await act(() => changeName("Fresh branding"));
     await act(() => save()?.click());
-    expect(fixture.patch).toHaveBeenLastCalledWith("other-org", { name: "Fresh branding", color: null, logoSvg: null });
+    expect(fixture.patch).toHaveBeenLastCalledWith("other-org", { name: "Fresh branding" });
     expect(fixture.reloadOrg).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(fixture.reloadMe).toHaveBeenCalledTimes(1));
   } finally {

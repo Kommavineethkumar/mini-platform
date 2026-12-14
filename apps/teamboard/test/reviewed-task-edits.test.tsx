@@ -451,6 +451,68 @@ it("reviews the current task, showing a teammate title and applying only the dra
   expect(f.live().title).toBe("Teammate checklist");
 });
 
+it.each(["stale title", "stale notes", "missing task", "exact"] as const)(
+  "keeps reviewed task edits until the reply confirms the submitted fields (%s)", async outcome => {
+    const f = fixture();
+    f.set("Teammate's saved notes", first);
+    const mine = { title: "My reviewed checklist", notes: "  Keep this checklist item  " };
+    const confirmed = { ...f.live(), title: mine.title, notes: mine.notes.trimEnd() };
+    const stale = outcome === "missing task" ? {} : {
+      task: {
+        ...confirmed,
+        ...(outcome === "stale title" ? { title: f.live().title } : {}),
+        ...(outcome === "stale notes" ? { notes: f.live().notes } : {}),
+      },
+    };
+    let attempts = 0;
+    const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
+      if (method === "PATCH" && path === "/tasks/t1") return attempts++ === 0 ? stale : { task: confirmed };
+      return f.request(method, path, body);
+    });
+    const closed = vi.fn();
+    const saved = await show(request as PortalClient["request"], { onClose: closed });
+    await act(() => {
+      const t = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+      t.value = mine.title;
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await notes(mine.notes);
+    await click("Review edits");
+    await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed"));
+    const radio = (label: string) => must([...root.querySelectorAll("label")].find(node => node.textContent?.trim() === label)
+      ?.querySelector<HTMLInputElement>("input"), label);
+    await act(() => { radio("Use my title").click(); radio("Use my notes").click(); });
+    await click("Apply reviewed edits");
+
+    const patches = () => request.mock.calls.filter(([method]) => method === "PATCH");
+    const reads = () => request.mock.calls.filter(([method, path]) => method === "GET" && path === "/tasks/t1");
+    const submitted = ["PATCH", "/tasks/t1", { ...mine, reviewedRevision: first }];
+    expect(patches()).toEqual([submitted]);
+    expect(reads()).toHaveLength(1);
+    if (outcome === "exact") {
+      expect(saved).toHaveBeenCalledExactlyOnceWith(confirmed);
+      expect(closed).toHaveBeenCalledOnce();
+      return;
+    }
+
+    expect(saved).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("could not confirm these edits");
+    expect(button("Apply reviewed edits")?.disabled).toBe(true);
+    expect(root.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(mine.notes);
+    await click("Load latest task");
+    await vi.waitFor(() => expect(radio("Use my notes").checked).toBe(true));
+    expect(radio("Use my title").checked).toBe(true);
+    expect(reads()).toHaveLength(2);
+    expect(patches()).toEqual([submitted]);
+
+    await click("Apply reviewed edits");
+    expect(patches()).toEqual([submitted, submitted]);
+    expect(saved).toHaveBeenCalledExactlyOnceWith(confirmed);
+    expect(closed).toHaveBeenCalledOnce();
+  },
+);
+
 it("uses the current conflict choice and retires the reviewed edit when going back", async () => {
   const f = fixture();
   f.set("Teammate notes", first);

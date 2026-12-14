@@ -778,6 +778,38 @@ describe("StartPage", () => {
     }
   });
 
+  it("persists the last new-tab list choice when an older write is slow", async () => {
+    P.startPick.value = "recent";
+    P.startersHidden.value = false;
+    S.history.value = [{ url: "https://recent.fixture.invalid/", title: "Recent page", visitedAt: 1, by: "you" }];
+    S.bookmarks.value = addBookmark(emptyBookmarks(), { id: "kept", url: "https://kept.fixture.invalid/", title: "Kept page", at: 1 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const persisted: unknown[] = [];
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => {
+      if (key === P.START_PICK_KEY && value === "bookmarks") await held;
+      store.set(key, value);
+      if (key === P.START_PICK_KEY) persisted.push(value);
+    });
+    try {
+      await mount();
+      await act(() => must(btn("Bookmarks")).click());
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      await act(() => must(btn("Recent")).click());
+      expect(q('section[aria-label="Recently visited"]')?.textContent).toContain("Recent page");
+      expect(write.mock.calls[0]?.slice(0, 2)).toEqual([P.START_PICK_KEY, "bookmarks"]);
+
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(persisted).toHaveLength(2));
+      expect(store.get(P.START_PICK_KEY)).toBe("recent");
+      expect(persisted).toEqual(["bookmarks", "recent"]);
+    } finally {
+      release();
+      write.mockRestore();
+      P.startPick.value = null;
+    }
+  });
+
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
@@ -1781,6 +1813,23 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(field.isConnected).toBe(false);
     expect(saved().folders[0].name).toBe("Travel");
     expect(document.activeElement === opener).toBe(true);
+  });
+
+  it("keeps a renamed bookmark folder when another view changed the folder before deletion", async () => {
+    await seed();
+    const stale = must(byLabel("Delete folder Travel"));
+    const newest = structuredClone(S.bookmarks.peek());
+    must(newest.folders[0]).name = "Trips";
+    store.set(key, newest);
+
+    await act(() => stale.click());
+    await vi.waitFor(() => expect(byLabel("Delete folder Travel")).toBeNull());
+    expect(store.get(key)).toEqual(newest);
+    expect(q('[role="alert"]')?.textContent).toContain("Choose the current folder");
+
+    await act(() => must(byLabel("Delete folder Trips")).click());
+    await vi.waitFor(() => expect(saved().folders).toEqual([{ id: "f2", name: "Work" }]));
+    expect(saved().items).toMatchObject([{ id: "b1", folder: null }, { id: "b2", folder: "f2" }]);
   });
 
   it("renames a folder, and refuses a name another folder has", async () => {

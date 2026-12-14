@@ -31,11 +31,11 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   const room = {
     update: vi.fn(async () => ({ pending: false })),
     get: vi.fn(),
-    subscribe(type: string, fn: (event: unknown) => void) {
+    subscribe: vi.fn((type: string, fn: (event: unknown) => void) => {
       const set = listeners.get(type) ?? new Set();
       listeners.set(type, set); set.add(fn);
       return () => { set.delete(fn); };
-    },
+    }),
   } as unknown as FeedbackRoom;
   const props: ReviewPanelProps = {
     doc, selection: [R], readOnly: false, onWrite: (ops) => { writes.push(ops); return ops.length > 0; },
@@ -383,6 +383,42 @@ describe("comments pinned in Inspect", () => {
       expect(update).toHaveBeenCalledTimes(2);
       expect(back.value).toBe("");
     }
+  });
+
+  it("settles a hidden pending comment without reopening or replaying it, and clears private drafts on scope changes", async () => {
+    const board = {};
+    const { el, props, room, emit } = mount({ shown: false, draftScope: board });
+    const update = vi.mocked(room.update);
+    const show = (shown: boolean, changes: Partial<ReviewPanelProps> = {}) =>
+      act(() => render(<ReviewPanel {...props} shown={shown} {...changes} />, el));
+    const compose = () => input(el, "Comment on this rectangle");
+    expect(room.subscribe).not.toHaveBeenCalled();
+    await show(true);
+    expect(room.subscribe).toHaveBeenCalledTimes(2);
+    update.mockImplementationOnce(async (id, value) => ({ id, value, seq: 1.5, by: ME.id, at: 1, pending: true }));
+    await typeIn(compose(), "One review comment");
+    await key(compose(), "Enter");
+    const [id, value] = must(update.mock.calls[0]);
+    const reads = vi.mocked(room.get).mock.calls.length;
+    await show(false);
+    expect(el.querySelector("textarea")).toBeNull();
+    expect(room.subscribe).toHaveBeenCalledTimes(2);
+    await act(() => emit("change", { entries: [{ id, value, seq: 2, by: ME.id, at: 1 }], removed: [] }));
+    await show(true);
+    expect(compose().value).toBe("");
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(room.get).toHaveBeenCalledTimes(reads);
+    expect(room.subscribe).toHaveBeenCalledTimes(2);
+    await typeIn(compose(), "Draft for earlier board");
+    const nextBoard = {};
+    await show(false, { draftScope: nextBoard });
+    expect(room.subscribe).toHaveBeenCalledTimes(2);
+    await show(true, { draftScope: nextBoard });
+    expect(compose().value).toBe("");
+    await typeIn(compose(), "Draft for earlier author");
+    await show(true, { draftScope: nextBoard, me: { id: "usr_other", name: "Other" } });
+    expect(compose().value).toBe("");
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Inspect drafts and pending replies tied to the selected shape", async () => {

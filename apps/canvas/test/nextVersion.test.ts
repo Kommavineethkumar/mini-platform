@@ -136,7 +136,7 @@ describe("placing a version", () => {
   it("writes the frame, then its record, then a receipt from Mini in each answered thread", async () => {
     const commits: DocOp[][] = [];
     const versions = { readOnly: false, update: vi.fn(async (id: string, value: Version) => ({ id, value, seq: 5, by: ME.id, at: 5 })) };
-    const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
+    const feedback = { readOnly: false, update: vi.fn(async (id: string, value: ReturnType<typeof newReply>) => ({ id, value, seq: 6, by: ME.id, at: value.created })) };
     let n = 0;
     const r = await placeVersion({
       doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
@@ -148,6 +148,31 @@ describe("placing a version", () => {
     expect(versions.update).toHaveBeenCalledWith("v:aaaaaaaa", expect.objectContaining({ frame: "c2:1", of: F, answered: ["t:aaaaaaaa"], from: [["c2:2", R]] }), { ifSeq: 0 });
     expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.objectContaining({ thread: "t:aaaaaaaa", text: "Done in “Sign up · v2”: Green now", author: miniAuthor(ME) }));
   });
+
+  it.each(["wrong reply", "unnumbered", "wrong thread"] as const)(
+    "keeps the placed Canvas version but reports an unconfirmed comment receipt: %s", async condition => {
+      const commit = vi.fn(async () => "confirmed" as const);
+      const versions = { readOnly: false, update: vi.fn(async (id: string, value: Version) => ({ id, value, seq: 5, by: ME.id, at: 5 })) };
+      const feedback = { readOnly: false, update: vi.fn(async (id: string, value: ReturnType<typeof newReply>) => ({
+        id: condition === "wrong reply" ? "r:bbbbbbbb" : id,
+        seq: condition === "unnumbered" ? 0 : 6, by: ME.id, at: 5,
+        value: condition === "wrong thread" ? { ...value, thread: "t:bbbbbbbb" } : value,
+      })) };
+      let n = 0;
+      const result = await placeVersion({
+        doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
+        commit, versions, feedback: feedback as never,
+        rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
+      });
+      expect(result).toEqual({
+        frame: "c2:1", receipts: 0,
+        problem: "The version is on this board. Could not confirm 1 comment receipt.",
+      });
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(versions.update).toHaveBeenCalledTimes(1);
+      expect(feedback.update).toHaveBeenCalledExactlyOnceWith("r:aaaaaaaa", expect.objectContaining({ thread: "t:aaaaaaaa" }));
+    },
+  );
 
   it("does not count queued Canvas version history or comment receipts as confirmed", async () => {
     const commit = vi.fn(async () => "confirmed" as const);
@@ -180,7 +205,7 @@ describe("placing a version", () => {
           frame: condition === "wrong target" ? OTHER : value.frame, answered: condition === "missing thread" ? [] : value.answered },
         seq: condition === "no sequence" ? 0 : 9, by: ME.id, at: 7,
       })) };
-      const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
+      const feedback = { readOnly: false, update: vi.fn(async (id: string, value: ReturnType<typeof newReply>) => ({ id, value, seq: 6, by: ME.id, at: value.created })) };
       const canLinkReply = vi.fn(() => condition !== "board changed");
       let n = 0;
       const result = await placeVersion({

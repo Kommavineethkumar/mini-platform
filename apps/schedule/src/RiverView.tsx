@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Icon, Segmented } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
-  NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan, plannedFor,
+  NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
@@ -36,7 +36,7 @@ function useFrameWidth(): number {
   return width;
 }
 
-export interface PlannedNote { title: string; when: string }
+export interface PlannedNote { title: string; when: string; taskId?: string | undefined }
 
 export interface RiverProps {
   /** Start of the day shown. */
@@ -198,7 +198,6 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
             : (
               <ul class="river-tasks">
                 {tasks.map((t) => {
-                  const done = plannedFor(t, entries);
                   return (
                     <li key={t.id} class={`river-task ${t.when}`}>
                       <button
@@ -213,7 +212,9 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                       >
                         <Icon name="kanban" size={12} />
                         <span class="t">{t.title}</span>
-                        <span class="river-due">{done ? `Planned ${rangeLabel(done.value.start, done.value.end, hour12)}` : dueWords(t, day, hour12)}</span>
+                        <span class="river-due">
+                          {dueWords(t, day, hour12)}{planned?.taskId === t.id && ` · Planned ${planned.when}`}
+                        </span>
                       </button>
                       <button type="button" class="river-task-open" title="Open in Team board" aria-label={`Open ${t.title} in Team board`} onClick={() => onOpenTask(t)}>
                         <Icon name="popout" size={12} />

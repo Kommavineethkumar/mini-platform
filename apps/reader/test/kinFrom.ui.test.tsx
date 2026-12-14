@@ -13,6 +13,9 @@ import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScro
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
+  context: { workspace: "ws-a" },
+  documents: [] as { path: string; page: number; pages: number; title: string; progress: number; updatedAt: number }[],
+  onProgress: undefined as ((input: unknown) => Promise<void>) | undefined,
   listeners: new Map<string, (data: never) => void>(),
   disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
   toasts: [] as string[],
@@ -20,6 +23,7 @@ const fx = vi.hoisted(() => ({
   calls: [] as { id: string; input: unknown }[],
   sent: [] as { intent: string; data: unknown }[],
   opened: [] as unknown[],
+  beforeStat: undefined as ((path: string) => Promise<void> | undefined) | undefined,
 }));
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
@@ -42,17 +46,20 @@ vi.mock("@mini/sdk", () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
     mini: {
-      context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
+      context: fx.context, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); }, openView: (target: unknown) => { fx.opened.push(target); } },
       intents: { initial: () => null, send: async (req: { intent: string; data: unknown }) => { fx.sent.push(req); return { ok: true, handler: "dev.mini.browser/main" }; } },
       typed: () => ({ call: async (id: string, input: unknown) => {
         fx.calls.push({ id, input });
-        return id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: {} } : {};
+        if (id === "reader.progress.save.v1") await fx.onProgress?.(input);
+        return id === "reader.library.list.v1" ? { documents: fx.documents } : id === "reader.prefs.get.v1" ? { prefs: {} } : {};
       } }),
       fs: {
         stat: async (p: string) => {
+          const wait = fx.beforeStat?.(strip(p));
+          if (wait) await wait;
           const f = fx.disk.get(strip(p));
           if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
           return { kind: "file", size: f.bytes.byteLength, mtime: f.mtime };
@@ -98,8 +105,8 @@ const host = document.createElement("div");
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
-async function open(path: string) {
-  await act(async () => { must(fx.listeners.get("command"))({ name: "view.params", args: { path } } as never); });
+async function open(path: string, page?: number) {
+  await act(async () => { must(fx.listeners.get("command"))({ name: "view.params", args: { path, page } } as never); });
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await flush();
 }
@@ -117,6 +124,8 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.beforeStat = undefined;
+  fx.context.workspace = "ws-a"; fx.documents = []; fx.onProgress = undefined; fx.calls.length = 0;
   fx.toasts.length = 0; fx.sent.length = 0; fx.opened.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
   fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
@@ -153,6 +162,27 @@ it("an already pinned PDF republishes when it is opened from a download", async 
   expect(rowFrom()).toBeUndefined();
   await delivered(fromTab, BROWSER);
   await vi.waitFor(() => expect(rowFrom()).toEqual([{ rel: "opened", id: "t7", appId: BROWSER }]));
+});
+
+it("does not give a replacement PDF the Browser tab from a superseded open", async () => {
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const download = "fresh-download.pdf";
+  fx.disk.set(download, { bytes: synthPdf(2), mtime: 1000 });
+  const stat = vi.fn((path: string) => path === download ? hold : undefined);
+  fx.beforeStat = stat;
+  try {
+    await act(async () => { must(fx.listeners.get("intent"))({ intent: "open.file", data: { ...fromTab, path: `${WORKSPACE}/${download}` }, from: BROWSER } as never); });
+    expect(stat).toHaveBeenCalledWith(download);
+    await open("other.pdf");
+    await press("Pin to the sidebar");
+    expect(must(lastRows()[0]).id).toBe("other.pdf");
+    expect(rowFrom()).toBeUndefined();
+    await act(async () => { release(); await hold; });
+    await flush();
+    expect(must(lastRows()[0]).id).toBe("other.pdf");
+    expect(rowFrom()).toBeUndefined();
+  } finally { release(); }
 });
 
 it("carries nothing without a stamped sender, or for a download from a private tab", async () => {
@@ -241,6 +271,48 @@ it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Clos
   await press("Close PDF");
   expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
 });
+
+it.each(["idle", "another PDF", "another workspace"] as const)(
+  "refreshes Continue reading after closing and saving only in the original idle view (%s)", async next => {
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const path = "review-recent-close.pdf";
+    fx.disk.set(path, { bytes: synthPdf(PAPER), mtime: 1000 });
+    fx.onProgress = async input => {
+      const record = input as { path: string; page: number; pages: number; title: string };
+      if (record.path !== path) return;
+      await hold;
+      fx.documents = [{ ...record, progress: (record.page - 1) / (record.pages - 1), updatedAt: 1 }];
+    };
+    const reads = () => fx.calls.filter(({ id }) => id === "reader.library.list.v1").length;
+    try {
+      await open(path, 3);
+      const didRead = reads();
+      await press("Close PDF");
+      expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
+      expect(host.querySelector(".recent")).toBeNull();
+      expect(reads()).toBe(didRead);
+      expect(fx.calls.filter(({ id, input }) => id === "reader.progress.save.v1" &&
+        (input as { path: string }).path === path).map(({ input }) => input)).toMatchObject([{ path, page: 3 }]);
+      if (next === "another PDF") await open("other.pdf");
+      if (next === "another workspace") await act(async () => {
+        fx.context.workspace = "ws-b";
+        must(fx.listeners.get("context"))(undefined as never);
+      });
+      const beforeRelease = reads();
+      await act(async () => { release(); await hold; });
+      await flush();
+      if (next === "idle") {
+        expect(host.querySelector(".recent")?.textContent ?? "").toContain("page 3 of 5");
+        expect(reads()).toBe(beforeRelease + 1);
+      } else {
+        expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe(next === "another PDF" ? "ready" : "idle");
+        expect(host.querySelector(".recent")).toBeNull();
+        expect(reads()).toBe(beforeRelease);
+      }
+    } finally { release(); }
+  },
+);
 
 // Where a note saved from the Reader came from: "Save … to Notes" opens Notes' capture sheet naming the workspace PDF and the
 // page on screen, "Save PDF to Notes" offers the document itself, and "Kept about this PDF" opens Notes' panel for it.

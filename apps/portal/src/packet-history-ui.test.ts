@@ -1350,3 +1350,32 @@ it.each([false, true])("keeps stale snapshot contents hidden until a failed read
     expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   } finally { finish(first); }
 });
+
+it("keeps an unsent team skill draft on incidental dismissal", async () => {
+  fx.role = "admin";
+  fx.navParams = { tab: "skills" };
+  fx.request.mockResolvedValue({ skills: [] });
+  await act(() => render(h(Shared, null), root));
+  const editor = () => root.querySelector('[role="dialog"][aria-label="New team skill"]');
+  await vi.waitFor(() => expect(button("New skill")?.disabled).toBe(false));
+  await click("New skill");
+  const field = need(editor()?.querySelector("textarea"), "markdown editor");
+  const scrim = need(editor()?.previousElementSibling as HTMLElement | undefined, "skill backdrop");
+  await act(() => {
+    field.value = "Use this private release workflow.";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(editor()?.querySelector("textarea")).toBe(field);
+  expect(editor()?.querySelector('[role="status"]')?.textContent).toContain("Unsaved skill changes");
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(editor()?.querySelector("textarea")).toBe(field);
+  expect(field.value).toBe("Use this private release workflow.");
+  await click("Cancel");
+  expect(editor()).toBeNull();
+  await click("New skill");
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  expect(editor()).toBeNull();
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});

@@ -80,6 +80,43 @@ it("checks the selected replacement teammate rather than the previously rendered
   }
 });
 
+it("keeps the first assignment check when the control is activated twice before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  search.mockClear().mockResolvedValueOnce({ people: [{ id: "second", name: "Second teammate" }], hasMore: false });
+  preflight.mockClear()
+    .mockResolvedValueOnce({ blockers: [] })
+    .mockRejectedValueOnce(new Error("Duplicate check failed"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<AssignmentNomineeReview account="fixture" order="fixture-order" />, root));
+    const input = root.querySelector("input")!;
+    await act(() => {
+      input.value = "teammate";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => button("Find teammate")?.click());
+    const select = await vi.waitFor(() => {
+      const found = root.querySelector("select");
+      if (!found) throw new Error("Missing fixture choices");
+      return found;
+    });
+    await act(() => {
+      select.value = "second";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const check = button("Check assignment");
+    if (!check) throw new Error("Missing assignment check control");
+    await act(() => { check.click(); check.click(); });
+    expect(preflight).toHaveBeenCalledExactlyOnceWith("fixture", "fixture-order", "second");
+    await vi.waitFor(() => expect(root.textContent).toContain("Second teammate: No Portal-recorded blockers found."));
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    preflight.mockReset();
+  }
+});
+
 it("points temporary lookup failure to the same Find teammate control, not order refresh", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const { PortalError } = await import("./host");

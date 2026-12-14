@@ -77,7 +77,7 @@ function WorkshopPane(p: WorkshopProps) {
 
   const closed = useRef(false);
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
-  const copyIdea = useRef<HTMLTextAreaElement>(null);
+  const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
   type CloseReview = { room: WorkshopRoom; session: string; field: HTMLTextAreaElement; text: string };
@@ -90,7 +90,7 @@ function WorkshopPane(p: WorkshopProps) {
     p.onClose();
   };
   const closeWorkshop = () => {
-    const field = copyIdea.current;
+    const field = unfinishedIdea.current;
     if (!room || !session || !isOpen() || !field?.isConnected || !field.value.trim()) { closeNow(); return; }
     const review = { room, session: session.id, field, text: field.value };
     closeIntent.current = review;
@@ -98,7 +98,7 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const reviewCurrent = (review: CloseReview) => isOpen() && closeIntent.current === review &&
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
-    readSession(review.room.entries())?.id === review.session && copyIdea.current === review.field &&
+    readSession(review.room.entries())?.id === review.session && unfinishedIdea.current === review.field &&
     review.field.isConnected && review.field.value === review.text;
   useLayoutEffect(() => {
     if (closeReview && !reviewCurrent(closeReview)) clearCloseReview();
@@ -159,7 +159,7 @@ function WorkshopPane(p: WorkshopProps) {
             <Button onClick={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}>Keep workshop open</Button>
             <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>Discard idea and close</Button>
           </>}>
-          <p>Your unfinished idea is only in this Workshop panel. Closing discards it without saving or sharing.</p>
+          <p>Closing discards this text from the Workshop panel. It won’t submit an idea.</p>
         </Dialog>
       )}
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
@@ -182,7 +182,7 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen} copyIdea={copyIdea} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen} unfinishedIdea={unfinishedIdea} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={isOpen} />}
@@ -331,12 +331,13 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 }
 
 /** My private drafts: written here while ideas are open, revealed into the room once the vote opens. */
-function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean; copyIdea: { current: HTMLTextAreaElement | null } }) {
+function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean; unfinishedIdea: { current: HTMLTextAreaElement | null } }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
-  const ideaField = useRef<HTMLTextAreaElement>(null);
+  // The collecting editor and the later copy-only field are mutually exclusive views of the same text.
+  const ideaField = p.unfinishedIdea;
   const retryFocus = useRef<{ from: HTMLButtonElement; room: typeof p.room; kv: typeof kv }>();
   const [text, setText] = useState("");
   const textRevision = useRef(0);
@@ -497,7 +498,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const unfinished = !saving && text.trim() ? (
     <section class="wk-section" aria-label="Your unsaved idea">
       <p class="chat-note" role="note">This text was not saved or shared. Copy it before closing Workshop.</p>
-      <textarea ref={p.copyIdea} class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
+      <textarea ref={ideaField} class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
     </section>
   ) : null;
   if (!mine.length) return unfinished;

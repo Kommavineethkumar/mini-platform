@@ -191,7 +191,12 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     try {
       if (milestone) {
         const saved = await api.updateMilestone(milestone.id, patch);
-        if (saved?.id !== milestone.id) {
+        // Confirm only submitted fields. Personal boards keep description whitespace; Portal trims it.
+        const savedDescription = patch.description === undefined || saved?.description === patch.description ||
+          saved?.description === patch.description.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+        if (saved?.id !== milestone.id || (patch.title !== undefined && saved.title !== patch.title) ||
+          !savedDescription || (patch.dueDate !== undefined && saved.dueDate !== patch.dueDate) ||
+          (patch.status !== undefined && saved.status !== patch.status)) {
           if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
           return;
         }

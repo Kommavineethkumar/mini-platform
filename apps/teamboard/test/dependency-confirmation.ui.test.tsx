@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { DependencyPicker } from "../src/Blocked";
 import type { Task } from "../src/core";
-import type { BoardApi } from "../src/portal";
+import { boardApi, type BoardApi } from "../src/portal";
 
 it("keeps a teammate's newer task when an older blocker change is confirmed late", async () => {
   const blockedBy = [{ id: "first", title: "First blocker" }, { id: "second", title: "Second blocker" }];
@@ -81,3 +81,53 @@ it.each([false, true])("keeps the blocker search unless the intended blocker is 
     root.remove();
   }
 });
+
+it.each(["target still present", "missing list", "missing task", "exact remaining", "exact empty"] as const)(
+  "requires an exact blocker removal acknowledgment (%s)", async outcome => {
+    const first = { id: "first", title: "Release checklist" };
+    const second = { id: "second", title: "Release checklist" };
+    const task: Task = {
+      id: "task", title: "Ship the release", boardId: "board", workspaceId: "workspace", projectId: "project",
+      column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+      labels: [], fields: {}, createdBy: { id: "person", name: "Teammate" }, via: null,
+      createdAt: 1, updatedAt: 1, commentCount: 0, blocked: true, blockedBy: outcome === "exact empty" ? [first] : [first, second],
+    };
+    const reply = { ...task, updatedAt: 2,
+      blockedBy: outcome === "missing list" ? undefined : outcome === "target still present" ? [first]
+        : outcome === "exact empty" ? [] : [second],
+      blocked: outcome !== "exact empty",
+    };
+    const request = vi.fn(async () => outcome === "missing task" ? {} : { task: reply });
+    const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "account", workspace: "workspace", project: "project" });
+    const onChanged = vi.fn();
+    const root = document.body.appendChild(document.createElement("div"));
+    const candidate = { ...task, id: "new", title: "Smoke test" };
+    const renderTask = (current: Task) => act(() => render(<DependencyPicker task={current} tasks={[current, candidate]} api={api} canEdit
+      onChanged={onChanged} />, root));
+    const removeButtons = () => root.querySelectorAll<HTMLButtonElement>('button[aria-label="Remove blocker Release checklist"]');
+    try {
+      await renderTask(task);
+      const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      await act(() => { search.value = "Smoke"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      const button = removeButtons()[0]!;
+      await act(async () => { button.click(); button.click(); });
+      await vi.waitFor(() => expect(button.disabled).toBe(false));
+      expect(request.mock.calls).toEqual([["DELETE", "/tasks/task/dependencies/first"]]);
+      expect(search.value).toBe("Smoke");
+      if (outcome === "exact remaining" || outcome === "exact empty") {
+        expect(onChanged).toHaveBeenCalledExactlyOnceWith(reply);
+        await renderTask(reply);
+        expect(removeButtons()).toHaveLength(outcome === "exact empty" ? 0 : 1);
+        expect(root.textContent).not.toContain("could not confirm removing this blocker");
+      } else {
+        expect(onChanged).not.toHaveBeenCalled();
+        expect(removeButtons()).toHaveLength(2);
+        expect(button.disabled).toBe(false);
+        expect(root.textContent).toContain("could not confirm removing this blocker");
+      }
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);

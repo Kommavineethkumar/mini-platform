@@ -816,6 +816,48 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
   }
 });
 
+it("retains the Add Bookmark draft when another view saves that page first", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const folder = { id: "other-view", name: "Reading list" };
+  const url = "https://bookmark-add.fixture.invalid/page";
+  const dialog = (label = "Add bookmark") => root.querySelector(`[role="dialog"][aria-label="${label}"]`);
+  const open = () => call("toolbar.item", { id: "bookmark" });
+  const press = (label: string, panel = "Add bookmark") => act(async () => {
+    must([...must(dialog(panel)).querySelectorAll("button")].find(b => b.textContent?.trim() === label)).click();
+  });
+  try {
+    bookmarks.value = { folders: [folder], items: [] };
+    await mini.kv.set(key, bookmarks.value);
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await open();
+    const name = must(must(dialog()).querySelector("input"));
+    await act(() => {
+      name.value = "My unsaved title";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const saved = { id: "saved-elsewhere", url: url + "/", title: "Teammate’s title", folder: folder.id, addedAt: 1 };
+    const latest = { folders: [folder], items: [saved] };
+    await mini.kv.set(key, latest);
+
+    await press("Save");
+    await vi.waitFor(() => expect(!dialog() || !!dialog()?.querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(latest);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
+    expect(name.value).toBe("My unsaved title");
+
+    await press("Cancel");
+    await open();
+    const edit = must(dialog("Edit bookmark"));
+    expect(must(edit.querySelector("input")).value).toBe(saved.title);
+    expect(must(edit.querySelector("select")).value).toBe(saved.folder);
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
 it.each(["renamed", "moved", "removed"] as const)("keeps an Edit Bookmark draft when the saved item was %s elsewhere", async change => {
   const key = "browser.bookmarks";
   const original = await mini.kv.get(key);

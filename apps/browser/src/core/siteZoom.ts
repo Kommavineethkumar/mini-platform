@@ -18,7 +18,7 @@ export function parseSiteZooms(raw: unknown): SiteZooms {
   const out: SiteZooms = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v !== "number" || !Number.isFinite(v) || siteKey(`https://${k}/`) !== k) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || (siteKey(`https://${k}/`) !== k && siteKey(`http://${k}/`) !== k)) continue;
     const f = cleanZoom(v);
     if (f !== 1) out[k] = f;
   }
@@ -34,7 +34,11 @@ export function zoomForUrl(map: SiteZooms, url: string | null | undefined): numb
 /** The store with `url`'s site at `factor` (100% forgets it), the change moved to the newest place and the oldest trimmed. */
 export function withSiteZoom(map: SiteZooms, url: string | null | undefined, factor: number): SiteZooms {
   const k = siteKey(url);
-  if (!k) return map;
+  return k ? withSiteZoomKey(map, k, factor) : map;
+}
+
+/** Merge an already-canonical site key without normalizing its port against a URL scheme. */
+export function withSiteZoomKey(map: SiteZooms, k: string, factor: number): SiteZooms {
   const f = cleanZoom(factor);
   if (map[k] === f || (f === 1 && !(k in map))) return map;
   const { [k]: _old, ...rest } = map;

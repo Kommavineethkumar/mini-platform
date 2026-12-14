@@ -212,12 +212,6 @@ export function riverTasks(items: OverlayItem[], dayStart: number, aheadDays = 7
     .slice(0, limit);
 }
 
-/** The block this River already planned for a task on the day, if any (matched by title and the River's own note). */
-export function plannedFor<E extends { value: ScheduleEvent }>(task: { title: string }, onDay: E[]): E | undefined {
-  const title = task.title.trim().slice(0, 120);
-  return onDay.find((e) => e.value.notes === PLANNED_NOTE && e.value.title === title && e.value.attendees.length === 0);
-}
-
 // ------------------------------------------------------------------ check-ins as buoys
 // A check-in is a short point on the day, not a stretch of it: Schedule's shortest events (five to ten minutes, such as
 // "Post check-in" or a quick reminder). They sit on the river as buoys: they float on open water rather than breaking it,

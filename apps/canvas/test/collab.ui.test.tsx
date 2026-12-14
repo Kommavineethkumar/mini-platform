@@ -3484,6 +3484,64 @@ describe("Comments on frames", () => {
     expect(notes.entries().map((x) => x.value)).toMatchObject([{ frame: "asha1:1", text: "SENT-FROM-FIRST-FRAME" }]);
   });
 
+  it("keeps a pending Canvas comment until the poll confirms a numbered delivery", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    mocks.kv = local;
+    const relay = net.room(FEEDBACK_ROOM);
+    const text = "KEEP-UNTIL-CONFIRMED";
+    const read = vi.fn();
+    const writes = vi.fn();
+    let unnumbered = true;
+    await mount(teamScope("member"), client => {
+      const open = client.collab.room.bind(client.collab);
+      client.collab.room = async <T, A>(name: string, opts?: CollabRoomOptions<T>) => {
+        const room = await open<T, A>(name, opts);
+        if (name === FEEDBACK_ROOM) {
+          const update = room.update.bind(room);
+          const get = room.get.bind(room);
+          let submitted: { id: string; value: T } | undefined;
+          vi.spyOn(room, "update").mockImplementation((id, value, options) => {
+            submitted = { id, value };
+            writes(id);
+            return update(id, value, options);
+          });
+          vi.spyOn(room, "get").mockImplementation(id => {
+            if (unnumbered && submitted?.id === id) {
+              read(id);
+              return { id, seq: 0, value: submitted.value, by: "usr_ben", at: 1 };
+            }
+            return get(id);
+          });
+        }
+        return room;
+      };
+    });
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, text);
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    relay.pause();
+    try {
+      await click(must(field("Comment on Frame 1"), "frame draft").closest("form")?.querySelector('button[type="submit"]') ?? null);
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      await tick(50);
+      expect(field("Comment on Frame 1")?.value).toBe(text);
+      expect([...local.store.values()]).toContainEqual({ text, sending: writes.mock.calls[0]?.[0] });
+      expect(host.textContent).not.toContain("Comment sent.");
+      expect(notes.entries()).toEqual([]);
+      expect(writes).toHaveBeenCalledTimes(1);
+    } finally { unnumbered = false; relay.resume(); }
+    await waitFor(() => expect(host.textContent).toContain("Comment sent."));
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(notes.entries()).toHaveLength(1);
+    expect(notes.entries()[0]).toMatchObject({ id: writes.mock.calls[0]?.[0], value: { text } });
+    expect(notes.entries()[0]?.seq).toBeGreaterThan(0);
+  });
+
   it("checks a pending comment's acknowledgement only while the frame is on screen, and once at once on show", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -3930,6 +3988,30 @@ describe("Comments on frames", () => {
     expect(host.querySelector(".feedback")?.textContent).toContain("Review the shape's contrast");
     expect(comment.log).toHaveLength(writes);
     expect(net.log).toHaveLength(shapes);
+  });
+
+  it("keeps a private shape comment draft when Inspect closes and reopens", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const comments = await notesOf();
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    const openInspect = () => click(button("Inspect: edit the selected shape and comment on it"));
+    const compose = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on this"]');
+    await openInspect();
+    await waitFor(() => expect(compose()).toBeTruthy());
+    await act(() => {
+      const field = must(compose());
+      field.value = "Keep the note for the review";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Close Inspect"));
+    expect(compose()).toBeNull();
+    await openInspect();
+    await waitFor(() => expect(compose()).toBeTruthy());
+    expect(compose()?.value).toBe("Keep the note for the review");
+    expect(comments.entries()).toEqual([]);
   });
 
   it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {

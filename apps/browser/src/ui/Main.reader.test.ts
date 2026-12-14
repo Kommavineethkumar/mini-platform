@@ -5,6 +5,8 @@ import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch } from "../state";
 import { fetchArticle, onFrameLoad, pages } from "../pages";
+import { KV } from "../core/types";
+import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
 vi.mock("../mini", async (orig) => ({ ...await orig<typeof import("../mini")>(), standalone: false }));
@@ -83,6 +85,72 @@ it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stabl
   else expect(root.textContent).not.toContain("Readable fixture article");
   expect(live()).toBe(status);
   expect(live()?.textContent).toBe("");
+});
+
+it.each([true, false])("settles the Browser Reader's startup appearance without undoing a newer edit (%s)", async edit => {
+  // Mount again with the ordinary preference lookup held while the reading controls are already available.
+  await act(() => { render(null, root); });
+  let deliver!: (prefs: ReaderPrefs) => void;
+  const late = new Promise<ReaderPrefs>(resolve => { deliver = resolve; });
+  const get = mini.kv.get.bind(mini.kv);
+  const reads = vi.spyOn(mini.kv, "get").mockImplementation((key, ...rest) => key === KV.readerPrefs ? late : get(key, ...rest));
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(() => { render(h(Main, {}), root); });
+    expect(reads.mock.calls.filter(([key]) => key === KV.readerPrefs)).toHaveLength(1);
+    await setLoading(false, 10);
+    vi.mocked(fetchArticle).mockResolvedValueOnce(result("Appearance fixture article"));
+    await click("Reader mode");
+    await articleVisible("Appearance fixture article");
+    const article = root.querySelector<HTMLElement>("article.reader");
+    if (!article) throw new Error("Expected the Browser Reader");
+
+    const darkButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Dark"]');
+    if (edit) {
+      await click("Reader settings");
+      await vi.waitFor(() => expect(darkButton()).not.toBeNull());
+      await act(() => { darkButton()?.click(); });
+      expect(article.classList.contains("dark")).toBe(true);
+      expect(darkButton()?.getAttribute("aria-pressed")).toBe("true");
+    }
+    await act(async () => { deliver({ theme: "sepia", size: 23, font: "sans" }); await late; });
+    expect(article.classList.contains(edit ? "dark" : "sepia"), "the late saved appearance must not undo the visible choice").toBe(true);
+    if (edit) expect(darkButton()?.getAttribute("aria-pressed")).toBe("true");
+    else expect(article.querySelector<HTMLElement>(".reader-in")?.style.fontSize).toBe("23px");
+    const prefsWrites = write.mock.calls.filter(([key]) => key === KV.readerPrefs);
+    expect(prefsWrites).toHaveLength(edit ? 1 : 0);
+    if (edit) expect(prefsWrites[0]?.[1]).toMatchObject({ theme: "dark" });
+  } finally {
+    await act(async () => { deliver({ theme: "sepia", size: 23, font: "sans" }); await late; });
+    reads.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it.each([
+  ["Ctrl+Shift+R", { key: "R", ctrlKey: true, shiftKey: true }],
+  ["Cmd+Shift+R", { key: "R", metaKey: true, shiftKey: true }],
+  ["Cmd+Option+R", { key: "®", metaKey: true, altKey: true }],
+] as const)("toggles Reader once per %s press, not on held repeats", async (_label, keys) => {
+  const request = pending();
+  const press = (repeat: boolean) => act(async () => {
+    const event = new KeyboardEvent("keydown", { ...keys, code: "KeyR", repeat, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+  await press(false);
+  expect(fetchArticle).toHaveBeenCalledWith(tabId);
+  expect(button("Leave reader mode")).not.toBeNull();
+  await press(true);
+  expect(button("Leave reader mode"), "holding the shortcut must not cancel the pending Reader").not.toBeNull();
+  await act(async () => { request.finish(result("Reader stays open")); });
+  await articleVisible("Reader stays open");
+  await press(true);
+  expect(root.textContent).toContain("Reader stays open");
+  expect(fetchArticle).toHaveBeenCalledTimes(1);
+  await press(false);
+  expect(button("Reader mode")).not.toBeNull();
+  expect(root.textContent).not.toContain("Reader stays open");
 });
 
 it("does not bring Reader back after the person closes it, even while extraction is pending", async () => {

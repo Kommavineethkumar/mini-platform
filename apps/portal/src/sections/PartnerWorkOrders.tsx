@@ -31,7 +31,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [opened, setOpened] = useState<api.PartnerWorkDraft>();
   const [history, setHistory] = useState<api.PartnerProposalPage>();
   const [historyUnavailable, setHistoryUnavailable] = useState(false);
-  const [historyProblem, setHistoryProblem] = useState("");
+  const [historyProblem, setHistoryProblem] = useState<{ message: string; before?: string }>();
   const [sendPreview, showSendPreview] = useState<api.PartnerProposalPreview>();
   const exactSendPreview = useRef<api.PartnerProposalPreview>();
   const setSendPreview = (next: api.PartnerProposalPreview | undefined) => {
@@ -69,11 +69,11 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
       const next = explicitCheck ? await api.checkPartnerProposalHistory(account, org, before)
         : await api.partnerProposalHistory(account, org, before);
       if (!Array.isArray(next?.proposals)) throw new Error("Portal did not return proposal history.");
-      if (alive.current) { setHistory(next); setHistoryProblem(""); setHistoryUnavailable(false); }
+      if (alive.current) { setHistory(next); setHistoryProblem(undefined); setHistoryUnavailable(false); }
     } catch (e) {
       if (!alive.current) return;
       if (!before && !history && api.isMissingRoute(e)) setHistoryUnavailable(true);
-      else setHistoryProblem(toPortalError(e).message);
+      else setHistoryProblem({ message: toPortalError(e).message, before });
     }
   }
   useEffect(() => { void refresh().then(ok => { if (ok && alive.current) void refreshHistory(); }); }, []);
@@ -357,9 +357,9 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         {delivery && <p role="status">Proposal: {deliveryLabel(delivery.delivery)}. {validWithdrawal(delivery.withdrawal) ? "Withdrawn." : delivery.accepted ? "Accepted." : "Not accepted."}</p>}
       </>}
       {historyUnavailable && <Note icon="info">This Portal version does not support partner proposal history.</Note>}
-      {historyProblem && <p role="alert">{historyProblem}</p>}
+      {historyProblem && <p role="alert">{historyProblem.message}</p>}
       {!historyUnavailable && (historyProblem || !history && !page && !loading) &&
-        <Button disabled={busy} onClick={() => void act(() => refreshHistory(undefined, true))}>
+        <Button disabled={busy} onClick={() => void act(() => refreshHistory(historyProblem?.before, true))}>
           {historyProblem ? "Retry proposal history" : "Check proposal history"}
         </Button>}
       {history && (page || !historyProblem) && <Section title="Your proposal history" sub={page

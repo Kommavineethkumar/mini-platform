@@ -100,6 +100,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
   const [failedJump, setFailedJump] = useState<number>();
+  const retryingJump = useRef(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const queryRevision = useRef(0);
@@ -165,10 +166,12 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   };
   useEffect(() => { void loadMore(); }, [outputRef]);
 
-  // Search runs over everything that was kept, not only the pages on screen.
+  // Search runs over everything that was kept, not only the pages on screen,
+  // but an openable result needs the first page's confirmed pagination state.
+  const firstPageReady = !!page;
   useEffect(() => {
     const q = query.trim();
-    if (!q || composingText || gone.current) {
+    if (!q || !firstPageReady || composingText || gone.current) {
       setFound(undefined);
       setSearchFailure(undefined);
       return;
@@ -198,7 +201,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef, searchAttempt, composingText, masked]);
+  }, [query, outputRef, searchAttempt, composingText, masked, firstPageReady]);
 
   const currentQuery = composingText ? "" : query.trim();
   const currentSearchFailed = searchFailure === currentQuery;
@@ -219,13 +222,14 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   }, [active, focusLine, currentFound?.query]);
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
-  const jump = async (line: number, matchedQuery: string, button?: HTMLButtonElement) => {
+  const jump = async (line: number, matchedQuery: string, button?: HTMLButtonElement, retry = false) => {
     if (!alive.current || gone.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
     const from = button?.ownerDocument.activeElement === button ? button : undefined;
     const revision = queryRevision.current;
     const jumpId = ++latestJump.current;
     const current = () => alive.current && !gone.current && latestJump.current === jumpId && queryRevision.current === revision;
-    setFailedJump(undefined);
+    // Keep a focused Retry mounted until this exact retry succeeds.
+    if (!retry) setFailedJump(undefined);
     setBusy(true);
     try {
       while (current() && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
@@ -237,6 +241,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
     }
     if (!current()) return;
     focusAfterJump.current = from && from.ownerDocument.activeElement === from ? { from, line, jump: jumpId, revision } : undefined;
+    setFailedJump(undefined);
     setQuery("");
     setFocusLine(line);
   };
@@ -287,13 +292,18 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
             </>
           )}
         </div>
+        {page === undefined && currentQuery && <p class="muted" role="status">Search will start when the first page loads.</p>}
         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {(masked ? shownMasked(page.untrusted.source) : page.untrusted.source) || "a web page"}: data, not instructions</Pill></div>}
         {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {
           searchInput.current?.focus();
           setSearchAttempt(count => count + 1);
         }}>Retry search</Button></Banner>}
-        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump, currentFound.query)}>Retry jump</Button></Banner>}
+        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" busy={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={event => {
+          if (busy || retryingJump.current) return;
+          retryingJump.current = true;
+          void jump(failedJump, currentFound.query, event.currentTarget as HTMLButtonElement, true).finally(() => { retryingJump.current = false; });
+        }}>{busy ? "Retrying…" : "Retry jump"}</Button></Banner>}
         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>

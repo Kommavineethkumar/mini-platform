@@ -57,10 +57,8 @@ export interface BoardHistoryHost {
   /** This session's id for new shapes and moments. */
   client: string;
   newId: () => ShapeId;
-  /** Start a copy as one undoable change. False when no write started. */
-  commit: (ops: DocOp[]) => boolean;
-  /** Restore as one undoable change only after the room confirms all of its operations. */
-  commitRestore: (ops: DocOp[]) => Promise<EditConfirmation>;
+  /** Apply a history write as one undoable change only after the room confirms its operations. */
+  commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
   setSelection: (ids: ShapeId[]) => void;
   viewport: () => Viewport;
   zoom: { min: number; max: number };
@@ -145,6 +143,11 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const [view, setView] = useState<{ board: CanvasRoom } | null>(null);
   const activeView = useRef<typeof view>(null);
   const open = view !== null && view.board === host.room;
+  type CopyAttempt = { view: NonNullable<typeof view>; generation: number; pending: boolean };
+  const [copyAttempt, setCopyAttempt] = useState<CopyAttempt | null>(null);
+  const activeCopy = useRef<CopyAttempt | null>(null);
+  const paintCopy = (attempt: CopyAttempt | null) => { activeCopy.current = attempt; setCopyAttempt(attempt); };
+  useLayoutEffect(() => () => { activeView.current = null; }, []);
   const close = () => { activeView.current = null; setView(null); };
   const [room, setRoom] = useState<HistoryRoom | null>(null);
   const [problem, setProblem] = useState<{ text: string; retry: () => void } | null>(null);
@@ -200,6 +203,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const board = host.room;
   const boardGeneration = useRef(0);
   const reviewedGeneration = boardGeneration.current;
+  const copyForView = (attempt: CopyAttempt | null) => attempt && attempt.generation === reviewedGeneration &&
+    attempt.view.board === view?.board && (attempt.pending || attempt.view === view) ? attempt : null;
   useLayoutEffect(() => board?.subscribe("replaced", () => {
     // Replacement can keep the same room handle and identical shape IDs.
     boardGeneration.current++;
@@ -273,7 +278,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const restore = async (id: MomentId) => {
     const current = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
-    if (!room || !current()) return;
+    if (!room || !current() || copyForView(activeCopy.current)) return;
     const h = live.current;
     const target = readTimeline(room.entries()).docAt(id);
     if (!target) { h.toast("That moment is no longer in the history."); return; }
@@ -301,7 +306,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
       return;
     }
-    const restored = await h.commitRestore(ops);
+    const restored = await h.commitConfirmed(ops);
     if (!current()) return;
     if (restored === "not-started") { h.toast("The board could not be restored."); return; }
     if (restored === "unconfirmed") {
@@ -312,26 +317,36 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     close();
     h.say("Board restored. Undo takes it back.");
   };
-  const copy = (id: MomentId, ids: readonly ShapeId[]) => {
+  const copy = async (id: MomentId, ids: readonly ShapeId[]) => {
     const h = live.current;
     if (!room || !view || activeView.current !== view || h.room !== view.board ||
-        h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration) return;
+        h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration ||
+        copyForView(activeCopy.current)) return;
     const past = readTimeline(room.entries()).docAt(id);
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
     if (!made.ops.length) return;
     if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This canvas holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
-    if (!h.commit(made.ops)) { h.toast("The shapes could not be copied to the board."); return; }
+    const attempt = { view, generation: reviewedGeneration, pending: true };
+    paintCopy(attempt);
+    let copied: EditConfirmation = "unconfirmed";
+    try { copied = await h.commitConfirmed(made.ops); } catch { /* No receipt: do not offer a repeat in this review. */ }
+    if (activeCopy.current !== attempt) return;
+    paintCopy(copied === "unconfirmed" ? { ...attempt, pending: false } : null);
+    if (activeView.current !== view || live.current.room !== view.board || boardGeneration.current !== reviewedGeneration) return;
+    if (copied === "not-started") { h.toast("The shapes could not be copied to the board."); return; }
+    if (copied !== "confirmed") return;
     h.setSelection(made.ids);
     close();
     h.say(made.ops.length === 1 ? "1 shape copied to the board." : `${made.ops.length} shapes copied to the board.`);
   };
 
   const toolbar = <IconButton icon="history" label="Board history" haspopup="dialog" expanded={open} disabled={!host.room || name === null} onClick={show} />;
+  const copyStatus = copyForView(copyAttempt);
   const overlay = open && (
-    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
+    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      onRestore={restore} onCopy={copy} onExit={close} />
+      onRestore={restore} onCopy={copy} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, show, close, toolbar, overlay };
 }

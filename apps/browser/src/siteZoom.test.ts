@@ -38,6 +38,7 @@ vi.mock("./mini", () => ({
 const S = await import("./state");
 const Z = await import("./siteZoom");
 const P = await import("./pages");
+const { mini } = await import("./mini");
 const KEY = "browser.siteZoom";
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
@@ -84,6 +85,43 @@ describe("zoom per site", () => {
     }
     expect(zoomOf("a")).toBe(1.5);
     expect(store.get(KEY)).toEqual({ "docs.example": 1.5 });
+  });
+
+  it.each([
+    ["default port", "https://docs.example/guide", "docs.example", 1.5],
+    ["default port", "https://docs.example/guide", "docs.example", 1],
+    ["explicit HTTP :443", "http://docs.example:443/guide", "docs.example:443", 1.5],
+    ["explicit HTTP :443", "http://docs.example:443/guide", "docs.example:443", 1],
+  ] as const)("keeps a %s zoom through a late saved read (%s, %s, %s)", async (_location, url, key, factor) => {
+    await open("a", url);
+    await open("b", "https://another.example/page");
+    const hasBareControl = key !== "docs.example";
+    if (hasBareControl) await open("bare", "https://docs.example/guide");
+    const otherSites: Record<string, number> = { "another.example": 1.75 };
+    if (hasBareControl) otherSites["docs.example"] = 1.1;
+    const old = { ...otherSites, [key]: 1.25 };
+    store.set(KEY, old);
+    let release!: (snapshot: typeof old) => void;
+    const held = new Promise<typeof old>(resolve => { release = resolve; });
+    const get = vi.spyOn(mini.kv, "get").mockReturnValueOnce(held);
+    try {
+      stop = Z.startSiteZoom();
+      expect(get).toHaveBeenCalledWith(KEY);
+      await Z.zoomTab("a", factor);
+      expect(zoomOf("a")).toBe(factor);
+      const expected = { ...otherSites, ...(factor === 1 ? {} : { [key]: factor }) };
+      expect(store.get(KEY)).toEqual(expected);
+
+      release(old);
+      await vi.waitFor(() => expect(zoomOf("b")).toBe(1.75));
+      expect(zoomOf("a")).toBe(factor);
+      if (hasBareControl) expect(zoomOf("bare")).toBe(1.1);
+      expect(Z.siteZooms.peek()).toEqual(expected);
+      expect(store.get(KEY)).toEqual(expected);
+    } finally {
+      release(old);
+      get.mockRestore();
+    }
   });
 
   it("preserves another Browser pane's saved zoom when its write beats ours", async () => {

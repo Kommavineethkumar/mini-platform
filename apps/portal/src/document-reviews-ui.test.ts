@@ -115,6 +115,58 @@ it("does not open an older revision when Portal listed a newer document review",
   expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 4, page: 1 } } }]);
 });
 
+it("retains the newest confirmed review when refreshed detail goes backwards", async () => {
+  world.latestListed = 2;
+  world.latestDetail = 3;
+  const find = (label: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+  const button = await open();
+  await act(() => button.click());
+  expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 3, page: 1 } } }]);
+
+  world.latestDetail = 2;
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
+  await act(() => find("Open in Reader")?.click());
+  expect(world.sent).toEqual(Array.from({ length: 2 }, () => ({
+    intent: "open.review", data: { review: { reviewId: "drv_1", revision: 3, page: 1 } },
+  })));
+
+  world.latestDetail = 4;
+  world.notePage = 1;
+  const retry = find("Try again");
+  if (!retry) throw new Error("Missing review retry");
+  await act(async () => retry.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture review note"));
+  expect(root.textContent).not.toContain("Portal returned older document review details.");
+  await act(() => find("Open in Reader")?.click());
+  expect(world.sent.at(-1)).toEqual({ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 4, page: 1 } } });
+});
+
+it.each([{ prior: 3, listed: 4 }, { prior: 4, listed: 3 }])(
+  "keeps revision floors across a summary refresh (confirmed $prior, newly listed $listed)",
+  async ({ prior, listed }) => {
+    world.latestDetail = prior;
+    const opened = await open();
+    await act(() => opened.click());
+    expect(world.sent[0]).toMatchObject({ data: { review: { revision: prior } } });
+
+    world.latestListed = listed;
+    world.latestDetail = 3;
+    await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(root.textContent).toContain(`Vendor plan · rev ${listed}`));
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
+    expect(root.textContent).not.toContain("Open in Reader");
+    expect(world.sent).toHaveLength(1);
+
+    world.latestDetail = 5;
+    const find = (label: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+    await act(async () => find("Try again")?.click());
+    await vi.waitFor(() => expect(find("Open in Reader")).toBeDefined());
+    await act(() => find("Open in Reader")?.click());
+    expect(world.sent.at(-1)).toMatchObject({ data: { review: { revision: 5 } } });
+  },
+);
+
 it("names two same-page note actions separately from the document Reader action", async () => {
   world.latestDetail = 3;
   world.latestListed = 3;

@@ -24,7 +24,9 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
   const [selected, paintSelected] = useState("");
   const currentSelection = useRef("");
   const select = (value: string) => { currentSelection.current = value; paintSelected(value); };
-  const [pending, setPending] = useState(false);
+  const [pending, paintPending] = useState(false);
+  const pendingNow = useRef(false);
+  const setPending = (value: boolean) => { pendingNow.current = value; paintPending(value); };
   const [error, setError] = useState("");
   const [check, setCheck] = useState<Awaited<ReturnType<typeof assignmentPreflight>>>();
   const active = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
@@ -35,7 +37,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     return () => { live.current = false; generation.current++; stop?.(); };
   }, []);
   const run = async <T,>(request: () => Promise<T>, accept: (data: T) => void, kind?: "lookup") => {
-    if (!active() || pending) return;
+    if (!active() || pendingNow.current) return;
     reset();
     const turn = generation.current;
     setPending(true);
@@ -56,7 +58,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
   const changeInput = (value: string) => { reset(); setInput(value); setFound(undefined); select(""); };
   const search = () => {
     const query = latestInput.current.trim();
-    if (composing.current || query.length < 2) return;
+    if (pendingNow.current || composing.current || query.length < 2) return;
     setFound(undefined); select("");
     void run(() => assignmentNominees(account, order, query), setFound, "lookup");
   };

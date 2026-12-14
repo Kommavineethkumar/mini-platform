@@ -211,11 +211,11 @@ describe("onTaskChanges", () => {
 
 describe("task sheet comments", () => {
   const reads = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter((c) => c[0] === "GET" && String(c[1]).endsWith("/comments")).length;
-  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>, onClose = () => {}) {
+  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>, onClose = () => {}, onCommented: (id: string) => void = () => {}) {
     const request = vi.fn(handle ?? (async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {})));
     const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
     await act(async () => { render(<TaskSheet task={task} data={data(personal)} meId="p" api={api} today="2026-12-03" agents={[]}
-      onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
+      onClose={onClose} onSaved={() => {}} onCommented={onCommented} onDeleted={() => {}} />, root); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     return request;
   }
@@ -233,7 +233,7 @@ describe("task sheet comments", () => {
     const body = "Reply intended for the first comment";
     const request = await show(false, async (method, path) => {
       if (method === "GET" && path.endsWith("/comments")) return { comments: [first, other] };
-      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...first, id: "reply", body } };
+      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...first, id: "reply", body, thread: { parentId: first.id, reactions: [] } } };
       return { members: [] };
     });
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
@@ -528,6 +528,48 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: post.body, via: undefined, parentId: undefined }]]);
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
   });
+
+  it.each(["missing id", "different body", "unconfirmed reply target", "confirmed"] as const)(
+    "keeps the exact shared reply draft unless the response confirms it (%s)", async outcome => {
+      const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Pinned teammate comment", createdAt: 10 };
+      const raw = "  Exact reply to the teammate  ";
+      const posted: Comment = { ...original, id: "saved-reply", body: raw.trim(), createdAt: 20,
+        thread: { parentId: original.id, reactions: [] } };
+      const receipt = outcome === "missing id" ? { ...posted, id: "" }
+        : outcome === "different body" ? { ...posted, body: "Earlier reply text" }
+        : outcome === "unconfirmed reply target" ? { ...posted, thread: undefined } : posted;
+      const confirmed = vi.fn();
+      const request = await show(false, async (method, path) => !path.endsWith("/comments") ? { members: [] }
+        : method === "POST" ? { comment: receipt } : { comments: [original] }, undefined, confirmed);
+      const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === text)!;
+      const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+      await act(() => {
+        button("Reply").click();
+        input.value = raw;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(request.mock.calls.filter(([method]) => method === "POST"))
+        .toEqual([["POST", "/tasks/t1/comments", { body: raw.trim(), parentId: original.id, via: undefined }]]);
+      expect(reads(request)).toBe(1);
+      const bodies = [...root.querySelectorAll(".cm-body")].map(row => row.textContent);
+      if (outcome === "confirmed") {
+        expect(input.value).toBe("");
+        expect(confirmed).toHaveBeenCalledExactlyOnceWith(task.id);
+        expect(root.querySelector("#ts-reply-context")).toBeNull();
+        expect(bodies).toEqual([original.body, posted.body]);
+      } else {
+        expect(input.value).toBe(raw);
+        expect(confirmed).not.toHaveBeenCalled();
+        expect(root.querySelector("#ts-reply-context")).not.toBeNull();
+        expect(bodies).toEqual([original.body]);
+        expect(root.textContent).toContain("Check the comments before posting again.");
+      }
+    },
+  );
 
   it("clears the earlier comment refusal after a successful retry", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One reviewed fixture comment", createdAt: 1 };

@@ -745,7 +745,9 @@ it("keeps current workshop ideas private and intact when the panel closes before
   const swap = vi.spyOn(b.kv, "compareExchange");
   const remove = must(b.button(`Remove draft: ${idea}`), "old Remove");
   const add = must(b.button("Add idea"), "old Add");
-  await act(async () => { must(b.button("Close workshop"), "close").click(); remove.click(); add.click(); });
+  await b.click("Close workshop");
+  const confirm = must(b.button("Discard idea and close"), "confirm close");
+  await act(async () => { confirm.click(); remove.click(); add.click(); });
   await tick();
   expect(await b.kv.get(key)).toEqual(original);
   expect(swap).not.toHaveBeenCalled();
@@ -1318,13 +1320,13 @@ describe("a facilitated workshop", () => {
     expect(entries).toHaveLength(2);
   });
 
-  it("protects the copy-only unfinished idea on an explicit Workshop Close", async () => {
+  it.each(["collecting", "voting"] as const)("protects an unfinished idea on an explicit Workshop Close while %s", async (stage) => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
     const text = "  Keep this unfinished idea\n  exactly  ";
-    const selector = 'textarea[aria-label="Unsaved idea text"]';
+    const selector = stage === "collecting" ? "textarea[name=idea]" : 'textarea[aria-label="Unsaved idea text"]';
     await b.type("textarea[name=idea]", text);
-    await a.click("Open review and vote");
+    if (stage === "voting") await a.click("Open review and vote");
     const field = () => b.host.querySelector<HTMLTextAreaElement>(selector);
     await vi.waitFor(() => expect(field()?.value).toBe(text));
     const update = vi.spyOn(b.room, "update");
@@ -2191,6 +2193,9 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
   const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
   const checkComposition = process.env.MINI_P717_COMPOSITION === "1";
+  const boardPickup = process.env.MINI_WORKSHOP_BOARD_PICKUP === "1";
+  if (boardPickup && (transition || editDuringCheck || cancelRetry || stopReceiptCheck || checkComposition ||
+      process.env.MINI_P89_EXPECT_OLD === "1")) throw new Error("Use the standalone positive workshop pickup scenario.");
   let receiptHeld = false, resumeReceipt!: () => void;
   const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
   let reached = false;
@@ -2257,7 +2262,8 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     sent.push(copy(body)); target.push(upstream.origin);
     if (cancelRetry && sent.length === 1) throw new Error("Fixture withheld the first publication");
     const reply = await call<T & { publication?: unknown }>(facilitator, method, path, body, upstream);
-    if (transition || cancelRetry) return reply;
+    if (boardPickup) committed = reply.publication;
+    if (transition || cancelRetry || boardPickup) return reply;
     if (!committed) {
       committed = reply.publication;
       throw new Error("Fixture lost the first receipt after commit.");
@@ -2304,6 +2310,17 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
     expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe(followTitle);
     await a.click("Publish decision and tasks");
+  }
+  if (boardPickup) {
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(sent).toHaveLength(1);
+    const saved = must(sessionIn(net)?.publication, "shared publication");
+    expect(saved.state).toBe("published");
+    expect(committed).toMatchObject({ decisionTask: { id: saved.decisionTask?.id }, tasks: [{ id: saved.tasks?.[0]?.id }] });
+    const { tasks } = await call<{ tasks: { id: string; title: string; assignee: string }[] }>(reviewer, "GET", boardPath);
+    expect(tasks).toHaveLength(2);
+    expect(tasks.find(t => t.id === saved.tasks?.[0]?.id)).toMatchObject({ title: followTitle, assignee: `user:${bPerson.id}` });
+    return;
   }
   if (cancelRetry) {
     await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));

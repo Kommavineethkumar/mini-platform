@@ -317,7 +317,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     setStopStatus(undefined);
     return () => { liveView.current = undefined; };
   }, [c, activityScope, liveControls]);
-  const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean }>();
+  const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean; retrying?: boolean }>();
   const retryActivity = useRef<() => void>(() => {});
   const triggerOrigin = useRef({ scope: activityScope, controller: c });
   const [triggers, setTriggers] = useState<{
@@ -412,7 +412,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         }));
       } finally { reading = false; }
     };
-    const retry = () => { if (failed) void load(); };
+    const retry = () => {
+      if (!active() || reading || !failed) return;
+      setActivity((prev) => prev?.scope === activityScope && prev.controller === c && prev.failed
+        ? { ...prev, retrying: true }
+        : prev);
+      void load();
+    };
     retryActivity.current = retry;
     void load();
     return () => {
@@ -665,10 +671,12 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           </dl>
         )}
         {shownActivity?.failed && <div>
-          <p class="muted" role="status">{events.length
-            ? "Could not refresh this run’s activity. Showing the last confirmed activity."
-            : "Could not load this run’s activity."}</p>
-          <Button size="sm" onClick={() => retryActivity.current()}>Retry run activity</Button>
+          <p class="muted" role="status">{shownActivity.retrying
+            ? "Checking this run’s activity…"
+            : events.length
+              ? "Could not refresh this run’s activity. Showing the last confirmed activity."
+              : "Could not load this run’s activity."}</p>
+          <Button size="sm" busy={shownActivity.retrying} onClick={() => retryActivity.current()}>Retry run activity</Button>
         </div>}
         {events.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>

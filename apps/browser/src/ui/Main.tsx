@@ -280,7 +280,12 @@ export function Main() {
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
-  const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
+  const readerPrefsEdited = useRef(false);
+  const setPrefs = (p: ReaderPrefs) => {
+    readerPrefsEdited.current = true;
+    setPrefsState(p);
+    void mini.kv.set(KV.readerPrefs, p).catch(() => {});
+  };
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -464,6 +469,8 @@ export function Main() {
     onResize();
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
+      // An appearance change made while startup was reading takes precedence over that older snapshot.
+      if (readerPrefsEdited.current) return;
       if (p && p.font && p.theme && p.size) { const { justify, paged, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}), ...(typeof paged === "boolean" ? { paged } : {}) }); }
     }).catch(() => {});
     void loadClosed().catch(() => {});
@@ -660,7 +667,7 @@ export function Main() {
     else if (k === "l") { e.preventDefault(); runCommand("browser.focusAddress"); }
     else if (k === "f" && !e.shiftKey) { e.preventDefault(); runCommand("browser.find"); }
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
-    else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); runCommand("browser.reader"); }
+    else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
     else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); if (tab) void control(tab.id, "back").catch(toastErr); }
@@ -706,9 +713,12 @@ export function Main() {
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
-      const current = ask.edit && findBookmark(s, ask.url);
-      problem = ask.edit && (current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder)
-        ? "bookmark-changed"
+      const current = findBookmark(s, ask.url);
+      // Add is not permission to edit a bookmark saved by another view while this dialog was open.
+      const changed = ask.edit
+        ? current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder
+        : !!current;
+      problem = changed ? "bookmark-changed"
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
       return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });

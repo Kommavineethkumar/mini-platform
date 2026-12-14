@@ -526,6 +526,16 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
   const exactDraft = useRef(draft);
+  const openedDraft = useRef(draft).current;
+  const [dismissBlocked, setDismissBlocked] = useState(false);
+  const dismiss = () => {
+    const latest = exactDraft.current;
+    if (!review.sending && (latest.name !== openedDraft.name || latest.description !== openedDraft.description || latest.body !== openedDraft.body)) {
+      setDismissBlocked(true);
+      return;
+    }
+    close();
+  };
   const editDraft = (field: keyof typeof draft, value: string, paint: (value: string) => void) => {
     if (!currentReview() || review.sending) return;
     exactDraft.current = { ...exactDraft.current, [field]: value };
@@ -559,8 +569,9 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
 
   return (
     <Dialog title={existing ? `Publish ${existing.name} v${next}` : scope.kind === "org" ? "New team skill" : `New skill for ${where.replace(/^(Workspace|Project) · /, "")}`}
-      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={close}
+      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={dismiss}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
+      {dismissBlocked && <p role="status">Unsaved skill changes. Keep editing or use Cancel to discard them.</p>}
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />

@@ -22,6 +22,9 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export interface ReviewPanelProps {
+  /** The mounted board keeps its private drafts while the Inspector is hidden. */
+  shown?: boolean;
+  draftScope?: object;
   doc: Doc;
   selection: readonly ShapeId[];
   readOnly: boolean;
@@ -60,13 +63,16 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const lines = shapes.filter(isConnector);
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
-  // An open inspector keeps private drafts only for its current room and author.
-  const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
+  // The Inspector keeps private drafts only for its current board, comments room and author.
+  const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.draftScope, p.comments.room, p.me.id]);
+  const shown = p.shown !== false;
+  const opened = useMemo(() => ({ current: false }), [drafts]);
+  if (shown) opened.current = true;
   const [, redrawDrafts] = useState(0);
-  // Receipt handling belongs to the open Inspector, even while another shape is selected.
+  // Once opened, retain the same room listeners while hidden so pending replies can settle without a replay.
   useLayoutEffect(() => {
     const room = p.comments.room;
-    if (!room) return;
+    if (!room || !opened.current) return;
     const settle = (key: string, draft: CommentDraft, confirmed: boolean) => {
       if (!confirmed) drafts.set(key, { text: draft.text, problem: "The comment was not posted. Your draft was kept." });
       else if (draft.text === draft.pending?.note.text) drafts.delete(key);
@@ -86,10 +92,13 @@ export function ReviewPanel(p: ReviewPanelProps) {
       }
     });
     return () => { change(); conflict(); };
-  }, [p.comments.room, drafts]);
+  }, [p.comments.room, drafts, opened.current]);
   const draftKey = JSON.stringify([p.frame, oneId]);
-  const open = useRef(true);
-  useLayoutEffect(() => () => { open.current = false; }, []);
+  const open = useRef(shown);
+  useLayoutEffect(() => {
+    open.current = shown;
+    return () => { open.current = false; };
+  }, [shown]);
   const close = (e: MouseEvent) => {
     if (!open.current) return;
     open.current = false;
@@ -101,6 +110,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const write = (patch: ShapePatch) => { if (!canCommit()) return; setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
   const clips = clipChoice(p.doc, p.selection);
   const title = one ? shapeName(one) : all.length ? `${all.length} shapes` : "Inspect";
+  if (!shown) return null;
 
   return (
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">

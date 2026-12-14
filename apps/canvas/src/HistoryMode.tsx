@@ -24,6 +24,7 @@ export interface HistoryModeProps {
   /** The history room is still opening, could not be opened, or is there. */
   state: "loading" | "ready" | "problem";
   problem?: string | null;
+  offline?: boolean;
   onRetry?: () => void;
   /** The live board, to tell whether a moment differs from it. */
   live: Doc;
@@ -39,6 +40,7 @@ export interface HistoryModeProps {
   onRestore: (id: MomentId) => Promise<void> | void;
   /** Add these shapes of this moment to the board. */
   onCopy: (id: MomentId, ids: readonly ShapeId[]) => void;
+  copyStatus?: "pending" | "unconfirmed" | null;
   onExit: () => void;
 }
 
@@ -47,7 +49,7 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyStatus, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
@@ -230,13 +232,13 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
         }}>Retry opening history</Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
-          <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
+          <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || busy || !!copyStatus || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
             {chosen.length ? `Copy ${chosen.length} to board` : "Copy to board"}
           </Button>
         )}
         {moment && (
-          <Button size="sm" kind="primary" disabled={readOnly || isLive || busy} title={cannot ?? (isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
-            if (readOnly || isLive || busy || pendingRestore.current) return;
+          <Button size="sm" kind="primary" disabled={readOnly || isLive || busy || !!copyStatus} title={cannot ?? (isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
+            if (readOnly || isLive || busy || copyStatus || pendingRestore.current) return;
             setPlaying(false);
             const review = { id: moment.id };
             pendingRestore.current = review;
@@ -247,6 +249,9 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
         )}
         <IconButton icon="x" label="Close history" onClick={exit} />
       </div>
+      {copyStatus && <p class="canvas-history-note" role="status">{copyStatus === "pending" ? "Waiting for the board to confirm the copy…"
+        : "Mini could not confirm the copy. Changes may still sync. Close history and check the board before trying again."}</p>}
+      {offline && moment && <p class="canvas-history-note" role="status">Cached moments may be out of date. Reconnect to check this board’s history.</p>}
       {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
       <div class="canvas-history-stage" ref={stage}>
         <canvas ref={canvas} aria-label={moment ? `The board at ${label}: ${doc.size} ${doc.size === 1 ? "shape" : "shapes"}${chosen.length ? `, ${chosen.length} picked` : ""}` : "No moment to show"}
@@ -255,6 +260,7 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
           <p class="canvas-history-empty" role="status">
             {state === "loading" ? "Opening this board's history…"
               : state === "problem" ? problem ?? "This board's history could not be opened."
+              : offline ? "Reconnect to check this board’s history."
               : "No history yet. Mini records the board every so often while people change it."}
           </p>
         )}

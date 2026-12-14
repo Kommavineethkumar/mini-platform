@@ -3,7 +3,7 @@ import { eventProblem, type ScheduleEvent } from "../src/model";
 import type { OverlayItem } from "../src/overlays";
 import {
   BUOY_MINUTES, DEFAULT_WINDOW, LAYOUT_KEY, NARROW_PX, PLANNED_NOTE, aheadOf, buoyLabel, buoysOf, durationWords, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords,
-  layoutFor, listWords, narrowLabel, nextIslands, nowOnDay, parseLayout, planSpan, planTarget, plannedFor,
+  layoutFor, listWords, narrowLabel, nextIslands, nowOnDay, parseLayout, planSpan, planTarget,
   reachesOf, riverLab, riverTasks, riverWindow, stonesOf, taskBlock, type Stone,
 } from "../src/river";
 
@@ -181,13 +181,6 @@ describe("the task list", () => {
     expect(list[0]!.open.params).toEqual({ task: "3" });
   });
 
-  it("finds the block the River already planned for a task", () => {
-    const planned = { value: taskBlock({ title: "Today" }, me, midnight(5), { from: h(9), to: h(10) }) };
-    const same: { value: ScheduleEvent } = { value: { ...planned.value, notes: "Something else" } };
-    const withGuest: { value: ScheduleEvent } = { value: { ...planned.value, attendees: [{ id: "u2", name: "Ama" }] } };
-    expect(plannedFor({ title: "Today" }, [same, withGuest, planned])).toBe(planned);
-    expect(plannedFor({ title: "Other" }, [planned])).toBeUndefined();
-  });
 });
 
 describe("motion", () => {

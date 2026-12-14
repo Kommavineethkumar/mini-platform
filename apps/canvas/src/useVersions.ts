@@ -182,7 +182,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
       } else historyUnconfirmed = true;
     } catch { late.push(history); }
   } else late.push(history);
-  let receipts = 0, pendingReceipts = 0;
+  let receipts = 0, pendingReceipts = 0, unconfirmedReceipts = 0;
   if (d.feedback && !d.feedback.readOnly) {
     const author = miniAuthor(d.me);
     for (const a of d.proposal.answers) {
@@ -192,17 +192,27 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
         if (confirmed?.answered.includes(thread) && d.canLinkReply?.(confirmed.revision, confirmed.seq, thread)) {
           note.reviewRevision = confirmed.revision;
         }
-        const saved = await d.feedback.update((d.replyId ?? (() => noteId("r")))(), note);
-        if (saved.pending) pendingReceipts++; else receipts++;
+        const id = (d.replyId ?? (() => noteId("r")))();
+        const saved = await d.feedback.update(id, note);
+        const reply = saved?.value;
+        if (saved?.pending) pendingReceipts++;
+        else if (saved?.id === id && Number.isSafeInteger(saved.seq) && saved.seq > 0 && saved.by === d.me.id &&
+            reply?.kind === "reply" && reply.thread === note.thread && reply.author.id === author.id &&
+            reply.text === note.text && reply.created === note.created &&
+            reply.reviewRevision?.version === note.reviewRevision?.version &&
+            reply.reviewRevision?.source === note.reviewRevision?.source &&
+            reply.reviewRevision?.target === note.reviewRevision?.target) receipts++;
+        else unconfirmedReceipts++;
       } catch { /* counted below */ }
     }
   }
-  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts;
+  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts - unconfirmedReceipts;
   const receiptCount = (count: number) => `${count} comment receipt${count === 1 ? "" : "s"}`;
   if (pendingReceipts) pending.push(receiptCount(pendingReceipts));
   if (failedReceipts) late.push(receiptCount(failedReceipts));
   const notes = [
     ...(historyUnconfirmed ? [`Could not confirm ${history}.`] : []),
+    ...(unconfirmedReceipts ? [`Could not confirm ${receiptCount(unconfirmedReceipts)}.`] : []),
     ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
     ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
   ];

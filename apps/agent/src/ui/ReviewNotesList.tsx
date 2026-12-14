@@ -23,16 +23,24 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const activeEdit = useRef<Edit | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>();
-  const focusChange = useRef<{ from: Element; to: "editor" | "edit" }>();
+  const focusChange = useRef<{ from: Element; to: "editor" } | { from: Element; to: "edit"; target: HTMLButtonElement }>();
   useLayoutEffect(() => {
     const change = focusChange.current;
     focusChange.current = undefined;
     if (!change) return;
     const focused = document.activeElement;
     if (focused !== change.from && !(change.to === "edit" && !change.from.isConnected && focused === document.body)) return;
-    (change.to === "editor" ? editor.current : editButton.current)?.focus();
+    const target = change.to === "editor" ? editor.current : change.target;
+    if (target?.isConnected && !target.disabled) target.focus();
   }, [editing?.id]);
   const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
+  const closeEdit = (control: EventTarget | null) => {
+    const focused = document.activeElement;
+    const target = editButton.current;
+    focusChange.current = target && focused && (focused === control || focused === editor.current)
+      ? { from: focused, to: "edit", target } : undefined;
+    setEditing(null);
+  };
   useLayoutEffect(() => () => { activeEdit.current = null; }, []);
   if (!notes.length) return null;
   const counts = noteCounts(notes);
@@ -115,28 +123,29 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                         {changed && <div>
                           <div role="alert">The saved comment changed. Compare it with your draft before saving.</div>
                           <div style={{ whiteSpace: "pre-wrap" }}>Latest saved wording: {n.text}</div>
-                          <Button size="sm" disabled={draft.composing} onClick={() => {
+                          <Button size="sm" disabled={draft.composing} onClick={(e) => {
                             const edit = activeEdit.current;
                             if (edit?.token === draft.token && !edit.composing) {
+                              const target = editor.current;
+                              const from = e.currentTarget;
                               setEditing({ ...edit, original: noteVersion(n), token: Symbol() });
+                              if (target?.isConnected && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
+                                target.focus({ preventScroll: true });
+                              }
                             }
                           }}>Keep my draft</Button>
                         </div>}
                         <div class="ag-notes-acts">
                           <Button size="sm" kind="ghost" onClick={(e) => {
                             if (activeEdit.current?.token !== draft.token) return;
-                            const focused = document.activeElement;
-                            if (focused && (focused === e.currentTarget || focused === editor.current)) {
-                              focusChange.current = { from: focused, to: "edit" };
-                            }
-                            setEditing(null);
+                            closeEdit(e.currentTarget);
                           }}>Cancel</Button>
-                          <Button size="sm" disabled={changed || draft.composing || !next || next === n.text} onClick={() => {
+                          <Button size="sm" disabled={changed || draft.composing || !next || next === n.text} onClick={(e) => {
                             const edit = activeEdit.current;
                             if (edit?.token !== draft.token || edit.composing || !matchesNoteVersion(n, edit.original)) return;
                             const text = edit.text.trim();
                             if (!text || text === n.text) return;
-                            if (onEdit(edit.original, text)) setEditing(null);
+                            if (onEdit(edit.original, text)) closeEdit(e.currentTarget);
                           }}>Save</Button>
                         </div>
                         {editLocked && <div class="muted" role="status">Save or cancel this edit before opening another comment.</div>}

@@ -706,6 +706,39 @@ describe("webview events", () => {
 });
 
 describe("controls, find, eval, reader", () => {
+  it("retires navigation when its tab closes before the address save settles", async () => {
+    await open("remaining", "https://remaining.fixture.invalid/", { activate: false });
+    await open("closing", "https://closing.fixture.invalid/");
+    await vi.waitFor(() => expect(P.pages.peek().closing?.wvId).toBe("wv1"));
+
+    const navigation = P.navigate("closing", "https://closing.fixture.invalid/next");
+    const close = S.dispatch({ type: "close", id: "closing" });
+    await expect(navigation).resolves.toBeUndefined();
+    await close;
+    expect(wv.navigate).not.toHaveBeenCalled();
+    expect(S.tabs.peek().tabs).toMatchObject([{ id: "remaining", url: "https://remaining.fixture.invalid/" }]);
+    expect(S.tabs.peek().activeId).toBe("remaining");
+  });
+
+  it.each(["original address", "different address"] as const)("keeps reopened scroll only for the original address (%s)", async destination => {
+    const original = "https://docs.fixture.invalid/article";
+    const different = "https://docs.fixture.invalid/other";
+    const restore = "window.scrollTo(0, 640)";
+    await open("reopened", original);
+    await vi.waitFor(() => expect(P.pages.peek().reopened?.wvId).toBe("wv1"));
+    P.restoreScrollOnLoad("reopened", { x: 0, y: 640 });
+    expect(wv.eval).not.toHaveBeenCalledWith("wv1", restore);
+
+    const next = destination === "different address" ? different : original;
+    await P.navigate("reopened", next);
+    expect(wv.navigate).toHaveBeenCalledWith("wv1", next);
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: next });
+    await flush();
+    if (destination === "different address") expect(wv.eval).not.toHaveBeenCalledWith("wv1", restore);
+    else expect(wv.eval).toHaveBeenCalledWith("wv1", restore);
+    expect(S.tabs.peek().tabs.find(tab => tab.id === "reopened")?.url).toBe(next);
+  });
+
   it("navigate uses webview.navigate; controls map to ops; zoom is clamped and stored", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
