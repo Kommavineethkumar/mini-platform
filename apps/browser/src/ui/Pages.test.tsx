@@ -235,6 +235,35 @@ describe("resolveStartInput", () => {
 });
 
 describe("StartPage", () => {
+  it.each([
+    { name: "background pane", embedded: true, focused: false, draft: false, autofocus: false },
+    { name: "focused pane", embedded: true, focused: true, draft: false, autofocus: true },
+    { name: "standalone window", embedded: false, focused: false, draft: false, autofocus: true },
+    { name: "focused pane with a draft", embedded: true, focused: true, draft: true, autofocus: false },
+    { name: "standalone window with a draft", embedded: false, focused: true, draft: true, autofocus: false },
+  ])("respects start search autofocus in a $name", async ({ embedded, focused, draft, autofocus }) => {
+    const parent = vi.spyOn(window, "parent", "get").mockReturnValue(embedded ? {} as Window : window);
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(focused);
+    const focus = vi.spyOn(HTMLInputElement.prototype, "focus");
+    try {
+      const searchDraft = draft ? { text: "unfinished", scope: "web" as const } : undefined;
+      await act(() => { render(<P.StartPage onOpen={onOpen} privateTab={false} searchDraft={searchDraft} />, root); });
+      const input = must(q<HTMLInputElement>("input[name=q]"));
+      expect(focus.mock.contexts.includes(input)).toBe(autofocus);
+      expect(document.activeElement === input).toBe(autofocus);
+      expect(input.value).toBe(draft ? "unfinished" : "");
+      if (embedded && !focused) {
+        hasFocus.mockReturnValue(true);
+        await act(() => { window.dispatchEvent(new Event("focus")); });
+        expect(focus.mock.contexts).not.toContain(input);
+      }
+    } finally {
+      focus.mockRestore();
+      hasFocus.mockRestore();
+      parent.mockRestore();
+    }
+  });
+
   it("has a labelled search form that opens an address on Return", async () => {
     await mount();
     expect(q('form[role="search"]')!.getAttribute("aria-label")).toBe("Search or enter address");
