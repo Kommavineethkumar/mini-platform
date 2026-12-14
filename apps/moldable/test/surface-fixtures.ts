@@ -6,11 +6,12 @@ import { loadSamplePages } from "../src/pages";
 import type { DirEntry, Services, SurfaceProps, Workspace } from "../src/services";
 import { memoryStore } from "./ui-helpers";
 
-/** A workspace over a path -> text map; `git` answers with `gitOut`. */
-export function memoryWorkspace(files: Record<string, string>, gitOut = { code: 0 as number | null, stdout: "", stderr: "" }): Workspace & { reads: string[] } {
+/** A workspace over a path -> text map; `git` answers with `gitOut` and the History tab shows only while `gitAvailable`. */
+export function memoryWorkspace(files: Record<string, string>, gitOut = { code: 0 as number | null, stdout: "", stderr: "" }, gitAvailable = true): Workspace & { reads: string[] } {
   const reads: string[] = [];
   return {
     available: true,
+    gitAvailable,
     reads,
     list: async (dir): Promise<DirEntry[]> => {
       const seen = new Map<string, DirEntry>();
@@ -32,7 +33,7 @@ export function makeProps(over: Partial<Services> = {}) {
   const services: Services = {
     session: new Session(),
     store,
-    workspace: { available: false, list: async () => [], read: async () => "", git: async () => ({ code: 0, stdout: "", stderr: "" }) },
+    workspace: { available: false, gitAvailable: false, list: async () => [], read: async () => "", git: async () => ({ code: 0, stdout: "", stderr: "" }) },
     copy: vi.fn(async () => true),
     loadSample: async () => {},
     listActions: async () => [],

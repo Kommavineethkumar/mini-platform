@@ -57,7 +57,7 @@ export function Coder(p: SurfaceProps) {
   return (
     <div class="sf sf-code">
       <div class="sf-toolbar">
-        <Segmented label="Code view" items={TABS} value={tab} onChange={setTab} />
+        <Segmented label="Code view" items={ws.gitAvailable ? TABS : TABS.filter((t) => t.value !== "history")} value={tab} onChange={setTab} />
         <div class="sf-grow"><Field placeholder="Find a symbol" icon="search" value={query} onInput={setQuery} /></div>
         <Button kind="primary" onClick={inspectFile} disabled={!ok}>Inspect file</Button>
         <Button onClick={() => void copyPath()} disabled={!file}>Copy path</Button>
@@ -75,7 +75,7 @@ export function Coder(p: SurfaceProps) {
       </div>
       <div role="tabpanel" aria-label="Outline" hidden={tab !== "outline"} class="sf-panel"><OutlineTab file={file} line={line} onLine={setLine} inspect={p.inspect} /></div>
       <div role="tabpanel" aria-label="Imports" hidden={tab !== "imports"} class="sf-panel"><ImportsTab ws={ws} inspect={p.inspect} /></div>
-      <div role="tabpanel" aria-label="History" hidden={tab !== "history"} class="sf-panel"><HistoryTab ws={ws} path={file?.path} active={tab === "history"} inspect={p.inspect} /></div>
+      {ws.gitAvailable && <div role="tabpanel" aria-label="History" hidden={tab !== "history"} class="sf-panel"><HistoryTab ws={ws} path={file?.path} active={tab === "history"} inspect={p.inspect} /></div>}
     </div>
   );
 }

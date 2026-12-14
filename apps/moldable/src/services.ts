@@ -19,9 +19,10 @@ export interface Store {
 
 export interface DirEntry { name: string; kind: "file" | "dir"; size: number }
 
-/** The person's workspace folder, read only (host.fs) plus `git` (host.process). `available` is false when there is no folder. */
+/** The person's workspace folder, read only (host.fs). `available` is false when there is no folder; `gitAvailable` is not true while the host cannot run git with repository config isolated. */
 export interface Workspace {
   available: boolean;
+  gitAvailable?: boolean;
   list(path: string): Promise<DirEntry[]>;
   read(path: string): Promise<string>;
   git(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }>;

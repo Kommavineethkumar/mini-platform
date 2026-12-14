@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -31,7 +31,7 @@
     {
       "id": "moldable.eval.v1",
       "title": "Run a script and look at the result",
-      "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), git(...args) (read-only), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+      "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
       "input": {
         "type": "object",
         "properties": {
@@ -346,7 +346,7 @@
     {
       "id": "moldable.notebook.run.v1",
       "title": "Run a notebook note",
-      "description": "Runs a notebook note's text as a page here, as Run page does: its ```moldscript scripts in order in one sandbox (read the workspace with fs, git history; no actions()), then the examples they define. Returns each cell's result, printed lines or error, and which examples pass. Nothing is kept but the run, under the note. Only for the person, from Notes or Moldable; an agent run is refused (it has moldable.eval.v1).",
+      "description": "Runs a notebook note's text as a page here, as Run page does: its ```moldscript scripts in order in one sandbox (read the workspace with fs; no actions()), then the examples they define. Returns each cell's result, printed lines or error, and which examples pass. Nothing is kept but the run, under the note. Only for the person, from Notes or Moldable; an agent run is refused (it has moldable.eval.v1).",
       "input": {
         "type": "object",
         "properties": {
@@ -526,13 +526,6 @@
       ],
       "mode": "r",
       "reason": "Let scripts and the Code view read files in your workspace folder"
-    },
-    {
-      "id": "host.process",
-      "commands": [
-        "git"
-      ],
-      "reason": "Show the git history of your workspace folder"
     }
   ],
   "widgets": [

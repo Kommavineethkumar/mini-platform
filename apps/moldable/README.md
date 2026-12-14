@@ -16,10 +16,10 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 | Examples (tests that build objects and document them) | `example(name, fn, {after})`, results reused by dependants, Run all, runnable from notebook pages and by the Agent | Done |
 | Spotter (search everything) | Mod+K: pages, examples, views, files, symbols, actions; fuzzy, grouped | Done |
 | Moldable debugger | Error frames with locals and the marked source line, every local inspectable | Partial: no stepping or edit-and-resume |
-| Coder / code browser | Files, outline, import graph, size map, git history, symbol search (JS/TS, Rust, Python, Go, Markdown) | Partial: regex outlines, read-only, no refactorings |
+| Coder / code browser | Files, outline, import graph, size map, symbol search (JS/TS, Rust, Python, Go, Markdown) | Partial: regex outlines, read-only, no refactorings |
 | Phlow / Mondrian visualisations | Layered graph, treemap, bars, each with an accessible table twin | Partial: no force, radial or custom shapes |
 | AI harness ("objects, not text") | Six Agent actions: `moldable.eval.v1` returns the object's views; pages read/write/search; examples run | Done |
-| Other-language importers | Mini's own host data sources (`fs`, `git`, `actions()`) instead of importers | Different by design |
+| Other-language importers | Mini's own host data sources (`fs`, `actions()`) instead of importers | Different by design |
 | Live Smalltalk image, Bloc/Brick UI, Pharo refactoring engine | Not applicable: Mini apps are sandboxed web apps | Not applicable |
 
 ## Decisions worth knowing
@@ -30,12 +30,13 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   evaluator. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
   `Function`, `Reflect`, `Symbol` or timers.
 - **Tools cannot reach anything.** Every saved view runs in an interpreter of its own with only the standard globals and the
-  view builders: no `fs`, `git` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
-  same way, so it behaves the same now and after a restart. `fs` and `git` exist in Play and for the Agent; `actions()` in Play only.
+  view builders: no `fs` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
+  same way, so it behaves the same now and after a restart. `fs` exists in Play and for the Agent; `actions()` in Play only.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
   a script cannot change what host code sees.
-- **`git` is read only.** Only history commands run (`log show diff blame status ls-files ...`); `-c`, `--output`, `--ext-diff`
-  and friends are refused, because the host only allow-lists the command name.
+- **`git` is off for now.** Moldable does not ask to run programs: the host cannot yet keep a repository's own settings from
+  running helpers, so there is no History tab and no `git()` in scripts. The read-only filter (`checkGit`) stays as the guard
+  for when a safe host path exists.
 - **One engine, three places.** `src/core` has no DOM or SDK imports. The UI, the Agent worker (QuickJS) and the tests use the
   same `Session`.
 - **Light.** No dependency beyond Preact and the Mini kit. See "Numbers".

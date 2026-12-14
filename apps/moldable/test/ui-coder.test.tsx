@@ -19,9 +19,9 @@ const FILES = {
 };
 const LOG = ["a".repeat(40), "Ada", "1700000000", "First commit"].join("\x1f");
 
-async function open(files: Record<string, string> = FILES, git = { code: 0 as number | null, stdout: LOG, stderr: "" }, show?: Parameters<typeof requestNav>[0]) {
+async function open(files: Record<string, string> = FILES, git = { code: 0 as number | null, stdout: LOG, stderr: "" }, show?: Parameters<typeof requestNav>[0], gitAvailable = true) {
   if (show) requestNav(show);
-  const ws = memoryWorkspace(files, git);
+  const ws = memoryWorkspace(files, git, gitAvailable);
   const t = makeProps({ workspace: ws });
   current = mount(<Coder {...t.props} />);
   await settle();
@@ -143,6 +143,12 @@ describe("Coder", () => {
     await click(tab(failing.ui, "History"));
     await settle();
     expect(failing.ui.q('[aria-label="History"] [role="alert"]')!.textContent).toContain("fatal: not a git repository");
+  });
+
+  it("hides the History tab while the host cannot read git safely", async () => {
+    const t = await open(FILES, undefined, undefined, false);
+    expect(t.ui.qa('[role="tab"]').map((n) => n.textContent)).not.toContain("History");
+    expect(t.ui.q('[aria-label="History"]')).toBeNull();
   });
 
   it("finds symbols in the files already read", async () => {
