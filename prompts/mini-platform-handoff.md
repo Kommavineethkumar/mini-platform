@@ -23860,3 +23860,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the list and search draft when a response doesn’t confirm the chosen blocker left the exact task. Accept explicit empty or remaining lists and do not repeat the removal automatically.
 
 **Verification:** Three stale or incomplete cases failed before the fix; 51 focused offline tests and strict TypeScript passed. A separate planning fixture error reproduced on unchanged source and was not counted. No live or native test.
+
+## Prompt 2786: Browser: keep saved Downloads history when dismissing a session item
+
+**Status:** Verified on main (969b3ab396d09c9e5919f0b1b0ebc33111cc8f8a). Not deployed.
+
+**Prompt:** Removing a session-only download should only remove that row from the current view. Do not rewrite saved history, even if it has not loaded yet; deliberate removal of a saved download still persists.
+
+**Verification:** Old code rewrote unrelated saved history to an empty list. 59 focused offline tests and Browser TypeScript passed; one host opt-in skipped. Synthetic data only; not deployed or native.
+
+## Prompt 2787: Reader: return to a saved draft page in the verified open PDF
+
+**Status:** Verified on main (d5e164ff6215507c17001fce28c8389c6788f0bc). Not deployed.
+
+**Prompt:** When the exact draft PDF is already open in the same review, return to its page without a Portal read, and leave the saved draft untouched until explicit Restore. Ignore a stale button after changing projects.
+
+**Verification:** The old rendered offline fixture stayed on page 1. All 137 focused tests and Reader TypeScript passed; two live opt-ins skipped. No deployed or native verification.
+
+## Prompt 2788: Portal: check an unconfirmed pilot start without resending
+
+**Status:** Verified on main (9c8fc622037ac47834d9eca3ee234c332d7714aa). Not deployed.
+
+**Prompt:** Hold the exact in-view pilot draft after a lost confirmation. Offer a fresh read-only rollout status check that distinguishes matching state from proof that this request created it. Do not repeat Start pilot automatically.
+
+**Verification:** Old code lacked the status check. All eight focused synthetic tests and Portal TypeScript passed, including temporary read failure, mismatched pilots and one original POST. View-local only; no live rollout or deployment.
