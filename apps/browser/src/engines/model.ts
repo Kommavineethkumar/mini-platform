@@ -9,6 +9,12 @@ import { parseAutomation, type Automation } from "../core/automation";
 
 export type EngineKind = "native" | "offscreen";
 
+/** `features.page` of an engine row: what the Browser can expect from a script it runs in one of the engine's pages. */
+export interface PageFeatures {
+  /** False when the engine runs a script but cannot send back what it computed. Missing means true (an older host). */
+  evalReturnsValues?: boolean;
+}
+
 /** One row of `GET /api/v1/engines`, as far as the Browser reads it. */
 export interface EngineInfo {
   id: string;
@@ -30,10 +36,25 @@ export interface EngineInfo {
   current?: boolean;
   /** How pixels reach the screen. Absent: the built-in engine is a native view, a pack streams frames. */
   kind?: EngineKind;
-  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[]; automation?: Automation };
+  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[]; automation?: Automation; page?: PageFeatures };
 }
 
 export const SYSTEM = "system";
+/** The id of the host's own Chromium engine (`CEF_ENGINE_ID` in the host). */
+export const CEF_ENGINE = "cef";
+
+/** Read `features.page` from a host row. Anything that is not a boolean flag is left out, which reads as the default. */
+function parsePageFeatures(raw: unknown): PageFeatures | undefined {
+  const flag = raw && typeof raw === "object" ? (raw as Record<string, unknown>).evalReturnsValues : undefined;
+  return typeof flag === "boolean" ? { evalReturnsValues: flag } : undefined;
+}
+
+/**
+ * Whether a script run in this engine's pages comes back with its value. Only an explicit `false` from the host says
+ * no; a missing row or flag (an older host, or the engine list not loaded yet) says yes, which is what every engine did
+ * before the flag existed.
+ */
+export const returnsEvalValues = (engine: Pick<EngineInfo, "features"> | undefined): boolean => engine?.features?.page?.evalReturnsValues !== false;
 
 /** The adapter an engine needs, chosen from its row: `kind` when the host says, else by family and whether it is built in. */
 export function kindOf(e: Pick<EngineInfo, "builtIn" | "kind" | "family"> | undefined): EngineKind {
@@ -86,7 +107,7 @@ export function parseEngines(body: unknown): EngineInfo[] {
       reason: typeof r.reason === "string" ? r.reason : undefined,
       current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
       kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,
-      features: r.features && typeof r.features === "object" ? { ...r.features, automation: parseAutomation(r.features.automation) } : undefined,
+      features: r.features && typeof r.features === "object" ? { ...r.features, automation: parseAutomation(r.features.automation), page: parsePageFeatures(r.features.page) } : undefined,
     });
   }
   return out;

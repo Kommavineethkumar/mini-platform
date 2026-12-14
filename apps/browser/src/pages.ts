@@ -4,7 +4,7 @@
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type MuteStatus } from "./pageAudio";
+import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type AudioPollView, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
 import { createProgressGate } from "./progressGate";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
@@ -47,7 +47,7 @@ import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/tr
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { noteCrash } from "./core/pageFailure";
-import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
@@ -1729,7 +1729,7 @@ export function startPageEffects() {
     const aud = audible.value;
     for (const id in curPages) {
       const p = curPages[id];
-      if (!p?.wvId || p.loading || p.adapter === "offscreen") continue;
+      if (!p?.wvId || p.loading || p.adapter === "offscreen" || !answersScripts(id)) continue;
       const t = findTab(list, id);
       if (t && (!t.muted || aud.has(id))) return true;
     }
@@ -1771,7 +1771,7 @@ export function startPageEffects() {
       return paneBudget(max, viewInstance(), local, () => owners.value, wv.list);
     },
     discard: sleepTab,
-    formDirty: (id) => evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined),
+    formDirty: (id) => answersScripts(id) ? evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined) : Promise.resolve(undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
       // The host broadcasts `memoryPressure` ({ level, availableMemoryBytes, memoryUsedPct, cpuUsedPct, effectiveMaxLiveTabs })
@@ -2056,6 +2056,7 @@ export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wv
 // ---------------------------------------------------------------- engines: reopen, switch, rules
 
 const readScroll = async (tabId: string, waitMs = 700): Promise<{ x: number; y: number } | undefined> => {
+  if (!answersScripts(tabId)) return undefined;
   try {
     const r = await Promise.race([evalIn<[number, number]>(tabId, "[Math.round(window.scrollX), Math.round(window.scrollY)]"), sleep(waitMs).then(() => undefined)]);
     return Array.isArray(r) && (r[0] || r[1]) ? { x: Number(r[0]) || 0, y: Number(r[1]) || 0 } : undefined;
@@ -2273,6 +2274,14 @@ export function engineOfTab(tabId: string): string | undefined {
 }
 export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId));
 
+/**
+ * False when this tab's engine runs a script but cannot send back what it computed (the host says so in
+ * `features.page.evalReturnsValues`; the CEF engine until its result channel lands). A script that only reads the page
+ * is then not sent: it would answer nothing, so the caller takes the same fail-safe it takes when a page gives no answer.
+ * Scripts that act on the page still run. An engine the host does not describe counts as answering.
+ */
+const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;
 
@@ -2399,7 +2408,9 @@ export async function findIn(tabId: string, text: string, backwards = false): Pr
  * picture is fetched, and a picture the page will not give up keeps its caption and description). Nothing leaves the device.
  */
 export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = {}): Promise<Article & { url: string }> {
-  const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
+  // An engine that cannot send back what a script computed would answer nothing: say so without the round trip.
+  if (!answersScripts(tabId)) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
+  const r =await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
   if (!opts.typeset) return article;
@@ -2415,8 +2426,11 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
 
 export function pollAudible() {
   // needsAudioPoll gates the interval. A one-time check before discarding must also run in parked panes.
-  return pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
+  return pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn, audioPollView);
 }
+
+/** What the sound poll needs from this module: whether a tab's engine returns script values, and which pages are drawn now. */
+const audioPollView: AudioPollView = { answersScripts, shown: (wvId) => sentVis.get(wvId) === true };
 
 export async function setTabMuted(tabId: string, muted?: boolean) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
@@ -2492,7 +2506,7 @@ export function scheduleThumb(tabId: string, delay = 1800) {
 /** A completion can arrive without a loading event. Never carry an earlier document's colour across it. */
 async function readPageColor(tab: Tab) {
   const { id, url } = tab;
-  if (!isWebUrl(url)) return;
+  if (!isWebUrl(url) || !answersScripts(id)) return;
   let origin: string;
   try { origin = new URL(url).origin; } catch { return; }
   const epoch = epochOf(id);
@@ -2527,7 +2541,7 @@ function afterLoad(tabId: string) {
   if (!t || t.private || t.peek) return;
   if (!t.agent) {
     void readPageColor(t);
-    void fetchIcon(t.url, (s) => evalIn(tabId, s));
+    if (answersScripts(tabId)) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   }
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).

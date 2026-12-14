@@ -214,6 +214,14 @@ pub fn platform() -> &'static str {
     }
 }
 
+/// The `features.page` block of an engine row: what the Browser can expect from a script it runs in a page.
+/// `evalReturnsValues` is false while the engine runs a script and cannot send back what it computed (the CEF
+/// engine today, until its result channel lands), so the Browser does not send it scripts that only read the page.
+/// Every other engine answers with the script's value.
+fn page_features(engine_id: &str) -> Value {
+    json!({ "evalReturnsValues": engine_id != CEF_ENGINE_ID })
+}
+
 fn system_label() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
         ("WebKit (built in)", "webkit")
@@ -642,7 +650,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": page_features(SYSTEM), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -726,6 +734,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
+            e["features"]["page"] = page_features(&app.id);
             out.push(e);
         }
         if self.cef.enabled() {
@@ -765,6 +774,7 @@ impl Engines {
                 "platform": platform(),
                 "features": {
                     "drm": [],
+                    "page": page_features(CEF_ENGINE_ID),
                     "automation": {
                         "snapshot": false, "trustedInput": true, "frames": false, "console": false,
                         "network": false, "dialogs": false, "permissions": false, "auth": false,
@@ -2550,6 +2560,13 @@ mod tests {
             "features": { "devtools": "cdp", "widevine": false },
             "channel": "developer", "signer": "google-cft", "source": "chrome-for-testing"
         })
+    }
+
+    #[test]
+    fn only_the_cef_engine_says_its_scripts_return_no_values() {
+        assert_eq!(page_features(CEF_ENGINE_ID), json!({ "evalReturnsValues": false }));
+        assert_eq!(page_features(SYSTEM), json!({ "evalReturnsValues": true }));
+        assert_eq!(page_features("dev.mini.engine.chromium"), json!({ "evalReturnsValues": true }));
     }
 
     #[test]

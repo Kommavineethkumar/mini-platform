@@ -531,3 +531,53 @@ it.each([
   await A.pollPageAudio(() => ({ t1: page }), () => [], evaluate);
   expect(A.audible.value.has("t1")).toBe(true);
 });
+
+describe("pollPageAudio asks only pages that can answer", () => {
+  const page = (engine: string) => ({ wvId: "wv1", loading: false, engine, adapter: "native" as const });
+  const view = (answers: boolean, shown: boolean) => ({ answersScripts: vi.fn(() => answers), shown: vi.fn(() => shown) });
+  const evaluate = vi.fn(async () => true);
+  beforeEach(() => { evaluate.mockClear(); });
+  const poll = (engine: string, v: ReturnType<typeof view>) => A.pollPageAudio(() => ({ t1: page(engine) }), () => [], evaluate as never, v);
+
+  it("does not poll a hidden CEF tab, even on an engine that returns script values", async () => {
+    await poll("cef", view(true, false));
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(A.audible.value.has("t1")).toBe(false);
+  });
+
+  it("does not poll a CEF tab whose engine returns no script values, shown or not", async () => {
+    await poll("cef", view(false, true));
+    await poll("cef", view(false, false));
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it("still polls a shown CEF tab once its engine returns script values", async () => {
+    await poll("cef", view(true, true));
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    expect(A.audible.value.has("t1")).toBe(true);
+  });
+
+  it("still polls a hidden tab on an engine that returns script values", async () => {
+    await poll("system", view(true, false));
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    expect(A.audible.value.has("t1")).toBe(true);
+  });
+
+  it("asks the view about the tab id and the view id it is polling", async () => {
+    const v = view(true, true);
+    await poll("cef", v);
+    expect(v.answersScripts).toHaveBeenCalledWith("t1");
+    expect(v.shown).toHaveBeenCalledWith("wv1");
+  });
+
+  it("leaves the last known sound state alone when it does not ask", async () => {
+    hear("t1");
+    await poll("cef", view(false, false));
+    expect(A.audible.value.has("t1")).toBe(true);
+  });
+
+  it("asks every page when the caller gives no view", async () => {
+    await A.pollPageAudio(() => ({ t1: page("cef") }), () => [], evaluate as never);
+    expect(evaluate).toHaveBeenCalledTimes(1);
+  });
+});
