@@ -2,13 +2,15 @@
 // about the last save, and why Save is not available while the bot is working. Inside a form, Save submits it.
 import { Button } from "@mini/kit";
 
-export function SaveBar({ title, label, waiting, busy, running, saved, error, onSave, onDiscard }: {
+export function SaveBar({ title, label, waiting, busy, saveBlocked, running, saved, error, onSave, onDiscard }: {
   /** The bot's name, for the note that it is working. */
   title: string;
   /** Save's own name for this tab, such as "Save profile". */
   label: string;
   waiting: boolean;
   busy: boolean;
+  /** Local preparation still in progress; Discard remains available. */
+  saveBlocked?: boolean;
   running: boolean;
   /** What to say after a save, or nothing. */
   saved?: string;
@@ -25,7 +27,7 @@ export function SaveBar({ title, label, waiting, busy, running, saved, error, on
       <div class="bs-savebar">
         {waiting && <span class="muted bs-unsaved" role="status">Unsaved changes</span>}
         {waiting && <Button onClick={onDiscard} disabled={busy}>Discard changes</Button>}
-        <Button kind="primary" type={onSave ? "button" : "submit"} onClick={onSave} disabled={busy || running || !waiting} title={running ? "Wait for the current run to finish" : undefined}>{busy ? "Saving…" : label}</Button>
+        <Button kind="primary" type={onSave ? "button" : "submit"} onClick={onSave} disabled={busy || saveBlocked || running || !waiting} title={running ? "Wait for the current run to finish" : undefined}>{busy ? "Saving…" : label}</Button>
       </div>
     </>
   );

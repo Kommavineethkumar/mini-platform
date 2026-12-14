@@ -23,17 +23,23 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
   const { draft: patch, waiting, change, discard: dropDraft, save: write, busy, error, setError, saved, alive } = useDraft<IdentityPatch>(conv, NO_CHANGES);
   // A picture that was chosen and not saved yet: shown in the preview, kept on the bot only by Save.
   const pictureRead = useRef(0);
+  const pictureReading = useRef(false);
+  const [readingPicture, paintReadingPicture] = useState(false);
+  const setReadingPicture = (reading: boolean) => { pictureReading.current = reading; paintReadingPicture(reading); };
+  const retirePictureRead = () => { pictureRead.current++; setReadingPicture(false); };
   const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
 
   const stored = profileDraft(conv);
   const d = editIdentity(stored, patch);
   const dirty = waiting && (!!picture || !sameIdentity(d, stored));
   const running = !!s.sessions[conv.id]?.running;
-  useUnsavedMark(dirty, onDirty);
+  useUnsavedMark(dirty || readingPicture, onDirty);
 
   const edit = (p: IdentityPatch) => change((x) => ({ ...x, ...p }));
   const choosePicture = async (file: Blob) => {
     const chosen = ++pictureRead.current;
+    setReadingPicture(true);
+    setError("");
     try {
       const src = await readBotPicture(file);
       if (!alive.current || pictureRead.current !== chosen) return;
@@ -41,13 +47,15 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
       edit({ picture: true });
     } catch (e) {
       if (alive.current && pictureRead.current === chosen) setError(errText(e));
+    } finally {
+      if (alive.current && pictureRead.current === chosen) setReadingPicture(false);
     }
   };
-  const removePicture = () => { pictureRead.current++; setPicture(undefined); edit({ picture: false }); };
-  const discard = () => { pictureRead.current++; dropDraft(); setPicture(undefined); };
+  const removePicture = () => { retirePictureRead(); setPicture(undefined); edit({ picture: false }); };
+  const discard = () => { retirePictureRead(); dropDraft(); setPicture(undefined); };
 
   const save = async () => {
-    if (busy || !dirty || running) return;
+    if (busy || pictureReading.current || !dirty || running) return;
     await write(async () => {
       // Read the bot again: a field nobody changed here is saved as it is now, not as it was when it was last drawn.
       const fresh = await c.store.getConversation(conv.id);
@@ -91,7 +99,9 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
           </section>
         </div>
       </div>
-      <SaveBar title={conv.title} label="Save profile" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved." : undefined} error={error} onDiscard={discard} />
+      {readingPicture && <div class="muted bs-note" role="status">Reading the selected picture…</div>}
+      <SaveBar title={conv.title} label="Save profile" waiting={dirty || readingPicture} busy={busy} saveBlocked={readingPicture}
+        running={running} saved={saved ? "Saved." : undefined} error={error} onDiscard={discard} />
     </form>
   );
 }

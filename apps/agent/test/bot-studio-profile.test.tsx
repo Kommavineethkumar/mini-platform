@@ -193,6 +193,61 @@ describe("Bot Studio's Profile tab", () => {
     expect(source()).toBe(second);
   });
 
+  it.each(["complete", "discard"] as const)("waits for the selected avatar before saving the profile (%s)", async outcome => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Keep this exact tagline");
+    const file = new File(["fixture"], "avatar.png", { type: "image/png" });
+    const src = "data:image/png;base64,bmV3";
+    let finish!: (value: string) => void;
+    const held = new Promise<string>(resolve => { finish = resolve; });
+    vi.spyOn(images, "readBotPicture").mockReturnValueOnce(held).mockResolvedValue(src);
+    const writeProfile = vi.spyOn(c, "saveBotProfile");
+    const writePicture = vi.spyOn(c, "setBotPicture");
+    const input = profile().querySelector<HTMLInputElement>('input[type="file"]');
+    const submit = save();
+    if (!input || !submit) throw new Error("Missing Profile controls");
+    try {
+      await act(() => {
+        Object.defineProperty(input, "files", { configurable: true, value: [file] });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        submit.click();
+      });
+      await h.settle();
+      expect(writeProfile).not.toHaveBeenCalled();
+      expect(writePicture).not.toHaveBeenCalled();
+      expect(save()?.disabled).toBe(true);
+      expect(said("status")).toContain("Reading the selected picture…");
+      expect(discard()?.disabled).toBe(false);
+
+      if (outcome === "discard") {
+        await h.click(discard());
+        expect(said("status")).not.toContain("Reading the selected picture…");
+        await h.type(named("Tagline"), "Keep replacement text only");
+        expect(save()?.disabled).toBe(false);
+      }
+      await act(async () => { finish(src); await held; });
+      const shown = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+      if (outcome === "complete") await vi.waitFor(() => expect(shown()).toBe(src));
+      else expect(shown()).toBeUndefined();
+      expect(said("status")).not.toContain("Reading the selected picture…");
+      expect(writeProfile).not.toHaveBeenCalled();
+      expect(writePicture).not.toHaveBeenCalled();
+
+      await h.click(save());
+      await vi.waitFor(() => expect(writeProfile).toHaveBeenCalledTimes(1));
+      if (outcome === "complete") {
+        expect(writePicture).toHaveBeenCalledExactlyOnceWith(scout, file);
+        await vi.waitFor(() => expect(data.get(K.botPicture(scout))).toBe(src));
+      } else {
+        expect(writePicture).not.toHaveBeenCalled();
+        expect(data.get(K.botPicture(scout))).toBeUndefined();
+      }
+      const tagline = outcome === "complete" ? "Keep this exact tagline" : "Keep replacement text only";
+      expect((await c.store.getConversation(scout))?.botIdentity?.tagline).toBe(tagline);
+    } finally { finish(src); }
+  });
+
   it("accepts a rapid Profile Save once and keeps a newer avatar as a draft", async () => {
     const { c, data, scout } = await h.setup();
     await h.open(c, scout);
