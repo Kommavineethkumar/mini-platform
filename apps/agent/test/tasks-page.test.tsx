@@ -104,6 +104,37 @@ async function oneRunningOneQueued() {
   return f;
 }
 
+it("labels interrupted Tasks timing as a recorded observation, never a finished duration", async () => {
+  const { c, mini, streams } = await setup();
+  const watch = vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
+  const resume = vi.spyOn(c, "resumeInterrupted");
+  const discard = vi.spyOn(c, "discardInterrupted");
+  const storage = vi.spyOn(mini.kv, "get");
+  const startedAt = Date.now() - 120 * 60_000;
+  const known = run("known", { title: "Recorded interrupted run", status: "interrupted", startedAt, endedAt: startedAt + 30 * 60_000 });
+  const untimed = run("untimed", { title: "Untimed interrupted run", status: "interrupted", startedAt, endedAt: undefined });
+  const invalid = run("backward", { title: "Backward interrupted run", status: "interrupted", startedAt, endedAt: startedAt - 1 });
+  const complete = run("complete", { title: "Confirmed finished run", status: "done", startedAt, endedAt: startedAt + 30 * 60_000 });
+  const live = run("live", { title: "Live run still going", status: "running", startedAt, endedAt: undefined });
+  c.set({ tasks: { ...c.state.tasks, loaded: true, runs: [known, untimed, invalid, complete, live].map(runSummary) } });
+  await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+  const timing = (name: string) => rowWith(name).querySelector(".s")?.textContent ?? "";
+  expect(timing(known.title)).toContain("last recorded");
+  for (const incomplete of [known, untimed, invalid]) expect(timing(incomplete.title)).not.toContain("took");
+  for (const uncertain of [untimed, invalid]) {
+    expect(timing(uncertain.title)).toContain("started");
+    expect(timing(uncertain.title)).not.toContain("last recorded");
+  }
+  expect(timing(complete.title)).toContain("took");
+  expect(timing(live.title)).toContain("started");
+  expect(timing(live.title)).not.toContain("last recorded");
+  expect(watch).toHaveBeenCalledTimes(1);
+  expect(storage).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+  expect(streams()).toBe(0);
+});
+
 it.each([
   { choice: "Resume", mode: "same row", progress: "Resuming…", result: "resumed" },
   { choice: "Discard", mode: "same row", progress: "Discarding…", result: "was discarded" },

@@ -153,6 +153,12 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
   };
   const name = runTitleShown(r, held?.prompt);
   const error = r.error ? runErrorShown(r.error, held?.error) : undefined;
+  // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
+  const timing = r.status === "interrupted"
+    ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
+      ? `last recorded ${ago(r.endedAt)}` : `started ${ago(r.startedAt)}`
+    : going ? `started ${ago(r.startedAt)}`
+    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt);
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
@@ -166,7 +172,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
           </div>
         )}
         <div class="s muted" style={{ overflowWrap: "anywhere" }}>
-          {r.steps} step{r.steps === 1 ? "" : "s"} · {kTokens(r.tokens.inputTokens + r.tokens.outputTokens)} tokens · {going ? `started ${ago(r.startedAt)}` : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt)}
+          {r.steps} step{r.steps === 1 ? "" : "s"} · {kTokens(r.tokens.inputTokens + r.tokens.outputTokens)} tokens · {timing}
           {r.origin === "worker" ? " · started by another app" : ""}
         </div>
         {r.status === "error" && error && <div class="s" style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{error}</div>}
