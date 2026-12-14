@@ -105,7 +105,15 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
     setSaving(true); setError(undefined);
     try {
       const task = await api.updateTask(base.id, { ...patch, reviewedRevision: latest.reviewedRevision });
-      if (active.current) onSaved(task);
+      if (!active.current) return;
+      // Reviewed writes are not merged: Portal trims title and trailing note whitespace before returning the saved task.
+      const title = patch.title?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      const notes = patch.notes?.replace(/\p{White_Space}+$/gu, "");
+      if (task?.id !== base.id || task.boardId !== latest.task.boardId ||
+          (title !== undefined && task.title !== title) || (notes !== undefined && task.notes !== notes)) {
+        throw new Error("Team Board could not confirm these edits. Your draft is still here.");
+      }
+      onSaved(task);
     } catch (e) {
       if (!active.current) return;
       const err = e as { code?: string; status?: number; detail?: { reason?: string } } | undefined;
