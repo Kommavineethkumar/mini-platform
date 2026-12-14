@@ -23972,3 +23972,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Scope Portal packet history paging to the cursor the user actually saw. In a three-page history, two Newer clicks before repaint must advance from oldest to middle only; a later click can return to newest. Keep paging read-only and preserve exact snapshot navigation.
 
 **Verification:** Old implementation skipped the middle page in the focused fixture; 34 rendered tests passed, 6 opt-ins skipped, and scoped TypeScript passed against 198 unchanged inputs. No package, native, or deployment check.
+
+## Prompt 2800: Keep Bot Studio History Retry focused and read once
+
+**Status:** Verified on main (b1e53e4ad305c0b5a2e3a187f4799fb8d1a4dfe9). Not deployed.
+
+**Prompt:** After Bot Studio configuration history fails to load, show that a retry is checking, preserve keyboard focus during that check, and ignore repeated clicks until the current read settles. Recover the same saved versions without mutating them.
+
+**Verification:** Offline regression first reproduced two reads; 31 Bot Studio tests and scoped TypeScript then passed with exact tracked input closure. No live model, native, package, or deployment check.
+
+## Prompt 2801: Show current Browser engine-switch progress despite a stale download error
+
+**Status:** Verified on main (6c10df0b20ecc1450c75013c215fd717b32be164). Not deployed.
+
+**Prompt:** Keep old registry transfer errors from hiding the current preparation, warm-up, or switch progress. Offer Cancel only as appropriate to that phase and keep Retry for actual failures.
+
+**Verification:** Three old-state fixtures failed, then 46 focused Browser tests and scoped TypeScript passed on the exact tracked closure. Not verified in a native Mini build.
