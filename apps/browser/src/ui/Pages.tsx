@@ -665,9 +665,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       void loadHostHistory();
     });
   }, []);
-  const retryHistory = () => {
+  const historyHeading = useRef<HTMLSpanElement>(null);
+  const retryHistory = (e: MouseEvent) => {
     const failed = hostHistoryStatus.peek();
     if (failed?.kind === "unavailable" && failed.scope === scope && hostHistoryReadScope(mini.context) === scope) {
+      // Loading removes Retry. Move keyboard focus only if that control is still focused.
+      if (e.currentTarget === document.activeElement) historyHeading.current?.focus({ preventScroll: true });
       void loadHostHistory();
     }
   };
@@ -681,7 +684,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
-      <PageHead icon="history" title="History" sub={status ? "mini://history" : `mini://history · ${allHistory.value.length.toLocaleString()} pages`}
+      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? "mini://history" : `mini://history · ${allHistory.value.length.toLocaleString()} pages`}
         right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
