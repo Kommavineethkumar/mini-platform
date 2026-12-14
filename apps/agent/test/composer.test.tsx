@@ -123,6 +123,48 @@ describe("composer drafts", () => {
     } finally { resolveDraft(""); }
   });
 
+  it("does not restore a saved message while an empty composer is starting an IME edit", async () => {
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(),
+      restoreFailedSend: vi.fn(async (_: string) => {}), send: vi.fn(),
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true,
+      attachments: [], mode: "ask", thinking: "off", failedSend: { id: "saved", text: "Saved message text", attachments: [] } };
+    await act(async () => render(<Composer c={c as never} s={state as never} />, root));
+    const input = root.querySelector("textarea")!;
+    const restore = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
+    await vi.waitFor(() => expect(input.readOnly).toBe(false));
+    expect(input.value).toBe("");
+    await act(() => {
+      const stale = restore();
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      stale.click();
+    });
+    expect(c.restoreFailedSend).not.toHaveBeenCalled();
+    expect(restore().disabled).toBe(true);
+    await act(() => {
+      input.value = "確";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      restore().click();
+    });
+    expect(c.restoreFailedSend).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" }));
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    expect(input.value).toBe("確認");
+    expect(restore().disabled).toBe(false);
+    await act(() => {
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      restore().click();
+    });
+    expect(c.restoreFailedSend).toHaveBeenCalledExactlyOnceWith("");
+    expect(c.send).not.toHaveBeenCalled();
+  });
+
   it("preserves a stored draft when a hand-off arrives before the draft loads", async () => {
     let resolveDraft!: (value: string) => void;
     const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });

@@ -841,6 +841,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const pre = s.prefill;
   const convId = s.conv?.id;
   const draftTarget = useMemo(() => ({}), [c, convId, pre?.n]);
+  const compositionTarget = useRef<object>();
+  const [composingDraft, paintComposingDraft] = useState<object>();
   type DraftRead = { target: object; phase: "checking" | "unavailable" | "ready" };
   const currentRead = useRef<DraftRead>();
   const [savedDraft, paintDraftRead] = useState<DraftRead>();
@@ -1280,9 +1282,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       )}
       {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
         <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
-        <Button size="sm" disabled={draftLocked} onClick={() => {
-          // The stored draft may still be unread, or input may already be ahead of the last paint.
-          if (draftWritable() && ta.current) void c.restoreFailedSend(ta.current.value);
+        <Button size="sm" disabled={draftLocked || composingDraft === draftTarget} onClick={() => {
+          // At composition start the live input may still appear empty.
+          if (draftWritable() && compositionTarget.current !== draftTarget && ta.current) void c.restoreFailedSend(ta.current.value);
         }}>Restore to composer</Button>
         <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
       </div>}
@@ -1421,6 +1423,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             title={shades && running ? words.title : undefined}
             placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
+            onCompositionStart={() => {
+              if (!draftWritable()) return;
+              compositionTarget.current = draftTarget;
+              paintComposingDraft(draftTarget);
+            }}
+            onCompositionEnd={() => {
+              if (compositionTarget.current !== draftTarget) return;
+              compositionTarget.current = undefined;
+              paintComposingDraft(undefined);
+            }}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
               if (!draftWritable()) { el.value = text; return; }
