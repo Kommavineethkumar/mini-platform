@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { request as httpRequest } from "node:http";
+import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -226,7 +227,7 @@ it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal
   else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
 });
 
-it.each(["reply lost", "wrong receipt"] as const)("preserves only the exact submitted proposal wording after a %s", async outcome => {
+it.each(["reply lost", "wrong receipt", "refused revision"] as const)("preserves only the exact submitted proposal wording after a %s", async outcome => {
   const f = fixture();
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -234,6 +235,7 @@ it.each(["reply lost", "wrong receipt"] as const)("preserves only the exact subm
     if (method === "GET") return { task, reviewedRevision: rev };
     await held;
     if (outcome === "reply lost") throw Error("Fixture share reply unavailable");
+    if (outcome === "refused revision") throw new MiniApiError("conflict", "The task changed. Review it again before sharing a proposal.", 409, { reason: "reviewed_task_changed" });
     return { proposal: { id: "unrelated", projectId: "other" } };
   });
   try {
@@ -254,7 +256,12 @@ it.each(["reply lost", "wrong receipt"] as const)("preserves only the exact subm
     });
     expect(root.querySelector('[aria-label="Text from this proposal attempt"]')).toBeNull();
     await act(async () => { release(); await held; });
-    await vi.waitFor(() => expect(root.textContent).toContain("Check the task’s proposals before reopening this view."));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+      outcome === "refused revision" ? "The task changed. Review it again before sharing a proposal." : "Share not confirmed.",
+    ));
+    expect(root.textContent?.includes("Check the task’s proposals before reopening this view.")).toBe(outcome !== "refused revision");
+    expect(root.textContent?.includes("Share not confirmed.")).toBe(outcome !== "refused revision");
+    expect(root.textContent).not.toContain("Proposal shared");
     const attempted = need(root.querySelector('[aria-label="Text from this proposal attempt"]'), "recoverable wording after an unconfirmed share");
     const savedNotes = need(attempted.querySelector("textarea"), "submitted notes");
     expect(savedNotes.value).toBe(text);

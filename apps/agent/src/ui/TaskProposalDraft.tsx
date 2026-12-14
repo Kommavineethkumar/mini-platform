@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Section, Select, TextArea } from "@mini/kit";
-import type { Mini } from "@mini/sdk";
+import { isMiniError, type Mini } from "@mini/sdk";
 import { activeHandoffScope } from "./handoffScope";
 
 type Services = Pick<Mini, "context" | "on" | "portal" | "model">;
@@ -123,7 +123,12 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const setReviewRetired = (value: boolean) => { retiredReview.current = value; paintReviewRetired(value); };
   const [publicationAttempted, paintPublicationAttempted] = useState<Draft>();
   const attempted = useRef<Draft>();
-  const setPublicationAttempted = (value?: Draft) => { attempted.current = value; paintPublicationAttempted(value); };
+  const [publicationRefused, setPublicationRefused] = useState(false);
+  const setPublicationAttempted = (value?: Draft) => {
+    attempted.current = value;
+    paintPublicationAttempted(value);
+    setPublicationRefused(false);
+  };
 
   useLayoutEffect(() => {
     const token = ++issue.current;
@@ -205,17 +210,25 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     const r = scope(mini, params);
     const wording = { ...draft };
     setPublicationAttempted(wording);
-    const answer = await mini.portal.request<{ proposal?: { id: string; projectId: string } }>(r.account, "POST", `${taskPath(r)}/edit-proposals`,
-      { ...wording, reviewedRevision: review.reviewedRevision });
+    let answer: { proposal?: { id: string; projectId: string } };
+    try {
+      answer = await mini.portal.request(r.account, "POST", `${taskPath(r)}/edit-proposals`,
+        { ...wording, reviewedRevision: review.reviewedRevision });
+    } catch (failure) {
+      current();
+      // Explicit rejection responses are not lost replies. A timeout or service error is still unconfirmed.
+      if (isMiniError(failure) && [400, 401, 403, 404, 409, 413, 422, 429].includes(failure.status)) setPublicationRefused(true);
+      throw failure;
+    }
     current();
-    if (!answer?.proposal?.id || answer.proposal.projectId !== r.project) throw new Error("Portal did not confirm sharing. Check the task's proposals before trying again.");
+    if (!answer?.proposal?.id || answer.proposal.projectId !== r.project) throw new Error("Portal did not return a matching receipt.");
     setStatus("Proposal shared. The task itself was not changed.");
   });
   const reviewing = busy || !!alternative;
   return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}
       {readFailed && <Button size="sm" onClick={() => retryRead.current?.()}>Retry task read</Button>}
       {status && <p role="status">{status}</p>}
       {review && <>
@@ -254,7 +267,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
           </div>}
         </>}
         {publicationAttempted && error && <>
-          <p>Check the task’s proposals before reopening this view. Mini will not retry the share.</p>
+          {!publicationRefused && <p>Check the task’s proposals before reopening this view. Mini will not retry the share.</p>}
           <section aria-label="Text from this proposal attempt">
             <h3>Text from this proposal attempt</h3>
             <p>You can copy this wording until you leave this view.</p>
