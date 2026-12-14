@@ -209,7 +209,7 @@ describe("a failed save in Files", () => {
       apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: text }, revision: contentHash(text) });
       await press("Retry comparison");
       expect(panel?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain(`+${text}`);
-      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent:false }]]);
     }
     expect(root.querySelector("textarea")).toBe(editor);
     expect(editor?.value).toBe(draft);
@@ -231,7 +231,7 @@ describe("a failed save in Files", () => {
     await act(() => { retry?.click(); retry?.click(); });
     await vi.waitFor(() => expect(comparison?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Current disk"));
     expect(root.querySelector('[role="dialog"][aria-label="Compare with disk"]')).toBe(comparison);
-    expect(apiMocks.read.mock.calls.slice(previousReads)).toEqual([["README.md"]]);
+    expect(apiMocks.read.mock.calls.slice(previousReads)).toEqual([["README.md", { trackRecent:false }]]);
     expect(button("Retry comparison")).toBeNull();
     expect(root.querySelector("textarea")?.value).toBe("# Private draft");
     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Private draft", contentHash("# Welcome"));
@@ -289,8 +289,9 @@ describe("a failed save in Files", () => {
     expect(button("Save a copy")).toBeNull();
     const reads = apiMocks.read.mock.calls.length;
     await press("Compare with disk");
-    expect(apiMocks.read.mock.calls.length).toBe(reads + 1);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent:false }]]);
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    expect(apiMocks.createCheckpoint).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Read-only snapshot");
   });
 

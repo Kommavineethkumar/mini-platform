@@ -1135,7 +1135,7 @@ describe("Checkpoints rewind", () => {
     expect(sdkMocks.toast).not.toHaveBeenCalled();
     const reads = apiMocks.read.mock.calls.length;
     await click(byText("Compare with disk"));
-    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent:false }]]);
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
     expect(host.querySelector("textarea")?.value).toBe(draft);
   });

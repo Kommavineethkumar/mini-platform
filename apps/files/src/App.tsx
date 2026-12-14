@@ -1118,7 +1118,7 @@ export function App() {
     if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
     setDiskReview({ pending: true });
     try {
-      const current = await api.read(selection);
+      const current = await api.read(selection, { trackRecent: false });
       if (!currentView()) return;
       if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
       const disk = rawText(current?.preview);

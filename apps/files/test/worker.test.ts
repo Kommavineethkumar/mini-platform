@@ -40,6 +40,25 @@ it("can reopen and continue editing a valid file with a literal replacement char
   expect(failure).not.toHaveProperty("revision");
 });
 
+it.each(["older.txt", "older.pdf"])("does not record a comparison read as a recent preview (%s)", async path => {
+  const { ctx, store, calls } = fakeCtx({ [path]:"Previous file", "newer.txt":"Latest opened file" });
+  await worker["files.read.v1"]({ path }, ctx);
+  await worker["files.read.v1"]({ path:"newer.txt" }, ctx);
+  const original = structuredClone(store.get(RECENT_KEY));
+  const before = calls.length;
+  const comparison = { path, trackRecent:false };
+  const result = await worker["files.read.v1"](comparison, ctx);
+  expect(result.path).toBe(path);
+  if (path.endsWith(".txt")) expect(result).toMatchObject({
+    preview:{ kind:"text", content:"Previous file" }, revision:contentHash("Previous file"),
+  });
+  else expect(result.preview.kind).toBe("pdf");
+  expect(store.get(RECENT_KEY)).toEqual(original);
+  expect(calls.slice(before).every(call => call.capability === "host.fs" && ["stat", "read"].includes(call.op))).toBe(true);
+  await worker["files.read.v1"]({ path }, ctx);
+  expect((store.get(RECENT_KEY) as { path:string }[]).map(row => row.path)).toEqual([path, "newer.txt"]);
+});
+
 describe("Files when Recent history is unavailable", () => {
   it.each(["get", "set"] as const)("opens readable text and PDFs when the Recent %s fails", async op => {
     const { ctx, tried } = withUnavailableRecent({ "a.txt": "Fixture text", "b.pdf": "pdf" }, op);

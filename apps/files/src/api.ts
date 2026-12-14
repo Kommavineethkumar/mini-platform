@@ -6,7 +6,7 @@ const files = mini.typed<FilesActions>();
 export const api = {
   list: (path = "", includeHidden = false) => files.call("files.list.v1", { path, includeHidden }),
   search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000 }),
-  read: (path: string) => files.call("files.read.v1", { path }),
+  read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
   write: (path: string, content: string, expectedRevision: string) => files.call("files.write.v1", { path, content, expectedRevision }),
   create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
