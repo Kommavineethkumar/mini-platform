@@ -22,7 +22,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [level, paintLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
   const selectedLevel = useRef(level);
   const levelAllowed = choices.some(choice => choice.value === level);
-  const [columns, setColumns] = useState<Column[]>(board.columns);
+  const [columns, paintColumns] = useState<Column[]>(board.columns);
+  const latestColumns = useRef(columns);
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
   const [originalRule] = useState(board.reviewWorkflow);
@@ -46,6 +47,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
   const savingNow = useRef(false);
   const closed = useRef(false);
+  const setColumns = (change: (current: Column[]) => Column[]) => {
+    if (closed.current || savingNow.current) return;
+    latestColumns.current = change(latestColumns.current);
+    paintColumns(latestColumns.current);
+  };
   const setLevel = (next: SettingsLevel) => {
     if (closed.current || savingNow.current) return;
     selectedLevel.current = next;
@@ -85,7 +91,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
+    // The previous footer cannot save until it shows the latest column draft.
+    if (closed.current || columns !== latestColumns.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
     if (ruleConflict) {
       setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
@@ -118,13 +125,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     finally { savingNow.current = false; }
   };
   const close = () => {
-    if (closed.current || savingNow.current) return;
+    if (closed.current || savingNow.current || columns !== latestColumns.current) return;
     if (discardReview.current) setDiscard();
     else if (dirty) setDiscard(Symbol());
     else leave();
   };
 
-  const setColumn = (i: number, name: string) => setColumns((cs) => cs.map((c, k) => (k === i ? { ...c, name } : c)));
+  const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
   const removeField = (i: number) => {
     const gone = fields[i]!;
@@ -241,7 +248,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 const n = tasksIn(c.id);
                 return (
                   <li key={c.id}>
-                    <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined} onInput={(e) => setColumn(i, (e.target as HTMLInputElement).value)} />
+                    <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined} onInput={(e) => setColumn(c.id, e.currentTarget.value)} />
                     {n > 0 && <span class="muted num" title={`${n} tasks on this board`}>{n}</span>}
                     <IconButton icon="up" size={13} label={`Move ${c.name || "column"} up`} disabled={i === 0} onClick={() => setColumns((cs) => moveEntry(cs, i, -1))} />
                     <IconButton icon="down" size={13} label={`Move ${c.name || "column"} down`} disabled={i === columns.length - 1} onClick={() => setColumns((cs) => moveEntry(cs, i, 1))} />

@@ -321,6 +321,38 @@ it("does not save a draft to a scope removed by a permission refresh", async () 
   }));
 });
 
+it.each(["Save", "Close"] as const)(
+  "keeps the latest shared column name when %s is activated before repaint", async action => {
+    const { put, close, saved } = mount(data(board));
+    const rename = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+    if (!rename) throw new Error("Missing review column name");
+    const name = (value: string) => {
+      rename.value = value;
+      rename.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    if (action === "Save") await act(() => name("Earlier review label"));
+    const previous = footerButton(action);
+    expect(previous.disabled).toBe(false);
+    await act(async () => { name("Latest review label"); previous.click(); });
+    expect(put).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(rename.value).toBe("Latest review label");
+
+    if (action === "Close") {
+      await act(() => footerButton("Cancel").click());
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => footerButton("Keep editing").click());
+      expect(rename.value).toBe("Latest review label");
+    }
+    await submit();
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+      onboarded: true, columns: [{ id: "review", name: "Latest review label" }, { id: "done", name: "Done" }],
+    });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
 it("keeps fields added by a teammate while an admin is changing only a column", async () => {
   const { put, update } = mount(data(board));
   const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");
