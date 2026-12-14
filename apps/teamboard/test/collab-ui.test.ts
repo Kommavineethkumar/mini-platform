@@ -343,6 +343,60 @@ describe("organisation board", () => {
     }
   });
 
+  it("does not silently resume following a departed teammate on the same session’s return", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const other = { ...picked, session: "other-window", selection: ["t3"] };
+    let peers = [picked, other];
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+        workspaceId: "ws_1", projectId: "prj_1", role: "member",
+        label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    const presence = (current: typeof peers, joined: typeof peers, left: typeof peers) => {
+      peers = current;
+      for (const notify of [...listeners]) notify({ peers, joined, left });
+    };
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    try {
+      await mount();
+      const select = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const choose = (id: string) => { select().value = id; select().dispatchEvent(new Event("change", { bubbles: true })); };
+      const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+      await act(() => choose(picked.session));
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      await act(() => presence([picked], [], [other]));
+      expect(select().value).toBe(picked.session);
+
+      const returned = { ...picked, selection: ["t2"] };
+      await act(() => {
+        // Departure and reconnect can be delivered before the dropdown repaints.
+        presence([], [], [picked]);
+        presence([returned, other], [returned, other], []);
+      });
+      await flush();
+      expect(title()).toBe("Fix login redirect");
+      expect(select().value).toBe("");
+      expect(host.textContent).toContain("Choose the teammate again to resume following.");
+      await act(() => choose(returned.session));
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(host.textContent).not.toContain("Choose the teammate again to resume following.");
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
   it("keeps a local task draft while following a teammate and follows again when clean", async () => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
