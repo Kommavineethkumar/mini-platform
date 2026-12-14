@@ -670,7 +670,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
             <AutoChunkSentinel enabled={!older && !olderError} root={log.current} rootMargin="320px 0px"
               onReach={() => { if (!olderPaused.current) void loadOlder(); }} />
             {olderError && <ErrorNote error={olderError} />}
-            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>
+            <Button size="sm" disabled={older} onClick={event => {
+              const button = event.currentTarget;
+              // The focused button is disabled during loading and may disappear at the oldest page.
+              if (event.detail === 0 && button instanceof HTMLButtonElement && button.ownerDocument.activeElement === button) {
+                log.current?.focus({ preventScroll: true });
+              }
+              void loadOlder();
+            }}>
               {older ? "Loading…" : olderError ? "Retry earlier messages" : "Show earlier messages"}
             </Button>
           </div>

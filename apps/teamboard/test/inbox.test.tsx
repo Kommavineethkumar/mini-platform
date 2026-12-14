@@ -987,6 +987,59 @@ it.each(["reader scrolled", "reader stayed"] as const)("keeps Inbox paging from 
   }
 });
 
+it.each(["keyboard stays in history", "keyboard moves to search", "pointer with focus elsewhere"] as const)(
+  "keeps focus usable when Inbox loads the final earlier page: %s", async outcome => {
+    seedTeam();
+    const cid = "c1";
+    const history = Array.from({ length: 80 }, (_, n) => msg(cid, n + 1, PRIYA, `Teammate message ${n + 1}`));
+    fake.hist[cid] = history;
+    const open = sdk.mini.messages.open;
+    let release!: () => void;
+    const page = new Promise<typeof history>(resolve => { release = () => resolve(history.slice(0, 30)); });
+    const earlier = vi.fn((_since: number, _limit: number | undefined) => page);
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const handle = open(id);
+      return { ...handle, history: (since, limit) => {
+        if (id === cid && since !== undefined && (limit ?? 0) > 1) return earlier(since, limit);
+        return handle.history(since, limit);
+      } };
+    });
+    try {
+      await mount(TEAM);
+      await click(need(rows()[0]));
+      const log = need(host.querySelector<HTMLDivElement>('[role="log"]'));
+      const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+      const previousReads = [...fake.read];
+      Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+      await act(() => { log.scrollTop = 120; log.dispatchEvent(new Event("scroll")); });
+
+      const button = need(btn("Show earlier messages"));
+      const keyboard = outcome !== "pointer with focus elsewhere";
+      await act(() => {
+        (keyboard ? button : search).focus();
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: keyboard ? 0 : 1 }));
+      });
+      expect(earlier).toHaveBeenCalledExactlyOnceWith(0, 30);
+      expect.soft(document.activeElement === (keyboard ? log : search), "keep focus in the exact thread on keyboard activation only").toBe(true);
+      expect(log.scrollTop).toBe(120);
+
+      if (outcome === "keyboard moves to search") await act(() => search.focus());
+      await act(async () => { release(); await page; });
+      await vi.waitFor(() => expect(log.querySelectorAll(".tb-in-item")).toHaveLength(history.length));
+      expect(log.textContent).toContain("Teammate message 1");
+      expect(btn("Show earlier messages")).toBeUndefined();
+      expect.soft(document.activeElement === (outcome === "keyboard stays in history" ? log : search), "the final page must not lose or steal focus").toBe(true);
+      expect(log.scrollTop).toBe(120);
+      expect(earlier).toHaveBeenCalledTimes(1);
+      expect(fake.read).toEqual(previousReads);
+      expect(fake.sent).toEqual([]);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  },
+);
+
 it.each(["live first", "history first"] as const)("keeps the teammate message when earlier history settles in the same turn: %s", async order => {
   seedTeam();
   const cid = "c1";
