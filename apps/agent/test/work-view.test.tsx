@@ -529,6 +529,33 @@ it.each(["review button", "outside button"] as const)("keeps edited held report 
   expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
 });
 
+it("keeps an intentionally emptied private Work report separate from a replacement", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Original report");
+  const box = () => must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"));
+  await act(() => {
+    box().value = "";
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  const replacement = task({ work: { ...original.work!, held: { run: "run_2", hash: "x" } } });
+  recover(replacement, "Different revised report");
+  expect(box().value).toBe("Different revised report");
+  expect(box().readOnly).toBe(true);
+  const old = must(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]'));
+  expect(old.value).toBe("");
+  expect(old.readOnly).toBe(true);
+  expect(root.textContent).toContain("You left this draft blank.");
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  expect(button(root, "Turn down")?.disabled).toBe(true);
+  await act(() => must(button(root, "Review current report")).click());
+  expect(box().readOnly).toBe(false);
+  expect(box().value).toBe("Different revised report");
+  expect(old.isConnected).toBe(true);
+  expect(button(root, "Post report")?.disabled).toBe(false);
+  expect(workAct).not.toHaveBeenCalled();
+});
+
 it("keeps both private Work report edits across consecutive review replacements", async () => {
   const original = task();
   const { root, workAct, recover } = page(original, "Report A");

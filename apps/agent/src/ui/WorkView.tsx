@@ -267,7 +267,8 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
   useLayoutEffect(() => () => { activePost.current = undefined; }, []);
   const revision = t.work?.held;
   const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
-  const previousEdit = editing?.text && editing.key !== key ? editing : undefined;
+  // Clearing the text is still an edit to this exact report, not a review of its replacement.
+  const previousEdit = editing && editing.key !== key ? editing : undefined;
   const privateDrafts = previousEdit ? keep(priorDrafts, previousEdit) : priorDrafts;
   const draft = editing?.key === key ? editing.text : held ?? "";
   const heldDecision = t.work?.wait === "result";
@@ -311,6 +312,7 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
         return <span class="ag-work-report" key={old.key}>
           <label for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
           <textarea id={label} class="inp" rows={3} readOnly value={old.text} />
+          {!old.text.trim() && <span class="muted">You left this draft blank.</span>}
         </span>;
       })}
       {showReport && previousEdit && <Button size="sm" disabled={busy || !ready} onClick={event => {
