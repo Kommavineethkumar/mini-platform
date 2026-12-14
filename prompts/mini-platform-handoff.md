@@ -28102,3 +28102,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat matching pages as duplicates only within the same exact tab group or when both are ungrouped. Preserve copies in independent same-name groups and skip any chosen tab moved before or during the close, without creating a false Recent or Undo entry. Ordinary duplicates in the same group still close and Undo works.
 
 **Verification:** Four original-source behavior cases failed as expected. Candidate passed 129 offline Browser tests and Browser TypeScript; no installed/native retest or deployment.
+
+## Prompt 3315: Canvas defers a teammate’s reconnected link until inline editing is finished
+
+**Status:** Verified on main (d21352aeec506c68c4ca97e1135b81e6bee6907d). Not deployed.
+
+**Prompt:** Keep the exact pending same-board teammate link from changing selection or viewport after reconnect while an inline edit is underway, saving, or awaiting private recovery. Reuse the existing hold behavior, preserve current editor text and focus, and apply only the still-current link after deliberate completion or recovery. Add no room writes, reads, or automatic save.
+
+**Verification:** Confirmed and refused offline cases both failed on the old source when the editor jumped. Candidate passed 41 focused Canvas tests and TypeScript; 232 cases outside the filter. No native or live deployment/test.
+
+## Prompt 3316: Team Board Inbox keeps keyboard focus when loading the oldest messages
+
+**Status:** Verified on main (6b1cdf60c27ecbd4d77b327455499573ecc27c07). Not deployed.
+
+**Prompt:** On keyboard activation of the currently focused Show or Retry earlier messages button, move focus to the exact conversation’s existing log before the button is disabled or disappears. Do not scroll or reclaim focus after the reader moves elsewhere. Pointer and automatic paging, scroll anchors, reads and sends stay unchanged.
+
+**Verification:** Two intended old-source failures, pointer control passed. The candidate passed all 79 offline Inbox tests plus Team Board TypeScript. No extra acknowledgements or sends, no native test or deployment.
+
+## Prompt 3317: Files finishes unchanged edits without rewriting a file
+
+**Status:** Verified on main (835f80c12744954b7b716c333d58dc2be0b6c998). Not deployed.
+
+**Prompt:** Close the exact editor locally when its completed wording is byte-for-byte the verified opened text and no existing warning or action prevents it. Do not write, create a checkpoint, update Recent or say Saved. Changed edits still use the existing exact write and confirmation path.
+
+**Verification:** Old UI wrote untouched and reverted input. All 221 focused offline Files tests and TypeScript passed; the fake changed-draft control wrote once. No native or deployment check.
