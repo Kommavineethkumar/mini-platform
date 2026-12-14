@@ -235,7 +235,7 @@ export function Members() {
           )}
         </Async>
       ) : (
-        <Async res={inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
+        <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (

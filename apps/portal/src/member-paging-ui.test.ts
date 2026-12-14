@@ -512,3 +512,21 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
     await rm(temp, { recursive: true, force: true });
   }
 }, 60000);
+
+it("does not repeat old No invitations after a refresh fails", async () => {
+  state.inviteResponses.set("alpha", () => ({ invites: [] }));
+  await findText("Open members");
+  await click("Open members");
+  await findText("No pending invitations shown");
+  await click("Invited");
+  await findText("No invitations");
+  state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Fixture invitations refresh unavailable" }; });
+  await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await findText("Fixture invitations refresh unavailable");
+  expect(root.textContent).not.toContain("No invitations");
+  state.inviteResponses.set("alpha", () => ({ invites: [] }));
+  await click("Try again");
+  await findText("No invitations");
+  expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(3);
+  expect(state.requests.every(r => r.method === "GET")).toBe(true);
+});
