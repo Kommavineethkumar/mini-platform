@@ -664,7 +664,7 @@ it("pages earlier drafts on request without loading current-session or other-aut
   expect(texts()).toHaveLength(12);
 });
 
-it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
+it.each(["focused Retry", "outside focus"] as const)("can retry an unavailable earlier workshop draft page with %s, without writing or exposing a teammate's draft", async focus => {
   const net = relay();
   const { a, b } = await startWorkshop(net);
   const scope = b.room.scope.key;
@@ -679,7 +679,13 @@ it("can retry an unavailable earlier workshop draft page without writing or expo
   await b.click("View earlier drafts");
   expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
   expect(b.text()).not.toContain("No earlier drafts on this page.");
+  const retry = must(b.button("Retry earlier drafts"));
+  const outside = must(b.host.querySelector<HTMLTextAreaElement>('section[aria-labelledby="wk-drafts"] textarea'));
+  const heading = must(b.host.querySelector('[aria-label="Earlier workshop drafts"] h3'));
+  if (focus === "focused Retry") retry.focus();
+  else outside.focus();
   await b.click("Retry earlier drafts");
+  expect(document.activeElement).toBe(focus === "focused Retry" ? heading : outside);
   const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
   expect(texts).toEqual(["Ben's earlier idea"]);
   expect(b.text()).not.toContain("could not read");

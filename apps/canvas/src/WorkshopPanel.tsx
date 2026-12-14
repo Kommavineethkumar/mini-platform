@@ -534,6 +534,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
 }
 
 function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -576,12 +577,14 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
   if (page === null) return <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
   const titles = p.entries.map(ownSession).filter((s): s is Session => s !== null);
   return <section class="wk-section" aria-label="Earlier workshop drafts">
-    <h3>Earlier workshop drafts</h3>
+    <h3 ref={heading} tabIndex={-1}>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
     {readFailed ? <>
       <ErrorNote error="Mini could not read your earlier drafts on this device." />
-      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => {
+      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={event => {
+        const title = heading.current;
+        if (p.isOpen() && title && title.ownerDocument.activeElement === event.currentTarget) title.focus({ preventScroll: true });
         setReadFailed(false);
         setRefresh(v => v + 1);
       }}>Retry earlier drafts</Button>
