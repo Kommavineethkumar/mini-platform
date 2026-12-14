@@ -2253,4 +2253,19 @@ mod hangup {
         assert!(tokio::time::timeout(Duration::from_millis(300), call).await.is_err(), "no transcript yet");
         closed_within(&closed, "transcribe");
     }
+
+    #[tokio::test]
+    async fn giving_up_on_one_call_leaves_another_in_flight() {
+        let (port_a, closed_a) = stalls_after(ONE_CHUNK);
+        let (port_b, closed_b) = stalls_after(ONE_CHUNK);
+        let CapOutput::Stream(mut a) = start(&chat_env(port_a)).await.unwrap() else { panic!("expected a stream") };
+        let CapOutput::Stream(mut b) = start(&chat_env(port_b)).await.unwrap() else { panic!("expected a stream") };
+        assert_eq!(a.next().await.unwrap(), json!({"type": "text", "text": "hi"}));
+        assert_eq!(b.next().await.unwrap(), json!({"type": "text", "text": "hi"}));
+        drop(a);
+        closed_within(&closed_a, "the call given up on");
+        assert!(closed_b.recv_timeout(Duration::from_millis(300)).is_err(), "the other call's connection was closed too");
+        drop(b);
+        closed_within(&closed_b, "the other call, once it is given up on too");
+    }
 }
