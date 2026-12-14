@@ -22976,3 +22976,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a remote edit removes the focused checkbox from an open slide deck, return focus to Slides without closing the deck or changing the current slide. Leave outside focus alone.
 
 **Verification:** One intended failure and a passing outside-focus control; 67 offline Canvas navigation and follow tests plus TypeScript passed. No native or live collaboration claim.
+
+## Prompt 2676: Files keeps in-progress text composition when an earlier save confirms
+
+**Status:** Verified on main (6f0998f79f71cdf2e8f7568fa6a56750cbd170fd). Not deployed.
+
+**Prompt:** Keep the same editor and its marked text when a save receipt arrives during input composition. Advance the acknowledged revision and only write newer text after another explicit save. Clean saves still close normally.
+
+**Verification:** One intended failure, one passing clean control, and a diagnostic confirming both changes were needed. 151 offline Files tests and TypeScript passed. No native IME or real-file claim.
