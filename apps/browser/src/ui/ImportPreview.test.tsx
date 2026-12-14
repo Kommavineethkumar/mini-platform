@@ -163,6 +163,25 @@ describe("ImportPreviewDialog", () => {
     expect(onImport).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("does not change a subfolder’s existing choice after its parent was unticked before repaint (included=%s)", async included => {
+    if (!included) await untick("Deep");
+    const work = box("Work"), deep = box("Deep");
+    expect(deep.checked).toBe(included);
+    await act(() => {
+      work.click();
+      expect(deep.disabled).toBe(false); // The child is still rendered with its previous props.
+      deep.click();
+    });
+    expect(box("Deep").disabled).toBe(true);
+    expect(box("Deep").checked).toBe(false);
+    await untick("Work");
+    expect(box("Deep").checked).toBe(included);
+    await act(() => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(
+      included ? ["GitHub", "Linear", "Deep A", "Deep B", "Bread", "Loose"] : ["GitHub", "Linear", "Bread", "Loose"]);
+  });
+
   it("uses the exact included folders even when Import is pressed before the checkbox repaints", async () => {
     await act(() => { box("Work").click(); button("Import").click(); });
     expect(onImport).toHaveBeenCalledTimes(1);

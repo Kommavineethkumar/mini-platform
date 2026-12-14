@@ -57,7 +57,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
     setUnticked(next);
   };
   // A folder inside an unticked one is left out with it: shown unticked and not tickable until its outer folder is.
-  const parentOff = (r: ImportFolderNode) => rows.some((p) => p.depth < r.depth && unticked.has(p.key) && r.key.startsWith(`${p.key}\u001f`));
+  const parentOff = (r: ImportFolderNode, excluded = unticked) => rows.some((p) => p.depth < r.depth && excluded.has(p.key) && r.key.startsWith(`${p.key}\u001f`));
   const go = async () => {
     if (retired.current || busy.current) return;
     const selected = selectImport(props.imp, currentUnticked.current);
@@ -96,7 +96,10 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
             ? `${included.toLocaleString()} of ${r.total.toLocaleString()} selected` : r.total.toLocaleString();
           return (
             <li key={r.key} style={{ paddingLeft: `calc(${r.depth} * var(--sp-4))` }}>
-              <Checkbox checked={!off && !unticked.has(r.key)} disabled={off || working} onChange={(on) => toggle(r.key, on)}
+              <Checkbox checked={!off && !unticked.has(r.key)} disabled={off || working} onChange={(on) => {
+                // A retained child control must respect its parent's latest choice before paint.
+                if (!parentOff(r, currentUnticked.current)) toggle(r.key, on);
+              }}
                 label={<>{r.name} <span class="muted imp-count">{count}</span></>} />
             </li>
           );
