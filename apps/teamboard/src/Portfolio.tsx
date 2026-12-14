@@ -92,7 +92,10 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         setSummaryRefresh(undefined);
       } else {
         if (lastSummary && acceptedDetail.current === lastSummary) setSummaryRefresh({ snapshot: lastSummary, phase: "unavailable" });
-        if (snapshot?.portfolio.id !== portfolio && !denied.has(portfolio)) setDetailRetry({ api, id: portfolio, checking: false });
+        // A lead with cached details can already use Refresh portfolio; a viewer needs the detail retry.
+        if (!denied.has(portfolio) && (snapshot?.portfolio.id !== portfolio || snapshot.view === "limited")) {
+          setDetailRetry({ api, id: portfolio, checking: false });
+        }
       }
       setError(explain(e));
     } finally {

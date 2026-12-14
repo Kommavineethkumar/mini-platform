@@ -559,6 +559,81 @@ it("clears only an unused proposal reservation when the view is left before Port
   }
 });
 
+it.each(["updates commitments", "confirms the portfolio is unavailable"] as const)(
+  "lets a viewer retry a previously confirmed portfolio and %s", async outcome => {
+    const display = (title: string): PortfolioData => ({
+      portfolio: { id: "shared", name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
+      projects: [{ id: "delivery", name: "Delivery", workspaceName: "Fixture" }],
+      items: [{ shareId: "commitment", kind: "task", projectId: "delivery", itemId: "card", title, due: null, done: false, late: false }],
+      dependencies: [],
+    });
+    const before = display("Old shared commitment");
+    const after = display("New shared commitment");
+    let resolve!: (value: PortfolioData) => void;
+    let reject!: (error: Error) => void;
+    const held = new Promise<PortfolioData>((ready, fail) => { resolve = ready; reject = fail; });
+    let reads = 0;
+    const list = "orgs/org/portfolios", detail = "portfolios/shared";
+    fx.request.mockReset().mockImplementation(async (account, method, path) => {
+      if (account !== "fixture" || method !== "GET") throw new Error("Portfolio recovery should only read this account");
+      if (path === list) return { portfolios: [{ id: "shared", name: before.portfolio.name, role: "viewer" }] };
+      if (path !== detail) throw new Error("Unexpected fixture route");
+      reads++;
+      if (reads === 1) return before;
+      if (reads === 2) throw new Error("Fixture could not refresh existing detail");
+      return held;
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const displayed = () => root.querySelector('button[data-share="commitment"]');
+    try {
+      await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+      await vi.waitFor(() => expect(displayed()?.textContent).toBe("Old shared commitment"));
+      const original = displayed();
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture could not refresh existing detail"));
+      expect(reads).toBe(2);
+      expect(displayed()).toBe(original);
+      expect(button("Retry portfolio access")).toBeUndefined();
+
+      const retry = button("Retry portfolio details");
+      expect(retry).toBeDefined();
+      await act(() => { retry?.click(); retry?.click(); });
+      expect(button("Checking portfolio details…")?.disabled).toBe(true);
+      expect(displayed()).toBe(original);
+      expect(reads).toBe(3);
+
+      if (outcome === "updates commitments") {
+        await act(async () => { resolve(after); await held; });
+        expect(displayed()?.textContent).toBe("New shared commitment");
+        expect(root.textContent).not.toContain("Fixture could not refresh existing detail");
+        expect(button("Retry portfolio access")).toBeUndefined();
+      } else {
+        await act(async () => {
+          reject(Object.assign(new Error("Portfolio not found."), { code: "not_found", status: 404 }));
+          await held.catch(() => {});
+        });
+        expect(displayed()).toBeNull();
+        expect(root.textContent).not.toContain(before.portfolio.name);
+        expect(root.textContent).toContain("Portfolio not found.");
+        expect(button("Retry portfolio access")).toBeDefined();
+      }
+      expect(button("Retry portfolio details")).toBeUndefined();
+      expect(button("Mark reviewed")).toBeUndefined();
+      expect(fx.request.mock.calls).toEqual([
+        ["fixture", "GET", list, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+      ]);
+    } finally {
+      resolve(after);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("removes previously confirmed portfolio details when Portal confirms access is gone", async () => {
   const data: PortfolioData = { portfolio: { id: "first", name: "Private release review", leadUserId: "lead" },
     view: "lead", projects: [{ id: "p", name: "Release", workspaceName: "Workspace" }],
