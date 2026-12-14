@@ -28582,3 +28582,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Open Link in Split Pane may split only if the initiating tab is still continuously selected when its background link tab arrives. A switch away (even if followed by a return) keeps the background tab and opener but must not split the new view. Preserve normal single split and workspace checks.
 
 **Verification:** Two old-source stale-pane red cases; 48 offline checks and Browser TypeScript passed, no real browser or account used.
+
+## Prompt 3375: Keep visible Canvas reply text when a teammate resolves its thread
+
+**Status:** Verified on main (a0d44f08aed316e2403634763054da0ce54ee659). Not deployed.
+
+**Prompt:** If a teammate resolves the exact still-mounted fallback Reply while text is being composed, keep its visible text privately available to copy. Never send, persist or move focus on peer resolution or reopen. Ordinary typing and saved composers retain their current behavior.
+
+**Verification:** Old first-composition case lost the visible text; 118 offline Comments tests and Canvas TypeScript passed, 107 tests filtered out. No native, live or automatic send.
+
+## Prompt 3376: Avoid repeating acknowledged Team Board mention read updates
+
+**Status:** Verified on main (974801235212af4a20f1c83874477035dd9d292a). Not deployed.
+
+**Prompt:** For the exact scoped opened mention, retain the accepted read-update receipt during this disclosure when confirmation could not be fetched. Show that the update was sent but not yet confirmed, do not invent a read time or repeat the mark when opening again, and let ordinary Retry reconcile only the exact authoritative row. Preserve malformed/failed receipt behavior and other mentions.
+
+**Verification:** Old exact acknowledgment issued a duplicate POST; candidate passed 111 offline collaboration tests and Team Board TypeScript, two opt-ins skipped. No live data.
+
+## Prompt 3377: Keep an unconfirmed Files restore visible after reopening Rewind
+
+**Status:** Verified on main (940a255a31d86450584d4bca0ca50e008ed06ad0). Not deployed.
+
+**Prompt:** Keep one dismissible uncertainty warning for the exact original file after its Rewind view closes or reopens. It must not replace a newer draft or checkpoint history, affect a different file, retry a restore, or claim success or rollback without evidence.
+
+**Verification:** Two old-source missing warnings; 201 offline tests and Files TypeScript passed, with no extra requests, real file writes or native run.
