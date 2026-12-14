@@ -27990,3 +27990,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an earlier empty list is still being refreshed or that refresh failed, show the existing checking or retry state rather than asking for the first check-in. Preserve nonempty rows, verified empty and legacy behavior, ordinary Post and all draft/mutation paths.
 
 **Verification:** 28 offline Portal tests and TypeScript passed; one opt-in skipped. Old stale-empty wording reproduced in a held/failed synthetic refresh. No POST or delete.
+
+## Prompt 3301: Agent worktree: report confirmed zero changes after a deliberate retry
+
+**Status:** Verified on main (949bd9b2a527a77942a0928f997cdc4b43963ae0). Not deployed.
+
+**Prompt:** After the user retries an unavailable changes check, confirm when that exact worktree reports no changed files rather than letting the result disappear. Keep initially clean worktrees quiet and leave nonempty, failed, or retired results and all actions unchanged.
+
+**Verification:** 15 offline Agent tests and TypeScript passed. One old missing status reproduced. Two total fake reads and zero PR, removal, navigation or real Git actions.
+
+## Prompt 3302: Browser selection: distinguish a failed read from no selected text
+
+**Status:** Verified on main (1224f3b70d73ec9d87d05f5e4277cafb29e2b06e). Not deployed.
+
+**Prompt:** When the current page cannot return selected text, show retryable read feedback instead of claiming the person selected nothing. Preserve genuine empty selection, explicitly captured text and changed-page guards. A failed or malformed read must not hand anything to Notes, Agent, Editor or Voice.
+
+**Verification:** 56 offline Browser tests and TypeScript passed. Four old synthetic failures reproduced. No real WebView or app handoff.
+
+## Prompt 3303: Canvas saved spots: preserve a newer view while a lookup is pending
+
+**Status:** Verified on main (8b12f854e7183556c6918de4d8cddb6cb273c5ef). Not deployed.
+
+**Prompt:** Apply a delayed Back to where you were only if the same exact board’s viewport and selection still match the action’s starting point. Otherwise preserve the newer view and focus, while a fresh deliberate Back remains usable. Add no reads or writes.
+
+**Verification:** 61 offline Canvas tests and TypeScript passed. Both old regressions reproduced with synthetic saved spots. No native or live collaboration tested.
