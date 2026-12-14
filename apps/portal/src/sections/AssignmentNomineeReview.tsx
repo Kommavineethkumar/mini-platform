@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { mini } from "../host";
+import { mini, toPortalError } from "../host";
 import { AssignmentOffer } from "./AssignmentOffer";
 import { assignmentNominees, assignmentPreflight, getAccount, withFreshPortalReads, type AssignmentNominee } from "../portal";
 
@@ -34,7 +34,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     const stop = mini.on?.("context", () => { composing.current = false; reset(); setFound(undefined); select(""); setInput(""); });
     return () => { live.current = false; generation.current++; stop?.(); };
   }, []);
-  const run = async <T,>(request: () => Promise<T>, accept: (data: T) => void) => {
+  const run = async <T,>(request: () => Promise<T>, accept: (data: T) => void, kind?: "lookup") => {
     if (!active() || pending) return;
     reset();
     const turn = generation.current;
@@ -43,8 +43,13 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     try {
       const result = await request();
       if (current()) accept(result);
-    } catch {
-      if (current()) setError("Mini couldn’t verify this order or teammate. Refresh the order before trying again.");
+    } catch (cause) {
+      if (!current()) return;
+      const { status, code } = toPortalError(cause);
+      const temporary = [408, 502, 503, 504].includes(status) || (status === 0 && (code === "timeout" || code === "network_error"));
+      setError(kind === "lookup" && temporary
+        ? "Mini couldn’t look up teammates right now. Use Find teammate to try again."
+        : "Mini couldn’t verify this order or teammate. Refresh the order before trying again.");
     } finally { if (current()) setPending(false); }
   };
   if (!active()) return null;
@@ -53,7 +58,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     const query = latestInput.current.trim();
     if (composing.current || query.length < 2) return;
     setFound(undefined); select("");
-    void run(() => assignmentNominees(account, order, query), setFound);
+    void run(() => assignmentNominees(account, order, query), setFound, "lookup");
   };
   const person = found?.people.find(row => row.id === selected);
   return <section aria-label="Check a replacement assignee">

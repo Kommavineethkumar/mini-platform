@@ -79,3 +79,53 @@ it("checks the selected replacement teammate rather than the previously rendered
     preflight.mockReset();
   }
 });
+
+it("points temporary lookup failure to the same Find teammate control, not order refresh", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const { PortalError } = await import("./host");
+  search.mockClear()
+    .mockRejectedValueOnce(new PortalError("upstream_error", "Fixture lookup unavailable", 503))
+    .mockResolvedValueOnce({ people: [{ id: "second", name: "Second teammate" }], hasMore: false })
+    .mockRejectedValueOnce(new PortalError("not_found", "Fixture order unavailable", 404));
+  preflight.mockClear().mockRejectedValueOnce(new PortalError("upstream_error", "Fixture check unavailable", 503));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const alert = () => root.querySelector('[role="alert"]')?.textContent;
+  try {
+    await act(() => render(<AssignmentNomineeReview account="fixture" order="fixture-order" />, root));
+    const input = root.querySelector("input");
+    if (!input) throw new Error("Missing teammate input");
+    await act(() => {
+      input.value = "teammate";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => button("Find teammate")?.click());
+    await vi.waitFor(() => expect(alert()).toContain("Use Find teammate to try again."));
+    expect(alert()).not.toContain("Refresh the order");
+    expect(input.value).toBe("teammate");
+    expect(root.textContent).not.toContain("No eligible teammates");
+    expect(search).toHaveBeenCalledExactlyOnceWith("fixture", "fixture-order", "teammate");
+    expect(preflight).not.toHaveBeenCalled();
+    await act(() => button("Find teammate")?.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Second teammate"));
+    expect(alert()).toBeUndefined();
+    expect(search.mock.calls).toEqual([["fixture", "fixture-order", "teammate"], ["fixture", "fixture-order", "teammate"]]);
+    const select = root.querySelector("select");
+    if (!select) throw new Error("Missing teammate choices");
+    await act(() => {
+      select.value = "second";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => button("Check assignment")?.click());
+    await vi.waitFor(() => expect(alert()).toContain("Refresh the order before trying again."));
+    expect(preflight).toHaveBeenCalledExactlyOnceWith("fixture", "fixture-order", "second");
+    await act(() => button("Find teammate")?.click());
+    await vi.waitFor(() => expect(alert()).toContain("Refresh the order before trying again."));
+    expect(alert()).not.toContain("Use Find teammate");
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(preflight).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    preflight.mockReset();
+  }
+});
