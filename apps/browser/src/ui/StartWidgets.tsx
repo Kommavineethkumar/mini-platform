@@ -1,7 +1,7 @@
 // One row of the person's Dashboard widgets under the new tab page's tiles, drawn by the kit's widget renderer. Quiet: no row
 // at all when there is nothing to show, one "Open Dashboard" link beside it when there is.
 import { signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
@@ -51,10 +51,20 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   const on = settings.value.startWidgets !== false;
   const epoch = startWidgetsEpoch.value;
   useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
-  // A card the Dashboard read too long ago is not drawn (the row can sit on a page opened hours back).
+  const [expiryCheck, setExpiryCheck] = useState(0);
   const now = Date.now();
-  const widgets = startWidgetsHere(startWidgets.value).filter((w) => now - w.at <= START_WIDGETS_MAX_AGE_MS);
-  if (privateTab || !on || !widgets.length) return null;
+  const widgets = privateTab || !on ? [] : startWidgetsHere(startWidgets.value).filter((w) => now - w.at <= START_WIDGETS_MAX_AGE_MS);
+  const nextExpiry = Math.min(...widgets.map(w => Math.floor(w.at + START_WIDGETS_MAX_AGE_MS) + 1));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const check = () => setExpiryCheck(n => n + 1);
+    // One local expiry at a time; it never refreshes the Dashboard.
+    const timer = setTimeout(check, Math.max(0, Math.min(0x7fffffff, nextExpiry - Date.now())));
+    const visible = () => { if (!document.hidden && Date.now() >= nextExpiry) check(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
+  }, [nextExpiry, expiryCheck]);
+  if (!widgets.length) return null;
   return (
     <section class="start-picks start-widgets" aria-label="Your Dashboard">
       <div class="start-picks-head">

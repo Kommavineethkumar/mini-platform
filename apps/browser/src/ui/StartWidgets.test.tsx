@@ -113,6 +113,51 @@ describe("StartWidgets", () => {
     expect(root.querySelector(".start-widgets")).toBeNull();
   });
 
+  it("expires each card in an untouched new tab without asking Dashboard again", async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+    call.mockResolvedValue({ v: 1, widgets: [
+      card("older", { at: now - START_WIDGETS_MAX_AGE_MS + 1000 }),
+      card("newer", { at: now - START_WIDGETS_MAX_AGE_MS + 2000 }),
+    ] });
+    try {
+      await mount();
+      expect(root.textContent).toContain("Widget older");
+      expect(root.textContent).toContain("Widget newer");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(root.textContent).toContain("Widget older");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(root.textContent).not.toContain("Widget older");
+      expect(root.textContent).toContain("Widget newer");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(root.querySelector(".start-widgets")).toBeNull();
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(() => { render(null, root); });
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops an expired card when the new tab becomes visible before its delayed timer", async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+    call.mockResolvedValue({ v: 1, widgets: [card("visible", { at: now - START_WIDGETS_MAX_AGE_MS + 5_000 })] });
+    try {
+      await mount();
+      expect(root.textContent).toContain("Widget visible");
+      // Model a suspended tab: wall time advances, but its timeout has not run.
+      vi.setSystemTime(now + 10_000);
+      await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(root.querySelector(".start-widgets")).toBeNull();
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(() => { render(null, root); });
+      vi.useRealTimers();
+    }
+  });
+
   const withOpen = { kind: "list", items: [{ id: "i", title: "Made a note", open: { app: "dev.mini.notes", view: "capture" } }] };
   it("opens what a card shows the way the Dashboard does, in the place the shell picks", async () => {
     interactive = true;
