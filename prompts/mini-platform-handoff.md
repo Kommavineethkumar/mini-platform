@@ -26910,3 +26910,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a teammate resolves the last thread or removes the focused frame, return focus to the Review Queue toggle without opening anything. Leave outside focus unchanged.
 
 **Verification:** Eight focused shared-review tests and Canvas TypeScript passed. Two old focus-to-body regressions reproduced and the outside focus control passed. No live board or native check.
+
+## Prompt 3166: Team Board confirms an exact shared Task Sheet status change
+
+**Status:** Verified on main (483c15386c4fa9bfc6d00dc7adac4ae0945c8ba6). Not deployed.
+
+**Prompt:** Keep the selected Status draft if a shared save reply identifies a different task, board, or status. Accept the exact confirmed ordinary move and leave the reviewed completion route unchanged.
+
+**Verification:** 195 focused tests passed, one opt-in skipped, and Team Board TypeScript passed. Three intended failures reproduced on old code; no live task was changed.
+
+## Prompt 3167: Files keeps an old save failure off a new draft
+
+**Status:** Verified on main (28f6574d70a8da6c5ba53e3c554abe131801ce7a). Not deployed.
+
+**Prompt:** When a user discards a draft, a late failure or unconfirmed save reply from that opening must not affect a fresh edit of the same file. Keep existing confirmed saves and genuine same-opening errors unchanged.
+
+**Verification:** 201 focused tests and Files TypeScript passed. The deferred refusal and unconfirmed replies did not show a warning or read checkpoints for the new draft. No real file writes.
+
+## Prompt 3168: Portal Home shows a pending Team Skills retry
+
+**Status:** Verified on main (bc61a2081481c23bc4f168d97f55282e51f8b1a7). Not deployed.
+
+**Prompt:** After a failed team skills read, keep the section and its disabled Retry button visible while checking. Coalesce rapid retries, show confirmed skills, and retain the ordinary empty-state behavior.
+
+**Verification:** 17 focused tests and Portal TypeScript passed. Populated and empty replies both reproduced the old disappearing section and now wait for fresh readback. No live Portal call.
