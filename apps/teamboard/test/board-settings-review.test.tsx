@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BoardSettings } from "../src/BoardSettings";
@@ -63,6 +63,63 @@ it("lets the keyboard select a custom field type using radio-group arrows", asyn
   expect(first.getAttribute("aria-checked")).toBe("true");
   expect(radios.filter(button => button.tabIndex === 0)).toEqual([first]);
   expect(put).not.toHaveBeenCalled();
+});
+
+describe("Team Board custom field draft dismissal", () => {
+  const field = { id: "risk-bucket", name: "Risk bucket", type: "select" as const,
+    options: [{ id: "check", label: "Check", color: "blue" }] };
+  const editor = () => root.querySelector<HTMLElement>('.mini-dialog[aria-label="Edit Risk bucket"]');
+  const option = () => editor()?.querySelector<HTMLInputElement>('input[aria-label="Option 1 label"]');
+  const open = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Edit Risk bucket"]')!.click());
+  const dismiss = (gesture: "Escape" | "backdrop" | "header Close") => act(() => {
+    if (gesture === "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    else (gesture === "backdrop" ? editor()?.previousElementSibling as HTMLElement | undefined :
+      editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]'))?.click();
+  });
+
+  it.each(["Escape", "backdrop", "header Close"] as const)("retains an unsent option edit through %s", async gesture => {
+    const { put, close } = mount(data({ ...board, fields: [field] }));
+    await open();
+    const input = option()!;
+    const edit = "  Check with both teams  ";
+    await act(() => { input.value = edit; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await dismiss(gesture);
+    expect(option()).toBe(input);
+    expect(input.value).toBe(edit);
+    expect(editor()?.textContent).toContain("Choose Done to keep these field edits or Cancel to discard them.");
+    expect(close).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+
+    await act(() => [...editor()!.querySelectorAll("button")].find(button => button.textContent === "Cancel")!.click());
+    expect(editor()).toBeNull();
+    await open();
+    expect(option()?.value).toBe("Check");
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("leaves a composing field untouched on passive close, and still closes a clean field", async () => {
+    const { put, close } = mount(data({ ...board, fields: [field] }));
+    await open();
+    await dismiss("header Close");
+    expect(editor()).toBeNull();
+    await open();
+    const name = editor()!.querySelector<HTMLInputElement>("#fe-name")!;
+    await act(() => { name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    name.value = "入力中";
+    await dismiss("backdrop");
+    expect(editor()?.querySelector("#fe-name")).toBe(name);
+    expect(name.value).toBe("入力中");
+    await act(() => { name.value = "共同レビュー"; name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await dismiss("Escape");
+    expect(editor()?.querySelector<HTMLInputElement>("#fe-name")?.value).toBe("共同レビュー");
+    expect(close).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+
+    await act(() => [...editor()!.querySelectorAll("button")].find(button => button.textContent === "Done")!.click());
+    expect(editor()).toBeNull();
+    expect(root.querySelector('button[aria-label="Edit 共同レビュー"]')).not.toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
 });
 
 it("opts a project in explicitly on supporting Portal and pins the rule shown", async () => {
