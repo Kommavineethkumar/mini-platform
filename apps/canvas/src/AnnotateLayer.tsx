@@ -161,10 +161,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   useEffect(() => { if (!queue.length) setTrayOpen(false); }, [queue.length]);
 
   const run = (action: Action) => {
-    const text = field.current?.value.trim();
-    if (!text || composeFor === null || consumed.current || composing.current) return;
+    const raw = field.current?.value;
+    const text = raw?.trim();
+    if (!raw || !text || composeFor === null || consumed.current || composing.current) return;
     const t = describe(composeFor);
-    if (!t) { onError("That shape is no longer on the canvas."); onComposeClose(); return; }
+    if (!t) { setDraft(raw); onError("That shape is no longer on the canvas. Your annotation was kept."); return; }
     if (action === "queue") {
       if (!loaded.current) return;
       const next = enqueue(queueRef.current, t, text, newId(), Date.now());
@@ -295,6 +296,13 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
             <Button size="sm" kind="ghost" label={`Clear the Agent's answers on ${shown.label}`} onClick={() => { replies.forget(answerFor); setAnswerFor(null); }}>Clear</Button>
             <Button size="sm" kind="ghost" icon="agent" onClick={openAgent}>Open the Agent</Button>
           </div>
+        </section>
+      )}
+      {composeFor !== null && !at && draft.trim() && (
+        <section class="annot-composer" aria-label="Unsent annotation" style={{ left: 8, top: 8, width: COMPOSER_W, maxWidth: "calc(100% - 16px)" }}>
+          <p class="annot-hint" role="status">This shape was removed. Your annotation was not sent. Copy it before closing.</p>
+          <textarea class="inp" aria-label="Private annotation for a removed shape" rows={3} value={draft} readOnly />
+          <Button size="sm" kind="ghost" label="Close private annotation" onClick={onComposeClose}>Close</Button>
         </section>
       )}
       {at && pos && (

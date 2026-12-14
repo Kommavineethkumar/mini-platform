@@ -35,6 +35,7 @@ import { sentKey, storedSent } from "../src/agentReplies";
 import { CANVAS_ROOM, readRoom, type Coords } from "../src/collab";
 import { makeCanvasDuplicate } from "../src/duplicate";
 import { validShape, type BoxShape as Shape, type Shape as CanvasShape } from "../src/model";
+import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -123,6 +124,56 @@ const comment = async (wx: number, wy: number, text: string, o: KeyboardEventIni
 const pill = () => host.querySelector(".annot-pill");
 const launched = (i = 0) => mocks.openView.mock.calls[i]?.[0] as AgentLaunch;
 const enterComments = async () => { await click(button("Comment for the Agent")); expect(button("Comment for the Agent")?.getAttribute("aria-pressed")).toBe("true"); };
+
+it.each(["ordinary removal", "a Send click in the removal turn"] as const)("keeps an unsent annotation after %s", async scenario => {
+  const net = relay();
+  const a = fakeTeam(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+  const peer = await a.collab.room<CanvasShape, Coords>(CANVAS_ROOM, { validate: validShape });
+  try {
+    await peer.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: HEADING, value: shape({ kind: "text", text: "Remaining label", x: 100, y: 100, w: 200, h: 40, fill: "none", stroke: "none" }), ifSeq: 0 },
+      { op: "set", id: BOX, value: shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+    ]);
+    const own = fakeTeam(teamScope("member"), net);
+    mocks.collab = own.collab;
+    mocks.settings = { labsAnnotate: true };
+    mocks.kv = fakeKv();
+    const call = vi.fn(async () => ({}));
+    mocks.call = call;
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
+    await enterComments();
+    await clickAt(440, 130);
+    const text = "  Keep this private annotation\nwith its exact spaces.  ";
+    await type(text);
+    const before = net.log.length;
+    const send = must(button("Send to the Agent now"));
+    await act(async () => {
+      await peer.remove(BOX);
+      if (scenario !== "ordinary removal") {
+        expect(send.isConnected).toBe(true);
+        send.click();
+      }
+    });
+    await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("1 shape"));
+    const draft = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private annotation for a removed shape"]');
+    expect(draft()?.value).toBe(text);
+    expect(draft()?.readOnly).toBe(true);
+    expect(composer()).toBeNull();
+    expect(button("Queue for the Agent")).toBeNull();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(net.log).toHaveLength(before + 1);
+    await click(button("Close private annotation"));
+    expect(draft()).toBeNull();
+    await clickAt(145, 120);
+    expect(composer()?.value).toBe("");
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(net.log).toHaveLength(before + 1);
+  } finally { peer.close(); }
+});
 
 describe("Comments to the Agent, switched off", () => {
   it("shows nothing new, and a click on a shape selects it as always", async () => {
