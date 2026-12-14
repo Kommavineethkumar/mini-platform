@@ -23322,3 +23322,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make Discard notes the only action that can remove a reviewed written Design Pick draft. Treat repeated Close or backdrop as non-destructive, and let Keep editing invalidate an earlier confirmation.
 
 **Verification:** Three old-source regressions lost the draft; Escape was an already-passing control. All 122 focused offline tests and Browser TypeScript passed. No native control, capture or Agent dispatch verified.
+
+## Prompt 2719: Agent: count archived runs without promising replies
+
+**Status:** Verified on main (e05b5b356ef7bdc6bbd755d63d1f4eecbdd09c53). Not deployed.
+
+**Prompt:** Label the Past Chats count as runs in both list and read-only preview, because a saved run can finish or fail without a written reply.
+
+**Verification:** Two rendered regressions reproduced misleading language before the fix. All 25 offline tests and Agent TypeScript passed. Counts, reads, and saved outcomes were unchanged; no native or live model calls.
