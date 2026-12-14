@@ -405,6 +405,11 @@ function PinnedComments(p: ReviewPanelProps & {
   const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
   const read = () => p.drafts.get(p.draftKey) ?? emptyComment;
   const { text, pending: busy, problem } = read();
+  const earlier = [...p.drafts.entries()].flatMap(([key, draft]) => {
+    if (key === p.draftKey || !draft.text || draft.pending) return [];
+    const [from, shape] = JSON.parse(key) as [ShapeId | null, ShapeId | null];
+    return shape === p.shape && from ? [{ key, name: p.frameName(from), text: draft.text }] : [];
+  });
   const edit = (next: CommentDraft) => {
     if (next.text || next.pending || next.problem) p.drafts.set(p.draftKey, next);
     else p.drafts.delete(p.draftKey);
@@ -456,6 +461,16 @@ function PinnedComments(p: ReviewPanelProps & {
       {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={(e) => { if (p.isOpen()) p.onOpenComments(frame, e.currentTarget); }}>Reply in Comments</Button>}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
+      {earlier.length > 0 && <details class="chat-note">
+        <summary>Private comment drafts from another frame</summary>
+        <p>These drafts were kept on this canvas and were not moved or posted.</p>
+        {earlier.map(draft => (
+          <label key={draft.key} class="chat-input">
+            <span>From {draft.name}</span>
+            <textarea rows={2} aria-label={`Private comment draft from ${draft.name}`} value={draft.text} readOnly />
+          </label>
+        ))}
+      </details>}
       {canWrite && (
         <div class="chat-compose">
           <label class="chat-input">

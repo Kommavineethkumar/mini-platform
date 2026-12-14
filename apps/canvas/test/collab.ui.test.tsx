@@ -4336,6 +4336,50 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(before);
   });
 
+  it("keeps an unsent Inspect comment copyable when a teammate moves its shape to another frame", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3", first = "asha1:1", second = "asha1:2";
+    const placed = rect({ kind: "rect", x: 30, y: 30, parent: { id: first, pos: "V" } });
+    await asha.update(id, placed);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const composer = () => field("Comment on this rectangle");
+    await waitFor(() => expect(composer()).toBeTruthy());
+    const draft = "  Private review on the first frame\nexactly  ";
+    await act(() => {
+      const form = must(composer());
+      form.value = draft;
+      form.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const move = async (to: typeof first | typeof second) => {
+      const current = must(asha.get(id));
+      await act(async () => { await asha.update(id, { ...placed, parent: { id: to, pos: "V" } }, { ifSeq: current.seq }); });
+    };
+    const boardWrites = net.log.length;
+    await move(second);
+    await waitFor(() => expect(composer()?.value).toBe(""));
+    const summary = () => [...host.querySelectorAll("summary")].find(el => el.textContent === "Private comment drafts from another frame");
+    expect(summary()).toBeTruthy();
+    await click(must(summary()));
+    const copy = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft from Frame 1"]');
+    expect(copy?.value).toBe(draft);
+    expect(copy?.readOnly).toBe(true);
+    expect(composer()?.value).toBe("");
+    expect(notes.entries()).toEqual([]);
+    await move(first);
+    await waitFor(() => expect(composer()?.value).toBe(draft));
+    expect(summary()).toBeUndefined();
+    expect(notes.entries()).toEqual([]);
+    expect(net.log).toHaveLength(boardWrites + 2);
+  });
+
   it("recovers the exact version history in Inspect without placing or sharing anything", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
