@@ -20,6 +20,7 @@ const fx = vi.hoisted(() => ({
   calls: [] as { id: string; input: unknown }[],
   sent: [] as { intent: string; data: unknown }[],
   opened: [] as unknown[],
+  beforeStat: undefined as ((path: string) => Promise<void> | undefined) | undefined,
 }));
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
@@ -53,6 +54,8 @@ vi.mock("@mini/sdk", () => {
       } }),
       fs: {
         stat: async (p: string) => {
+          const wait = fx.beforeStat?.(strip(p));
+          if (wait) await wait;
           const f = fx.disk.get(strip(p));
           if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
           return { kind: "file", size: f.bytes.byteLength, mtime: f.mtime };
@@ -117,6 +120,7 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.beforeStat = undefined;
   fx.toasts.length = 0; fx.sent.length = 0; fx.opened.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
   fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
@@ -153,6 +157,27 @@ it("an already pinned PDF republishes when it is opened from a download", async 
   expect(rowFrom()).toBeUndefined();
   await delivered(fromTab, BROWSER);
   await vi.waitFor(() => expect(rowFrom()).toEqual([{ rel: "opened", id: "t7", appId: BROWSER }]));
+});
+
+it("does not give a replacement PDF the Browser tab from a superseded open", async () => {
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const download = "fresh-download.pdf";
+  fx.disk.set(download, { bytes: synthPdf(2), mtime: 1000 });
+  const stat = vi.fn((path: string) => path === download ? hold : undefined);
+  fx.beforeStat = stat;
+  try {
+    await act(async () => { must(fx.listeners.get("intent"))({ intent: "open.file", data: { ...fromTab, path: `${WORKSPACE}/${download}` }, from: BROWSER } as never); });
+    expect(stat).toHaveBeenCalledWith(download);
+    await open("other.pdf");
+    await press("Pin to the sidebar");
+    expect(must(lastRows()[0]).id).toBe("other.pdf");
+    expect(rowFrom()).toBeUndefined();
+    await act(async () => { release(); await hold; });
+    await flush();
+    expect(must(lastRows()[0]).id).toBe("other.pdf");
+    expect(rowFrom()).toBeUndefined();
+  } finally { release(); }
 });
 
 it("carries nothing without a stamped sender, or for a download from a private tab", async () => {

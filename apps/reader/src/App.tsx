@@ -8,7 +8,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
-import { isPdfPath, openTarget } from "./policy";
+import { isPdfPath, openTarget, requirePdfPath } from "./policy";
 import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
@@ -423,8 +423,16 @@ export function App() {
       if (!target.path) return;
       // Kin: a hand-off that names the row it came from (its sender stamped by Mini) is remembered for the PDF it opened.
       const source = kinSourceOf(p);
-      void session.openPath(target.path, target.page)
-        .then((st) => { if (source && st.status !== "error" && st.path) placesRef.current?.openedFrom(st.path, source); })
+      const visit = commentsContextVisit.current;
+      const opening = session.openPath(target.path, target.page);
+      const generation = session.state.generation;
+      void opening.then((st) => {
+        // A superseded open can resolve with the replacement PDF's state, not its own.
+        if (live && source && visit === commentsContextVisit.current && st.generation === generation &&
+            session.state.generation === generation && st.status !== "error" && st.path === requirePdfPath(target.path)) {
+          placesRef.current?.openedFrom(st.path, source);
+        }
+      })
         .catch((e) => setNotice(explain(e)));
     };
     const bootParams = mini.view.params;
