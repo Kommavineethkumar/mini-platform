@@ -4,7 +4,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
-import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
+import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
@@ -402,6 +402,9 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const handoff = !!q.waitFor && !q.choices.length && !q.allowText;
+  // Round two hundred and fifty-seven: the prompt and the choices show masked, as on the Requests page; the answer is built from
+  // `q` and sent by the choice's id.
+  const shown = questionShown(q);
   // A question the organisation's rules route to its admins is theirs to answer (the host and the app bridge refuse it here).
   const canAnswer = !r.routedTo || r.routedTo === "user";
   const locked = busy || !canAnswer;
@@ -426,7 +429,7 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
         <Button kind="primary" disabled={locked} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </>}>
       {!canAnswer && <div style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="private" icon="org">Routed to your organisation</Pill></div>}
-      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shown.prompt}</div>
       {q.waitFor && (
         <Banner role="status">
           {q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.
@@ -434,7 +437,7 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
       )}
       {q.choices.length > 0 && (
         <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          {q.choices.map((c) => (
+          {shown.choices.map((c) => (
             <button type="button" role="radio" aria-checked={choice === c.id} disabled={locked} onClick={() => { setChoice(c.id); setErr(""); }}
               style={{ textAlign: "left", padding: "9px var(--sp-3)", border: 0, borderRadius: "var(--r-lg)", background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
               {c.label}

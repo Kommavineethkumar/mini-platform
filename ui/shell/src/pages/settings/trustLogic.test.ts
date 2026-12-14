@@ -6,7 +6,7 @@ import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
   EXPORT_FORMAT, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, hasLiveTwin, isLegacyLine, ledgerRowId,
-  gaveMessage, keptEnd, keptLineMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
+  gaveMessage, keptEnd, keptLineMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING, RENEW_GONE, renewGone,
   SAID_QUERY_MAX, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText,
   sortOptions, usedSortSaid, usedText,
   expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
@@ -154,6 +154,14 @@ describe("lines from the host's read model", () => {
     expect(groupLines([h]).map((g) => g.who)).toEqual(["Claude Code"]);
     const [gone] = hostLedgerLines([harness({ status: "revoked", revokedAt: NOW - 60_000 })], NOW);
     expect(endText(gone, NOW)).toBe("Struck 1 min ago");
+  });
+
+  it("shows an ended harness line as ended, as the host lists it with ?include=ended (trust.rs lines_with)", () => {
+    // `harness_ended` keeps `line_from_harness` (no end date); the read sets status "ended", `endedAt`, and expiresAt = endedAt.
+    const endedAt = NOW - 2 * 86_400_000;
+    const [h] = hostLedgerLines([harness({ status: "ended", endedAt, expiresAt: endedAt })], NOW);
+    const date = new Date(endedAt).toLocaleDateString([], { day: "numeric", month: "long" });
+    expect([h.status, endText(h, NOW), endTone(h), canStrike(h)]).toEqual(["expired", `Ended ${date}. It asks again.`, "expired", false]);
   });
 
   it("offers two ways to end the agent, after this turn first", () => {
@@ -317,6 +325,17 @@ describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
     expect(renewRefusal(refused("confirm_mismatch", 400))).toContain("Type it again");
     expect(renewRefusal(new HostError(404, { code: "not_found" as never, message: "x" }))).toBe(RENEW_MISSING);
     expect(renewRefusal(new Error("x"))).toBeUndefined();
+  });
+  it("says a line the host no longer knows is gone, and still reads a 404 with no reason as an older host (round 262)", () => {
+    const gone = new HostError(404, { code: "not_found" as never, message: "No such line.", detail: { reason: "gone" } });
+    const older = new HostError(404, { code: "not_found" as never, message: "No such line." });
+    expect(renewRefusal(gone)).toBe(RENEW_GONE);
+    expect(RENEW_GONE).not.toBe(RENEW_MISSING);
+    expect(renewGone(gone)).toBe(true);
+    expect(renewRefusal(older)).toBe(RENEW_MISSING);
+    expect(renewGone(older)).toBe(false);
+    expect(renewGone(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "gone" } }))).toBe(false);
+    expect(renewGone(new Error("x"))).toBe(false);
   });
 });
 

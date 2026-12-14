@@ -26,6 +26,9 @@ pub const VOUCH_NS: &str = "core:trust-vouch";
 pub const VOUCH_MS: i64 = DAY_MS;
 /// kv namespace of use counts: `<lineId>` → `{ uses, lastUsedAt }`.
 pub const USE_NS: &str = "core:trust-use";
+/// kv namespace of where a grant line was made: `<lineId>` → `{ requestId, via }`. A rule keeps its own `createdFrom`; a grant
+/// has no field for it, so an "Always" on an app's request is kept here for the line's `createdFrom`.
+pub const FROM_NS: &str = "core:trust-from";
 /// How long a tombstone is kept, and so how long a struck line can be restored.
 pub const TOMBSTONE_MS: i64 = 30 * DAY_MS;
 /// A line ending within this is `expiring`.
@@ -474,6 +477,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         state.cached_apps().ok().and_then(|apps| apps.iter().find(|a| a.id == g.app_id).map(|a| a.manifest.name.clone())).unwrap_or_else(|| g.app_id.clone());
     let id = format!("grant:{}", g.id);
     let (uses, last_used_at) = uses_of(state, &id);
+    let created_from = state.store.kv_get(FROM_NS, &id).ok().flatten().and_then(|v| serde_json::from_value::<RuleOrigin>(v).ok());
     TrustLine {
         r#ref: LineRef { store: "grant".into(), id: g.id.clone() },
         id,
@@ -495,7 +499,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         locked: None,
         status: status_of(g.expires_at, now, None),
         revoked_at: None,
-        created_from: None,
+        created_from,
         uses,
         last_used_at,
         constraints: None,
@@ -1279,6 +1283,10 @@ pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLi
 /// A line was made from a decision: an activity row `trust.created`, and `trust.changed`.
 pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalRequest) {
     let via = r.detail["decidedVia"].as_str();
+    // A grant has no field for the request it came from: keep it, so its line's `createdFrom` names the request.
+    if line_id.starts_with("grant:") {
+        let _ = state.store.kv_set(FROM_NS, line_id, &json!({ "requestId": r.id, "via": via }));
+    }
     state.log(
         &Actor::User,
         r.app_id.as_deref(),
@@ -1865,6 +1873,12 @@ fn renew_risk(rule: &Rule, line: &TrustLine) -> Risk {
     }
 }
 
+/// A renewal of a line the host no longer knows (deleted, or ended or struck more than 30 days ago): 404 "No such line." as
+/// before, with `detail.reason: "gone"` so the ledger can tell it from a host without the renew route (a 404 with no reason).
+fn renew_gone() -> MiniError {
+    renew_refusal(ErrorCode::NotFound, "No such line.", "gone")
+}
+
 fn plan_renew(state: &HostState, line_id: &str, b: &RenewBody, now: i64) -> MiniResult<PlannedRenew> {
     let (store, id) = parse_line_id(line_id)?;
     if store != "rule" {
@@ -1888,10 +1902,10 @@ fn plan_renew(state: &HostState, line_id: &str, b: &RenewBody, now: i64) -> Mini
                     (rule, RenewFrom::Stone(REVOKED_NS))
                 }
                 (None, Some(v)) => {
-                    let rule: Rule = serde_json::from_value(v["rule"].clone()).map_err(|_| MiniError::not_found("No such line."))?;
+                    let rule: Rule = serde_json::from_value(v["rule"].clone()).map_err(|_| renew_gone())?;
                     (rule, RenewFrom::Stone(ENDED_NS))
                 }
-                (None, None) => return Err(MiniError::not_found("No such line.")),
+                (None, None) => return Err(renew_gone()),
             }
         }
     };
@@ -1951,7 +1965,7 @@ pub fn renew(state: &HostState, line_id: &str, b: &RenewBody) -> MiniResult<Trus
     match p.from {
         RenewFrom::Live => {
             if !state.store.rule_update(&rule)? {
-                return Err(MiniError::not_found("No such line."));
+                return Err(renew_gone());
             }
         }
         RenewFrom::Stone(ns) => {
@@ -2290,6 +2304,59 @@ mod tests {
         let end = rules[0].expires_at.unwrap() - now_ms();
         assert!((89 * DAY_MS..=90 * DAY_MS).contains(&end), "a low-risk yes lasts 90 days: {end}");
         assert_eq!(rules[0].created_from.as_ref().and_then(|o| o.request_id.as_deref()), Some(r.id.as_str()));
+    }
+
+    #[test]
+    fn an_apps_always_makes_a_grant_line_that_names_its_request() {
+        // An app's own capability ask (not an agent's): its Always is a grant, and the line says which request made it, as a
+        // rule line does, so the shell's "Open the Trust ledger" after an Always finds it (round 259).
+        let (_d, h) = host();
+        let st = &h.state;
+        let app = Actor::App { app_id: "dev.test.notes".into() };
+        let mut r = dispatch::new_request(
+            RequestKind::Capability,
+            &app,
+            Some("dev.test.notes"),
+            Some("cap:host.fs.write"),
+            Some("host.fs"),
+            "Write a file".into(),
+            json!({ "op": "write" }),
+            Risk::Medium,
+            None,
+        );
+        r.capability = Some("host.fs".into());
+        st.store.request_insert(&r).unwrap();
+        // Mini's main window decides with no `via` (a surface named in `via` can't give an Always).
+        dispatch::decide(st, &r.id, Decision::AllowAlways, None, None).unwrap();
+        assert!(st.store.rule_list().unwrap().is_empty(), "an app's Always is a grant, not a rule");
+        let all = lines(st, true).unwrap();
+        let line = all.iter().find(|l| l.id.starts_with("grant:")).expect("the grant line");
+        assert_eq!(line.source, "app");
+        assert_eq!(line.action, "cap:host.fs");
+        assert_eq!(line.created_from, Some(RuleOrigin { request_id: Some(r.id.clone()), via: None }));
+        let shown = serde_json::to_value(line).unwrap();
+        assert_eq!(shown["createdFrom"], json!({ "requestId": r.id }));
+    }
+
+    #[test]
+    fn renewing_a_line_the_host_no_longer_knows_says_it_is_gone() {
+        // Round 262: a line deleted meanwhile (or never known) answers 404 "No such line." as before, now with reason "gone", so
+        // the ledger can tell it from a host without the renew route (a 404 with no reason).
+        let (_d, h) = host();
+        let st = &h.state;
+        let now = now_ms();
+        st.store.rule_insert(&rule("r_soon", RuleDecision::Allow, "local", Some(now + 2 * DAY_MS), None)).unwrap();
+        assert!(preview_renew(st, "rule:r_soon", &RenewBody::default()).is_ok(), "a live line can still be renewed");
+        assert!(st.store.rule_delete("r_soon").unwrap());
+        for id in ["rule:r_soon", "rule:r_never"] {
+            for e in [preview_renew(st, id, &RenewBody::default()).unwrap_err(), renew(st, id, &RenewBody::default()).unwrap_err()] {
+                assert_eq!((e.code, e.message.as_str()), (ErrorCode::NotFound, "No such line."), "{id}");
+                assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("gone"), "{id}");
+            }
+        }
+        // the other refusals keep their own reasons
+        let e = preview_renew(st, "grant:g_1", &RenewBody::default()).unwrap_err();
+        assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("not_renewable"));
     }
 
     #[test]

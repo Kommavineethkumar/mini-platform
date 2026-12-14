@@ -102,7 +102,9 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
   // cut to a title; the lead's own summary is its words, shown as written. The step and its children are unchanged.
   const masked = useContext(NumbersMasked);
   const given = step.children ?? [];
-  const kids = masked ? given.map(childMasked) : given;
+  // Round two hundred and sixty: each last action is read against the member's own run, so a number the engine's cut ran
+  // through is hidden (`progressCut`).
+  const kids = masked ? given.map((k) => childMasked(k, k.subRunId ? c?.state.runs[k.subRunId] : undefined)) : given;
   const lead = leadRunOf(c, step);
   const settings = c?.mini.settings;
   const table = useMemo(() => priceTable(settings), [settings?.modelPrices]);

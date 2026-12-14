@@ -66,7 +66,7 @@ import {
   EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, DETAILS_OPEN_BUTTON, detailHits, detailOnlyText, detailRows, detailsOpenAlone, disconnectTarget, matchesOnlyInDetails, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
-  mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
+  mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewGone, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   OWN_CHANGE_MS, changedElsewhereText, ledgerChanges, ownChange,
   expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
   LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, LOADED_AGAIN, STILL_FAILING, lateFailedText, loadFailedText,
@@ -612,11 +612,22 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Round two hundred and forty-four: from the expiring banner (`from: "banner"`), a refusal, Cancel or Escape gives the keyboard
   // back to the banner's Renew, and so does a renewal that worked while another yes still ends soon.
   const backTo = (from?: "banner"): FocusMore => (from ? { first: RENEW_SOON } : {});
+  // Round two hundred and sixty-two: a line the host no longer knows (`renewGone`) is said once, by the error, and the ledger reads
+  // its lines again so the row goes; as the person's own press, it is not said again as a change made elsewhere. The keyboard
+  // then lands as after any press whose row went (the next row, else the one before, else the search field).
+  const renewLineGone = async (l: TrustLine, from?: "banner") => {
+    markMine([l]);
+    setRenewing((r) => (r && r.id === l.id ? undefined : r));
+    await trust.reload();
+    askFocus(l.id, [], backTo(from));
+    reload();
+  };
   const startRenew = async (l: TrustLine, from?: "banner") => {
+    const lost = { gone: false };
     const preview = await held(l.id, async () => {
-      try { return await api.previewRenewTrust(l.id); } catch (e) { const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
+      try { return await api.previewRenewTrust(l.id); } catch (e) { lost.gone = renewGone(e); const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
-    if (preview === undefined) { askFocus(l.id, [".tl-renew-btn"], backTo(from)); return; }
+    if (preview === undefined) { if (lost.gone) await renewLineGone(l, from); else askFocus(l.id, [".tl-renew-btn"], backTo(from)); return; }
     setAdding(false);
     setRenewing({ id: l.id, preview, from });
   };
@@ -635,12 +646,13 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const renew = async (l: TrustLine, confirm?: string): Promise<string | undefined> => {
     const from = renewing?.id === l.id ? renewing.from : undefined;
     markMine([l]);
-    const got: { sentence?: string } = {};
+    const got: { sentence?: string; gone?: boolean } = {};
     const res = await held(l.id, async () => {
       try { return await api.renewTrust(l.id, confirm ? { confirm } : {}); }
-      catch (e) { got.sentence = mismatchSentence(e); const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
+      catch (e) { got.sentence = mismatchSentence(e); got.gone = renewGone(e); const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
     if (res === undefined) {
+      if (got.gone) { await renewLineGone(l, from); return undefined; }
       const sentence = got.sentence;
       // A mismatch shows the host's sentence to type again (the renew line focuses its field); any other refusal keeps the
       // keyboard on the renew line's own button.
@@ -898,7 +910,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                     <div class="tl-act">
                       {l.locked ? <span class="tl-lock" title={`Set by ${l.locked.orgName}`}><Icon name="lock" size={13} /> Set by {l.locked.orgName}</span>
                         : isHarnessLine(l) && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
+                          // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
+                          l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
                             : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); }} />
                             : l.decision === "allow" ? <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
                             : null)

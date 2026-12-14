@@ -468,7 +468,7 @@ Refusals (`error.detail.reason`):
 | `confirm_mismatch` | `invalid_input` | the sentence was not typed back where it is needed |
 | `bad_expiry` | `invalid_input` | `expiresInMs` is zero or negative |
 | none | `forbidden` | an org line |
-| none | `not_found` | no such line, or its tombstone is gone |
+| `gone` | `not_found` | no such line, or its tombstone is gone (the message stays "No such line."; a 404 with no reason is a host without the renew route) |
 
 ## Keep (bulk)
 

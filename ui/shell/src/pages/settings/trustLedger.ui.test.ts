@@ -187,6 +187,21 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     expect(row().textContent).toContain("It will ask again.");
   });
 
+  it("shows an ended harness line (?include=ended) as ended, with nothing to strike", async () => {
+    // The host's shape for it: `line_from_harness` kept by `trust::harness_ended`, then `lines_with` sets status "ended",
+    // `endedAt`, and `expiresAt` to min(expiresAt ?? endedAt, endedAt) (crates/mini-host/src/trust.rs).
+    const endedAt = Date.now() - 2 * 86_400_000;
+    lines = [harness({ who: { kind: "harness", name: "Claude Code", id: "ag1", harness: "claude" }, givenVia: "main", status: "ended", endedAt, expiresAt: endedAt,
+      createdFrom: { requestId: "req-1", via: "main" } })];
+    await mount();
+    const date = new Date(endedAt).toLocaleDateString([], { day: "numeric", month: "long" });
+    const end = row().querySelector(".tl-chip.end") as HTMLElement;
+    expect(end.textContent).toBe(`Ended ${date}. It asks again.`);
+    expect(end.classList.contains("expired")).toBe(true);
+    expect(button("Strike")).toBeUndefined();
+    expect(row().textContent).toContain("It will ask again.");
+  });
+
   it("strikes other lines in one press, with no body", async () => {
     lines = [harness({ id: "rule:a", ref: { store: "rule", id: "a" }, source: "you", who: { kind: "agent", name: "Agent" }, scope: { kind: "everywhere", label: "Everywhere" }, expiresAt: Date.now() + 40 * 86_400_000, endsWith: undefined, revocable: "now" })];
     await mount();

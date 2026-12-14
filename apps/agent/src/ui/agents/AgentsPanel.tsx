@@ -31,8 +31,9 @@ interface RowProps { c: Controller; s: UiState; node: AgentNode; onOpen: (id: st
 /** One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. */
 function AgentRow({ c, s, node: given, onOpen }: RowProps) {
   // Where numbers are masked (`NumbersMasked`: the Inspector, where this list sits), its task and its line are too (round
-  // two hundred and forty-two), as the fan-out's child card under the same step shows them; the piece is unchanged.
-  const node = useContext(NumbersMasked) ? agentMasked(given) : given;
+  // two hundred and forty-two), as the fan-out's child card under the same step shows them; the piece is unchanged. Round two
+  // hundred and sixty: its line while it works is read against its own run, so a number the engine's cut ran through is hidden.
+  const node = useContext(NumbersMasked) ? agentMasked(given, given.runId ? s.runs[given.runId] : undefined) : given;
   const going = agentGoing(node);
   const runId = node.runId;
   return (
@@ -81,7 +82,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   // Where numbers are masked (the Inspector), its task, its failed reason and its report are too, as its steps below already
   // are (round two hundred and forty-two); the piece, its run and its reply are unchanged.
   const masked = useContext(NumbersMasked);
-  const node = masked ? agentMasked(given) : given;
+  const node = masked ? agentMasked(given, given.runId ? s.runs[given.runId] : undefined) : given;
   const own = node.runId ? s.runs[node.runId] : undefined;
   const tools = useMemo(() => (own?.steps ?? []).filter((x) => x.kind === "tool"), [own]);
   const going = agentGoing(node);

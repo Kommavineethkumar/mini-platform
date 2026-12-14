@@ -505,8 +505,9 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
   // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), its task, report, last action
   // and error are too (round two hundred and thirty-nine), before the report is cut; the child itself is unchanged.
   const masked = useContext(NumbersMasked);
-  const child = masked ? childMasked(given) : given;
-  const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
+  const sub = given.subRunId ? c?.state.runs[given.subRunId] : undefined;
+  // Round two hundred and sixty: its last action is read against its own run, so a number the engine's cut ran through is hidden.
+  const child = masked ? childMasked(given, sub) : given;
   const subError = masked && sub?.error ? shownMasked(sub.error) : sub?.error;
   useEffect(() => {
     if (child.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(child.subRunId);

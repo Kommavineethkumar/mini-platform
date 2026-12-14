@@ -31,6 +31,12 @@ export interface AgentNode {
   runId?: string;
   /** One line of where it stands: its last action while going, its report or error once it ended. */
   preview?: string;
+  /**
+   * While going, the engine's progress line the preview was read from, as written (the step's line, or a parallel child's
+   * last action), so where numbers are masked a number its cut ran through can be read against its run (numbersShown.ts
+   * `agentMasked`, round two hundred and sixty).
+   */
+  live?: string;
   /** Input and output tokens together, when known. */
   tokens?: number;
   /** Tool steps taken, when its run is loaded. */
@@ -184,6 +190,7 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
           ...(child.role ? { role: child.role } : {}), ...(botId ? { botId } : {}), ...(child.model ?? own?.model ? { model: child.model ?? own?.model } : {}),
           state, ...(queued ? { queued } : {}), startedAt: child.startedAt, ...(child.endedAt ?? own?.endedAt ? { endedAt: child.endedAt ?? own?.endedAt } : {}), runId: child.subRunId,
           preview: previewOf(state, { live: child.lastAction, report: child.summary, error: child.summary, own }),
+          ...(open(state) && child.lastAction !== undefined ? { live: child.lastAction } : {}),
           tokens: total(child.tokens ?? own?.tokens), steps: stepCount(own), depth, children: below(child.subRunId, state),
         });
       }
@@ -201,6 +208,7 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
         ...(step.subRole ? { role: step.subRole } : {}), ...(botId ? { botId } : {}), ...(own?.model ? { model: own.model } : {}),
         state, startedAt: own?.startedAt ?? step.startedAt, ...(ended ? { endedAt: ended } : {}), runId: step.subRunId,
         preview: previewOf(state, { live: step.summary, report: reportText(step), error: step.error, own }),
+        ...(open(state) && step.summary !== undefined ? { live: step.summary } : {}),
         tokens: total(own?.tokens ?? step.tokens), steps: stepCount(own), depth, children: below(step.subRunId, state),
       });
     }

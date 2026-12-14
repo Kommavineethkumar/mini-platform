@@ -2002,6 +2002,10 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
     s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
+    // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
+    if g.granted_by == dispatch::GRANTED_BY_REQUEST {
+        s.emit(Event::new("trust.changed", json!({ "line": format!("grant:{id}") })));
+    }
     ok(json!({}))
 }
 
@@ -3986,6 +3990,39 @@ mod tests {
         assert_eq!(get("/grants", &app).await.0, 403);
         assert_eq!(get("/activity/stats", &app).await.0, 403);
         assert_eq!(get("/grants", "nope").await.0, 401);
+        host.shutdown.shutdown();
+    }
+
+    /// Round 259: revoking a grant that an Always made (a Trust line, `grant:<id>`) from an app's settings tells the open
+    /// ledger, as every other change to a line does (`trust.changed {line}`); an install grant is no line and says nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deleting_a_grant_made_from_a_request_emits_trust_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        for (id, by) in [("g_req", dispatch::GRANTED_BY_REQUEST), ("g_install", "user")] {
+            s.store
+                .grant_insert(&mini_contract::Grant {
+                    id: id.into(),
+                    app_id: "dev.acme.board".into(),
+                    capability: "storage.kv".into(),
+                    constraints: json!({}),
+                    scope: Scope { kind: ScopeKind::User, id: None },
+                    decision: RuleDecision::Allow,
+                    granted_by: by.into(),
+                    created_at: now_ms(),
+                    expires_at: Some(now_ms() + 86_400_000),
+                })
+                .unwrap();
+        }
+        let mut rx = s.events.subscribe();
+        let shell = host.shell_token.clone();
+        for id in ["g_install", "g_req"] {
+            let r = portal::request("DELETE", format!("{}/api/v1/grants/{id}", host.url()), Some(shell.clone()), None).await.unwrap();
+            assert_eq!(r.status, 200);
+        }
+        let changed: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok()).filter(|e| e.kind == "trust.changed").map(|e| Value::Object(e.payload.clone())).collect();
+        assert_eq!(changed, vec![json!({ "line": "grant:g_req" })]);
         host.shutdown.shutdown();
     }
 }

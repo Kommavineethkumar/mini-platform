@@ -287,6 +287,25 @@ export interface MapRevoke { capability: string; struck: string[]; deleted: stri
 export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy === "request";
 
 /**
+ * Revoke one grant: a restorable one is struck through the Trust ledger (`grant:<id>`, a 30-day tombstone the ledger can
+ * restore); the rest, and every grant on a host without the ledger (it answers 404), are deleted through `DELETE /grants/{id}`
+ * as before. Answers the struck line's id, or `undefined` when the grant was deleted. Round two hundred and sixty-two: the map
+ * and an app's settings table both revoke through this, so a request-made grant is never deleted outright from either.
+ */
+export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revokeTrust">, g: Pick<Grant, "id" | "grantedBy">): Promise<string | undefined> {
+  if (restorable(g)) {
+    const line = `grant:${g.id}`;
+    try { await api.revokeTrust(line); return line; }
+    catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
+  }
+  await api.revokeGrant(g.id);
+  return undefined;
+}
+
+/** What an app's settings say once their Revoke struck a grant through the Trust ledger (round two hundred and sixty-two). */
+export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from the Trust ledger for 30 days.";
+
+/**
  * Revoke what a lit tile holds. Restorable grants go through the Trust ledger (a 30-day tombstone on the host); the rest,
  * and every grant on a host without the ledger (it answers 404), through `DELETE /grants/{id}` as before.
  */
@@ -295,12 +314,8 @@ export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | 
   const deleted: string[] = [];
   try {
     for (const g of grantsToRevoke(grants, id)) {
-      if (restorable(g)) {
-        try { await api.revokeTrust(`grant:${g.id}`); struck.push(`grant:${g.id}`); continue; }
-        catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
-      }
-      await api.revokeGrant(g.id);
-      deleted.push(g.id);
+      const line = await revokeOneGrant(api, g);
+      if (line) struck.push(line); else deleted.push(g.id);
     }
   } catch (e) {
     // A press that failed part-way offers no Undo, so put back what it had already struck: the person is told it

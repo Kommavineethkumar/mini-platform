@@ -4,7 +4,8 @@
 // the value as written.
 import { createContext } from "preact";
 import { cardNumbersIn, digitsMasked, numberMasked, numbersMasked, routingNumbersIn } from "../core/stain-number";
-import type { FanoutChild, Step } from "../core/types";
+import type { FanoutChild, Run, Step } from "../core/types";
+import { plainLine } from "./agents/family";
 
 /**
  * Whether the steps drawn below show card and routing numbers masked: on in the Inspector, the run inspector and (round two
@@ -115,6 +116,19 @@ export function stepTitleMasked(step: Pick<Step, "title" | "input" | "subRunId" 
   return titleMasked(step.title, task, mask);
 }
 
+/**
+ * Round two hundred and sixty: a step of Replay's world (core/replay-world.ts `WorldStep`, titled by its step's title up to
+ * the first " · ") as Replay's step lines name it: read against the step its run keeps (`stepTitleMasked`), so a sub-agent's
+ * task or the agent's question that the engine cut part way through a card or routing number has the digits left of it
+ * hidden ("Asked you: Pay the ferry with card •••• ••••…"), and any other title masked as before (`shownMasked`), as it is
+ * where the step's run is not loaded. `runs` is the runs the view holds; nothing in them or in the step is changed.
+ */
+export function worldTitleMasked(s: { runId: string; stepId: string; title: string }, runs: unknown): string {
+  const run = runs && typeof runs === "object" ? (runs as Readonly<Record<string, Partial<Pick<Run, "steps">> | undefined>>)[s.runId] : undefined;
+  const step = Array.isArray(run?.steps) ? run.steps.find((x) => x?.id === s.stepId) : undefined;
+  return step ? stepTitleMasked({ ...step, title: s.title }) : shownMasked(s.title);
+}
+
 const collapsed = (text: unknown): string => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "");
 
 /** What a reply to the agent's question can quote of the agent's own words with a digit in them: its prompts and labels. */
@@ -181,18 +195,63 @@ export function answerMasked(said: string, ask: Step["ask"]): string {
   return out + text.slice(from);
 }
 
+/** Where the engine cuts a sub-agent's progress line (core/subagents.ts `childProgressLine`). */
+export const PROGRESS_CHARS = 120;
+
+/**
+ * Round two hundred and sixty: a sub-agent's progress line as the engine would write it from `run` now, before its cut: its
+ * last tool step's title and line, white space collapsed (core/subagents.ts `childProgressLine`, which cuts this at
+ * `PROGRESS_CHARS`; a test holds the two alike). Undefined when the run is not loaded or has no tool step yet.
+ */
+export function progressWhole(run: Pick<Run, "steps"> | undefined): string | undefined {
+  const last = run ? [...run.steps].reverse().find((x) => x.kind === "tool") : undefined;
+  return last ? `${last.title}${last.summary ? ` · ${last.summary}` : ""}`.replace(/\s+/g, " ") : undefined;
+}
+
+/** The stretch of digits and separators a line ends with, and where it starts. */
+const END_RUN = /[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]+$/u;
+
+/**
+ * Round two hundred and sixty: a sub-agent's progress line (core/subagents.ts `childProgressLine`, the step's line while it
+ * works and a parallel child's last action) with the digits the engine's cut left of a card or routing number hidden and the
+ * line closed with "…", or undefined when no cut ran through one. The engine cuts the line at `PROGRESS_CHARS` with no mark,
+ * so "Fill the form · typed card 4242 4242 42" is no longer a number the shared rule finds. Where the sub-agent's run is
+ * loaded and the line is the start of what the engine would write from it now (`progressWhole`), the line is read against
+ * that (`cutNumberAt`), so a date, a version or an order number cut the same way stays as written; where it is not (the run
+ * is not read yet, or has moved on), a line as long as the cut is taken as cut, and the digits of the stretch of digits and
+ * separators it ends with are all hidden, unless glued to a letter, as the full output viewer hides a number cut at a page's
+ * end (`piecesMasked`). Nothing else is masked here: the caller masks the rest. The line given is never changed.
+ */
+export function progressCut(line: string, run?: Pick<Run, "steps">): string | undefined {
+  if (!/\p{Nd}/u.test(line)) return undefined;
+  const whole = progressWhole(run);
+  let from = -1;
+  if (whole?.startsWith(line)) from = cutNumberAt(line, whole);
+  else if (line.length >= PROGRESS_CHARS) {
+    const end = END_RUN.exec(line);
+    const first = end ? end.index + end[0].search(/\p{Nd}/u) : -1;
+    if (end && first >= end.index && !/\p{L}$/u.test(line.slice(0, first))) from = first;
+  }
+  return from < 0 ? undefined : `${`${line.slice(0, from)}${line.slice(from).replace(/\p{Nd}/gu, "•")}`.trimEnd()}…`;
+}
+
+/** A sub-agent's progress line as it is shown where numbers are masked: `progressCut`, then `mask` (`shownMasked`). */
+export const progressMasked = (line: string, run?: Pick<Run, "steps">, mask: (text: string) => string = shownMasked): string => mask(progressCut(line, run) ?? line);
+
 /**
  * Round two hundred and thirty-nine: a parallel fan-out's child (or a crew member, Labs: Crew) as its card shows it where
  * numbers are masked: a copy with its task, report and last action masked (`numbersMasked`), so a card number in them is
  * masked before the card cuts the task to a title or the report to a few lines. The child given is never changed, and the
- * task the child was sent and its stored report stay as written.
+ * task the child was sent and its stored report stay as written. `run` is the child's own run, when it is loaded.
  */
-export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "lastAction">>(child: T): T {
+export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "lastAction">>(child: T, run?: Pick<Run, "steps">): T {
   return {
     ...child,
     task: numbersMasked(child.task),
     ...(child.summary === undefined ? {} : { summary: numbersMasked(child.summary) }),
-    ...(child.lastAction === undefined ? {} : { lastAction: numbersMasked(child.lastAction) }),
+    // Round two hundred and sixty: its last action is the engine's progress line, cut at 120 characters, so a number the
+    // cut ran through is hidden too, read against the child's own run where it is loaded (`progressCut`).
+    ...(child.lastAction === undefined ? {} : { lastAction: progressMasked(child.lastAction, run, numbersMasked) }),
   };
 }
 
@@ -201,13 +260,18 @@ export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "la
  * run's family, agents/family.ts `AgentNode`): a copy with the task it was given and its one-line preview (its last action
  * while going, its report or error once it ended) masked (`numbersMasked`), as a fan-out's child card shows the same child
  * (`childMasked`). Its name, ids, state and children are kept; the piece given is never changed, and the task the sub-agent
- * was sent, its report and its run stay as written.
+ * was sent, its report and its run stay as written. `run` is the piece's own run (`runId`), when it is loaded.
  */
-export function agentMasked<T extends { task: string; preview?: string }>(node: T): T {
+export function agentMasked<T extends { task: string; preview?: string; live?: string }>(node: T, run?: Pick<Run, "steps">): T {
+  // Round two hundred and sixty: while it works, its preview is the engine's progress line (`live`), cut at 120 characters,
+  // so a number the cut ran through is hidden too, read against its own run where it is loaded (`progressCut`), before the
+  // line is made plain as the list shows it.
+  const cut = node.preview !== undefined && node.live !== undefined ? progressCut(node.live, run) : undefined;
+  const preview = cut !== undefined ? plainLine(cut) : node.preview;
   return {
     ...node,
     task: numbersMasked(node.task),
-    ...(node.preview === undefined ? {} : { preview: numbersMasked(node.preview) }),
+    ...(preview === undefined ? {} : { preview: numbersMasked(preview) }),
   };
 }
 

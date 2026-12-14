@@ -4,10 +4,11 @@
 // they had just allowed, or to take it back, had to find Settings › Agent and access and then the line among the others.
 // While What it can touch is on, that toast now has Open the Trust ledger. Nothing is read until it is pressed; the press reads
 // the ledger once (the same `GET /api/v1/trust` the ledger makes) to find the line the yes made, by the request it was made
-// from (`createdFrom.requestId`, which every line the host makes from a request carries), and opens it as a step's mark or a
-// refusal does: in the ledger's sheet over the pane whose app it reaches, else Settings › Trust at that line. When the line
-// cannot be found (an older host, a failed read, a task yes that already ended) it opens the whole ledger, never a line said
-// to be gone. It only opens: nothing is struck, restored, granted or widened, and with the switch off the toast is as before.
+// from (`createdFrom.requestId`, which every line the host makes from a request carries, a grant line since round 259), and
+// opens it as a step's mark or a refusal does: in the ledger's sheet over the pane whose app it reaches, else Settings › Trust
+// at that line. When the line cannot be found (an older host, a failed read, a task yes that already ended) it opens the whole
+// ledger, never a line said to be gone. It only opens: nothing is struck, restored, granted or widened, and with the switch
+// off the toast is as before.
 import type { Decision, TrustLine } from "@mini/types";
 import { api } from "../api/client";
 import { labTouch } from "../state/labs";

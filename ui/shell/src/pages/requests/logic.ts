@@ -97,6 +97,15 @@ export function questionOf(r: ApprovalRequest): QuestionView | undefined {
   };
 }
 
+/**
+ * The question as the answer forms show it (round two hundred and fifty-seven): the prompt and each choice's label, which are the
+ * asker's words, with every card and routing number the shared rule finds masked ("My card •••• 1111"). Ids, `allowText` and
+ * `waitFor` are kept, so a pick still answers by the choice's id; what is sent is built from the question as written (`buildAnswer`).
+ */
+export function questionShown(q: QuestionView): QuestionView {
+  return { ...q, prompt: numbersMasked(q.prompt), choices: q.choices.map((c) => ({ id: c.id, label: numbersMasked(c.label) })) };
+}
+
 /** What the person typed/picked -> the `answer` body, or the plain-words reason it cannot be sent yet. */
 export function buildAnswer(q: QuestionView, pick: { choiceId?: string; text?: string }): { answer?: QuestionAnswer; problem?: string } {
   const text = (pick.text ?? "").trim();
@@ -116,13 +125,16 @@ export function buildAnswer(q: QuestionView, pick: { choiceId?: string; text?: s
 /** Looks like the person is about to type a secret into a free-text answer (a warning, not a block: the note says never to). */
 export const looksSecret = (text: string) => /\b(pass(word|code)?|pin|otp|2fa|secret|token)\b\s*[:=]/i.test(text);
 
-/** Text for the decided view: what was answered. Answer text is the person's own words. */
+/**
+ * Text for the decided view: what was answered. Only shown, never sent. The choice's label is the asker's words and is shown masked
+ * as the form showed it (`questionShown`); the answer text is the person's own words and stays as written.
+ */
 export function answerText(r: ApprovalRequest): string | undefined {
   const q = questionOf(r);
   const a = ((r.detail ?? {}) as Partial<QuestionDetail>).answer;
   if (!q || !a) return undefined;
   if (a.done) return "Done";
-  const label = a.choiceId ? q.choices.find((c) => c.id === a.choiceId)?.label ?? a.choiceId : undefined;
+  const label = a.choiceId ? questionShown(q).choices.find((c) => c.id === a.choiceId)?.label ?? numbersMasked(a.choiceId) : undefined;
   return [label, a.text].filter(Boolean).join(": ") || undefined;
 }
 
