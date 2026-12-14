@@ -48,6 +48,7 @@ import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
 import { hostPath } from "../src/policy";
+import { makeHandlers } from "../src/handlers";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -1079,6 +1080,36 @@ describe("ReaderSession: the position is saved when a document is left", () => {
       expect(result).toMatchObject({ status:"ready", page:1 });
       h.library.splice(0, 1, { path, page:4, pages:5, rotation:90 });
       expect(await s.openPath(path)).toMatchObject({ status:"ready", page:4, rotation:90 });
+    } finally { s.close(); }
+  });
+
+  it.each(["invalid new document", "valid new document", "invalid current document"] as const)("does not save a provisional page for a Reader open request (%s)", async route => {
+    const path = "docs/a.pdf";
+    put(path, PAGED);
+    h.openPdf.mockImplementation(() => openFixture(PAGED));
+    h.library.push({ path, page:4, pages:5 });
+    const s = new ReaderSession();
+    const handlers = makeHandlers(s, {
+      pickFile: () => {}, focusFind: () => {}, toggleReflow: () => {},
+      selectionText: () => "", gotoBlock: () => false, view: () => "page", mode: () => "day",
+    });
+    try {
+      if (route === "invalid current document") {
+        await s.openPath(path);
+        await tick();
+        h.saved.length = 0;
+      }
+      const valid = route === "valid new document";
+      const opening = handlers["reader.open.v1"]({ path, page:valid ? 2 : 6 });
+      if (valid) await expect(opening).resolves.toMatchObject({ path, page:2 });
+      else await expect(opening).rejects.toThrow("page 6 is not one of them");
+      const page = s.state.page;
+      await tick();
+      s.close();
+      await Promise.resolve();
+      const writes = h.saved.map(record => (record as { page: number }).page);
+      expect(writes).toEqual(valid ? [2] : route === "invalid current document" ? [] : [4]);
+      expect(page).toBe(valid ? 2 : 4);
     } finally { s.close(); }
   });
 
