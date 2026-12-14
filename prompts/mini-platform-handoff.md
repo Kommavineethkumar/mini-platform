@@ -23024,3 +23024,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim a saved comment or reply was sent when the immediate receipt identifies another row or lacks a valid sequence. Retain the private draft and existing readback without sending again.
 
 **Verification:** Two intended failures before the fix; 42 focused offline tests and Canvas TypeScript passed. Synthetic peer and local exact receipt only, no live delivery claim.
+
+## Prompt 2682: Library distinguishes empty My listings from an incomplete read
+
+**Status:** Verified on main (7de9628e95591258e5b1b411258f8a7edb316542). Not deployed.
+
+**Prompt:** If an organization does not return a listings array, keep confirmed listings from other organizations and offer read-only retry. Confirmed empty lists still show normally.
+
+**Verification:** Three intended failures and a passing empty-list control before the fix. 49 offline Library tests and full Shell TypeScript passed. No Portal service or listing publish.
