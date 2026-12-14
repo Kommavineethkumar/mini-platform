@@ -23008,3 +23008,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the directory usable when Portal omits the offered-services list. Show the existing recoverable error, allow Refresh, and distinguish a legitimate empty list.
 
 **Verification:** One intended render failure before the fix; 18 offline Portal tests and TypeScript passed. Only existing scoped reads, no live services or work-order writes.
+
+## Prompt 2680: Schedule protects unsent new shared events
+
+**Status:** Verified on main (2dde7027646d0a614f94119c580a4c5ebae6222e). Not deployed.
+
+**Prompt:** Ask before Escape, backdrop, or Close discards a new shared event draft. Keep editing restores the same text and focus. Blank close, explicit Cancel, and ordinary Save remain unchanged.
+
+**Verification:** Three intended failures and one passing control before the fix. 106 offline Schedule tests and TypeScript passed. Two SDK clients on a fake relay; no extra writes or native test.
