@@ -25896,3 +25896,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore another touch moving, lifting, or canceling while a chat list or Inspector resize is active. Let the original release save one intended width, and preserve keyboard and ordinary cancel handling.
 
 **Verification:** Two synthetic old pointer cases failed. All ten focused tests and Agent TypeScript passed. No native touch or provider check.
+
+## Prompt 3040: Browser Tab Options respects consumed keyboard shortcuts
+
+**Status:** Verified on main (b969c74c020364c804a241a072dfd18e099b14a1). Not deployed.
+
+**Prompt:** Do not open the tab options menu after another control handled the keyboard event or when competing modifiers are held. Preserve plain ContextMenu and ordinary Shift+F10 without activating a different tab.
+
+**Verification:** Three old keyboard regressions opened the menu incorrectly. All 58 focused offline tests and Browser TypeScript passed. No physical keyboard test.
+
+## Prompt 3041: Canvas Liveboard confirms exact shared writes before reporting success
+
+**Status:** Verified on main (4ce6340a70835bbbf2218791b4e948852eb17dbb). Not deployed.
+
+**Prompt:** Keep Agent Liveboard Apply tied to exact undoable Canvas write receipts. A full or partial refusal must not create a positive result, task entry, cursor, or edit delivery. Preserve accepted board content and teammate work; deliberate retry after a full refusal can succeed.
+
+**Verification:** Prior source failed the targeted rendered regression. Exact final rendered suite 7 passed, three neighboring suites 74 passed, and independent Canvas TypeScript passed. Synthetic local collaboration only; no installed Mini or live provider.
