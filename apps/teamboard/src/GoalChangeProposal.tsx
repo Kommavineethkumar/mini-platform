@@ -125,10 +125,14 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     if (value?.state !== "recorded" || !matches(value.proposal, r)) throw new Error("Portal did not return the exact proposal status.");
     return value.proposal;
   };
+  const draftFromForm = (): Draft => ({
+    proposedGoal: currentText.current.trim(), requestingWorkspaceId: workspace,
+    workOrderIds: currentSelection.current.map(r => r.workOrderId).sort(),
+  });
   const preview = () => run(async () => {
     if (composing.current) return;
     setReview(undefined);
-    const draft = { proposedGoal: currentText.current.trim(), requestingWorkspaceId: workspace, workOrderIds: currentSelection.current.map(r => r.workOrderId).sort() };
+    const draft = draftFromForm();
     if (!draft.proposedGoal || !draft.workOrderIds.length) return;
     const found = await client.request<Preview>("POST", `${root}/goal-change-preview`, draft);
     checkScope();
@@ -137,6 +141,11 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         found.changesApplied !== false || found.approvalsCarriedForward !== false || !Array.isArray(found.impact) ||
         JSON.stringify(found.impact.map(i => i.workOrderId).sort()) !== JSON.stringify(draft.workOrderIds)) {
       throw new Error("Portal did not return the exact impact of this goal draft.");
+    }
+    const currentDraft = draftFromForm();
+    if (composing.current || currentDraft.proposedGoal !== draft.proposedGoal ||
+        JSON.stringify(currentDraft.workOrderIds) !== JSON.stringify(draft.workOrderIds)) {
+      throw new Error("The goal draft changed while Portal checked it. Your edits are still here. Preview the current draft again.");
     }
     setReview({ draft, preview: found });
   });

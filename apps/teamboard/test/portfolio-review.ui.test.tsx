@@ -156,6 +156,76 @@ it("previews the latest goal and selected work orders before repaint", async () 
   }
 });
 
+it.each(["wording", "work selection"] as const)("keeps newer goal draft %s when the old impact preview returns", async edited => {
+  const recipient = { id: "peer", name: "Peer team" };
+  const orders = ["first-work", "second-work"].map(workOrderId => ({ workOrderId, label: workOrderId, status: "queued", recipient }));
+  const previewPath = "portfolios/first/goal-change-preview";
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let previews = 0;
+  fx.readCheck.mockClear();
+  fx.saveCheck.mockClear();
+  fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path.startsWith("portfolios/first/goal-change-options?")) {
+      return { portfolioId: "first", requestingWorkspaceId: "requester", orders, next: null };
+    }
+    if (method === "POST" && path === previewPath) {
+      if (++previews === 1) await held;
+      return { portfolioId: "first", requestingWorkspaceId: "requester", proposedGoal: body.proposedGoal,
+        latestProposalRevision: 1, reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+        impact: body.workOrderIds.map((workOrderId: string) => ({ workOrderId, recipient, status: "queued",
+          disposition: "review_before_dispatch", reusableUnderProposedGoal: false })) };
+    }
+    throw new Error(`Unexpected synthetic request: ${method} ${path}`);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  const choices = () => [...root.querySelectorAll<HTMLInputElement>('ul[aria-label="Work orders available to review"] input')];
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  const wording = edited === "wording" ? "My updated collaboration goal" : "Initial shared goal";
+  const workOrder = edited === "work selection" ? "second-work" : "first-work";
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(choices()).toHaveLength(2));
+    const field = root.querySelector<HTMLTextAreaElement>("textarea");
+    const [first, second] = choices();
+    if (!field || !first || !second) throw new Error("Missing goal editor");
+    const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("Initial shared goal"); first.click(); });
+
+    await act(() => {
+      button("Preview goal impact")?.click();
+      // The draft controls are still mounted before the pending preview repaints.
+      if (edited === "wording") type(wording);
+      else { first.click(); second.click(); }
+    });
+    expect(posts()).toEqual([["fixture", "POST", previewPath, {
+      proposedGoal: "Initial shared goal", requestingWorkspaceId: "requester", workOrderIds: ["first-work"],
+    }]]);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Checking Portal…"));
+    expect(button("Record reviewed proposal")).toBeUndefined();
+    expect(root.textContent).toContain("The goal draft changed while Portal checked it.");
+    expect(root.querySelector("textarea")?.value).toBe(wording);
+    expect(choices().map(input => input.checked)).toEqual(edited === "wording" ? [true, false] : [false, true]);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(1);
+
+    await act(() => button("Preview goal impact")?.click());
+    expect(posts()[1]).toEqual(["fixture", "POST", previewPath, {
+      proposedGoal: wording, requestingWorkspaceId: "requester", workOrderIds: [workOrder],
+    }]);
+    await vi.waitFor(() => expect(button("Record reviewed proposal")).toBeDefined());
+    expect(root.querySelector("h4")?.textContent).toBe(wording);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(2);
+  } finally {
+    await act(async () => { release(); await held; render(null, root); });
+    root.remove();
+  }
+});
+
 it.each(["return", "keep", "empty"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
   const recipient = { id:"peer", name:"Peer team" };
   const orders = ["first-work", "second-work"].map(id => ({ workOrderId:id, label:id, status:"queued", recipient }));
