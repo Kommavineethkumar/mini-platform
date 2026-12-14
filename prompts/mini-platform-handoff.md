@@ -22096,3 +22096,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Say task totals are checking on the first pending read or unavailable after a failure. Keep previously loaded rows and usage readable but label the chart as last loaded. Preserve verified zero totals, the separately unavailable shared queue, and the existing retry.
 
 **Verification:** Three targeted baseline regressions; all seven selected mocked checks and full Agent TypeScript passed. Thirteen unrelated cases not selected. No additional reads, actual run, provider call, native test or deployment.
+
+## Prompt 2566: Keep keyboard focus on the safe choice in Browser Packet review
+
+**Status:** Verified on main (726e42ca45a3432c503b8af5fcc392525110757f). Not deployed.
+
+**Prompt:** When the focused review opener is activated, focus Keep send check, never the confirmation. On an explicit focused Keep, return to the same pending check’s review opener. Don’t move newer outside focus or cross contexts. Leave all send and closure behavior unchanged.
+
+**Verification:** Both modal and standalone cases lost focus on baseline. Five related offline checks and full Browser TypeScript passed. No new requests, POSTs or storage mutations, no actual send, native test or deployment.
