@@ -839,3 +839,36 @@ it.each([false, true])("keeps the deadline draft and its last shown base if a te
     expect(fx.closed).toHaveBeenCalledTimes(1);
   }
 });
+
+it.each([
+  { action: "changing", wanted: "2040-04-12", receipt: "stale" },
+  { action: "clearing", wanted: null, receipt: "stale" },
+  { action: "clearing", wanted: null, receipt: "missing due" },
+  { action: "changing", wanted: "2040-04-12", receipt: "different task" },
+  { action: "changing", wanted: "2040-04-12", receipt: "exact" },
+  { action: "clearing", wanted: null, receipt: "exact" },
+])("keeps or closes the shared editor after $action Due with a $receipt receipt", async ({ wanted, receipt }) => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, due: "2040-04-05" };
+  const returned: Task = { ...first, due: receipt === "stale" ? first.due : wanted,
+    id: receipt === "different task" ? "another-task" : first.id, updatedAt: 11 };
+  fx.updateTask.mockResolvedValueOnce(receipt === "missing due" ? { ...returned, due: undefined } as unknown as Task : returned);
+  await fx.show(first);
+  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  await act(() => {
+    if (wanted === null) must(button("Clear")).click();
+    else editTaskText(input, wanted);
+  });
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { due: wanted, base: first });
+  if (receipt === "exact") {
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  } else {
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(fx.saved).not.toHaveBeenCalled();
+    expect(input.value).toBe(wanted ?? "");
+    expect(root.textContent).toContain("Team Board could not confirm this due date.");
+    expect(must(button("Save")).disabled).toBe(false);
+  }
+});

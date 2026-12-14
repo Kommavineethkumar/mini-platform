@@ -387,6 +387,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     try {
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:patchBase(patch)}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
+      if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
+        throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
+      }
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
