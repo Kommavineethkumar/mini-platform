@@ -1185,6 +1185,33 @@ describe("P83 recipient Portal library", () => {
     expect(r.textContent).not.toContain("This Portal did not confirm search.");
   });
 
+  it("searches shared playbooks only after title composition finishes", async () => {
+    const base = `projects/${PROJECT}/playbooks`;
+    const request = vi.fn(async (_account: string, _method: string, path: string) => ({
+      playbooks: [], hasMore: false, query: new URLSearchParams(path.split("?")[1]).get("q") ?? "",
+    }));
+    const { c, started } = host({ role: "member", kv: new MemoryKv(),
+      portal: { projectId: PROJECT, author: "member_teammate", request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    const form = need(r.querySelector<HTMLFormElement>('form[aria-label="Search shared playbooks"]'), "search form");
+    const input = need(form.querySelector("input"), "search input");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const dispatch = (kind: string) => input.dispatchEvent(new Event(kind, { bubbles: true }));
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith("a", "GET", base));
+    const before = request.mock.calls.length;
+    await act(() => {
+      dispatch("compositionstart"); input.value = "けい"; dispatch("input"); submit();
+    });
+    expect(request).toHaveBeenCalledTimes(before);
+    expect(input.value).toBe("けい");
+
+    await act(() => { input.value = "計画"; dispatch("compositionend"); submit(); });
+    const params = new URLSearchParams({ q: "計画" });
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("a", "GET", `${base}?${params}`));
+    expect(request).toHaveBeenCalledTimes(before + 1);
+    expect(started).toEqual([]);
+  });
+
   it("searches for the latest shared playbook title before repaint", async () => {
     const base = `projects/${PROJECT}/playbooks`;
     const request = vi.fn(async (_account: string, _method: string, path: string) => ({
