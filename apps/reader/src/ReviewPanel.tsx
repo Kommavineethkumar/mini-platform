@@ -944,7 +944,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         if (!current) return;
         const reviews = result?.reviews;
         const usable = Array.isArray(reviews) && reviews.every(review => typeof review?.id === "string" && !!review.id
-          && typeof review.title === "string" && Number.isSafeInteger(review.latestRevision) && review.latestRevision > 0);
+          && typeof review.title === "string" && Number.isSafeInteger(review.latestRevision) && review.latestRevision > 0)
+          && new Set(reviews.map(review => review.id)).size === reviews.length;
         setListing({ project, reviews: usable ? reviews : null });
       },
       () => { if (current) setListing({ project, reviews: null }); },

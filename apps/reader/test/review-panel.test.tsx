@@ -1852,7 +1852,14 @@ describe("share a review to the selected project", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it.each([{}, {reviews:[{ id:"bad", title:"Unusable revision", latestRevision:"unknown" }]}])(
+  it.each([
+    {},
+    { reviews: [{ id: "bad", title: "Unusable revision", latestRevision: "unknown" }] },
+    { reviews: [
+      { id: "duplicate", title: "Unusable revision: first review", latestRevision: 2 },
+      { id: "duplicate", title: "Unusable revision: second review", latestRevision: 3 },
+    ] },
+  ])(
     "does not offer PDF sharing from an unreadable review list: %j", async malformed => {
       let checks = 0;
       const request = vi.fn(async (_account:string, method:string, path:string) => {
