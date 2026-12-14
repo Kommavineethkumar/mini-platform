@@ -24028,3 +24028,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve focus while Retry checks the private saved draft. Move focus to the exact recovered composer only if Retry still holds it; do not steal later outside focus or send the recovered text.
 
 **Verification:** Both old focus cases failed; 31 selected Composer tests, 3 controller reopen tests, and scoped TypeScript passed. One separate stale-draft test also fails on the unchanged baseline and was excluded, not fixed. No live model, native, or deployment check.
+
+## Prompt 2807: Keep the latest hosted Browser address choice after a slow lookup
+
+**Status:** Verified on main (a0a40b063c946942b4d793adb7bac3ec9433c35f). Not deployed.
+
+**Prompt:** When two valid hosted-address commits overlap, a slow older Look Again lookup cannot overwrite the newer destination in the same tab. Keep the existing guard for a different active tab.
+
+**Verification:** Old synthetic case redirected to the older URL; 95 focused Browser tests and scoped TypeScript passed. Native address-bar focus and live navigation were not tested.
+
+## Prompt 2808: Test-only: assert the Agent Composer read-only loading contract
+
+**Status:** Verified on main (bbd5f848b83652d5ac560424746846dd9d3d1aca). Not deployed.
+
+**Prompt:** Test that the Composer stays read-only during saved-draft loading, refuses forced pre-read input without persisting anything, reveals the exact saved text plus the intended handoff after load, and accepts clearing once editable.
+
+**Verification:** Independently reproduced obsolete baseline assertion; corrected test only. All 32 Composer tests and scoped TypeScript passed. Product source was unchanged; do not count as a fix.
+
+## Prompt 2809: Keep separate private copies of conflicting Canvas inline edits
+
+**Status:** Verified on main (8fcffc646255222af4260811dbc6c900b0e7379c). Not deployed.
+
+**Prompt:** If multiple local inline edits conflict with a teammate’s changes, retain each copy separately in the current board session. Dismissing a copy must not write to the board or remove another copy; never show drafts in the replacement room.
+
+**Verification:** Old rendered fixture lost the first of two drafts. All 36 focused team-room fixtures and scoped TypeScript passed; exact zero additional writes on conflict or dismissal. No native, package, or deployed verification.
