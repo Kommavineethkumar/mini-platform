@@ -27678,3 +27678,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh the exact private queue and delete only the unchanged selected note. Keep notes added in another pane and recalculate their display numbers. Retry only a definite conflict; uncertain updates retain the last confirmed view, never triggering a blind overwrite. Retain the guarded older-host path without promising atomic writes there.
 
 **Verification:** 66 offline Canvas annotation tests and TypeScript passed. Five old paths reproduced erasing another note. No native, live collaboration, or Agent call.
+
+## Prompt 3262: Team Board: let named backup reviewers recheck accepted coverage
+
+**Status:** Verified on main (3b5a76ebcbe244df0684b84b45b82e11dde99261). Not deployed.
+
+**Prompt:** Give an already accepted backup reviewer the existing exact read-only Check and show confirmed withdrawal or expiry in place. Temporary failures retain the last confirmed acceptance and allow another check, while stale earlier receipts cannot restore action buttons. Do not add automatic reads or replay any decision.
+
+**Verification:** 24 offline tests and Team Board TypeScript passed; 2 live opt-ins skipped. Both old regressions reproduced. New tests make zero mutations.
+
+## Prompt 3263: Reader Reading view: continue Find from the result you picked
+
+**Status:** Verified on main (4ee3464ff7eb550364321c1b35622acaa30a9432). Not deployed.
+
+**Prompt:** Picking a result in Reading view must jump and update the same visible Find count and cursor used by Previous and Next. Preserve narrow sidebar close, rapid steps, wrap and stale result guards without a new search or changes to PDF page mode.
+
+**Verification:** 200 offline Reader tests and TypeScript passed. The old rendered result jumped to page four but still said 1 of 5; corrected fixture verifies pick, stepping and wrap.
+
+## Prompt 3264: Portal rollout promotion: separate the receipt from the current rollout check
+
+**Status:** Verified on main (0c56bf3253806f735db9870fbc39f124ed38319c). Not deployed.
+
+**Prompt:** Keep confirmed promotion visible independently from the current rollout list’s checking, failure and completion states. Reuse its existing Refresh and only show a changed stage from a successful read. Do not claim an offer or installation or add any action.
+
+**Verification:** 42 offline Portal tests and TypeScript passed; one opt-in skipped. Old test held the stale refreshing label past failure. Fake retry verified one original promotion and no extra mutation.
