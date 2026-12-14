@@ -179,8 +179,14 @@ Work this adds: a `browserChromeMode()` model with tests (width, maxPanes, point
 
 ### Native click-away smoke test
 
-Use a known matching Mini build and an isolated Browser profile. Do not close or
-replace a running Mini. From the source checkout, serve the fixture only on
+Use a known matching signed Mini build in a separate macOS login or on a
+disposable Mac for the visible Personal WebKit check. A scratch `--profile`
+separates Mini Host state but does not, by itself, isolate WebKit website data
+for the shell or Personal browser. A Private-tab result is supplementary, not
+a substitute for Personal. Do not close or replace a running Mini, or use
+`run-demo.sh` for this check. If an isolated session and matching build are
+unavailable, leave native verification pending. From the source checkout,
+serve the fixture only on
 loopback: `python3 -m http.server 8765 --bind 127.0.0.1 --directory tools/e2e/fixtures`.
 Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
 
@@ -191,8 +197,9 @@ Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
 3. The address panel loses focus, the page reports **Page received one click,
    then k.**, the field contains `k`, and the URL stays on the fixture.
    The page only reports success after trusted text input, not on keydown alone.
-   An extra click or key invalidates the check. Record the build, address field,
-   and result. Reload before testing the other bar.
+   An extra click or key invalidates the check. Record the build, macOS
+   version, page engine, address field, and result. Reload before testing
+   the other bar.
 
 An inactive-window click is a separate case. A hidden desktop window, scripted
 DOM event, or external browser run is not evidence for this native journey.
