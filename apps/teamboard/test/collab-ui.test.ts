@@ -673,6 +673,67 @@ describe("organisation board", () => {
       .toMatch(current === "done" ? /^Done,/ : /^Review,/);
   });
 
+  it.each(["still in review", "missing task", "exact done"] as const)(
+    "requires a confirmed reviewed move before retiring its saved check (%s)", async reply => {
+      reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+      const task = mk("t5", "Check release", "review", 0);
+      tasks.push(task);
+      const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+      const route = "tasks/t5";
+      const receiptRoute = route + "/completion-receipt?taskRevision=task-1&workflowRevision=rule-1";
+      let recorded = false;
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "PATCH" && path === route && reply !== "exact done") {
+          return reply === "missing task" ? {} : { task: structuredClone(task) };
+        }
+        if (method === "GET" && path === receiptRoute) {
+          return { column: task.column, receipt: recorded ? { recordedAt: 100 } : null };
+        }
+        return portal(account, method, path, body);
+      });
+      await mount();
+      const card = () => must(host.querySelector('[data-task="t5"]'), "review card");
+      const column = () => card().closest("section.col")?.getAttribute("aria-label");
+      const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === route);
+      const reads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path === receiptRoute);
+      const checks = () => JSON.stringify([...sdk.kv.values()]);
+      await key("ArrowRight", card(), { altKey: true });
+      await flush();
+      await act(async () => { must(button("Mark as done"), "finish").click(); });
+      await flush();
+      expect(writes()).toEqual([["acct", "PATCH", route, expect.objectContaining({
+        column: "done", reviewedRevision: "task-1", workflowRevision: "rule-1",
+      })]]);
+
+      if (reply === "exact done") {
+        expect(column()).toMatch(/^Done,/);
+        expect(reads()).toHaveLength(0);
+        expect(checks()).not.toContain("task-1");
+        expect(button("Check Portal")).toBeUndefined();
+        expect(host.querySelector(".tb-undo")).not.toBeNull();
+        return;
+      }
+      expect(column()).toMatch(/^Review,/);
+      expect(checks()).toContain("task-1");
+      expect(reads()).toHaveLength(1);
+      expect(host.querySelector(".tb-undo")).toBeNull();
+      expect(host.querySelector(".tb-sr")?.textContent).toBe("Portal has no matching record of your review. Mini did not resend the move.");
+      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Portal has no matching record of your review. Mini did not resend the move.");
+
+      // Later the already-sent move is recorded. The saved exact check recovers it without replay.
+      recorded = true;
+      task.column = "done";
+      await act(async () => { must(button("Check Portal"), "saved completion check").click(); });
+      await flush();
+      expect(reads()).toHaveLength(2);
+      expect(writes()).toHaveLength(1);
+      expect(column()).toMatch(/^Done,/);
+      expect(checks()).not.toContain("task-1");
+      expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Portal recorded your review of this task version.");
+      expect(host.querySelector(".tb-undo")).toBeNull();
+    },
+  );
+
   it("reopens an uncertain completion for the same reviewer and checks it without resending", async () => {
     reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
     const task = mk("t5", "Check release", "review", 0, { notes: "A private test checklist" });

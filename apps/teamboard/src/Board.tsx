@@ -943,7 +943,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const done = reviewed
         ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
         : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
-      if (saved && checkStore) await forgetCheck(checkStore, saved);
+      if (saved && checkStore) {
+        // A fulfilled PATCH can still leave completion unconfirmed. Keep the recovery check until
+        // the exact destination is acknowledged or Portal independently confirms this review.
+        if (done?.id !== id || done.boardId !== cur.boardId || done.column !== column) {
+          await readCompletion(checkStore, saved);
+          return;
+        }
+        await forgetCheck(checkStore, saved);
+      }
       if (reviewed && !currentChecks(checkStore)) return;
       if (staleReviewedView.current?.taskId === id) staleReviewedView.current = undefined;
       if (confirmCompletion && done.column === column) place();
