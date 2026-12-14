@@ -27702,3 +27702,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep confirmed promotion visible independently from the current rollout list’s checking, failure and completion states. Reuse its existing Refresh and only show a changed stage from a successful read. Do not claim an offer or installation or add any action.
 
 **Verification:** 42 offline Portal tests and TypeScript passed; one opt-in skipped. Old test held the stale refreshing label past failure. Fake retry verified one original promotion and no extra mutation.
+
+## Prompt 3265: Agent Tasks: show an unconfirmed run recovery on the exact task
+
+**Status:** Verified on main (20aee7005c78df326e091dbb44d4c51da9ca9e28). Not deployed.
+
+**Prompt:** Use the same recovery feedback as Run Details when Resume or Discard is unconfirmed in Needs attention. Keep requests mutually exclusive per row, leave unrelated rows usable, and retire stale notices if the exact run or destination changes. Never automatically restart or retry a run.
+
+**Verification:** 24 offline Agent tests and TypeScript passed. Two silent old outcomes reproduced; the new fixture proves one exact fake callback per case and zero model streams.
+
+## Prompt 3266: Browser Undo and Reopen: preserve the explicit tab engine preference
+
+**Status:** Verified on main (c0992d45f26183fe425df3d784763f522793cce9). Not deployed.
+
+**Prompt:** Carry an ordinary tab’s explicit engine preference through existing closed history and state restoration. Keep default and legacy entries unset, omit malformed values, and retain private and Agent exclusions. Let the existing engine registry resolve availability; do not imply any native activation.
+
+**Verification:** 83 offline Browser tests and TypeScript passed; three old regressions reproduced with fake engine selections. Native engine activation and installed behavior were not tested.
+
+## Prompt 3267: Canvas: protect an unsent annotation when opening a saved answer
+
+**Status:** Verified on main (e168478b8d478f6c08675c690b18b99c42d5f73d). Not deployed.
+
+**Prompt:** A saved Agent answer pin must not drop the exact current annotation, interrupt input composition, or close a pending append. Keep the draft and explain when appropriate; opening a pin with no pending draft still shows the same saved answer. Do not add storage reads, writes, or model calls.
+
+**Verification:** 79 offline Canvas tests and TypeScript passed. Two prior composer-loss cases reproduced and clean opening verified with leftover writes and calls both zero.
