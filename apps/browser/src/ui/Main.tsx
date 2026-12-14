@@ -142,7 +142,8 @@ const readerFor = (id: string): ReaderState | undefined => {
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 /** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
-const typesetFinder = (id: string) => (settings.peek().labsTypeset === true && readerFor(id)?.state === "ready" ? readerFinder.peek() : null);
+const typesetFindEnabled = (id: string) => settings.peek().labsTypeset === true && readerFor(id)?.state === "ready";
+const typesetFinder = (id: string) => typesetFindEnabled(id) ? readerFinder.peek() : null;
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -770,7 +771,8 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findTarget = useRef({ id: tab?.id, page: findPage });
+  const findTypeset = settings.value.labsTypeset === true && rd?.state === "ready";
+  const findTarget = useRef({ id: tab?.id, page: findPage, typeset: findTypeset });
   function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
     setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
@@ -779,7 +781,8 @@ export function Main() {
   }
   async function runFind(text: string, backwards = false, fresh = false) {
     if (findComposing.current || !tab) return;
-    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage;
+    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage &&
+      typesetFindEnabled(tab.id) === findTypeset;
     if (!currentPage()) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
@@ -820,15 +823,16 @@ export function Main() {
   }, []);
   useEffect(() => {
     const previous = findTarget.current;
-    findTarget.current = { id: tab?.id, page: findPage };
-    if (previous.page === findPage || !find.open) return;
+    findTarget.current = { id: tab?.id, page: findPage, typeset: findTypeset };
+    // A Typeset article and the underlying web page have different Find results, even at the same address.
+    if ((previous.page === findPage && previous.typeset === findTypeset) || !find.open) return;
     clearFind();
     // On navigation in this tab, the old document is gone; do not clear matches in its replacement.
     if (previous.id && previous.id !== tab?.id) {
       readerFinder.peek()?.("", false);
       void findIn(previous.id, "").catch(() => {});
     }
-  }, [findPage]);
+  }, [findPage, findTypeset]);
   function closeFind() {
     const from = document.activeElement;
     clearFind();

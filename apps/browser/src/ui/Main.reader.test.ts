@@ -3,14 +3,14 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
-import { activeTab, boot, dispatch } from "../state";
-import { fetchArticle, onFrameLoad, pages } from "../pages";
+import { activeTab, boot, dispatch, settings } from "../state";
+import { fetchArticle, findIn, onFrameLoad, pages } from "../pages";
 import { KV } from "../core/types";
 import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
 vi.mock("../mini", async (orig) => ({ ...await orig<typeof import("../mini")>(), standalone: false }));
-vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
+vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn(), findIn: vi.fn() }));
 
 const originalUi = mini.ui;
 const A = "https://reader-fixture.invalid/a";
@@ -64,6 +64,51 @@ beforeEach(async () => {
   await setLoading(false, 10);
 });
 afterEach(() => { render(null, root); root.remove(); Object.assign(mini, { ui: originalUi }); vi.restoreAllMocks(); });
+
+it("does not carry a pending web Find result into the same tab's Typeset article", async () => {
+  const prior = settings.peek();
+  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+  const openFind = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const search = (value: string) => act(async () => {
+    const field = input();
+    if (!field) throw new Error("Missing the rendered Find field");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  let finish!: (response: { found: boolean; count: number }) => void;
+  const late = new Promise<{ found: boolean; count: number }>(resolve => { finish = resolve; });
+  vi.mocked(findIn).mockReset();
+  vi.mocked(findIn).mockReturnValueOnce(late);
+  try {
+    await act(() => { settings.value = { ...prior, labsTypeset: true }; });
+    await openFind();
+    await search("fixture");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(tabId, "fixture", false);
+
+    vi.mocked(fetchArticle).mockResolvedValueOnce(result("Rendered Typeset fixture"));
+    await click("Reader mode");
+    await articleVisible("Rendered Typeset fixture");
+    await act(async () => { finish({ found: true, count: 9 }); await late; });
+    expect(root.querySelector(".find-count")?.textContent).not.toBe("1 of 9");
+    expect(input()).toBeNull();
+
+    await openFind();
+    await search("Rendered");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+    expect(vi.mocked(findIn).mock.calls.filter(([, text]) => text)).toHaveLength(1);
+
+    await click("Leave reader mode");
+    expect(input()).toBeNull();
+    vi.mocked(findIn).mockResolvedValueOnce({ found: true, count: 4 });
+    await openFind();
+    await search("fixture");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 4");
+  } finally {
+    settings.value = prior;
+    vi.mocked(findIn).mockReset();
+  }
+});
 
 it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stable live status until the read is %s", async outcome => {
   const request = pending();
