@@ -26,7 +26,17 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   const [view, setView] = useState<AgentServiceListing>();
   const [draft, showDraft] = useState(emptyDraft);
   const latestDraft = useRef(draft);
-  const setDraft = (value: typeof draft) => { latestDraft.current = value; showDraft(value); };
+  const [refreshReview, paintRefreshReview] = useState<{ draft: typeof draft }>();
+  const activeRefreshReview = useRef<typeof refreshReview>();
+  const setRefreshReview = (review?: typeof refreshReview) => {
+    activeRefreshReview.current = review;
+    paintRefreshReview(review);
+  };
+  const setDraft = (value: typeof draft) => {
+    setRefreshReview();
+    latestDraft.current = value;
+    showDraft(value);
+  };
   const editDraft = (field: keyof typeof draft, value: string) => {
     if (live.current && !lock.current) setDraft({ ...latestDraft.current, [field]: value });
   };
@@ -183,6 +193,20 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     }
   });
 
+  const refresh = () => {
+    if (!current() || lock.current || pending) return;
+    const text = latestDraft.current;
+    if (view && (text.objective !== "" || text.acceptance !== "")) {
+      if (!activeRefreshReview.current) setRefreshReview({ draft: text });
+      return;
+    }
+    void reload(true);
+  };
+  const discardAndRefresh = (review: NonNullable<typeof refreshReview>) => {
+    if (!current() || lock.current || pending || activeRefreshReview.current !== review || latestDraft.current !== review.draft) return;
+    setRefreshReview();
+    void reload(true);
+  };
   const close = () => {
     if (!live.current || lock.current || managementBusy) return;
     live.current = false;
@@ -193,7 +217,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       <Button disabled={busy || managementBusy} onClick={close}>Close</Button>
       {directory?.canManage && !view && !order && !pending &&
         <Button disabled={busy || managementBusy} onClick={() => setManage(value => !value)}>{manage ? "Browse services" : "Manage services"}</Button>}
-      {!manage && !order && !pending && <Button disabled={busy} onClick={() => void reload(true)}>Refresh directory</Button>}
+      {!manage && !order && !pending && <Button disabled={busy} onClick={refresh}>Refresh directory</Button>}
       {view && !order && <Button kind="primary" disabled={busy || !checked || !valid || !!pending && !canRetry} onClick={() => void submit()}>
         {pending ? "Retry exact request" : "Send work order"}
       </Button>}
@@ -231,6 +255,11 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
             onInput={value => editDraft("objective", value)} />
           <TextArea label="Acceptance criteria" rows={3} value={draft.acceptance} disabled={busy || !!pending && !canRetry}
             onInput={value => editDraft("acceptance", value)} />
+          {refreshReview && <div>
+            <p role="status">Refreshing the directory would discard your unsent work order.</p>
+            <Button disabled={busy} onClick={() => { if (activeRefreshReview.current === refreshReview) setRefreshReview(); }}>Keep editing</Button>
+            <Button disabled={busy} onClick={() => discardAndRefresh(refreshReview)}>Discard draft and refresh</Button>
+          </div>}
           {pending && <p>Enter the original objective and acceptance criteria exactly. Mini did not save their text.</p>}
         </section>}
       </>}
