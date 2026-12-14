@@ -33,6 +33,7 @@ export function Tool({ icon, label, onClick, pressed, disabled, command, text }:
 
 export interface BarProps {
   hidden: boolean;
+  onReveal?: () => void;
   page: number;
   pages: number;
   view: "page" | "reflow";
@@ -151,7 +152,7 @@ export function Bar(p: BarProps) {
   const step = (dir: 1 | -1) => () => p.onPage(p.stepTo(dir));
   return (
     <>
-    <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+    <Glass hidden={p.hidden} onFocusIn={p.hidden ? p.onReveal : undefined} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
         <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />

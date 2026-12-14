@@ -1371,6 +1371,35 @@ describe("a web link", () => {
   });
 });
 
+it("reveals Reader controls when keyboard focus enters the auto-hidden toolbar", async () => {
+  vi.useFakeTimers();
+  const reader = host.querySelector<HTMLElement>(".reader")!;
+  const toolbar = host.querySelector<HTMLElement>('[role="toolbar"][aria-label="Reader controls"]')!;
+  const control = toolbar.querySelector<HTMLButtonElement>('[aria-label="Contents and search results"]')!;
+  const stage = reader.querySelector<HTMLElement>("main.stage")!;
+  try {
+    await act(() => {
+      stage.focus();
+      reader.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientY: 0 }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3300); });
+    expect(reader.dataset.chrome).toBe("away");
+    expect(toolbar.classList.contains("away")).toBe(true);
+    await act(() => control.focus());
+    expect(document.activeElement).toBe(control);
+    expect(reader.dataset.chrome).toBe("shown");
+    expect(toolbar.classList.contains("away")).toBe(false);
+
+    await act(() => stage.focus());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3300); });
+    expect(document.activeElement).toBe(stage);
+    expect(reader.dataset.chrome).toBe("away");
+  } finally {
+    await act(() => render(null, host));
+    vi.useRealTimers();
+  }
+});
+
 it.each(["original", "newer"] as const)("respects %s focus while Reader Find opens", async route => {
   vi.useFakeTimers();
   const stage = host.querySelector<HTMLElement>("main.stage")!;
