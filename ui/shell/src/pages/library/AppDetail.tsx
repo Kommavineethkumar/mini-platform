@@ -3,6 +3,7 @@
 // on a listing"), lit for what this version asks for, with an update's new and wider access marked. It only shows: a
 // listing grants nothing, and switching things off stays in the install or update review.
 import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -11,11 +12,12 @@ import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
-import { appById } from "../../state/store";
+import { activeContext, appById } from "../../state/store";
 import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
+import { contextKey } from "./savedCatalog";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
@@ -25,23 +27,65 @@ import { AddOnDiagram } from "./AddOnParts";
 import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
+type VersionVisit = { key: string; context: string };
+type VersionRead = { visit: VersionVisit; rows: VersionRow[]; unavailable?: boolean };
 
 function useVersions(e: RichEntry) {
   const key = JSON.stringify([e.source, e.packageId, e.version]);
-  const versions = useLoad<{ key: string; rows: VersionRow[]; unavailable?: boolean }>(async () => {
+  const context = contextKey(activeContext.value);
+  const visit = useRef<VersionVisit>({ key, context });
+  if (visit.current.key !== key || visit.current.context !== context) visit.current = { key, context };
+  const shown = visit.current;
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    // A trip away and back is a new visit even when no intermediate sheet repainted.
+    const stop = activeContext.subscribe(c => {
+      const next = contextKey(c);
+      if (next !== visit.current.context) visit.current = { key: visit.current.key, context: next };
+    });
+    return () => { mounted.current = false; stop(); };
+  }, []);
+  const read = async (): Promise<VersionRead> => {
     const fallback = [{ version: e.version }];
-    if (e.source === "local") return { key, rows: fallback };
+    if (e.source === "local") return { visit: shown, rows: fallback };
     try {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
       const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
-      return { key, rows: rows.length ? rows : fallback };
+      return { visit: shown, rows: rows.length ? rows : fallback };
     } catch {
-      return { key, rows: fallback, unavailable: true };
+      return { visit: shown, rows: fallback, unavailable: true };
     }
-  }, [key]);
-  const current = versions.data?.key === key ? versions.data : undefined;
-  return { data: current?.rows, unavailable: current?.unavailable === true, loading: !current || versions.loading };
+  };
+  const versions = useLoad(read, [key]);
+  const current = versions.data?.visit.key === key ? versions.data : undefined;
+  const reviewed = useRef(current);
+  reviewed.current = current;
+  const flight = useRef<VersionRead>();
+  const [checking, setChecking] = useState<VersionRead>();
+  const retrying = !!current && checking === current && current.visit === shown;
+  const retry = e.source.startsWith("portal:") && !!sourceFrom(e.source) && current?.unavailable && current.visit === shown && !versions.loading
+    ? async () => {
+      const stillHere = () => mounted.current && visit.current === shown && contextKey(activeContext.peek()) === shown.context && reviewed.current === current;
+      if (!stillHere() || flight.current?.visit === shown) return;
+      flight.current = current;
+      setChecking(current);
+      try {
+        const result = await read();
+        if (stillHere()) {
+          reviewed.current = result;
+          versions.set(result);
+        }
+      } finally {
+        if (flight.current === current) {
+          flight.current = undefined;
+          if (mounted.current) setChecking(undefined);
+        }
+      }
+    } : undefined;
+  const leave = () => { visit.current = { ...visit.current }; };
+  return { data: current?.rows, unavailable: current?.unavailable === true, loading: !current || versions.loading, retry, retrying, leave };
 }
 
 export function AppDetail(props: {
@@ -85,7 +129,7 @@ export function AppDetail(props: {
   const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
   const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
-    <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
+    <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
@@ -176,7 +220,11 @@ export function AppDetail(props: {
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-              {versions.unavailable && <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>}
+              {versions.unavailable && <>
+                <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>
+                {versions.retrying ? <p role="status">Checking version history…</p> : versions.retry &&
+                  <Button size="sm" onClick={() => void versions.retry?.()}>Retry version history</Button>}
+              </>}
               {(versions.data ?? []).map((v) => (
                 <div>
                   <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
