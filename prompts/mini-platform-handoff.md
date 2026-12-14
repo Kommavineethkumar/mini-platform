@@ -23104,3 +23104,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the current invitation list is being checked or could not be confirmed, do not say No invitations based on a prior empty list. Keep the existing error and Retry and show normal populated or confirmed empty results.
 
 **Verification:** One intended failure before the fix; 14 offline tests and Portal TypeScript passed, one existing opt-in skipped. Existing scoped GETs only, no invite or membership changes.
+
+## Prompt 2692: Team Board view-only task sheet shows accepted teammate status
+
+**Status:** Verified on main (76c3ad633ebcd5f7b59bef218ccd925a4f2f643e). Not deployed.
+
+**Prompt:** Keep the read-only Status field in sync with the same accepted teammate move as the header. Do not overwrite unfinished Status changes on editable sheets.
+
+**Verification:** Two intended failures and a passing editable-draft control; 76 offline tests and Team Board TypeScript passed. Two live opt-ins skipped; no writes or native test.
