@@ -4491,6 +4491,40 @@ describe("Comments on frames", () => {
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
   });
 
+  it("does not offer replies until a shared thread reopen is confirmed", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, { ...newThread("asha1:1", ASHA, "Check the heading", 1), ...resolution(ASHA, 2) });
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(button("Comments"));
+    await waitFor(() => expect(button("Reopen")).toBeTruthy());
+    const feedback = net.room(FEEDBACK_ROOM);
+    const beforeReopen = feedback.log.length;
+    feedback.pause();
+    try {
+      await click(button("Reopen"));
+      await waitFor(() => expect(host.textContent).toContain("Waiting for Canvas to confirm this thread."));
+      expect(notes.get(tid)?.value).toMatchObject({ resolved: expect.anything() });
+      expect(button("Reply")?.disabled).toBe(true);
+      await click(button("Reply"));
+      expect(field("Reply to Asha")).toBeNull();
+      expect(feedback.log).toHaveLength(beforeReopen);
+    } finally { feedback.resume(); }
+    await waitFor(() => expect(button("Reply")?.disabled).toBe(false));
+    await click(button("Reply"));
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const reply = must(field("Reply to Asha"));
+    await act(() => { reply.value = "Heading updated"; reply.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(must(reply.closest("form")?.querySelector('button[type="submit"]')));
+    await waitFor(() => expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
+      .toEqual([expect.objectContaining({ thread: tid, text: "Heading updated" })]));
+    expect(feedback.log).toHaveLength(beforeReopen + 2);
+  });
+
   it("shows a pending resolution as unconfirmed and prevents a second action", async () => {
     const asha = await teammate();
     await twoFrames(asha);
