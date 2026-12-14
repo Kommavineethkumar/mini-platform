@@ -26050,3 +26050,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a durable Suggested for this workspace entry in Library Apps. Reuse the existing current catalog read and offer/source metadata. Only display a suggested offer when its exact Portal/workspace provenance can be established; if the existing metadata is insufficient, leave that row unconfirmed rather than widening the match. Exclude unresolved built-ins from this first slice. Respect the ordinary Library search and offer detail flow. Opening the list reviews only, with no install, launch, extra read, version pinning, trust change, or activation.
 
 **Acceptance:** In a synthetic reopened session with the toast already marked offered, A can find the eligible suggested offer. A same-package offer from another Portal and an unrelated app are excluded. Switching workspace hides A's suggestions immediately; failed, stale, or offline catalog rows never appear as current suggestions. Existing app detail and Get checks still apply, and opening the section causes no write or extra request.
+
+## Prompt 3059: Browser restores keyboard position after Cancel and remove
+
+**Status:** Verified on main (0df5db8f703d0d45399232e813016b896fb19e45). Not deployed.
+
+**Prompt:** After confirmed Cancel and remove dismounts the focused download, focus a surviving row or the Downloads heading. Preserve newer focus, and leave the row and focus alone after refusal or normal finish.
+
+**Verification:** Two baseline keyboard regressions reproduced. 72 offline tests and independent Browser TypeScript passed (1 opt-in skipped). No real download or native check.
+
+## Prompt 3060: Canvas keeps an unsent frame comment copyable when the room fills
+
+**Status:** Verified on main (5ec5a00a1fb5436ace8f37878708e8c111049bfa). Not deployed.
+
+**Prompt:** If local storage is unavailable and a teammate fills the room, show the exact in-memory draft as read-only and copyable. Do not expose pending text or enable Send. When a slot frees, keep the original wording for a deliberate send to the same frame.
+
+**Verification:** Baseline hid the no-storage draft. 93 scoped offline tests and independent Canvas TypeScript passed. Saved storage control still passes; no real board.
+
+## Prompt 3061: Team Board Inbox respects newer scrolling while earlier messages load
+
+**Status:** Verified on main (da53bc73415071a6984a91dc0ad76428c85430ea). Not deployed.
+
+**Prompt:** Adjust the viewport anchor only if the same log and exact conversation are still active and the scroll position is unchanged from when the page arrived. A user who scrolled keeps their new position; one who stayed still keeps the original anchor.
+
+**Verification:** Old fixture jumped from 300 to 620. Candidate 138 offline tests passed (one opt-in skipped), plus independent Team Board TypeScript. Synthetic geometry, no native claim.
