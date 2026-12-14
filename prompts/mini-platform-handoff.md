@@ -22752,3 +22752,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a focused Retry steps button disappears during the existing read, keep keyboard focus on the Steps heading. Do not move focus from another control or change selection and reads.
 
 **Verification:** One intended lost-focus failure; 27 offline tests and Agent TypeScript passed. No real actions or native keyboard test.
+
+## Prompt 2648: Files keeps keyboard focus after a successful preview retry
+
+**Status:** Verified on main (f86360972970c57b7db49597b052dc14c38c52b3). Not deployed.
+
+**Prompt:** Keep focus on the labeled File preview if its focused loading panel is being replaced. Leave focus alone if it already moved to search or another control.
+
+**Verification:** One intended keyboard regression; 135 focused offline tests and Files TypeScript passed. No actual files or native keyboard testing.
