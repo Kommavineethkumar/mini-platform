@@ -26558,3 +26558,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain an exact stored host and non-default port when it is canonical in either supported web scheme. Do not extend an explicit-port mute to the unported site, and keep neighboring rules intact on add and remove.
 
 **Verification:** Old offline test lost a stored HTTP-port rule on reread. 195 focused tests and independent Browser TypeScript passed. No native audio or network.
+
+## Prompt 3122: Retire a stale Canvas resize after receiving a teammate’s geometry
+
+**Status:** Verified on main (ff778eed7960c3db29a1d3b510029e07b2060191). Not deployed.
+
+**Prompt:** Stop an active absolute box resize if the exact geometry or its parent coordinate space changed externally. Release and Cancel must not write the older coordinates. Still merge unrelated style edits, and a later deliberate resize must undo back to the teammate’s geometry.
+
+**Verification:** Two old rendered relay cases overwrote a received teammate update. 52 targeted collaboration checks, 99 neighboring gesture tests and independent Canvas TypeScript passed. No claim about unseen writes or installed clients.
+
+## Prompt 3123: Ignore the retired Team Board conversation kind after switching
+
+**Status:** Verified on main (ab123998444f3976019a25dbfeecfb4fdfe960aa). Not deployed.
+
+**Prompt:** When switching between channel and direct message, guard an old footer against the exact latest kind before creating anything. Only a fresh explicit submission opens the chosen kind. Preserve mail reopen, composition, and access rules.
+
+**Verification:** Two cases reproduced an unwanted fixture conversation request on old source. 166 focused offline tests and independent Team Board TypeScript passed; two opt-ins skipped. No real conversation or message.
+
+## Prompt 3124: Wait until Reader password text composition finishes
+
+**Status:** Verified on main (41ac964ac891935bede8a1f3871322d645d4d07a). Not deployed.
+
+**Prompt:** Do not submit partial password text while the input method is composing. A fresh explicit submit after composition uses the exact final field value while preserving per-document and cancellation guards.
+
+**Verification:** The old rendered case passed interim characters to the fake unlock. 119 scoped tests and independent Reader TypeScript passed. No real password, encrypted file, or native IME was used.
