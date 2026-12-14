@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { completion, matchScore, suggest } from "./suggest";
+import { addressSuggestions } from "./omnibox";
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
@@ -172,5 +173,37 @@ describe("completion (⇥)", () => {
   it("does not complete words or search rows", () => {
     expect(completion("tauri guides", suggest("tauri guides", base)[0])).toBeNull();
     expect(completion("x", { kind: "search", title: "x", url: "u", label: "", score: 0 })).toBeNull();
+  });
+});
+
+describe("international hosts in rows", () => {
+  const idn = "https://xn--bcher-kva.de/a";
+  const mixed = "https://xn--pple-43d.com/a";
+  const only = { tabs: [] as Tab[], bookmarks: [] as Bookmark[], history: [] as HistoryEntry[], engine: "duckduckgo" as const, now: NOW };
+
+  it("shows the Unicode host under a history, bookmark or tab row and keeps the address", () => {
+    const history = suggest("bcher", { ...only, history: [hist(idn, "Books")] }).find((r) => r.kind === "history");
+    const bookmark = suggest("bcher", { ...only, bookmarks: [bm("b", idn, "Books")] }).find((r) => r.kind === "bookmark");
+    const open = suggest("bcher", { ...only, tabs: [tab("t", idn, "Books")] }).find((r) => r.kind === "tab");
+    for (const row of [history, bookmark, open]) expect(row, String(row?.kind)).toMatchObject({ sub: "bücher.de", url: idn });
+  });
+
+  it("keeps the xn-- host under a mixed-script row", () => {
+    const row = suggest("pple", { ...only, history: [hist(mixed, "Fruit")] }).find((r) => r.kind === "history");
+    expect(row).toMatchObject({ sub: "xn--pple-43d.com", url: mixed });
+  });
+
+  it("shows the Unicode host in a tab search row", () => {
+    const rows = addressSuggestions("@tabs", null, { ...only, tabs: [tab("t9", idn, "Books")] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "tab", tabId: "t9", url: idn, sub: "bücher.de" });
+  });
+
+  // Known limit, pinned so a later change is deliberate: matching still uses the address as the engine reports it.
+  it("still matches the xn-- form, not the Unicode text", () => {
+    const input = { ...only, history: [hist(idn, "Books")] };
+    expect(suggest("bücher", input).some((r) => r.url === idn)).toBe(false);
+    expect(suggest("bcher", input).some((r) => r.url === idn)).toBe(true);
+    expect(suggest("xn--bcher", input).some((r) => r.url === idn)).toBe(true);
   });
 });

@@ -3,6 +3,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import type { Tab } from "../core/types";
+import { PASTE_MAX } from "../core/omnibox";
+import { parseInput } from "../core/url";
 
 // Only the address bar is real; state, tab actions and the site tile are stubs.
 const tabs = signal<unknown>({ tabs: [], groups: [] });
@@ -11,7 +13,12 @@ const bookmarks = signal<unknown>({ items: [], folders: [] });
 const settings = signal<unknown>({ searchEngine: "web" });
 vi.mock("../state", () => ({ tabs, history, bookmarks, settings }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
-vi.mock("./common", () => ({ SiteTile: () => null }));
+vi.mock("./common", async () => {
+  const { Popover } = await import("@mini/kit");
+  const { h } = await import("preact");
+  // The real kit Popover: where focus goes when the menu opens and closes is the point of the Paste and go tests.
+  return { SiteTile: () => null, Popup: (p: { onClose: () => void; children: unknown; x: number; y: number; width?: number; label: string }) => h(Popover, { x: p.x, y: p.y, width: p.width, onClose: p.onClose, label: p.label }, p.children as never) };
+});
 const suggestCalls: string[] = [];
 vi.mock("../core/suggest", async (orig) => {
   const real = await orig<typeof import("../core/suggest")>();
@@ -601,4 +608,213 @@ it.each(["reranked", "replaced", "hovered", "closed before paint", "clicked afte
       expect(input().value).toBe("@tabs Fixture");
     }
   } finally { tabs.value = previous; }
+});
+
+describe("Omnibox paste and go", () => {
+  const rows = (id = "a") => ({ id, url: "https://example.com/here", title: "A", lastActive: 1 }) as unknown as Tab;
+  const spies = () => ({ onGo: vi.fn(), onBeside: vi.fn(), onAsk: vi.fn(), onSwitch: vi.fn() });
+  const mount = async (s: ReturnType<typeof spies>, tab: Tab = rows()) => {
+    await act(async () => render(h(Omnibox, { tab, ...s, onSite: noop }), root));
+  };
+  const focusField = () => act(async () => { input().focus(); });
+  const clip = (readText: () => Promise<string>) => { Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true }); };
+  const rightClick = async () => {
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    await act(async () => { input().dispatchEvent(e); });
+    return e;
+  };
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const pasteItem = () => items().find((i) => i.textContent?.includes("Paste and go"));
+  const press = async () => {
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await act(async () => { item.click(); await Promise.resolve(); await Promise.resolve(); });
+  };
+  const status = () => root.querySelector('[role="status"]')?.textContent;
+  const key = (target: Element, k: string) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const SORRY = "Mini could not read the clipboard. Paste into the address field yourself.";
+
+  afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(navigator, "clipboard"); });
+
+  it("opens a one-item menu on right-click in the focused field and cancels the native menu", async () => {
+    const s = spies();
+    await mount(s);
+    await focusField();
+    const e = await rightClick();
+    expect(e.defaultPrevented).toBe(true);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
+  });
+
+  it("leaves a right-click on an unfocused field alone", async () => {
+    await mount(spies());
+    const e = await rightClick();
+    expect(e.defaultPrevented).toBe(false);
+    expect(items()).toEqual([]);
+  });
+
+  it("reads the clipboard once, only when the item is pressed, and goes to the pasted address", async () => {
+    const s = spies();
+    const read = vi.fn(async () => "  https://example.org/page \n");
+    clip(read);
+    await mount(s);
+    await focusField();
+    await rightClick();
+    expect(read).not.toHaveBeenCalled();
+    await press();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/page");
+    expect(s.onBeside).not.toHaveBeenCalled();
+    expect(s.onAsk).not.toHaveBeenCalled();
+    expect(s.onSwitch).not.toHaveBeenCalled();
+    expect(items()).toEqual([]);
+  });
+
+  it("searches pasted words on the chosen engine, and reads @tabs as words that cannot switch a tab", async () => {
+    for (const words of ["what is rust", "@tabs x"]) {
+      const s = spies();
+      clip(async () => words);
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      const p = parseInput(words, "web" as never);
+      expect(p.kind).toBe("search");
+      expect(s.onGo).toHaveBeenCalledExactlyOnceWith(p.kind === "search" ? p.url : "");
+      expect(s.onSwitch).not.toHaveBeenCalled();
+      expect(s.onAsk).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("says so in plain words when the read is refused or there is no clipboard, and does nothing else", async () => {
+    for (const refuse of [true, false]) {
+      const s = spies();
+      if (refuse) clip(async () => { throw new Error("NotAllowedError"); }); else Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); // the test DOM has its own clipboard, so say "none" outright
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      expect(status()).toBe(SORRY);
+      expect(s.onGo).not.toHaveBeenCalled();
+      expect(s.onBeside).not.toHaveBeenCalled();
+      expect(s.onAsk).not.toHaveBeenCalled();
+      expect(s.onSwitch).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("says an empty clipboard has nothing to open, and a huge one is too much", async () => {
+    for (const [text, said] of [["  \n", "The clipboard has no text to open."], ["x".repeat(PASTE_MAX + 1), "The clipboard has too much text to open or search."]] as const) {
+      const s = spies();
+      clip(async () => text);
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      expect(status()).toBe(said);
+      expect(s.onGo).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("keeps the typed draft and the focus when the menu is closed with Escape", async () => {
+    const s = spies();
+    await mount(s);
+    await focusField();
+    await type("edited");
+    await rightClick();
+    expect(input().value).toBe("edited");
+    expect(root.querySelector(".omni-field.focused")).not.toBeNull();
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await key(item, "Escape");
+    expect(items()).toEqual([]);
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("edited");
+    expect(root.querySelector(".omni-field.focused")).not.toBeNull();
+  });
+
+  it("resets on a genuine blur and refocus after the menu, so the held guard does not stick", async () => {
+    vi.useFakeTimers();
+    await mount(spies());
+    await focusField();
+    await type("edited");
+    await rightClick();
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await key(item, "Escape");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(input().value).toBe("edited");
+    await act(async () => { input().blur(); await vi.advanceTimersByTimeAsync(200); });
+    expect(root.querySelector(".omni-field.focused")).toBeNull();
+    await focusField();
+    expect(input().value).toBe("https://example.com/here");
+  });
+
+  it("leaves the field as it would have when the menu closes and focus went somewhere else", async () => {
+    vi.useFakeTimers();
+    await mount(spies());
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await focusField();
+      await type("edited");
+      await rightClick();
+      expect(items().length).toBe(1);
+      await act(async () => { elsewhere.focus(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(items()).toEqual([]);
+      expect(root.querySelector(".omni-field.focused")).toBeNull();
+      expect(input().value).toBe("example.com");
+    } finally { elsewhere.remove(); }
+  });
+
+  it("does nothing when the tab changes while the read is pending", async () => {
+    const s = spies();
+    let resolve!: (t: string) => void;
+    clip(() => new Promise<string>((r) => { resolve = r; }));
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    await mount(s, rows("b"));
+    await act(async () => { resolve("https://example.org/"); await Promise.resolve(); await Promise.resolve(); });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(status()).toBeUndefined();
+  });
+
+  it("does nothing when the field is gone before the read comes back", async () => {
+    vi.useFakeTimers();
+    const s = spies();
+    let resolve!: (t: string) => void;
+    clip(() => new Promise<string>((r) => { resolve = r; }));
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    await act(async () => render(null, root));
+    await act(async () => { resolve("https://example.org/"); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("blurs the field after a paste like Enter does, and a following Enter goes nowhere", async () => {
+    const s = spies();
+    clip(async () => "https://example.org/");
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    expect(root.querySelector(".omni-field.focused")).toBeNull();
+    expect(document.activeElement).not.toBe(input());
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(s.onGo).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no status line on an untouched field", async () => {
+    await mount(spies());
+    await focusField();
+    expect(root.querySelector('[role="status"]')).toBeNull();
+  });
 });

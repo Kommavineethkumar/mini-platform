@@ -59,6 +59,15 @@ function address(v: unknown): string {
   return isWebUrl(url) ? url : "";
 }
 
+/** Whether `markdownLink` can make a link for this address: a web page whose address is not too long. Cheap: it builds no text. */
+export const canMarkdownLink = (url: unknown): boolean => address(url) !== "";
+
+/** One Markdown link for one page, or "" when the address is not a web page. */
+export function markdownLink(title: unknown, url: unknown): string {
+  const u = address(url);
+  return u ? `[${label(title, u)}](${dest(u)})` : "";
+}
+
 interface Entry { top: string; section: string; head: string | null; line: string; kind: "tab" | "bookmark" }
 
 const OPEN = "# Open tabs";
@@ -79,7 +88,7 @@ export function tabsMarkdown(
   const max = opts.max ?? EXPORT_CHARS_PERSON;
   const entries: Entry[] = [];
   const add = (kind: Entry["kind"], top: string, section: string, head: string | null, title: unknown, url: string) =>
-    entries.push({ top, section, head: head === null ? null : `## ${head}`, kind, line: `- [${label(title, url)}](${dest(url)})` });
+    entries.push({ top, section, head: head === null ? null : `## ${head}`, kind, line: `- ${markdownLink(title, url)}` });
 
   const tabs = list(tabState?.tabs).flatMap((t) => {
     const r = rec(t);

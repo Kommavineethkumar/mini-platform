@@ -11,6 +11,7 @@ import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
@@ -21,13 +22,14 @@ import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
 import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
-import { CLOSED_CAP, isClosedId } from "./core/closed";
+import { CLOSED_CAP, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
+import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -105,6 +107,14 @@ async function freshClosed(force: boolean): Promise<void> {
   await loadClosed().catch(() => {});
 }
 
+/** When this Browser view started: "Reopen closed tabs" only brings back what was closed since, not an earlier launch's tabs. */
+let sessionStart = Date.now();
+/** Test seam: set the moment this view counts as started. */
+export const markSessionStart = (t = Date.now()) => { sessionStart = t; };
+const sessionClosed = (now: number) => closedToday(closedList.value, now).filter((x) => x.tab.closedAt >= sessionStart);
+/** How many closed tabs "Reopen closed tabs" would bring back: 0 while the closed-tabs lab is off, so both tab menus agree. */
+export const closedReopenCount = (now = Date.now()) => (closedTabsOn.value ? sessionClosed(now).length : 0);
+
 export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   const live = liveEntries(now);
   if (!closedTabsOn.value) return live;
@@ -132,6 +142,8 @@ const liveEntries = (now: number): SidebarEntry[] => {
     inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
     asking: askingLines.value,
+    closedCount: closedReopenCount(now),
+    siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
 };
 
@@ -188,12 +200,14 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
   const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
-  return () => { stop(); offCtx(); if (timer) { clearTimeout(timer); timer = null; } };
+  // The mute-by-site watcher starts here (not in ui/Main.tsx) so it runs wherever the sidebar is published; it stops with it.
+  const stopSiteMute = startSiteMute();
+  return () => { stop(); offCtx(); stopSiteMute(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -222,10 +236,35 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
+    case "muteSite": {
+      try {
+        const done = await setSiteMute(e.id, e.on);
+        if (done) mini.ui.toast(`${done.site} is ${e.on ? "muted" : "unmuted"}.`);
+        else mini.ui.toastError("This page can't be muted by site.");
+      } catch (err) { mini.ui.toastError((err as Error).message); }
+      break;
+    }
     case "duplicate": await duplicateTab(e.id); break;
     case "splitTab": await splitTab(e.id); break;
     case "windowTab": windowTab(e.id); break;
-    case "copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
+    case "copyLink": {
+      if (!tab) break;
+      if (!e.markdown) { await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break; }
+      // Rebuilt from the live tab, and a private tab is refused again here: the tab may have changed since it was planned.
+      const text = tab.private ? "" : markdownLink(tab.title, tab.url);
+      if (text) await copyAndToast(text, "Markdown link copied", "Couldn't copy the link");
+      else mini.ui.toastError("This page can't be copied as a Markdown link.");
+      break;
+    }
+    case "reopenClosedAll": {
+      // The row is hidden with the lab off, but a menu published earlier (or a direct command) can still press it: do nothing then.
+      // Otherwise another view may have changed the ring since this one last read it.
+      if (closedTabsOn.value) await loadClosed().catch(() => {});
+      const ids = closedTabsOn.value ? sessionClosed(Date.now()).map((x) => x.id) : [];
+      const back = ids.length ? await reopenClosed(ids) : [];
+      mini.ui.toast(back.length === 0 ? "No closed tabs to reopen." : back.length === 1 ? "Reopened 1 tab." : `Reopened ${back.length} tabs.`);
+      break;
+    }
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;

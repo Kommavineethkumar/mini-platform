@@ -223,6 +223,8 @@ export const KV = {
   siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
+  /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
+  siteMute: "browser.siteMute",
 } as const;
 
 export const HISTORY_CAP = 5000;

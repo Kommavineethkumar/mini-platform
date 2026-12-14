@@ -277,6 +277,113 @@ export function hostOf(url: string): string {
   return u.host.startsWith("www.") ? u.host.slice(4) : u.host;
 }
 
+// International names. The engine reports them as `xn--` text; a person should read `bücher.de`, unless the name could pass for another
+// site. The rule mirrors ui/shell/src/state/trustModel.ts `isMixedScript` (spec 5.5 rule 4) but works per label: the shell's whole-host
+// rule keeps every `xn--` name raw. It is kept in step by hand, not imported. Any doubt leaves the label in its `xn--` form.
+// The tables are built on first use inside unicodeHost's try, so a runtime without \p{...} escapes only ever shows the raw host.
+const IDN_SCRIPTS = ["Latin", "Cyrillic", "Greek", "Armenian", "Hebrew", "Arabic", "Thai", "Hangul", "Han", "Hiragana", "Katakana"];
+const IDN_JAPANESE = ["Han", "Hiragana", "Katakana"];
+const IDN_KOREAN = ["Han", "Hangul"];
+// Cyrillic and Greek letters that look like Latin ones, and Latin-script letters that are not accented forms of a-z (ß æ ø œ đ ł ð þ).
+const IDN_LOOKALIKES = "асеорхуіјѕӏԁԛԝһονριυ";
+const IDN_LATIN_EXTRA = "ßæøœđłðþ";
+let idnTables: { scripts: [string, RegExp][]; letter: RegExp; mark: RegExp; plain: RegExp } | null = null;
+
+/** RFC 3492 decode of one `xn--` label, or null when it is not valid punycode. */
+function punyDecode(label: string): string | null {
+  if (label.length > 63) return null;
+  const input = label.slice(4);
+  const basic = Math.max(0, input.lastIndexOf("-"));
+  const out: number[] = [];
+  for (let j = 0; j < basic; j++) {
+    const c = input.charCodeAt(j);
+    if (c >= 0x80) return null;
+    out.push(c);
+  }
+  let n = 128, i = 0, bias = 72;
+  for (let at = basic > 0 ? basic + 1 : 0; at < input.length;) {
+    const before = i;
+    for (let w = 1, k = 36; ; k += 36) {
+      if (at >= input.length) return null;
+      const c = input.charCodeAt(at++);
+      const digit = c >= 48 && c <= 57 ? c - 22 : c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 97 : 36;
+      if (digit >= 36) return null;
+      i += digit * w;
+      if (i > 0x7fffffff) return null;
+      const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+      if (digit < t) break;
+      w *= 36 - t;
+      if (w > 0x7fffffff) return null;
+    }
+    const len = out.length + 1;
+    let delta = before === 0 ? Math.floor((i - before) / 700) : (i - before) >> 1;
+    delta += Math.floor(delta / len);
+    let step = 0;
+    while (delta > 455) { delta = Math.floor(delta / 35); step += 36; }
+    bias = step + Math.floor((36 * delta) / (delta + 38));
+    n += Math.floor(i / len);
+    i %= len;
+    if (n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return null;
+    out.splice(i++, 0, n);
+  }
+  return String.fromCodePoint(...out);
+}
+
+/** One label as a person sees it: decoded when it is safe to, else exactly as given. */
+function labelShown(label: string): string {
+  if (!label.startsWith("xn--")) return label;
+  const text = punyDecode(label);
+  if (!text || !/\P{ASCII}/u.test(text) || text !== text.normalize("NFC") || text !== text.toLowerCase()) return label;
+  if (!idnTables) {
+    idnTables = {
+      scripts: IDN_SCRIPTS.map((s): [string, RegExp] => [s, new RegExp(`\\p{scx=${s}}`, "u")]),
+      letter: /\p{L}/u,
+      mark: /\p{M}/u,
+      plain: /^[\p{L}\p{M}\p{N}-]+$/u,
+    };
+  }
+  const t = idnTables;
+  if (!t.plain.test(text)) return label;
+  const letters = Array.from(text).filter(c => t.letter.test(c));
+  let common: string[] | null = null;
+  const used = new Set<string>();
+  for (const c of letters) {
+    const own = t.scripts.filter(([, re]) => re.test(c)).map(([s]) => s);
+    if (!own.length) return label;
+    for (const s of own) used.add(s);
+    common = common ? common.filter(s => own.includes(s)) : own;
+  }
+  if (!common) return label;
+  if (!common.length) {
+    const within = (group: string[]) => [...used].every(s => group.includes(s));
+    if (!within(IDN_JAPANESE) && !within(IDN_KOREAN)) return label;
+  }
+  if ((common.includes("Cyrillic") || common.includes("Greek")) && letters.every(c => IDN_LOOKALIKES.includes(c))) return label;
+  if (common.includes("Latin")) {
+    if (t.mark.test(text)) return label;
+    for (const c of letters) {
+      if (c < "\u0080" || IDN_LATIN_EXTRA.includes(c)) continue;
+      const d = c.normalize("NFD");
+      if (d.length < 2 || d.charCodeAt(0) >= 0x80 || !Array.from(d.slice(1)).every(m => t.mark.test(m))) return label;
+    }
+  }
+  return text;
+}
+
+/** A host (optionally with a port) with its safe `xn--` labels decoded; anything else comes back unchanged. */
+export function unicodeHost(host: string): string {
+  if (!host.includes("xn--")) return host;
+  try {
+    const port = /:\d+$/.exec(host)?.[0] ?? "";
+    return host.slice(0, host.length - port.length).split(".").map(labelShown).join(".") + port;
+  } catch { return host; }
+}
+
+/** `hostOf` as a person reads it. For showing only: never for matching, comparing or navigating. */
+export function displayHost(url: string): string {
+  return unicodeHost(hostOf(url));
+}
+
 /** "github.com/mini/pull/18" – host and path, no scheme, no trailing slash. */
 export function displayUrl(url: string): string {
   if (isInternal(url)) return url;
@@ -330,5 +437,5 @@ export function securityOf(url: string): Security {
 export function fieldText(url: string): string {
   if (!url || url === INTERNAL_SCHEME + "newtab") return "";
   if (isInternal(url)) return pageTitle({ title: "", url });
-  return hostOf(url) || url;
+  return displayHost(url) || url;
 }

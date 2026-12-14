@@ -1,6 +1,6 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, urlKey } from "./url";
+import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
@@ -294,14 +294,14 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     const meta = ownerMetaOf(t);
     const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
-    put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: a.host, score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
+    put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: unicodeHost(a.host), score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
     const a = addrOf(b.url, b);
     const meta = ownerMetaOf(b);
     const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
-    put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
+    put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: unicodeHost(a.host), score: KIND_BASE.bookmark! + sc });
   }
 
   // History already has one page per key. Merge overlaps in place to preserve tie order,
@@ -319,7 +319,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     if (a.key === typedKey) known = true;
     const points = KIND_BASE.history! + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
     if (points < floor) continue;
-    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: points };
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: unicodeHost(a.host), score: points };
     if (byKey.has(a.key)) put(a.key, row);
     else history.push(row);
     if (limit > 0 && history.length === 2 * limit) {

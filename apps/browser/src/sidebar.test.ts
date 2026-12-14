@@ -29,6 +29,7 @@ const B = await import("./sidebar");
 const T = await import("./thumbs");
 const I = await import("./icons");
 const CL = await import("./closedTabsLab");
+const TA = await import("./tabActions");
 
 const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
 const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
@@ -354,12 +355,12 @@ describe("loading in the sidebar follows the page", () => {
 
 
 describe("copying a tab's link from the sidebar", () => {
-  const withClipboard = async (write: () => Promise<void>) => {
+  const withClipboard = async (write: (text: string) => Promise<void>, action = "copyLink", id = "a") => {
     const old = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
     const oldExec = document.execCommand;
     document.execCommand = () => false;
-    try { await cmd("sidebar.action", { id: "a", action: "copyLink" }); } finally { document.execCommand = oldExec; if (old) Object.defineProperty(navigator, "clipboard", old); else delete (navigator as { clipboard?: unknown }).clipboard; }
+    try { await cmd("sidebar.action", { id, action }); } finally { document.execCommand = oldExec; if (old) Object.defineProperty(navigator, "clipboard", old); else delete (navigator as { clipboard?: unknown }).clipboard; }
   };
   it("says so with a plain toast when it copied", async () => {
     await open("a");
@@ -372,6 +373,62 @@ describe("copying a tab's link from the sidebar", () => {
     await withClipboard(async () => { throw new Error("denied"); });
     expect(toastError).toHaveBeenCalledWith("Couldn't copy the link");
     expect(toast).not.toHaveBeenCalled();
+  });
+  it("copies a Markdown link and says so", async () => {
+    await open("a", { title: "Q3 [draft]" });
+    const write = vi.fn(async (_: string) => {});
+    await withClipboard(write, "copyMarkdownLink");
+    expect(write).toHaveBeenCalledWith("[Q3 \\[draft\\]](https://a.example/)");
+    expect(toast).toHaveBeenCalledWith("Markdown link copied");
+    expect(toastError).not.toHaveBeenCalled();
+  });
+  it("shows the failure toast when the Markdown link could not be copied", async () => {
+    await open("a");
+    await withClipboard(async () => { throw new Error("denied"); }, "copyMarkdownLink");
+    expect(toastError).toHaveBeenCalledWith("Couldn't copy the link");
+    expect(toast).not.toHaveBeenCalled();
+  });
+  it("never copies a private tab as a Markdown link", async () => {
+    await open("a");
+    await open("q", { private: true });
+    const write = vi.fn(async (_: string) => {});
+    await expect(withClipboard(write, "copyMarkdownLink", "q")).rejects.toThrow("Private tabs can't be copied as a link.");
+    expect(write).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+  // Changes the live tab when the planner reads its address (after the planner's own private check), which is the "changed since
+  // it was planned" case the effect checks again. Reads from anywhere else, such as a publish, are left alone.
+  const changeAfterPlanning = (id: string, change: Record<string, unknown>) => {
+    const live = S.tabs.value.tabs.find((t) => t.id === id) as unknown as Record<string, unknown>;
+    const url = live.url;
+    Object.defineProperty(live, "url", {
+      configurable: true,
+      get() {
+        if (!new Error().stack?.includes("planAction")) return url;
+        Object.defineProperty(live, "url", { value: url, writable: true, configurable: true });
+        Object.assign(live, change);
+        return url;
+      },
+    });
+  };
+  it("does not copy a tab that turned private after it was planned", async () => {
+    await open("a");
+    changeAfterPlanning("a", { private: true });
+    const write = vi.fn(async (_: string) => {});
+    await withClipboard(write, "copyMarkdownLink");
+    expect(write).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("This page can't be copied as a Markdown link.");
+  });
+  it("does not copy a tab that left the web after it was planned", async () => {
+    await open("a");
+    changeAfterPlanning("a", { url: "mini://settings" });
+    const write = vi.fn(async (_: string) => {});
+    await withClipboard(write, "copyMarkdownLink");
+    expect(write).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("This page can't be copied as a Markdown link.");
   });
 });
 
@@ -479,6 +536,116 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11), with the lab on",
   });
 });
 
+describe("Reopen closed tabs (tab menu): everything this Browser view closed today, in one go", () => {
+  const T = new Date(2026, 3, 20, 12).getTime();
+  const rec = (name: string, ago: number, extra: Record<string, unknown> = {}) => ({ url: `https://${name}.example/`, title: name, closedAt: T - ago, ...extra });
+  const seed = async (...records: ReturnType<typeof rec>[]) => { store.set("browser.closed", records); await TA.loadClosed(); };
+  const rowOn = (id: string) => (B.currentEntries().find((e) => e.id === id)?.actions ?? []).some((a) => a.id === "reopenClosedAll");
+  beforeEach(() => {
+    vi.setSystemTime(T);
+    B.markSessionStart(T - 3_600_000);
+    CL.closedTabsOn.value = true;
+  });
+  afterEach(async () => {
+    store.set("browser.closed", []);
+    await TA.loadClosed();
+    B.markSessionStart(0);
+    CL.closedTabsOn.value = false;
+    vi.useRealTimers();
+  });
+
+  it("counts nothing and offers no row with the lab off, even with records from today", async () => {
+    CL.closedTabsOn.value = false;
+    await open("a"); await open("b");
+    await seed(rec("one", 1000), rec("two", 2000), rec("three", 3000));
+    expect(B.closedReopenCount()).toBe(0);
+    expect(rowOn("a")).toBe(false);
+  });
+
+  it("offers the row on a live tab only while two or more of today's closed tabs are there, never on a private tab", async () => {
+    await open("a"); await open("b"); await open("p", { private: true });
+    await seed(rec("one", 1000), rec("yesterday", 86_400_000));
+    expect(B.closedReopenCount()).toBe(1);
+    expect(rowOn("a")).toBe(false);
+    await seed(rec("one", 1000), rec("two", 2000), rec("three", 3000));
+    expect(B.closedReopenCount()).toBe(3);
+    expect(rowOn("a")).toBe(true);
+    expect(rowOn("b")).toBe(true);
+    expect(rowOn("p")).toBe(false);
+    await seed(rec("one", 1000));
+    expect(rowOn("a")).toBe(false);
+  });
+
+  it("leaves out tabs closed before this view started, though they are from today", async () => {
+    await open("a"); await open("b");
+    await seed(rec("one", 1000), rec("early", 2 * 3_600_000), rec("earlier", 2 * 3_600_000 + 1));
+    expect(B.closedReopenCount()).toBe(1);
+    expect(rowOn("a")).toBe(false);
+    B.markSessionStart(T - 3 * 3_600_000);
+    expect(B.closedReopenCount()).toBe(3);
+  });
+
+  it("reopens this view's closed tabs in one command, the latest in front, and keeps older records in the ring", async () => {
+    await open("a");
+    await seed(rec("one", 1000), rec("two", 2000), rec("three", 3000), rec("old", 2 * 3_600_000));
+    expect(await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" })).toMatchObject({ ok: true });
+    const urls = S.tabs.value.tabs.map((t) => t.url).sort();
+    expect(urls).toEqual(["https://a.example/", "https://one.example/", "https://three.example/", "https://two.example/"]);
+    expect(S.tabs.value.tabs.find((t) => t.id === S.tabs.value.activeId)?.url).toBe("https://one.example/");
+    const left = store.get("browser.closed") as { url: string }[];
+    expect(left.map((r) => r.url)).toEqual(["https://old.example/"]);
+    expect(toast).toHaveBeenCalledWith("Reopened 3 tabs.");
+    expect(new Set(S.tabs.value.tabs.map((t) => t.id)).size).toBe(S.tabs.value.tabs.length);
+  });
+
+  it("opens nothing on a second press and says so", async () => {
+    await open("a");
+    await seed(rec("one", 1000), rec("two", 2000));
+    await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" });
+    const count = S.tabs.value.tabs.length;
+    toast.mockClear();
+    await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" });
+    expect(S.tabs.value.tabs).toHaveLength(count);
+    expect(toast).toHaveBeenCalledWith("No closed tabs to reopen.");
+  });
+
+  it("does nothing when pressed after the lab was turned off, and leaves the ring as it was", async () => {
+    await open("a"); await open("b");
+    await seed(rec("one", 1000), rec("two", 2000));
+    expect(rowOn("a")).toBe(true);
+    CL.closedTabsOn.value = false;
+    const before = S.tabs.value.tabs.map((t) => t.id);
+    toast.mockClear();
+    expect(await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" })).toMatchObject({ ok: true });
+    expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(before);
+    expect(store.get("browser.closed")).toHaveLength(2);
+    expect(toast).toHaveBeenCalledWith("No closed tabs to reopen.");
+    // Turning the lab back on brings the same records back into reach.
+    CL.closedTabsOn.value = true;
+    expect(B.closedReopenCount()).toBe(2);
+  });
+
+  it("gives a record whose old tab id is already open a new id, so ids stay unique", async () => {
+    await open("a");
+    await seed(rec("one", 1000, { tabId: "a" }), rec("two", 2000));
+    await cmd("sidebar.action", { id: "a", action: "reopenClosedAll" });
+    const all = S.tabs.value.tabs;
+    expect(all).toHaveLength(3);
+    expect(new Set(all.map((t) => t.id)).size).toBe(3);
+  });
+
+  it("never keeps a private tab in the ring, and refuses the action from one in plain words", async () => {
+    await open("a"); await open("p", { private: true });
+    await cmd("sidebar.close", { id: "p" });
+    expect(JSON.stringify(store.get("browser.closed") ?? [])).not.toContain("p.example");
+    await open("q", { private: true });
+    await seed(rec("one", 1000), rec("two", 2000));
+    const before = S.tabs.value.tabs.length;
+    await expect(cmd("sidebar.action", { id: "q", action: "reopenClosedAll" })).rejects.toMatchObject({ code: "conflict", message: "Private tabs can't reopen closed tabs." });
+    expect(S.tabs.value.tabs).toHaveLength(before);
+    expect(store.get("browser.closed")).toHaveLength(2);
+  });
+});
 describe("today's closed tabs with the Closed tabs lab off (labs.closedtabs, the default)", () => {
   type Pub = { id: string; title?: string };
   const lastEntries = (): Pub[] => { const c = sidebarCalls().at(-1); return c?.op === "set" ? c.args.entries : []; };

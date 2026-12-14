@@ -6,7 +6,8 @@ import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePres
 import { getSingleReplace, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
-import { hostOf, pageTitle } from "./url";
+import { hostOf, isWebUrl, pageTitle } from "./url";
+import { canMarkdownLink } from "./tabsMarkdown";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
@@ -107,14 +108,22 @@ export interface EntryEnv {
    * muted tab stays audible until its mute is confirmed.
    */
   mute?: Readonly<Record<string, TabMuteStatus>>;
+  /** How many tabs this Browser view closed that "Reopen closed tabs" would bring back (0 when the Lab is off). */
+  closedCount?: number;
+  /** Whether a tab's site is muted (siteMute.ts): undefined for a tab with no site to mute, so its menu has no such row. */
+  siteMuted?: (t: Tab) => boolean | undefined;
 }
+
+/** The tab-menu row that is Shift+Cmd+T applied to everything this Browser view closed today; offered from two tabs. */
+export const REOPEN_ALL_ACTION = "reopenClosedAll";
+export const REOPEN_ALL_MIN = 2;
 
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -141,6 +150,8 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     for (const g of s.groups.filter((x) => x.id !== t.group).slice(0, 5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
     if (t.group) out.push({ id: "group:none", label: "Remove from group" });
     out.push({ id: "copyLink", label: "Copy link" });
+    // The same test the planner uses, so a row is never offered for an address the action then refuses (too long, not on the web).
+    if (canMarkdownLink(t.url)) out.push({ id: "copyMarkdownLink", label: "Copy as Markdown link" });
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
@@ -148,8 +159,11 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   // A refused (or never confirmed) request is offered again for the same state; the toggle stays to change one's mind.
   if (mute?.state === "failed") out.push({ id: "retryMute", label: mute.muted ? "Try muting again" : "Try unmuting again" });
   out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute Tab" : "Mute Tab" });
+  // `siteMute` is whether the tab's site is muted; the caller leaves it out for a page with no site, so no row then.
+  if (siteMute !== undefined && !t.private && !t.agent) out.push({ id: siteMute ? "unmuteSite" : "muteSite", label: siteMute ? "Unmute this site" : "Mute this site" });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
+  if (closedCount >= REOPEN_ALL_MIN && !t.private) out.push({ id: REOPEN_ALL_ACTION, label: "Reopen closed tabs" });
   out.push({ id: "close", label: "Close tab", destructive: true });
   return fitActions(out);
 }
@@ -196,7 +210,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id]),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t)),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -279,6 +293,8 @@ interface CachedTabEntry {
   enginesRules: EngineMenuCtx["rules"] | undefined;
   effectiveEngine: string | undefined;
   inspect: boolean;
+  reopenAll: boolean;
+  siteMute: boolean | undefined;
   entry: SidebarEntry;
   thumb: string | undefined;
   withThumb: SidebarEntry | undefined;
@@ -304,6 +320,8 @@ interface HoistedEnv {
   readonly enginesList: EngineMenuCtx["engines"] | undefined;
   readonly enginesCurrent: string | undefined;
   readonly enginesRules: EngineMenuCtx["rules"] | undefined;
+  readonly closedCount: number;
+  readonly siteMuted: EntryEnv["siteMuted"];
 }
 
 function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
@@ -325,6 +343,8 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     enginesList: eng?.engines,
     enginesCurrent: eng?.current,
     enginesRules: eng?.rules,
+    closedCount: env.closedCount ?? 0,
+    siteMuted: env.siteMuted,
   };
 }
 
@@ -349,6 +369,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const asking = owner ? owner.asking : (h.asking ? h.asking[tid] : undefined);
   const inspect = h.inspect ? !!h.inspect(tid) : false;
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
+  const reopenAll = h.closedCount >= REOPEN_ALL_MIN && !t.private;
+  const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
 
   let icon: string | undefined;
   let sameIcon = false;
@@ -386,7 +408,9 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.enginesCurrent === h.enginesCurrent &&
     prev.enginesRules === h.enginesRules &&
     prev.effectiveEngine === effectiveEngine &&
-    prev.inspect === inspect
+    prev.inspect === inspect &&
+    prev.reopenAll === reopenAll &&
+    prev.siteMute === siteMute
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
@@ -398,7 +422,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, siteMute, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -863,10 +887,14 @@ export type Effect =
   | { kind: "close"; id: string }
   | { kind: "duplicate"; id: string }
   | { kind: "mute"; id: string; muted: boolean }
+  /** Keep (`on`) or forget the mute rule for the tab's site, and mute or unmute the site's ordinary tabs (siteMute.ts). */
+  | { kind: "muteSite"; id: string; on: boolean }
   /** Send the tab's current mute state again: routed to the view that runs the page (`muteAsk`), whichever view asks. */
   | { kind: "retryMute"; id: string }
   | { kind: "splitTab" | "windowTab"; id: string }
-  | { kind: "copyLink"; id: string }
+  | { kind: "copyLink"; id: string; markdown?: boolean }
+  /** Bring back every tab this Browser view closed today (`reopenClosed`); the view reads the ring when it performs. */
+  | { kind: "reopenClosedAll"; id: string }
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
   | { kind: "takeover"; id: string }
@@ -1130,10 +1158,22 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };
     case "mute": case "unmute": return { actions: [], effects: [{ kind: "mute", id: t.id, muted: action === "mute" }] };
+    case "muteSite": case "unmuteSite":
+      if (t.private) throw new CommandError("conflict", "Private tabs can't mute a site.");
+      if (t.agent) throw new CommandError("conflict", "The agent's tabs can't mute a site.");
+      if (!isWebUrl(t.url)) throw new CommandError("conflict", "This page isn't on a site that can be muted.");
+      return { actions: [], effects: [{ kind: "muteSite", id: t.id, on: action === "muteSite" }] };
     // Ask again for the state the tab already holds (the request was refused or never confirmed).
     case "retryMute": return { actions: [], effects: [{ kind: "retryMute", id: t.id }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
+    case "copyMarkdownLink":
+      if (t.private) throw new CommandError("conflict", "Private tabs can't be copied as a link.");
+      if (!canMarkdownLink(t.url)) throw new CommandError("conflict", "This page can't be copied as a Markdown link.");
+      return { actions: [], effects: [{ kind: "copyLink", id: t.id, markdown: true }] };
+    case REOPEN_ALL_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");
+      return { actions: [], effects: [{ kind: "reopenClosedAll", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };
     case "takeover": return { actions: [], effects: [{ kind: "takeover", id: t.id }] };
     case "pause": if (!t.agent) throw new CommandError("conflict", "Only the agent's tabs can be paused."); return { actions: [], effects: [{ kind: "pause", id: t.id }] };

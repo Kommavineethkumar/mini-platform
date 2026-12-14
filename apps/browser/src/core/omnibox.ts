@@ -1,7 +1,7 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
-// shell draws in the top band (toolbar.commit), so both go where the person means.
+// shell draws in the top band (toolbar.commit), so both go where the person means. Paste and go (`pasteAndGo`) sends clipboard text down the same parser.
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
-import { displayUrl, hostOf, isWebUrl, parseInput } from "./url";
+import { displayHost, displayUrl, hostOf, isWebUrl, parseInput } from "./url";
 import { historyUrlKey } from "./history";
 import { suggest, type Suggestion, type SuggestInput } from "./suggest";
 import type { SearchEngine, Tab } from "./types";
@@ -39,7 +39,7 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
       if (hits.length > 8) hits.pop();
     }
     return hits.map(({ tab: t }) => ({
-      kind: "tab", tabId: t.id, title: t.title || displayUrl(t.url), url: t.url, sub: hostOf(t.url), label: "Switch to tab", score: 0,
+      kind: "tab", tabId: t.id, title: t.title || displayUrl(t.url), url: t.url, sub: displayHost(t.url), label: "Switch to tab", score: 0,
     }));
   }
   if (text.trim()) return suggest(text, { ...source, tabs, currentTab: tab?.id });
@@ -120,4 +120,16 @@ export function resolveCommit(text: string, row: Suggestion | undefined, mods: {
   const target = row?.url ?? (() => { const p = parseInput(raw, engine); return p.kind === "empty" ? "" : p.url; })();
   if (!target) return null;
   return { kind: "open", url: target, beside: !!mods.alt };
+}
+
+/** Most characters Paste and go takes (an extra rule: typing has none). A copy of a whole page is not an address or a question, and it would only become a navigation that is megabytes long. Real addresses are far below this. */
+export const PASTE_MAX = 32768;
+export type Pasted = { kind: "go"; url: string } | { kind: "empty" } | { kind: "long" };
+/** Paste and go: the clipboard text read as if it were typed and sent with Return: trimmed, then `parseInput`, nothing more (a line break inside the text makes it a search, as when typed). Never a tab search, an Ask Mini query or a suggestion pick. */
+export function pasteAndGo(clip: string, engine: SearchEngine): Pasted {
+  if (clip.length > PASTE_MAX) return { kind: "long" };
+  const text = clip.trim();
+  if (!text) return { kind: "empty" };
+  const p = parseInput(text, engine);
+  return p.kind === "empty" ? { kind: "empty" } : { kind: "go", url: p.url };
 }

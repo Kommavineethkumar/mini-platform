@@ -1,14 +1,14 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Kbd, ListRow } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow, MenuItem } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
-import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
+import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
-import { SiteTile } from "./common";
+import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { KeptMark } from "./KeptMark";
@@ -72,6 +72,78 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   const committed = useRef(false);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
+  // Paste and go: a one-item menu on the field. While it is up it holds focus, which the field must not read as the person leaving.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [note, setNote] = useState<string>();
+  const held = useRef(false); // a menu of this field is up, or focus is about to come back from it
+  const menuUp = useRef(false);
+  menuUp.current = menu !== null;
+  const paste = useRef(0); // the read that counts: a later press, a tab change or unmount makes an earlier answer do nothing
+  const tabNow = useRef(tab?.id);
+  tabNow.current = tab?.id;
+  const resetRef = useRef<() => void>();
+  const afterClose = useRef<() => void>(); // what to do once the menu is off the screen and focus has gone back to the field
+  const wasMenu = useRef(false);
+  const menuTimer = useRef<ReturnType<typeof setTimeout>>();
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => { paste.current++; clearTimeout(menuTimer.current); clearTimeout(noteTimer.current); }, []);
+  const say = (words: string) => {
+    setNote(words);
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setNote(undefined), 6000);
+  };
+  /** Focus back on the field without it reading as a fresh visit (which would drop the typed draft). */
+  const giveBack = () => {
+    const el = input.current;
+    if (!el || document.activeElement === el) return;
+    const was = held.current;
+    held.current = true;
+    el.focus({ preventScroll: true });
+    held.current = was;
+  };
+  const closeMenu = () => {
+    setMenu(null);
+    clearTimeout(menuTimer.current);
+    // After the menu has gone: a field that lost focus to something else ends as it would have without the menu.
+    menuTimer.current = setTimeout(() => {
+      if (!held.current) return;
+      held.current = false;
+      if (!box.current?.contains(document.activeElement)) resetRef.current?.();
+    }, 0);
+  };
+  useLayoutEffect(() => {
+    const was = wasMenu.current;
+    wasMenu.current = menu !== null;
+    if (menu || !was) return;
+    const next = afterClose.current;
+    afterClose.current = undefined;
+    if (next) next(); else if (held.current && (!document.activeElement || document.activeElement === document.body)) giveBack();
+  }, [menu]);
+  /** Paste and go: the clipboard is read once, on this press, and what it holds goes the way typed text goes on Enter. */
+  const run = async () => {
+    const id = ++paste.current;
+    const from = tabNow.current;
+    closeMenu();
+    let text: string | undefined;
+    try { text = await navigator.clipboard?.readText(); } catch { text = undefined; }
+    if (id !== paste.current || from !== tabNow.current || !box.current) return;
+    const settle = (f: () => void) => { if (menuUp.current) afterClose.current = f; else f(); };
+    const p = typeof text === "string" ? pasteAndGo(text, settings.value.searchEngine) : undefined;
+    if (p?.kind === "go") {
+      settle(() => {
+        clearTimeout(menuTimer.current);
+        held.current = false;
+        committed.current = true;
+        input.current?.blur();
+        resetRef.current?.();
+        onGo(p.url);
+      });
+      return;
+    }
+    const words = !p ? "Mini could not read the clipboard. Paste into the address field yourself."
+      : p.kind === "long" ? "The clipboard has too much text to open or search." : "The clipboard has no text to open.";
+    settle(() => { clearTimeout(menuTimer.current); giveBack(); held.current = false; say(words); });
+  };
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
   const tabId = tab?.id ?? null;
@@ -79,6 +151,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   useLayoutEffect(() => {
     if (prevTabId.current === tabId) return;
     prevTabId.current = tabId;
+    // Paste and go belongs to the tab it was opened on: a menu, a read in flight and a note about it all end here.
+    paste.current++;
+    held.current = false;
+    afterClose.current = undefined;
+    setMenu(null);
+    setNote(undefined);
     if (document.activeElement === input.current) input.current?.blur();
     composing.current = false;
     committed.current = false;
@@ -160,22 +238,26 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
+      setNote(undefined);
       dismissSuggestions();
     };
+    resetRef.current = reset;
     const dismiss = () => {
+      if (held.current) return; // the Paste and go menu has the focus: the field is still in use
       const active = document.activeElement;
       if (active instanceof HTMLElement && region.contains(active)) active.blur();
       reset();
     };
     // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.
     const leave = (event: FocusEvent) => {
+      if (held.current) return;
       const next = event.relatedTarget;
       if (next instanceof Node) {
         if (!region.contains(next)) reset();
       } else {
         clearTimeout(blurTimer.current);
         blurTimer.current = setTimeout(() => {
-          if (!region.contains(document.activeElement)) reset();
+          if (!held.current && !region.contains(document.activeElement)) reset();
         }, 120);
       }
     };
@@ -271,9 +353,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
           class={focused ? "" : "idle"}
           onFocus={(e) => {
             clearTimeout(blurTimer.current);
+            if (held.current) return; // focus is coming back from the Paste and go menu
             if (focused && e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget)) return;
             composing.current = false; setComposingText(false); committed.current = false; suggestionsDismissed.current = false;
-            selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setDraft("initial");
+            setNote(undefined); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setDraft("initial");
             e.currentTarget.select();
           }}
           onInput={(e) => { suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setDraft("edited"); }}
@@ -286,7 +369,15 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
             setText(e.currentTarget.value);
             setDraft("edited");
           }}
-          onKeyDown={onKey} />
+          onKeyDown={onKey}
+          onContextMenu={(e) => {
+            if (!focused || composing.current) return; // an unfocused field keeps the native menu
+            e.preventDefault();
+            const at = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : undefined;
+            held.current = true;
+            clearTimeout(menuTimer.current);
+            setMenu(at ? { x: at.left, y: at.bottom } : { x: e.clientX, y: e.clientY });
+          }} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
         {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
@@ -298,6 +389,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}
+      {note && !noMatches && <div role="status" class="sug muted">{note}</div>}
+      {menu && <Popup x={menu.x} y={menu.y} width={200} label="Address field menu" onClose={closeMenu}><MenuItem onClick={() => void run()}>Paste and go</MenuItem></Popup>}
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
           if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;

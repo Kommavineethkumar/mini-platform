@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES } from "./sidebar";
+import { markdownLink } from "./tabsMarkdown";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -376,5 +377,154 @@ describe("kin: a tab copy Passing paper opened is `forked` from the tab it copie
     expect(open(emptyTabs(), "c", { forkedFrom: "c" }).tabs[0]).not.toHaveProperty("forkedFrom");
     const s = open(open(emptyTabs(), "q", { private: true }), "b", { forkedFrom: "q" });
     expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
+  });
+});
+
+describe("Copy as Markdown link", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string) => tabActions(tab(s, id), s).map((a) => a.id);
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "i", { url: "mini://settings" });
+
+  it("is offered straight after Copy link for a web tab", () => {
+    const s = menu();
+    const all = tabActions(tab(s, "a"), s);
+    const at = all.findIndex((a) => a.id === "copyLink");
+    expect(all[at + 1]).toEqual({ id: "copyMarkdownLink", label: "Copy as Markdown link" });
+  });
+
+  it("is not offered on a private tab or an internal page", () => {
+    const s = menu();
+    expect(ids(s, "p")).not.toContain("copyMarkdownLink");
+    expect(ids(s, "i")).not.toContain("copyMarkdownLink");
+  });
+
+  it("is not offered for a web address the action would refuse for being too long, but is at the limit", () => {
+    const base = "https://l.example/";
+    const s = open(open(menu(), "l", { url: base + "x".repeat(2000 - base.length + 1) }), "k", { url: base + "x".repeat(2000 - base.length) });
+    expect(ids(s, "l")).toContain("copyLink");
+    expect(ids(s, "l")).not.toContain("copyMarkdownLink");
+    expect(ids(s, "k")).toContain("copyMarkdownLink");
+    expect(planCommand(s, "sidebar.action", { id: "k", action: "copyMarkdownLink" }, env).effects).toHaveLength(1);
+  });
+
+  it("plans the copyLink effect with markdown on, and leaves plain Copy link alone", () => {
+    const s = menu();
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "copyMarkdownLink" }, env).effects).toEqual([{ kind: "copyLink", id: "a", markdown: true }]);
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "copyLink" }, env).effects).toEqual([{ kind: "copyLink", id: "a" }]);
+  });
+
+  it("refuses a private tab in plain words and plans no effect", () => {
+    const s = menu();
+    expect(() => planCommand(s, "sidebar.action", { id: "p", action: "copyMarkdownLink" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't be copied as a link." }),
+    );
+  });
+
+  it("refuses a page that is not on the web, or whose address is too long", () => {
+    const s = open(menu(), "l", { url: `https://l.example/${"x".repeat(2000)}` });
+    for (const id of ["i", "l"]) {
+      expect(() => planCommand(s, "sidebar.action", { id, action: "copyMarkdownLink" }, env)).toThrowError(
+        expect.objectContaining({ code: "conflict", message: "This page can't be copied as a Markdown link." }),
+      );
+    }
+  });
+
+  describe("markdownLink", () => {
+    it("escapes every special character of the title", () => {
+      expect(markdownLink("a\\b`c*d_e[f]g<h>i", "https://x.example/")).toBe("[a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i](https://x.example/)");
+    });
+    it("flattens line breaks and turns invisible characters into plain spaces", () => {
+      expect(markdownLink("one\ntwo\tthree\u200bfour\u202efive", "https://x.example/")).toBe("[one two three four five](https://x.example/)");
+    });
+    it("keeps an address with a space or parentheses as one link", () => {
+      expect(markdownLink("T", "https://x.example/a b(c)")).toBe("[T](https://x.example/a%20b%28c%29)");
+    });
+    it("falls back to the host for an empty or non-string title, and clips a long one", () => {
+      expect(markdownLink("", "https://x.example/p")).toBe("[x.example](https://x.example/p)");
+      expect(markdownLink(42, "https://x.example/p")).toBe("[x.example](https://x.example/p)");
+      const long = markdownLink("y".repeat(300), "https://x.example/");
+      const text = long.slice(1, long.indexOf("]("));
+      expect(text).toHaveLength(200);
+      expect(text.endsWith("…")).toBe(true);
+    });
+    it("gives nothing for a page that is not on the web", () => {
+      for (const u of ["javascript:alert(1)", "about:blank", "", undefined]) expect(markdownLink("T", u)).toBe("");
+    });
+  });
+});
+
+describe("Reopen closed tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string, closedCount?: number) => tabActions(tab(s, id), s, undefined, false, undefined, closedCount).map((a) => a.id);
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "i", { url: "mini://settings" });
+
+  it("is not offered with 0 or 1 closed tabs, and not without a count", () => {
+    const s = menu();
+    expect(ids(s, "a")).not.toContain("reopenClosedAll");
+    expect(ids(s, "a", 0)).not.toContain("reopenClosedAll");
+    expect(ids(s, "a", 1)).not.toContain("reopenClosedAll");
+  });
+
+  it("is offered from two, straight after Put to sleep and before Close tab", () => {
+    const s = menu();
+    const all = tabActions(tab(s, "a"), s, undefined, false, undefined, 2);
+    const at = all.findIndex((a) => a.id === "reopenClosedAll");
+    expect(all[at - 1]).toEqual({ id: "sleep", label: "Put to sleep" });
+    expect(all[at]).toEqual({ id: "reopenClosedAll", label: "Reopen closed tabs" });
+    expect(all[at + 1]?.id).toBe("close");
+  });
+
+  it("is never offered on a private tab", () => {
+    expect(ids(menu(), "p", 20)).not.toContain("reopenClosedAll");
+  });
+
+  it("plans the reopen effect and no tab actions", () => {
+    const plan = planCommand(menu(), "sidebar.action", { id: "a", action: "reopenClosedAll" }, env);
+    expect(plan.effects).toEqual([{ kind: "reopenClosedAll", id: "a" }]);
+    expect(plan.actions).toEqual([]);
+  });
+
+  it("refuses a private tab in plain words and plans no effect", () => {
+    expect(() => planCommand(menu(), "sidebar.action", { id: "p", action: "reopenClosedAll" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't reopen closed tabs." }),
+    );
+  });
+
+  it("shows and hides the row with the count, and reuses the entry while the count's answer is unchanged", () => {
+    const s = menu();
+    const entry = (closedCount: number) => {
+      const found = buildEntries(s, { now: 5000, closedCount }).find((e) => e.id === "a");
+      if (!found) throw new Error("No entry for the test tab.");
+      return found;
+    };
+    const has = (e: ReturnType<typeof entry>) => (e.actions ?? []).some((a) => a.id === "reopenClosedAll");
+    const one = entry(1);
+    const two = entry(2);
+    const twoAgain = entry(2);
+    const back = entry(1);
+    expect(has(one)).toBe(false);
+    expect(has(two)).toBe(true);
+    expect(twoAgain).toBe(two);
+    expect(has(back)).toBe(false);
+  });
+
+  it("keeps the menu within MAX_ACTIONS with many groups, and Close tab stays last", () => {
+    let s = menu();
+    for (let i = 0; i < 40; i++) {
+      s = open(s, `t${i}`);
+      s = r(s, { type: "createGroup", id: `g${i}`, name: `Group ${i}`, tabId: `t${i}` });
+    }
+    const all = tabActions(tab(s, "a"), s, undefined, false, undefined, 5);
+    expect(all.length).toBeLessThanOrEqual(MAX_ACTIONS);
+    expect(all.map((a) => a.id)).toContain("reopenClosedAll");
+    expect(all[all.length - 1]?.id).toBe("close");
   });
 });
