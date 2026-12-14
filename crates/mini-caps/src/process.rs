@@ -20,10 +20,7 @@ pub const MAX_OUTPUT: usize = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 10 * 60_000;
 const MAX_STDIN: usize = 10 * 1024 * 1024;
-/// Environment variables passed through to children; everything else (tokens, keys) stays in the host.
-const PASS_ENV: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TERM",
-];
+pub use crate::util::PASS_ENV;
 
 #[derive(Default)]
 pub struct ProcessCap {
@@ -98,7 +95,19 @@ pub(crate) fn kill_group(pid: Option<u32>) {
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
     }
-    #[cfg(not(unix))]
+    // taskkill /T walks the child tree, so grandchildren of a build or dev server do not outlive a kill.
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = pid;
 }
 

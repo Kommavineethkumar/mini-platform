@@ -5,6 +5,19 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
+/// Environment variables passed through to children; everything else (tokens, keys) stays in the host.
+/// Windows programs also need SystemRoot (Winsock), PATHEXT, a temp folder and a profile folder to start.
+#[cfg(not(windows))]
+pub const PASS_ENV: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TERM",
+];
+#[cfg(windows)]
+pub const PASS_ENV: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TERM", "SYSTEMROOT", "SystemRoot",
+    "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE",
+    "HOMEPATH",
+];
+
 pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
