@@ -23348,3 +23348,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add an opt-in mode to `tools/e2e/onboarding-template-first-use.e2e.mjs`. In a disposable workspace publish and approve two capability-free archives for the same package ID, with distinct versions, checksums and rendered markers. Pin the older version as required and confirm that the newer approved version is visible to the ordinary invitee. Follow the existing invitation and onboarding UI without calling direct host install or open endpoints. Assert that the installed version and checksum match the older pin and that the app opens its older marker in the exact workspace, never the newer marker. Keep the existing one-version control and outside-workspace check intact.
 
 **Dependencies and acceptance:** Reuse compatible, pinned fixture Host, Portal, Shell and Chromium artifacts and provider-disabled disposable homes. Record both hashes, the invitee-visible newer offer, and exact installed-and-opened evidence. If the releases cannot coexist in a way the ordinary role can see, record that contract blocker rather than claiming pin selection. No native, independently deployed or production verification.
+
+## Prompt 2722: Files: a confirmed earlier save must not close the reopened editor
+
+**Status:** Verified on main (9d5af8ea887d13c8408c1386b98c42de75e5167c). Not deployed.
+
+**Prompt:** Keep a newly reopened editor on the same file open when a previous exact save confirms. Use confirmed text for an untouched editor and leave newer typing or active composition unchanged.
+
+**Verification:** Two old-source cases closed a reopened editor or showed stale text after reopening. All 229 offline tests and Files TypeScript passed. No extra reads/writes, CAS change, actual save or native session.
