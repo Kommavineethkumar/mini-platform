@@ -22432,3 +22432,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep this synthetic view-only profile reopen regression under #2605 and separately verify normal Portal enrollment and installed-client process restart when an isolated test build is available.
 
 **Verification:** Test only, not a product fix. Deliberately stale relay snapshot failed the exact canceled date assertion. 88 focused tests and Schedule TypeScript passed after upstream Kit changed. No installed, native or deployed proof.
+
+## Prompt 2608: Portal Team Bot editor preserves unsaved changes on incidental close
+
+**Status:** Verified on main (7e8b4c12da1842f6295acda3d6d3c85c41022cf2). Not deployed.
+
+**Prompt:** Prevent Escape or the header Close button from throwing away unsaved edits. Keep explicit Cancel and normal clean close unchanged.
+
+**Verification:** Two intended failures before the fix. 33 offline tests and scoped TypeScript passed. No actual bot published.
+
+## Prompt 2609: Canvas: verify a teammate sees the confirmed tagged Agent reply after reopening
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Extend the existing scripted two-room test: reopen ordinary Canvas Comments from the recipient’s own view after the original tagged reply has been confirmed. See one exact reply in the original thread, keep a same-text different-thread control unchanged, and see nothing for a refused reply. Verify reopening adds no message or provider calls.
+
+**Acceptance:** Proposed only. Extend boardBots.ui.test.tsx with the receiving FeedbackPanel. Use synthetic data and scripted output only; do not change bot behavior or claim installed/native verification.
