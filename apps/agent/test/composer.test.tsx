@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/ui/parts";
+import { ProjectDraftChoice } from "../src/ui/ProjectDraftChoice";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -32,6 +33,37 @@ describe("composer focus", () => {
     expect(document.activeElement).toBe(other);
     other.remove();
   });
+});
+
+it.each(["no longer current", "refused"] as const)("recovers the project review in place after confirmation is %s", async failure => {
+  const original = { account: "Author", organisation: "Team", project: "Original project", author: "author" };
+  const updated = { ...original, project: "Updated project" };
+  const review = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(updated);
+  const prepare = vi.fn().mockResolvedValue(true);
+  if (failure === "refused") prepare.mockRejectedValueOnce(new Error("Fixture temporarily unavailable"));
+  else prepare.mockResolvedValueOnce(false);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
+  const click = (name: string) => act(async () => {
+    const el = button(name);
+    if (!el) throw new Error(`Missing ${name}`);
+    el.click();
+  });
+  await act(() => render(<ProjectDraftChoice c={{ reviewCurrentProjectDraft: review, prepareCurrentProjectDraft: prepare }} />, root));
+  await click("Use current project…");
+  expect(root.textContent).toContain("Team / Original project");
+  const firstConfirm = button("Use this project");
+  await click("Use this project");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("Your message was not sent.");
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(original);
+  expect(button("Use this project")).toBeUndefined();
+  await click("Check project again");
+  expect(review).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toContain("Team / Updated project");
+  expect(root.textContent).not.toContain("Original project");
+  await act(() => firstConfirm?.click());
+  expect(prepare).toHaveBeenCalledTimes(1);
+  await click("Use this project");
+  expect(prepare.mock.calls).toEqual([[original], [updated]]);
 });
 
 describe("composer drafts", () => {

@@ -44,9 +44,9 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
       const ok = await c.prepareCurrentProjectDraft(review.destination);
       if (viewer.current !== view) return;
       if (ok) { setBusy(false); setOpen(false); setReview(undefined); viewer.current = undefined; }
-      else { setReview(undefined); setError({ message: "The destination or draft could not be confirmed. Your message was not sent." }); }
+      else { setReview(undefined); setError({ message: "The destination or draft could not be confirmed. Your message was not sent.", retry: view }); }
     } catch {
-      if (viewer.current === view) { setReview(undefined); setError({ message: "Could not prepare the project chat. Your message was not sent." }); }
+      if (viewer.current === view) { setReview(undefined); setError({ message: "Could not prepare the project chat. Your message was not sent.", retry: view }); }
     } finally {
       confirming.current = false;
       if (viewer.current === view) setBusy(false);
