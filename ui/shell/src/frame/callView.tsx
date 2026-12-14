@@ -24,6 +24,7 @@ import { Button, Portal, platformKind, useOverlayHold, useOverlayReady } from "@
 import type { Manifest, TopbarAction } from "@mini/types";
 import { labCopyCall } from "../state/labSignals";
 import { schemaToFields } from "../state/schema";
+import { numbersMasked } from "../state/stainNumber";
 import { toast } from "../state/store";
 import { controlCallLine } from "./palette/call";
 import { holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
@@ -150,6 +151,16 @@ export function copyCallLine(line: string): void {
   }
 }
 
+/**
+ * Round two hundred and eighty-four: a call line as the chip and the "More actions" menu draw it. A top-bar control's line
+ * carries the input its app declared (`controlCallLine`), where a whole card number is already a placeholder but one inside
+ * other words, or a labelled routing number, is not; each is shown masked (../state/stainNumber.ts `numbersMasked`: "•••• 4242",
+ * "routing •••••• 021"). Only what is drawn: Copy, the copy key, a press and "Type in Terminal" take the line as written,
+ * since it is copied to be run. The same as Activity's own (pages/activity/logic.ts `callLineShown`), kept here so this module
+ * stays a leaf.
+ */
+export const callLineShown = (line: string): string => numbersMasked(line);
+
 /** Width the chip may take; it opens under its control with its right edge on the control's. */
 const CHIP_MAX = 420;
 
@@ -177,7 +188,7 @@ export function CallChip({ line, anchor, id, title }: { line: string; anchor: DO
         onMouseDown={(e) => e.preventDefault()}>
         <div class="lbl">Run it from a terminal</div>
         <div class="call-chip-row">
-          <code id={id} class="call-chip-line">{line}</code>
+          <code id={id} class="call-chip-line">{callLineShown(line)}</code>
           <Button size="sm" icon="copy" tabIndex={-1} label={`Copy the call line for ${title}`} onClick={() => copyCallLine(line)}>Copy</Button>
           {term && <Button size="sm" icon="term" tabIndex={-1} label={`Type the call line for ${title} in the Terminal, without running it`} onClick={() => term.type(line)} class="call-chip-type">Type in Terminal</Button>}
         </div>

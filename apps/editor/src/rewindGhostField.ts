@@ -1,12 +1,13 @@
 // Replay's rewind drawn over the code (rewindGhost.ts works out what). A state field holds the marks: each line a rewind
 // would remove gets a line decoration (`cm-rewind-gone`), and the lines it would bring back sit between the lines as a
-// block widget (`cm-rewind-back`) that holds plain text only. It only shows: it changes no text, no selection and nothing
+// block widget (`cm-rewind-back`) that holds plain text only, a card or routing number in it masked in place (round two
+// hundred and eighty-one, rewindGhost.ts `marksShown`). It only shows: it changes no text, no selection and nothing
 // stored. A change to the document carries the marks along with their lines, so they don't jump while the person types;
 // the Editor then works them out again from the new text a moment later (App.tsx `redrawGhost`) and draws them again or
 // takes them away. Part of the lazy editor chunk (editorCore.ts).
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import type { GhostMarks } from "./rewindGhost";
+import { type GhostMarks, marksShown } from "./rewindGhost";
 
 /** Draw these marks, or (null) take them away. */
 export const rewindGhostEffect = StateEffect.define<GhostMarks | null>();
@@ -37,7 +38,10 @@ class BackWidget extends WidgetType {
   override ignoreEvent(): boolean { return false; }
 }
 
-function decorate(doc: Text, m: GhostMarks): DecorationSet {
+function decorate(doc: Text, marks: GhostMarks): DecorationSet {
+  // Round two hundred and eighty-one: a line that comes back is drawn with a card or routing number masked in place, as
+  // the review panel shows it (rewindGhost.ts `marksShown`); the file's own lines are left as written.
+  const m = marksShown(marks);
   const out: Range<Decoration>[] = [];
   for (const n of m.gone) if (n >= 1 && n <= doc.lines) out.push(gone.range(doc.line(n).from));
   for (const b of m.back) {

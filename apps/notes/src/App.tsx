@@ -9,7 +9,7 @@ import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
-import { KIN_OPEN_WORDS, kinOpenRefusal, kinStoredNote } from "./kinOpen";
+import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinStoredNote, kinThere } from "./kinOpen";
 import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { kindFilters, kindParam } from "./kinds";
@@ -576,7 +576,18 @@ export function App() {
       if (no) { setError(KIN_OPEN_WORDS[no]); return { opened: false }; }
       return { opened: await openNote(id, true) };
     }) ?? (() => {});
-    const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
+    const offSbAct = mini.sidebar?.on("action", async (args) => {
+      const { id, action } = args;
+      // Kin (kinOpen.ts `kinThere`, round two hundred and eighty-two): the shell asks, as its palette opens, which of a thread's
+      // closed notes a press of Open would still find. Ids in, ids out; reads only. Asked only of a personal workspace's notes.
+      if (action === KIN_THERE_ACTION) {
+        const s = scopeRef.current;
+        const source = store.current, ws = workspace.current;
+        if (source !== api || connecting.current || (s && s.kind !== "personal")) throw new KinThereRefusal("team");
+        const current = () => !connecting.current && source === store.current && ws === workspace.current && ws === mini.context?.workspace;
+        const there = await kinThere((args as { ids?: unknown }).ids, { live: () => source.list(), stored: (key) => mini.kv.get(`${KEY_PREFIX}${key}`, ws), current });
+        return { done: true, there };
+      }
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }

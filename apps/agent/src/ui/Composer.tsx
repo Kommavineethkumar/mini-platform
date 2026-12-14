@@ -35,6 +35,7 @@ import { PortholeCard, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
+import { queuedShown } from "./numbersShown";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -692,7 +693,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
     <div class="queue" role="status">
       {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
       <span class="muted">{CANCEL_TEXT[s.queueCancel.state]}</span>
-      <span class="t">{s.queueCancel.text}</span>
+      <span class="t">{queuedShown(s.queueCancel.text, false)}</span>
     </div>
   ) : null;
   if (!st.queue.length && !note && !cancel) return null;
@@ -702,6 +703,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
       {cancel}
       {st.queue.map((q, i) => {
         const steer = q.how === "steer";
+        // The message as the row names it: a bot's queued message masked, the person's own as written (`queuedShown`).
+        const said = queuedShown(q.text, canChange);
         if (canChange && editing?.id === q.id && editing.convId === s.conv?.id) {
           return <QueuedMessageEditor key={q.id} text={editText} onText={(text) => { if (activeEdit.current === editing) setEditText(text); }}
             onFinish={(text) => finishEdit(editing, text)} />;
@@ -710,7 +713,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
           <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
             {...(canMove ? {
               draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
-              "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${q.text}. Alt+Up or Alt+Down moves it.`,
+              "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${said}. Alt+Up or Alt+Down moves it.`,
               onDragStart: (e: DragEvent) => { setDragging(q.id); e.dataTransfer?.setData("text/x-mini-queue", q.id); },
               onDragEnd: () => setDragging(null),
               onDragOver: (e: DragEvent) => { if (dragging) e.preventDefault(); },
@@ -720,27 +723,27 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             {canMove && <span class="ag-queue-pos" aria-hidden="true">{i + 1}</span>}
             <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
-            <span class="t" title={q.text}>{q.text}</span>
+            <span class="t" title={said}>{said}</span>
             {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
             {canSteer && !q.reviewedModelRoute && (
-              <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
+              <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${said}” for after this run instead` : `Steer the run with “${said}” instead of queueing`}
                 title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
                 onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>
                 {steer ? "Steer" : "Queue"}
               </button>
             )}
             {canSteer && typeof c.interruptAndSend === "function" && (
-              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${q.text}`} onClick={() => c.interruptAndSend(q.id)} />
+              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${said}`} onClick={() => c.interruptAndSend(q.id)} />
             )}
             {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
             {canChange && typeof c.updateQueuedMessage === "function" && (
-              <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => beginEdit(q.id, q.text)} />
+              <IconButton icon="edit" size={13} label={`Edit queued message: ${said}`} onClick={() => beginEdit(q.id, q.text)} />
             )}
-            {canMove && <IconButton icon="up" size={12} label={`Move up: ${q.text}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
-            {canMove && <IconButton icon="down" size={12} label={`Move down: ${q.text}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
-            {canChange && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
+            {canMove && <IconButton icon="up" size={12} label={`Move up: ${said}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
+            {canMove && <IconButton icon="down" size={12} label={`Move down: ${said}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
+            {canChange && <IconButton icon="x" label={`Remove queued message: ${said}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
             {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
-            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
+            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${said}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
           </div>
         );
       })}

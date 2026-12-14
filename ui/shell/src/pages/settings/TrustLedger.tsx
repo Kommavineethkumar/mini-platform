@@ -62,9 +62,16 @@
 // Round two hundred and seventy-seven: the toasts for results the status line already says (Restored, Renewed, Kept for 30 days,
 // a disconnect, Line made) are shown but not said (`SAID_HERE`), so a screen reader hears each result once; and Details opened
 // from a row's menu is said (`detailsOpenSaid`) and takes the keyboard, which Escape gives back to the row's menu (`LineDetails`).
+// Round two hundred and eighty-three: with hundreds of lines a row (`LedgerRow`) is drawn again only when what it shows changes, its
+// menu's items are worked out as it opens, and as the ledger first fills the first `FIRST_ROWS` rows are drawn at once and the rest
+// after the first paint, in reading order; a link to a line or a press that moves the keyboard draws them all at once.
+// Round two hundred and eighty-six: while the rest are still to be drawn, the keyboard entering the list, Tab in it, the browser's
+// find keys and printing draw them all at once first (`drawAllNow`), so the browser's own find and Tab past the first rows reach
+// every line; the listeners last only while the ledger is open and filling.
 import "./trustLedger.css";
-import type { ComponentChildren } from "preact";
+import { options, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
 import { api } from "../../api/client";
@@ -88,6 +95,7 @@ import {
 } from "./trustLogic";
 import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
+import type { LeashLevel } from "../../state/leash";
 import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
@@ -136,6 +144,42 @@ export function openAgentMode(from?: Element | null): void {
  * count (the pause WAI-ARIA's typeahead takes as the end of a word, as the kit's `createTypeahead` does).
  */
 export const SUMMARY_SAY_MS = 500;
+
+/**
+ * Round two hundred and eighty-three: as the ledger first fills with many lines, the first `FIRST_ROWS` rows are drawn at once and
+ * the rest after the first paint, `ROWS_PER_CHUNK` at a time, in reading order, until every row is drawn; from then on every list
+ * is drawn whole. A link to a line, an app's areas and every press that moves the keyboard draw them all at once first.
+ */
+export const FIRST_ROWS = 60;
+export const ROWS_PER_CHUNK = 120;
+/**
+ * Round two hundred and eighty-six: the keys that open or step the browser's own find (Ctrl or Cmd with F, F3 and Shift with F3).
+ * A key that only looks like one draws every row a little early, which is harmless.
+ */
+export const isFindKey = (e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean =>
+  e.key === "F3" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "f" || e.key === "F" || e.code === "KeyF"));
+/** What sequential focus navigation stops on, for the list's last stop after a Shift+Tab into it from below. */
+const TAB_STOPS = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]';
+const lastStop = (box: HTMLElement): HTMLElement | undefined =>
+  [...box.querySelectorAll<HTMLElement>(TAB_STOPS)].filter((el) => el.tabIndex >= 0).at(-1);
+/**
+ * Run `set` and draw what it changes now, before the event that asked returns (a key's own default, the print's layout), as the
+ * shell's `openOnStage` does: Preact draws a change on its next turn, which is too late for a Tab or the browser's find. Only
+ * from an event's listener, never while Preact is drawing.
+ */
+function drawNow(set: () => void): void {
+  const previous = options.debounceRendering;
+  let draw: (() => void) | undefined;
+  options.debounceRendering = (render) => { draw = render; };
+  try { set(); draw?.(); } finally { options.debounceRendering = previous; }
+}
+/** Run `fn` once the next frame has been painted (a frame, then a task); returns a cancel, so an effect can return it. */
+function afterPaint(fn: () => void): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => { t = setTimeout(fn, 0); }) : undefined;
+  if (raf === undefined) t = setTimeout(fn, 0);
+  return () => { if (raf !== undefined) cancelAnimationFrame(raf); if (t !== undefined) clearTimeout(t); };
+}
 
 /**
  * Words a polite live region says: a change no typing made at once, else `SUMMARY_SAY_MS` after the last key typed in the search
@@ -423,6 +467,77 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (count) setSaid(sourceSaid(count, view, keep, sourceLabel(all, view, keep, Date.now())));
   }, [trust.loading, all]);
   const groups = groupLines(shown);
+  // Round two hundred and eighty-three: how many rows are drawn while the ledger first fills (`FIRST_ROWS`, then a chunk after each
+  // paint); `Infinity` once every row has been drawn, or at once for a link to a line or an app's areas, which land on a row.
+  const [upTo, setUpTo] = useState(() => (focusLine || focusAreas ? Infinity : FIRST_ROWS));
+  const drawAll = () => setUpTo(Infinity);
+  const filling = !listLoading && upTo < shown.length;
+  useEffect(() => {
+    if (upTo === Infinity || listLoading || !shown.length) return;
+    if (!filling) { drawAll(); return; }
+    return afterPaint(() => setUpTo((n) => n + ROWS_PER_CHUNK));
+  }, [upTo, filling, listLoading, shown.length > 0]);
+  // Round two hundred and eighty-six: until every row is drawn, the browser's own find and Tab past the rows drawn so far would
+  // meet only those. So the keyboard entering the list draws the rest (on Preact's next turn, before any next key), a Tab in it
+  // draws them now, before the browser moves the keyboard, and so do the find keys and printing, before the find or the print
+  // reads the page. These listeners are the ledger's own, added while it is open and some rows are still to be drawn, and removed
+  // once every row is drawn or the ledger closes; they read nothing but the ledger's own state.
+  const allDrawn = upTo === Infinity;
+  const drawnWhole = useRef(allDrawn);
+  drawnWhole.current = allDrawn;
+  // `redraw` makes sure the ledger is asked to draw now even when every row was already asked for (the keyboard entered the list
+  // just before), which Preact would otherwise leave to its next turn.
+  const [, redraw] = useState(0);
+  const drawAllNow = () => { if (!drawnWhole.current) drawNow(() => { drawAll(); redraw((n) => n + 1); }); };
+  // Whether the key going down now is Shift+Tab: the browser moves the keyboard right after the key's listeners, in the same task.
+  const shiftTabbing = useRef(false);
+  useEffect(() => {
+    if (allDrawn) return;
+    let unmark: ReturnType<typeof setTimeout> | undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (isFindKey(e)) drawAllNow();
+      if (e.key !== "Tab" || !e.shiftKey) return;
+      shiftTabbing.current = true;
+      clearTimeout(unmark);
+      unmark = setTimeout(() => { shiftTabbing.current = false; }, 0);
+    };
+    const onPrint = () => drawAllNow();
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("beforeprint", onPrint);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("beforeprint", onPrint);
+      clearTimeout(unmark);
+      shiftTabbing.current = false;
+    };
+  }, [allDrawn]);
+  // A Shift+Tab into the list from below lands on the last row drawn so far; once every row is drawn it goes on to the list's
+  // last stop, as it would have with the whole list there, unless something else has taken the keyboard meanwhile. A press with
+  // the pointer, or a script, entering the list keeps the keyboard where it went.
+  const enteredFromBelow = useRef<{ box: HTMLElement; at: EventTarget | null } | undefined>(undefined);
+  const enterList = (e: FocusEvent) => {
+    const box = e.currentTarget as HTMLElement;
+    const from = e.relatedTarget;
+    if (shiftTabbing.current && from instanceof Node && !box.contains(from) && box.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      enteredFromBelow.current = { box, at: e.target };
+    }
+    drawAll();
+  };
+  const tabInList = (e: KeyboardEvent) => { if (e.key === "Tab") drawAllNow(); };
+  useLayoutEffect(() => {
+    const below = enteredFromBelow.current;
+    if (!allDrawn || !below) return;
+    enteredFromBelow.current = undefined;
+    if (document.activeElement === below.at && below.box.isConnected) lastStop(below.box)?.focus();
+  }, [allDrawn]);
+  // The groups as drawn: their lines in reading order up to `upTo`, a group shown once its first line is.
+  let budget = upTo;
+  const drawnGroups = groups.flatMap((g) => {
+    if (budget <= 0) return [];
+    const ls = budget >= g.lines.length ? g.lines : g.lines.slice(0, budget);
+    budget -= ls.length;
+    return [{ ...g, drawn: ls }];
+  });
   // The summary line under the bar: a search's count while it has matches, else the list's own count.
   const summaryText = searching
     ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
@@ -451,6 +566,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     // A block line is opened from a refusal (Pre-mended, STA-07): it stopped something rather than allowed it. A yes a
     // rewind shortened is opened from Replay's note: it is listed under Yeses, and says the rewind took it back.
     const linked = linkedLine(l, Date.now());
+    drawAll();
     setView(linked.view);
     setQuery("");
     setSource("all");
@@ -476,6 +592,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const found = areaLines(all, focusAreas);
     if (!found.length) { setSaid(noAreaLine(focusAreas.areas.length)); return; }
     const ids = new Set(found.map((l) => rowIdOf(l.id)));
+    drawAll();
     setView("yes");
     setQuery("");
     setSource("all");
@@ -540,7 +657,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const bar = useRef<HTMLDivElement>(null);
   const [focusReq, setFocusReq] = useState<FocusReq>({ n: 0, id: "", want: [], order: [] });
   const placed = useRef(0);
-  const askFocus = (id: string, want: string[], more: FocusMore = {}) => setFocusReq((x) => ({ n: x.n + 1, id, want, order: shown.map((l) => l.id), ...more }));
+  const askFocus = (id: string, want: string[], more: FocusMore = {}) => {
+    drawAll();
+    setFocusReq((x) => ({ n: x.n + 1, id, want, order: shown.map((l) => l.id), ...more }));
+  };
   useEffect(() => {
     if (!focusReq.n || placed.current === focusReq.n || trust.loading) return;
     placed.current = focusReq.n;
@@ -841,6 +961,27 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     return items;
   };
 
+  // Round two hundred and eighty-three: what a row shows that is worked out against `now` or the other lines, worked out here on
+  // every draw, so a row (`LedgerRow`) is drawn again only when it or what it shows changes; and the row's presses, reached through
+  // one ref that always holds this draw's, so a row that is not drawn again still presses with the ledger's current state.
+  const rowTimed = (l: TrustLine): RowTimed => {
+    const lr = leashRow(l, now);
+    const ended = (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired";
+    return {
+      end: endText(l, now), shortened: wasShortened(l, now), ended, renewable: ended && renewable(l), leashLevel: lr?.level, leashLabel: lr?.label, leashEnds: lr?.ends, leashBecause: lr?.because,
+    };
+  };
+  const rowActs: RowActs = {
+    strike: (l, when) => void strike(l, when), restore: (l) => void restore(l), startRenew: (l) => void startRenew(l), renew,
+    keep: (l) => void keepLegacy([l], "row"), forgive: (l, t) => void forgive(l, t), openDisconnect, openReplay, menuFor,
+    startEnding: (l) => setEnding(l.id),
+    cancelEnding: (l) => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); },
+    cancelRenew: (l) => { const from = renewing?.from; setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"], backTo(from)); },
+    escapeDetails: (l) => { toggleDetails(l.id); askFocus(l.id, []); },
+  };
+  const acts = useRef(rowActs);
+  acts.current = rowActs;
+
   const yeses = all.filter((l) => l.decision === "allow");
   // Legacy yeses: the host gives them an end in place, limits and all (TRUST-HOST.md Part 6).
   const legacy = fromHost ? all.filter(isLegacyLine) : [];
@@ -928,85 +1069,19 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             )
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
-        <div class="tl-groups">
-          {groups.map((g) => (
+        <div class="tl-groups" onFocusIn={allDrawn ? undefined : enterList} onKeyDown={allDrawn ? undefined : tabInList}>
+          {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
-                {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); const runs = replayLab ? replayRuns(l) : []; return (
-                  <li key={l.id} id={rowIdOf(l.id)} tabIndex={-1}
-                    class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id || areaLit.has(l.id) ? " lit" : ""}`}>
-                    <div class="tl-main">
-                      <div class="tl-sentence" id={`${rowIdOf(l.id)}-sentence`}>{l.sentence}</div>
-                      {lr && (
-                        <div class="tl-leash">
-                          <LeashBeads level={lr.level} />
-                          <span>{lr.label}</span>
-                          {lr.ends && <span class="tl-leash-ends">{lr.ends}</span>}
-                        </div>
-                      )}
-                      {lr?.because && <div class="tl-because">{lr.because}</div>}
-                      {rewindTicks(l).length > 0 && (
-                        <div class="tl-ticks" role="group" aria-label={rowControlLabel("Rewinds", l)}>
-                          <span class="muted">Rewinds</span>
-                          {rewindTicks(l).map((t) => t.forgiven
-                            ? <span key={t.at} class="tl-tick forgiven" role="img" tabIndex={-1} data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} />
-                            : <button key={t.at} type="button" class="tl-tick" data-tick={t.at} aria-label={rowControlLabel(tickLabel(t), l)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
-                          {runs.map((r) => (
-                            <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" label={rowControlLabel(replayRunLabel(r, runs.length > 1), l)} title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
-                              onClick={() => openReplay(r.run)}>{replayRunLabel(r, runs.length > 1)}</Button>
-                          ))}
-                        </div>
-                      )}
-                      <div class="tl-chips">
-                        <span class="tl-chip">{sourceChip(l)}</span>
-                        {scopeChips(l).map((c, i) => <span key={i} class="tl-chip" title={c.title}>{c.text}</span>)}
-                        <span class="tl-chip">{l.whereLabel}</span>
-                        <span class="tl-chip">{givenText(l)}</span>
-                        {sortBy === "used" && <span class="tl-chip tl-used">{usedText(l)}</span>}
-                        <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
-                      </div>
-                      {detailsOpen(l.id) && (() => { const hits = new Set(detailHits(l, searchKey, now)); return (
-                        <LineDetails label={`Details: ${l.sentence}`} layer={!!forApp} onEscape={() => { toggleDetails(l.id); askFocus(l.id, []); }}>
-                          {detailRows(l, now).map(([k, v]) => <div key={k} class={hits.has(k) ? "hit" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
-                        </LineDetails>
-                      ); })()}
-                      {renewing?.id === l.id && (
-                        <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy} line={`${rowIdOf(l.id)}-sentence`} layer={!!forApp}
-                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => { const from = renewing.from; setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"], backTo(from)); }} />
-                      )}
-                    </div>
-                    <div class="tl-act">
-                      {l.locked ? <span class="tl-lock" title={`Set by ${l.locked.orgName}`}><Icon name="lock" size={13} /> Set by {l.locked.orgName}</span>
-                        : isHarnessLine(l) && l.fromHost ? (
-                          // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
-                          l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
-                            : ending === l.id ? <EndChoices busy={act.busy} line={`${rowIdOf(l.id)}-sentence`} layer={!!forApp} onPick={(when) => void strike(l, when)} onCancel={() => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); }} />
-                            : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
-                            : null)
-                        // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
-                        : isConnectionLine(l) && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask to connect again.</span>
-                            : target ? <Button size="sm" label={rowControlLabel("Disconnect", l)} disabled={act.busy} onClick={() => openDisconnect({ ...target, from: l.id })}>Disconnect</Button>
-                            : null)
-                        // A vouch record (Stain): one send that has happened. Forget is its strike, and it can't come back.
-                        : l.source === "vouch" && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>Forgotten. It was for one send.</span>
-                            : <Button size="sm" class="tl-forget" label={rowControlLabel("Forget", l)} disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
-                        : l.revocable !== "now" ? null
-                        : renewing?.id === l.id ? null
-                        : (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired"
-                          ? (renewable(l) ? <Button size="sm" class="tl-renew-btn" label={rowControlLabel("Renew", l)} disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
-                        : l.status === "revoked" ? <Button size="sm" class="tl-restore" label={rowControlLabel("Restore", l)} disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
-                        : canStrike(l) ? <>
-                          {isLegacyLine(l) && <Button size="sm" class="tl-keep" label={rowControlLabel(`Keep ${LEGACY_KEEP_DAYS} days`, l)} disabled={act.busy} onClick={() => void keepLegacy([l], "row")}>Keep {LEGACY_KEEP_DAYS} days</Button>}
-                          <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
-                        </>
-                        : null}
-                      {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={menuFor(l)} />}
-                    </div>
-                  </li>
-                ); })}
+                {g.drawn.map((l) => {
+                  const open = detailsOpen(l.id);
+                  return (
+                    <LedgerRow key={l.id} l={l} rowId={rowIdOf(l.id)} timed={rowTimed(l)} now={now} lit={lit === l.id || areaLit.has(l.id)} busy={act.busy}
+                      details={open} query={open ? searchKey : ""} renewing={renewing?.id === l.id ? renewing.preview : undefined} ending={ending === l.id}
+                      used={sortBy === "used"} replay={replayLab} layer={!!forApp} acts={acts} />
+                  );
+                })}
               </ul>
             </section>
           ))}
@@ -1031,6 +1106,122 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     </SettingGroup>
   );
 }
+
+/** Round two hundred and eighty-three: a row's words that are worked out against `now` or the other lines (see `rowTimed`). */
+interface RowTimed {
+  end: string; shortened: boolean; ended: boolean; renewable: boolean;
+  leashLevel?: LeashLevel; leashLabel?: string; leashEnds?: string; leashBecause?: string;
+}
+/** A row's presses: the ledger's own, as it holds them on its latest draw (see `rowActs`). */
+interface RowActs {
+  strike: (l: TrustLine, when?: TrustRevokeBody["when"]) => void; restore: (l: TrustLine) => void; startRenew: (l: TrustLine) => void;
+  renew: (l: TrustLine, confirm?: string) => Promise<string | undefined>; keep: (l: TrustLine) => void; forgive: (l: TrustLine, t: LeashTick) => void;
+  openDisconnect: (target: { id: string; name: string; from: string }) => void; openReplay: (run: string) => void;
+  menuFor: (l: TrustLine) => { text: string; icon?: string; danger?: boolean; run: () => void }[];
+  startEnding: (l: TrustLine) => void; cancelEnding: (l: TrustLine) => void; cancelRenew: (l: TrustLine) => void; escapeDetails: (l: TrustLine) => void;
+}
+interface RowProps {
+  l: TrustLine; rowId: string; timed: RowTimed; now: number; lit: boolean; busy: boolean;
+  /** Whether its Details are open, and the search they are lit for (empty when they are shut, so typing leaves a shut row alone). */
+  details: boolean; query: string;
+  /** The host's preview while this row's renewal is open. */
+  renewing?: TrustRenewPreview; ending: boolean; used: boolean; replay: boolean; layer: boolean;
+  acts: { readonly current: RowActs };
+}
+const sameTimed = (a: RowTimed, b: RowTimed): boolean => a.end === b.end && a.shortened === b.shortened && a.ended === b.ended && a.renewable === b.renewable
+  && a.leashLevel === b.leashLevel && a.leashLabel === b.leashLabel && a.leashEnds === b.leashEnds && a.leashBecause === b.leashBecause;
+/**
+ * Whether a row would draw the same: every prop the same, its timed words the same, and `now` only where the row reads it itself
+ * (open Details, an open renewal). So a draw of the ledger that changes nothing on a row (the status line, a count said after a
+ * pause in typing, another row's press, a key typed that keeps it listed) leaves it alone.
+ */
+const sameRow = (a: RowProps, b: RowProps): boolean => a.l === b.l && a.rowId === b.rowId && sameTimed(a.timed, b.timed) && a.lit === b.lit && a.busy === b.busy
+  && a.details === b.details && a.query === b.query && a.renewing === b.renewing && a.ending === b.ending && a.used === b.used && a.replay === b.replay
+  && a.layer === b.layer && a.acts === b.acts && (a.now === b.now || !(b.details || b.renewing));
+
+/**
+ * Round two hundred and eighty-three: one line of the ledger, drawn as the ledger drew it inline before. With 300 lines and more,
+ * the ledger drew every row again on each of its draws (three as it first opens, one per key typed), so a row is now drawn again
+ * only when what it shows changes (`sameRow`), and its menu's items are worked out only when the menu opens.
+ */
+const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, details, query, renewing, ending, used, replay, layer, acts }: RowProps) {
+  const target = disconnectTarget(l);
+  const runs = replay ? replayRuns(l) : [];
+  const ticks = rewindTicks(l);
+  return (
+    <li id={rowId} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
+      <div class="tl-main">
+        <div class="tl-sentence" id={`${rowId}-sentence`}>{l.sentence}</div>
+        {timed.leashLevel && (
+          <div class="tl-leash">
+            <LeashBeads level={timed.leashLevel} />
+            <span>{timed.leashLabel}</span>
+            {timed.leashEnds && <span class="tl-leash-ends">{timed.leashEnds}</span>}
+          </div>
+        )}
+        {timed.leashBecause && <div class="tl-because">{timed.leashBecause}</div>}
+        {ticks.length > 0 && (
+          <div class="tl-ticks" role="group" aria-label={rowControlLabel("Rewinds", l)}>
+            <span class="muted">Rewinds</span>
+            {ticks.map((t) => t.forgiven
+              ? <span key={t.at} class="tl-tick forgiven" role="img" tabIndex={-1} data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} />
+              : <button key={t.at} type="button" class="tl-tick" data-tick={t.at} aria-label={rowControlLabel(tickLabel(t), l)} title={tickLabel(t)} disabled={busy} onClick={() => acts.current.forgive(l, t)} />)}
+            {runs.map((r) => (
+              <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" label={rowControlLabel(replayRunLabel(r, runs.length > 1), l)} title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
+                onClick={() => acts.current.openReplay(r.run)}>{replayRunLabel(r, runs.length > 1)}</Button>
+            ))}
+          </div>
+        )}
+        <div class="tl-chips">
+          <span class="tl-chip">{sourceChip(l)}</span>
+          {scopeChips(l).map((c, i) => <span key={i} class="tl-chip" title={c.title}>{c.text}</span>)}
+          <span class="tl-chip">{l.whereLabel}</span>
+          <span class="tl-chip">{givenText(l)}</span>
+          {used && <span class="tl-chip tl-used">{usedText(l)}</span>}
+          <span class={`tl-chip end ${endTone(l)}`}>{timed.end}</span>
+        </div>
+        {details && (() => { const hits = new Set(detailHits(l, query, now)); return (
+          <LineDetails label={`Details: ${l.sentence}`} layer={layer} onEscape={() => acts.current.escapeDetails(l)}>
+            {detailRows(l, now).map(([k, v]) => <div key={k} class={hits.has(k) ? "hit" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </LineDetails>
+        ); })()}
+        {renewing && (
+          <RenewLine key={`${l.id}:${renewing.sentence}`} preview={renewing} now={now} busy={busy} line={`${rowId}-sentence`} layer={layer}
+            onRenew={(confirm) => acts.current.renew(l, confirm)} onCancel={() => acts.current.cancelRenew(l)} />
+        )}
+      </div>
+      <div class="tl-act">
+        {l.locked ? <span class="tl-lock" title={`Set by ${l.locked.orgName}`}><Icon name="lock" size={13} /> Set by {l.locked.orgName}</span>
+          : isHarnessLine(l) && l.fromHost ? (
+            // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
+            l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
+              : ending ? <EndChoices busy={busy} line={`${rowId}-sentence`} layer={layer} onPick={(when) => acts.current.strike(l, when)} onCancel={() => acts.current.cancelEnding(l)} />
+              : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.startEnding(l)}>Strike</Button>
+              : null)
+          // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
+          : isConnectionLine(l) && l.fromHost ? (
+            l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask to connect again.</span>
+              : target ? <Button size="sm" label={rowControlLabel("Disconnect", l)} disabled={busy} onClick={() => acts.current.openDisconnect({ ...target, from: l.id })}>Disconnect</Button>
+              : null)
+          // A vouch record (Stain): one send that has happened. Forget is its strike, and it can't come back.
+          : l.source === "vouch" && l.fromHost ? (
+            l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>Forgotten. It was for one send.</span>
+              : <Button size="sm" class="tl-forget" label={rowControlLabel("Forget", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Forget</Button>)
+          : l.revocable !== "now" ? null
+          : renewing ? null
+          : timed.ended
+            ? (timed.renewable ? <Button size="sm" class="tl-renew-btn" label={rowControlLabel("Renew", l)} disabled={busy} onClick={() => acts.current.startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
+          : l.status === "revoked" ? <Button size="sm" class="tl-restore" label={rowControlLabel("Restore", l)} disabled={busy} onClick={() => acts.current.restore(l)}>Restore</Button>
+          : canStrike(l) ? <>
+            {isLegacyLine(l) && <Button size="sm" class="tl-keep" label={rowControlLabel(`Keep ${LEGACY_KEEP_DAYS} days`, l)} disabled={busy} onClick={() => acts.current.keep(l)}>Keep {LEGACY_KEEP_DAYS} days</Button>}
+            <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Strike</Button>
+          </>
+          : null}
+        {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={() => acts.current.menuFor(l)} />}
+      </div>
+    </li>
+  );
+}, sameRow);
 
 /** "Export lines" (spec 6.10): the lines on screen saved as a `mini-trust.v1` JSON file or as CSV. */
 function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "json" | "csv") => void }) {

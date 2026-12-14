@@ -10,7 +10,7 @@ import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, showAction, strip } from "../state/topbarActions";
 import { menuActions } from "../state/topbarActionsModel";
 import { appById } from "../state/store";
-import { copyCallLine, isControlCopyKey, topbarCallLine, useCallsShown } from "./callView";
+import { callLineShown, copyCallLine, isControlCopyKey, topbarCallLine, useCallsShown } from "./callView";
 import "./topbarActions.css";
 
 /** `Mod+N` as people read it: ⌘N on a Mac or iPad, Ctrl+N elsewhere (the kit's `formatShortcut`). */
@@ -77,7 +77,7 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
       <>
         {menu && (
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`${appName} actions`} onClose={() => setMenu(null)}>
-            {listed.map((a, i) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} sub={shown && lines[i] ? <span class="call-sub">{lines[i]}</span> : undefined} onClick={() => choose(a, i)}>{a.title}</MenuItem>)}
+            {listed.map((a, i) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} sub={shown && lines[i] ? <span class="call-sub">{callLineShown(lines[i])}</span> : undefined} onClick={() => choose(a, i)}>{a.title}</MenuItem>)}
             {listed.length > 0 && <MenuSep />}
             <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customize actions…</MenuItem>
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>

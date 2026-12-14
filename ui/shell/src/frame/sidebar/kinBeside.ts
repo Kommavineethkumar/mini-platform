@@ -997,12 +997,32 @@ export function kinBesidePlan(row: SbEntry, list: readonly KinRelative[]): KinBe
     const stay = threeStay(row, list);
     return { kind: "three", rows, ...(away.length ? { away } : {}), ...(stay.length ? { stay } : {}) };
   }
-  const near = list
-    .map((r, i) => ({ r, i }))
-    .filter(({ r }) => !walledHere(r) && canOpenBeside(row, r))
-    .sort((x, y) => (x.r.depth ?? 1) - (y.r.depth ?? 1) || x.i - y.i)[0]?.r;
+  const near = besideNearestFirst(row, list)[0];
   const pair = near ? besideOrder(row, near) : null;
   return near && pair ? { kind: "two", rel: near, rows: pair } : null;
+}
+
+/** The listed relatives "Open beside" would be offered for, never one walled in another Room, nearest first (fewest steps, then listed earlier). */
+function besideNearestFirst(row: SbEntry, list: readonly KinRelative[]): KinRelative[] {
+  return list
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => !walledHere(r) && canOpenBeside(row, r))
+    .sort((x, y) => (x.r.depth ?? 1) - (y.r.depth ?? 1) || x.i - y.i)
+    .map(({ r }) => r);
+}
+
+/**
+ * Kin, round two hundred and eighty-two: the listed relatives of `row` that the thread's own "Open beside" would be offered
+ * for, other than the nearest one the palette's "Open 2 side by side from this thread" already opens (`kinBesidePlan`), nearest
+ * first, so the palette can offer "Open beside: Lunch menu" for each without pulling the thread. While that row opens three
+ * side by side instead, none of them is the nearest's own Open beside, so all are listed. Empty with the lab off or for a
+ * private row; never one walled in another Room with Customs on. Only the links the apps published are read.
+ */
+export function kinBesideOthers(row: SbEntry, list: readonly KinRelative[]): KinRelative[] {
+  if (!labKin.peek() || row.private || row.redacted) return [];
+  const plan = kinBesidePlan(row, list);
+  const near = plan?.kind === "two" ? plan.rel : null;
+  return besideNearestFirst(row, list).filter((r) => r !== near && besideOrder(row, r));
 }
 
 /** Run a plan from `kinBesidePlan`: the same press as the thread's "Open 3 side by side", or its relative's "Open beside". */

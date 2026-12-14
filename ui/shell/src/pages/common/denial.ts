@@ -14,6 +14,7 @@
 // answer. Pure: no preact, no store.
 import type { OrgPolicyInfo, Rule } from "@mini/types";
 import { HostError } from "../../api/client";
+import { numbersMasked } from "../../state/stainNumber";
 import { lineFromRule } from "../../state/trustModel";
 
 export type DenialKind = "rule" | "declined" | "expired" | "policy" | "mode" | "setting";
@@ -132,8 +133,23 @@ export interface DenialOptions {
 
 const SAFE = "Nothing was done, so nothing changed.";
 
-/** The three sentences and the one button for a refusal. */
+/**
+ * The three sentences and the one button for a refusal, as the card and the error toast draw them. Round two hundred and
+ * eighty-four: the words can carry what the person did not type (a rule's place, which an organisation or the agent may
+ * have set, the note someone left when they said no, an organisation's own sentence), so each card or routing number in
+ * ①, ③ and Details is masked (../../state/stainNumber.ts `numbersMasked`: "•••• 4242", "routing •••••• 021"). Only these
+ * shown words: the refusal, the rule, the line `open` goes to and the caller's retry are as they were.
+ */
 export function denialWords(d: Denial, o: DenialOptions = {}): DenialWords {
+  const w = wordsFor(d, o);
+  const shown: DenialWords = { ...w, happened: numbersMasked(w.happened) };
+  if (typeof w.todo === "string") shown.todo = numbersMasked(w.todo);
+  if (typeof w.details === "string") shown.details = numbersMasked(w.details);
+  return shown;
+}
+
+/** The words for a refusal as the refusal, the rule and the policy say them (`denialWords` masks them for showing). */
+function wordsFor(d: Denial, o: DenialOptions): DenialWords {
   const now = o.now ?? Date.now();
   const day = o.day ?? ((at: number, n: number) => setOnWords(at, n));
   const details = d.action ? `Blocked action: ${d.action}` : undefined;

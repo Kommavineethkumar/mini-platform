@@ -12,8 +12,9 @@
 //
 // The Editor uses it for one thing: its read-only view of a change the Agent proposed (ReviewPanel.tsx) shows the diff, the
 // file's name and where the change came from with every card or routing number masked, as the Agent's request card shows
-// the same diff (`digitsMasked`, `numbersMasked`). Only for what is shown: the review, the file and what Open file opens
-// keep the value as written. Pure; no imports.
+// the same diff (`digitsMasked`, `numbersMasked`), and a Replay rewind's Show over the code draws the lines it would bring
+// back the same way (rewindGhost.ts `marksShown`, round two hundred and eighty-one). Only for what is shown: the review,
+// the file and what Open file opens keep the value as written. Pure; no imports.
 
 /** A Unicode decimal digit (any script). */
 const OTHER_DIGIT = /\p{Nd}/u;

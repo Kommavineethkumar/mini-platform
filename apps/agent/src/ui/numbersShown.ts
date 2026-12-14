@@ -123,6 +123,15 @@ export function closedCutAt(title: string): number {
   return title.endsWith("…") ? endDigitsAt(title.slice(0, -1)) : -1;
 }
 
+/**
+ * Round two hundred and eighty-four: a message waiting in a chat's queue, as its row names it (Composer.tsx `Queue`). A bot's
+ * chat queues the messages its events brought (a mail, a webhook, a hand-off), not the person's own words, so each card or
+ * routing number in one is masked (`shownMasked`), and so is the one a cancel just took out of the queue; a message the person
+ * wrote in their own chat (`own`) is shown as written, as their own run's title is (`runTitleOwn`). What the queue holds, sends,
+ * edits and cancels is never changed.
+ */
+export const queuedShown = (text: string, own: boolean): string => (own ? text : shownMasked(text));
+
 /** How the engine titles the agent's question (core/loop.ts: "Asked you: " and the prompt, cut at eighty characters). */
 const ASKED = "Asked you: ";
 

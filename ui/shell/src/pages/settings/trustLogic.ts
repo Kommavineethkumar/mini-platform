@@ -7,26 +7,17 @@ import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaPropos
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 import { clock } from "../common/format";
+import { dateWords } from "../../state/dateWords";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
 export const STRUCK_DAYS = 30;
 const DAY = 86_400_000;
 
-/**
- * Round two hundred and eighty: a day or a time in this computer's words, as `toLocaleDateString([], o)` writes it, from one
- * formatter made the first time it is needed and kept. `toLocaleDateString` with options builds a new formatter on every call,
- * and the ledger writes several dates for each line on every draw and every key typed in its search (its chips, its end, its
- * Details), so 300 lines took over a tenth of a second a key. A value that is not a time is written as before ("Invalid Date").
- */
-export function dateWords(o: Intl.DateTimeFormatOptions, time = false): (ms: number) => string {
-  let f: Intl.DateTimeFormat | undefined;
-  return (ms) => {
-    if (!Number.isFinite(ms)) return time ? new Date(ms).toLocaleTimeString([], o) : new Date(ms).toLocaleDateString([], o);
-    f ??= new Intl.DateTimeFormat(undefined, o);
-    return f.format(ms);
-  };
-}
-const dayMonth = dateWords({ day: "numeric", month: "long" });
+// Round two hundred and eighty's `dateWords` lives in `state/dateWords.ts` since round two hundred and eighty-three, shared with the
+// earned leash; it is still exported from here.
+export { dateWords };
+// The same words as the leash's dates, from the same formatter.
+const dayMonth = defaultFormatDay;
 const clockWords = dateWords({ hour: "2-digit", minute: "2-digit" }, true);
 
 export interface Struck { rule: Rule; struckAt: number }

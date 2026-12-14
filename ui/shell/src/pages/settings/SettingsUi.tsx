@@ -46,15 +46,17 @@ export function SettingsSubsection({ title, sub, right, children }: { title: str
   );
 }
 
-/** "..." menu for a table row. */
-export function RowMenu({ label, items }: { label: string; items: { text: string; icon?: string; danger?: boolean; run: () => void }[] }) {
+type RowMenuItem = { text: string; icon?: string; danger?: boolean; run: () => void };
+/** "..." menu for a table row. `items` may be a function, worked out only while the menu is open (round two hundred and eighty-three: a
+ *  list of hundreds of rows need not build every row's menu on every draw). */
+export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] | (() => RowMenuItem[]) }) {
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();
   return (
     <>
       <IconButton icon="more" label={label} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={180} label={label} onClose={() => setAt(undefined)}>
-          {items.map((i) => <MenuItem icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}
+          {(typeof items === "function" ? items() : items).map((i) => <MenuItem icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}
         </Popover>
       )}
     </>
