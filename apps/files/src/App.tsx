@@ -167,6 +167,7 @@ export function App() {
   const currentDraft = useRef("");
   const editText = useRef<HTMLTextAreaElement>(null);
   const composingFile = useRef<HTMLTextAreaElement | null>(null);
+  const [composingInEditor, setComposingInEditor] = useState(false);
   const fileTextComposing = useCallback((): boolean => !!composingFile.current && composingFile.current === editText.current, []);
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
@@ -175,6 +176,7 @@ export function App() {
   const editOpening = useRef<{ startRevision: number }>();
   const setEdit = useCallback((next: boolean) => {
     editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
+    if (!next) { composingFile.current = null; setComposingInEditor(false); }
     paintEdit(next);
   }, []);
   const writingFile = useRef<{ preview: number; workspace?: string; text: string }>();
@@ -493,7 +495,7 @@ export function App() {
       void loadFolder(pathRef.current, true);
       // The file on screen is read again too, so nothing shown was read before the revoke. Unsaved changes stay as they are.
       const file = selectionRef.current;
-      if (file && !dirtyRef.current) void openFile(file, true);
+      if (file && !dirtyRef.current && !fileTextComposing()) void openFile(file, true);
     });
     const offContext = mini.on("context", () => {
       if (workspace === mini.context?.workspace) return;
@@ -501,7 +503,7 @@ export function App() {
       setTaken([]);
     });
     return () => { offAccess(); offContext(); };
-  }, [loadFolder, openFile, setTaken]);
+  }, [loadFolder, openFile, setTaken, fileTextComposing]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     const workspace = mini.context?.workspace, preview = previewRequest.current;
@@ -1347,16 +1349,17 @@ export function App() {
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
     return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? undefined : draft}
         onInput={e => updateFileText(e.currentTarget.value)}
-        onCompositionStart={e => { composingFile.current = e.currentTarget; }}
+        onCompositionStart={e => { composingFile.current = e.currentTarget; setComposingInEditor(true); }}
         onCompositionEnd={e => {
           if (composingFile.current !== e.currentTarget) return;
           composingFile.current = null;
+          setComposingInEditor(false);
           updateFileText(e.currentTarget.value);
         }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{memoLineNumbers}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
-  const takenView = folderTakenView(taken, dirty);
+  const takenView = folderTakenView(taken, dirty || composingInEditor);
   const storageLine = storageTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
   if (takenView?.kind === "panel") {
