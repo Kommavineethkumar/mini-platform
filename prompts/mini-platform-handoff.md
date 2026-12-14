@@ -22800,3 +22800,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the current chat references a saved plan but details can’t be shown, say so instead of offering to start a new plan. Keep truly empty and failed-read retry behavior.
 
 **Verification:** One intended wrong empty status; 19 offline tests and Agent TypeScript passed. No run or mode change.
+
+## Prompt 2654: Files Rewind distinguishes a missing current file from an empty one
+
+**Status:** Verified on main (be64275312c92b30b0fd9f2ce0778e9342f1e36a). Not deployed.
+
+**Prompt:** Label only a positively confirmed missing current file in the accepted comparison. Keep the text diff and Restore behavior unchanged, and clear the notice when returning to Current.
+
+**Verification:** One intended old missing-label failure; 141 offline tests and Files TypeScript passed. Both states used the real worker with an in-memory fake filesystem. No actual restore.
