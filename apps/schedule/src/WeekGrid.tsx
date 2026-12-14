@@ -47,7 +47,7 @@ export interface WeekGridProps {
   onCreate: (span: { start: number; end: number }) => void;
   /** An event moved or resized. */
   onChange: (id: string, value: ScheduleEvent) => void;
-  onTimingConflict?: (current: Occurrence) => void;
+  onTimingConflict?: (current: Occurrence, reason: "changed-during-drag" | "missing-clock") => void;
 }
 
 const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -150,7 +150,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         const current = latestEntries.current.find(entry => entry.id === g.id);
         if (current && !current.readOnly) {
           if (current.value.start === g.base.start && current.value.end === g.base.end) onChange(g.id, g.value);
-          else onTimingConflict?.(current);
+          else onTimingConflict?.(current, "changed-during-drag");
         }
       }
     };
@@ -194,7 +194,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     });
   }, [days, shown, overlaysByDay]);
 
-  const nudge = (e: KeyboardEvent, entry: Entry<ScheduleEvent>, locked: boolean) => {
+  const nudge = (e: KeyboardEvent, entry: Occurrence, locked: boolean) => {
     if (locked || !e.altKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
     const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
@@ -216,7 +216,10 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
       // A day-only nudge keeps the one-off event's clock exactly; it is not a drop on the grid.
       const next = new Date(v.start);
       const start = next.setDate(next.getDate() + side);
-      if (minuteOfDay(start) !== minuteOfDay(v.start)) return; // The destination clock time falls in a DST gap.
+      if (minuteOfDay(start) !== minuteOfDay(v.start)) {
+        onTimingConflict?.(entry, "missing-clock");
+        return;
+      }
       onChange(entry.id, { ...v, start, end: start + (v.end - v.start) });
       return;
     }
@@ -236,7 +239,6 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === occ.id;
     const people = 1 + v.attendees.length;
     const time = rangeLabel(v.start, v.end, hour12);
-    const entry = { id: occ.id, value: v };
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
     const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
@@ -261,7 +263,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
             begin({ kind: "move", pointerId: e.pointerId, id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v }, box);
           }}
           onClick={(e) => { if (locked || e.detail === 0) onOpen(occ.id); }}
-          onKeyDown={(e) => nudge(e, entry, locked)}
+          onKeyDown={(e) => nudge(e, occ, locked)}
         >
           <span class="ev-title">
             <Icon name={KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>

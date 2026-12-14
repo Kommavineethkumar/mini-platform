@@ -1001,11 +1001,13 @@ export function App() {
             onOpenItem={openItem}
             onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
             onChange={change}
-            onTimingConflict={(occ) => {
+            onTimingConflict={(occ, reason) => {
               if (occ.private || occ.repeating || room.scope.kind === "personal" || roomFor(false) !== room || !room.capabilities?.canRead) return;
               const confirmed = room.get(occ.eventId);
               if (!confirmed || confirmed.pending || confirmed.value.start !== occ.value.start || confirmed.value.end !== occ.value.end) return;
-              setNotice("The event’s time changed while you were dragging. Your change wasn’t applied.");
+              setNotice(reason === "missing-clock"
+                ? "That clock time doesn’t exist on the target date. Your move wasn’t applied."
+                : "The event’s time changed while you were dragging. Your change wasn’t applied.");
             }}
           />
         </>

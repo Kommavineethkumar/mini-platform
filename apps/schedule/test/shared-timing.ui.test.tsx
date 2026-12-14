@@ -430,7 +430,7 @@ it.each([
   expect(fx.request).toHaveBeenCalledTimes(requests);
 });
 
-it("does not move a shared one-off event into a nonexistent local clock time", async () => {
+it("explains why a shared one-off event was not moved into a nonexistent local clock time", async () => {
   const prior = process.env.TZ;
   process.env.TZ = "America/New_York";
   try {
@@ -438,11 +438,22 @@ it("does not move a shared one-off event into a nonexistent local clock time", a
     const { net, peer, original, sent } = await recurringFixture("member", {
       repeat:"none", start:local(9, 2, 7) + 21_123, end:local(9, 2, 39) + 45_678,
     });
-    const before = peer.get("series");
+    const before = peer.get("series"), decoy = peer.get("decoy");
+    const requests = fx.request.mock.calls.length;
     await nudgeOneOffDay(original, "ArrowRight");
     expect(sent).not.toHaveBeenCalled();
     expect(net.log.filter(op => op.by === "a")).toEqual([]);
     expect(peer.get("series")).toEqual(before);
+    expect(root.textContent).toContain("That clock time doesn’t exist on the target date. Your move wasn’t applied.");
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+
+    await nudgeOneOffDay(original, "ArrowLeft");
+    const value = { ...original, start:local(8, 2, 7) + 21_123, end:local(8, 2, 39) + 45_678 };
+    expect(sent).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ op:"set", id:"series", ifSeq:before?.seq, value })]);
+    await vi.waitFor(() => expect(peer.get("series")?.value).toEqual(value));
+    expect(peer.get("decoy")).toEqual(decoy);
+    expect(root.textContent).not.toContain("Your move wasn’t applied.");
+    expect(fx.request).toHaveBeenCalledTimes(requests);
   } finally {
     if (prior === undefined) delete process.env.TZ;
     else process.env.TZ = prior;
@@ -457,6 +468,7 @@ it("does not nudge a shared one-off event as a viewer", async () => {
   await nudgeOneOffDay(original, "ArrowRight");
   expect(sent).not.toHaveBeenCalled();
   expect(peer.get("series")).toEqual(before);
+  expect(root.textContent).not.toContain("Your move wasn’t applied.");
 });
 
 const expectTimes = (original: ScheduleEvent, moved: ScheduleEvent) => expect(times())
