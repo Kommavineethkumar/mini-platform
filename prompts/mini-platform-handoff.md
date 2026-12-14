@@ -23636,3 +23636,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Keep my draft dismisses a saved-comment conflict, return keyboard focus to the existing editor only if focus was on the button. Keep unsaved wording and do not write until Save.
 
 **Verification:** Old code lost focus to the body; outside-focus control passed. 37 focused review-note tests and Agent TypeScript passed. No native, live, or deployed confirmation.
+
+## Prompt 2758: Team Board test: prove unsaved task notes survive Portal resync
+
+**Status:** Verified on main (1eb1e231db62195fa20b5f38375b108b686b7624). Not deployed.
+
+**Prompt:** Use the same uncached board read as Task Details. Rehearse two resync responses out of order, retain unsaved notes, and verify one explicit Save preserves the teammate's updates.
+
+**Verification:** Test-only repair: old fixture never answered the real mock route. With unchanged product code, 66 offline Board tests passed, two live opt-ins skipped, and strict TypeScript passed. Not a product fix or a native/deployed check.
+
+## Prompt 2759: Reader: refresh Continue reading after Close PDF saves progress
+
+**Status:** Verified on main (2c5d21710e1b49aa05091fe69e8df3cf7ffd26a0). Not deployed.
+
+**Prompt:** Close the PDF immediately; once the queued save settles for this idle workspace visit, reread Continue reading so the latest stored page is visible. Ignore late work after a different PDF or workspace takes over.
+
+**Verification:** Old code left the list empty even after the held page-3 save committed. 98 offline tests and Reader TypeScript passed. Rendered synthetic UI only; no native or deployed verification.
+
+## Prompt 2760: Portal: preserve another administrator’s untouched branding changes
+
+**Status:** Verified on main (951ba269754ade42ce30bedd3d32067f5de1d336). Not deployed.
+
+**Prompt:** When one branding field changes, send only that field. Keep the existing handling for edits to the same field, and preserve colour or logo changes made elsewhere that this user did not edit.
+
+**Verification:** Old code resent stale colour and logo when only the name changed. Six focused tests and Portal TypeScript passed. Synthetic only; not native or deployed.
