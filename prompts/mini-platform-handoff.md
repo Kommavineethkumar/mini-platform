@@ -25044,3 +25044,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hold workspace and project dialog Create and Save while the input method composes a name or short link. Capture finished text and require a deliberate next action.
 
 **Verification:** Two baseline cases submitted provisional text. Five candidate tests and Portal TypeScript passed; one opt-in skipped, no native or live Portal.
+
+## Prompt 2934: Keep Agent Skills Retry focused while checking the saved version
+
+**Status:** Verified on main (a88249f17c05136f3c1cbc14bfa344117d083cbc). Not deployed.
+
+**Prompt:** Keep the retry control focused and announce the pending read without sending duplicate requests. Preserve the recorded skill version and offer retry again if the read fails.
+
+**Verification:** On the original Retry disappeared while pending. Seven focused candidate tests and Agent TypeScript passed. Mocked read only; no native or provider test.
+
+## Prompt 2935: Keep keyboard focus when a Browser tab moves or disappears
+
+**Status:** Verified on main (a8166ba0b0efb5a961c343dfd528f1a3621367d5). Not deployed.
+
+**Prompt:** If the focused tab leaves this pane or disappears, focus the remaining entry or New tab without activating it. Do not move focus if the user already did.
+
+**Verification:** Baseline let actual document focus fall to body on move and removal. All 70 focused renderer tests and Browser TypeScript passed; native Mini address-bar click-away remains separate.
+
+## Prompt 2936: Ask before discarding an unfinished Canvas Workshop title
+
+**Status:** Verified on main (cd7698b3e33a2b0d1341092778bfaaef1b056ad1). Not deployed.
+
+**Prompt:** When closing a Workshop with a private unsent title, offer Keep or Discard online and offline. Keep the exact text and retire a stale prompt when a teammate starts a new Workshop.
+
+**Verification:** Both old cases closed immediately. 103 candidate tests and Canvas TypeScript passed; five opt-ins skipped, no native or live test.
