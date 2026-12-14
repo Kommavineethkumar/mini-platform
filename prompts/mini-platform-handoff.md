@@ -25592,3 +25592,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate a folder response before adopting its rows or opening a preview. Require complete paths, known kinds, and valid nonnegative sizes. Keep valid empty results valid and preserve the prior trusted view during quiet refresh.
 
 **Verification:** Two old incomplete-row cases failed. All 172 focused offline tests and Files TypeScript passed. No real folder changes or native run.
+
+## Prompt 3002: Portal retires open reassignment reviews when their response window expires
+
+**Status:** Verified on main (3d166e2191b3319aa8e03a60eea59f8730b26590). Not deployed.
+
+**Prompt:** Expire both incoming acceptance and outgoing withdrawal reviews at their exact deadline. Retire the stale confirmation, suggest refreshing the timeline, and preserve the existing click-time and uncertain-outcome guards. Do not submit or refresh automatically.
+
+**Verification:** Two old rendered cases left the review open after expiry. Four focused tests and Portal TypeScript passed; 27 outside filter. No live requests.
+
+## Prompt 3003: Agent project review keeps keyboard focus while retrying a check
+
+**Status:** Verified on main (a20e8b6e8e0b8c47dcdbab60085c01fa496cc922). Not deployed.
+
+**Prompt:** When Check project again is focused and unmounts during Retry, move its focus to the stable review region. Preserve deliberate movement to Cancel and keep explicit human confirmation. Do not prepare or send on Retry.
+
+**Verification:** Old UI lost focus in two cases. All 39 offline Composer tests and Agent TypeScript passed. No live provider or native check.
+
+## Prompt 3004: Browser Look Again keeps the latest destination in the same tab
+
+**Status:** Verified on main (100f0dcf85f1c0d11a4fda968965fe87d4998719). Not deployed.
+
+**Prompt:** If two deliberate Look Again destinations are chosen before local baseline reads finish, let only the newest choice act within that tab. Keep existing single-open and diff behavior.
+
+**Verification:** An older-first response triggered obsolete navigation on the baseline. All 94 offline focused tests and Browser TypeScript passed. No live navigation or native verification.
