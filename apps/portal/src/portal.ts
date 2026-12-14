@@ -661,10 +661,12 @@ function exactSummaryReceipt(receipt: ProviderSummaryReceipt | undefined, target
 export async function previewRecommendationSummary(account: string, target: RecommendationRef, other: RecommendationRef,
   decision: RecommendationDecision): Promise<ProviderSummaryPreview> {
   const query = new URLSearchParams({ otherOrder: other.order.id, leftRevision: String(target.revision), rightRevision: String(other.revision) });
-  const response = await req<{ comparisonBinding?: unknown; previewKey?: unknown;
+  // This also checks a publication whose reply was lost; a cached "ready" preview
+  // must never be treated as proof that the exact outcome was not published.
+  const response = await readPortalReviewFresh<{ comparisonBinding?: unknown; previewKey?: unknown;
     publication?: { state?: unknown; receipt?: ProviderSummaryReceipt }; summaryPreview?: {
     workOrderId?: unknown; revision?: unknown; state?: unknown; outcome?: unknown;
-  } }>("GET", `/work-orders/${enc(target.order.id)}/recommendation-comparison/summary-preview?${query}`, undefined, account);
+  } }>(account, `/work-orders/${enc(target.order.id)}/recommendation-comparison/summary-preview?${query}`);
   const preview = response?.summaryPreview;
   const expected = decision.outcome.kind === "preferred"
     ? decision.outcome.workOrderId === target.order.id ? "preferred" : "not_preferred"

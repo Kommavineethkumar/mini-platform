@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount, type WorkOrderTimeline } from "./portal";
+import { clearPortalGetCache, setAccount, type WorkOrderTimeline } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", async orig => ({
   ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request },
     request: (method: string, path: string, body: unknown, init: RequestInit) => {
       fx.freshSummary(method, path, body, init);
-      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/recommendation-summary\?revision=\d+)$/.exec(path);
+      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison\/summary-preview\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
       return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
     },
@@ -954,11 +954,12 @@ it("checks for a lost decision without re-sending and keeps the rationale if a r
 });
 
 it("previews only the selected provider and drops an older preview response", async () => {
+  const account = "summary-reviewer-fixture";
   const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
   let wrongPair = false;
   let published = false;
-  let evidenceReads = 0;
+  let evidenceReads = 0, providerReads = 0;
   const previewKey = "a".repeat(64);
   const receipt = { workOrderId: "b", revision: 1, outcome: "preferred", publishedAt: 100 };
   const delayed = new Promise(resolve => { finish = resolve; });
@@ -974,6 +975,7 @@ it("previews only the selected provider and drops an older preview response", as
     if (path.includes("/summary-preview?")) {
       if (path === "/work-orders/a/recommendation-comparison/summary-preview?otherOrder=b&leftRevision=1&rightRevision=1") return delayed;
       expect(path).toBe("/work-orders/b/recommendation-comparison/summary-preview?otherOrder=a&leftRevision=1&rightRevision=1");
+      providerReads++;
       return { comparisonBinding: wrongPair ? "another-pair" : "fixture-pair", previewKey,
         publication: published ? { state: "published", receipt } : { state: "ready" },
         summaryPreview: { workOrderId: "b", revision: 1, outcome: "preferred", state: "preview_only" } };
@@ -994,7 +996,7 @@ it("previews only the selected provider and drops an older preview response", as
     return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
   });
   const preview = () => root.querySelector('[aria-label="Provider summary preview"]')?.textContent;
-  await show();
+  await show(account);
   await compareOrders("a", "b");
   await choose("Provider to preview", "a");
   await click("Preview summary");
@@ -1008,6 +1010,7 @@ it("previews only the selected provider and drops an older preview response", as
     summaryPreview: { workOrderId: "a", revision: 1, outcome: "not_preferred", state: "preview_only" } }));
   expect(preview()).not.toContain("Your report was not preferred.");
   wrongPair = true;
+  clearPortalGetCache(account);
   await choose("Provider to preview", "");
   expect(preview()).toBeUndefined();
   await choose("Provider to preview", "b");
@@ -1016,6 +1019,7 @@ it("previews only the selected provider and drops an older preview response", as
   expect(preview()).not.toContain("Your report was preferred.");
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   wrongPair = false;
+  clearPortalGetCache(account);
   await click("Retry preview");
   await vi.waitFor(() => expect(preview()).toContain("Your report was preferred."));
   await click("Review publication");
@@ -1035,8 +1039,14 @@ it("previews only the selected provider and drops an older preview response", as
   expect(preview()).not.toContain("At least one cited grant is unavailable.");
   expect(published).toBe(false);
   await click("Review publication");
+  const beforeCheck = providerReads;
   await click("Publish summary");
+  expect(preview()).not.toContain("Published to Research");
   await click("Check publication");
+  expect(providerReads, "A lost publication reply needs a new exact read").toBe(beforeCheck + 1);
+  expect(fx.freshSummary).toHaveBeenLastCalledWith("GET",
+    "/api/v1/portal/summary-reviewer-fixture/work-orders/b/recommendation-comparison/summary-preview?otherOrder=a&leftRevision=1&rightRevision=1",
+    undefined, { cache: "no-store" });
   await vi.waitFor(() => expect(preview()).toContain("Published to Research"));
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
