@@ -109,9 +109,11 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
         throw new Error("Portal did not return the proposals for this task.");
       }
       const choices = currentPair.current;
-      if (heldChoices.current && [choices.left, choices.right].some(pick => found.proposals.filter(p => p.id === pick).length !== 1)) {
-        heldChoices.current = undefined;
-      }
+      const restorable = unsent ?? heldChoices.current;
+      // A fresh list can retain the private choices, but only a matching explicit Compare can show them again.
+      heldChoices.current = !held && restorable?.visit === choiceVisit.current && canKeepChoices() &&
+        [choices.left, choices.right].every(pick => found.proposals.filter(p => p.id === pick).length === 1)
+        ? restorable : undefined;
       const present = new Set(found.proposals.map(proposal => proposal.id));
       setPair({ left: present.has(choices.left) ? choices.left : "", right: present.has(choices.right) ? choices.right : "" });
       setItems(found.proposals);

@@ -154,7 +154,8 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
 
 it.each(["same", "changed conflict", "changed safe text", "changed revision", "different same-name proposal",
   "scope returns", "actor changes", "permission returns", "refused", "compare timeout then same",
-  "compare timeout then changed conflict", "compare refused then same", "compare incomplete then same"] as const)
+  "compare timeout then changed conflict", "compare refused then same", "compare incomplete then same",
+  "successful same", "successful changed conflict", "successful duplicate pick", "successful scope returns"] as const)
 ("restores unsent conflict choices only for the same verified refresh comparison (%s)", async scenario => {
   const left = { id:"left", createdBy:{ id:"one", name:"One" }, createdAt:1 };
   const right = { id:"right", createdBy:{ id:"two", name:"Two" }, createdAt:2 };
@@ -168,7 +169,7 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     mergeRevision:scenario === "changed revision" ? "b".repeat(64) : initial.mergeRevision,
     right:scenario === "different same-name proposal" ? alternate : right,
     safePatch: scenario === "changed safe text" ? { notes:"Unseen notes" } : initial.safePatch,
-    conflicts: scenario === "changed conflict" || scenario === "compare timeout then changed conflict" ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
+    conflicts: scenario.endsWith("changed conflict") ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
   };
   const error = scenario === "refused" ? Object.assign(new Error("Proposal refresh refused"), { status:403 }) : new Error("Temporary refresh failure");
   const preview = vi.fn<ProposalTools["preview"]>().mockResolvedValueOnce(initial);
@@ -179,9 +180,13 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
   if (scenario === "compare incomplete then same") preview.mockResolvedValueOnce({ ...initial, mergeRevision:"" });
   const retriedCompare = !!compareError || scenario === "compare incomplete then same";
   preview.mockResolvedValueOnce(next);
+  const refreshed = scenario.startsWith("successful");
+  const listProposals = vi.fn().mockResolvedValueOnce(list);
+  if (refreshed) listProposals.mockResolvedValueOnce(scenario === "successful duplicate pick"
+    ? { ...list, proposals:[left, right, { ...right }, alternate] } : list);
+  else listProposals.mockRejectedValueOnce(error).mockResolvedValueOnce(list);
   const tools = {
-    list:vi.fn().mockResolvedValueOnce(list).mockRejectedValueOnce(error).mockResolvedValueOnce(list),
-    preview,
+    list:listProposals, preview,
     apply:vi.fn(), receipt:vi.fn(), current:vi.fn(),
   } satisfies ProposalTools;
   const originalScope = { account:"acct", org:"org", workspace:"acct/workspace", project:"project" };
@@ -212,10 +217,11 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     expect(button("Apply compared edits").disabled).toBe(false);
 
     await act(() => button("Refresh proposals").click());
-    await vi.waitFor(() => expect(root.textContent).toContain(error.message));
+    if (refreshed) await vi.waitFor(() => expect(button("Compare").disabled).toBe(false));
+    else await vi.waitFor(() => expect(root.textContent).toContain(error.message));
     expect(radios()).toHaveLength(0);
     expect(button("Apply compared edits").disabled).toBe(true);
-    if (scenario === "scope returns") await act(() => {
+    if (scenario.endsWith("scope returns")) await act(() => {
       context.mockReturnValue({ ...originalScope, workspace:"acct/other" });
       listeners.forEach(fn => fn());
       context.mockReturnValue(originalScope);
@@ -224,8 +230,10 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     if (scenario === "actor changes") await show(true, "other-reviewer");
     if (scenario === "permission returns") { await show(false); await show(); }
 
-    await act(() => button("Refresh proposals").click());
-    await vi.waitFor(() => expect(button("Refresh proposals").disabled).toBe(false));
+    if (!refreshed) {
+      await act(() => button("Refresh proposals").click());
+      await vi.waitFor(() => expect(button("Refresh proposals").disabled).toBe(false));
+    }
     if (scenario === "refused" || scenario === "different same-name proposal") await select(next.right.id);
     expect(button("Apply compared edits").disabled).toBe(true);
     await act(() => button("Compare").click());
@@ -239,10 +247,10 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
       await act(() => button("Compare").click());
     }
     await vi.waitFor(() => expect(radios()).toHaveLength(3));
-    const restored = scenario === "same" || scenario === "compare timeout then same";
+    const restored = scenario === "same" || scenario === "compare timeout then same" || scenario === "successful same";
     expect(radios().map(radio => radio.checked)).toEqual([false, restored, false]);
     expect(button("Apply compared edits").disabled).toBe(!restored);
-    expect(tools.list.mock.calls).toEqual([["task"], ["task"], ["task"]]);
+    expect(tools.list.mock.calls).toEqual(refreshed ? [["task"], ["task"]] : [["task"], ["task"], ["task"]]);
     const pair = ["task", left.id, next.right.id];
     expect(tools.preview.mock.calls).toEqual([["task", left.id, right.id], pair, ...(retriedCompare ? [pair] : [])]);
     expect(tools.apply).not.toHaveBeenCalled();
