@@ -30,6 +30,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const setDraft = (next?: Draft) => { currentDraft.current = next; renderDraft(next); };
   const [needsRefresh, lockDraft] = useState(false);
   const [notice, setNotice] = useState("");
+  const [dismissBlocked, setDismissBlocked] = useState<symbol>();
   const [retryRead, setRetryRead] = useState<() => Promise<void>>();
   const checkingReport = useRef(false);
   const active = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
@@ -141,8 +142,18 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
     currentDraft.current = undefined;
     onClose();
   };
-  return <Dialog title="Pilot checks" sub={workspaceName} width={620} onClose={dismiss}
+  const dismissIncidental = () => {
+    const exact = currentDraft.current;
+    if (active() && exact && (composing.current || hasDraftInput(exact))) {
+      setDismissBlocked(exact.review);
+      return;
+    }
+    dismiss();
+  };
+  return <Dialog title="Pilot checks" sub={workspaceName} width={620} onClose={dismissIncidental}
     footer={<Button disabled={busy} onClick={dismiss}>Close</Button>}>
+    {dismissBlocked && draft?.review === dismissBlocked && active() && (unfinished || hasDraftInput(draft)) &&
+      <p role="status">Your pilot report draft is still here. Keep reviewing or use Close to leave.</p>}
     {notice && <p role="status">{notice}</p>}
     {retryRead && active() && <Button size="sm" disabled={busy || res.loading}
       onClick={() => void retryRead()}>Check saved report</Button>}
