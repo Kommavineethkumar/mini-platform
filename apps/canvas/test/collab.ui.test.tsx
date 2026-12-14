@@ -4105,6 +4105,54 @@ describe("Comments on frames", () => {
       .toMatchObject([{ thread: first, text: "A reply with exactly one delivery" }]);
   });
 
+
+  it("posts a fallback frame comment only once when returning before its receipt", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First frame anchor", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Second frame anchor", 2));
+    await mount(teamScope("member")); // No persistent draft provider.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const fieldAt = (n: number) => field("Comment on Frame " + n);
+    const form = () => must(fieldAt(1)?.closest("form"));
+    const send = () => must(form().querySelector<HTMLButtonElement>('button[type="submit"]'));
+    const gist = "A frame comment with exactly one delivery";
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await frame(1);
+    const editor = must(fieldAt(1));
+    await act(() => { editor.value = gist; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    relay.pause();
+    let lockedOnReturn = false, sendingOnReturn = false;
+    try {
+      await click(send());
+      expect(relay.waiting).toBe(1);
+      await click(button("All comments"));
+      await frame(2);
+      expect(fieldAt(2)?.value).toBe("");
+      await click(button("All comments"));
+      await frame(1);
+      expect(fieldAt(1)?.value).toBe(gist);
+      lockedOnReturn = send().disabled;
+      sendingOnReturn = form().textContent?.includes("Sending comment") ?? false;
+      await click(send());
+      await act(() => { form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    } finally { relay.resume(); }
+    await waitFor(() => expect(relay.waiting).toBe(0));
+    await tick(80);
+    expect(relay.log).toHaveLength(before + 1);
+    expect(lockedOnReturn).toBe(true);
+    expect(sendingOnReturn).toBe(true);
+    await waitFor(() => expect(fieldAt(1)?.value).toBe(""));
+    expect(notes.entries().filter(e => e.value.text === gist).map(e => e.value))
+      .toMatchObject([{ kind: "thread", frame: "asha1:1", text: gist }]);
+  });
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
