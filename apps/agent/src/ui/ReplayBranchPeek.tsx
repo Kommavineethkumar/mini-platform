@@ -79,26 +79,39 @@ function PeekFileRow({ f, id }: { f: PeekFile; id: string }) {
   );
 }
 
-/** See its files: read once on opening, from the kept copies only. */
+/** See its files: read from the kept copies only, on opening or explicit retry. */
 function PeekStepFilesBox({ id, title, load }: { id: string; title: string; load: () => Promise<PeekStepFiles | undefined> }) {
-  const [result, setResult] = useState<{ load: typeof load; got?: PeekStepFiles; error?: string }>();
-  const current = result?.load === load ? result : undefined;
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ load: typeof load; attempt: number; got?: PeekStepFiles; error?: string }>();
+  const forLoad = result?.load === load ? result : undefined;
+  const current = forLoad?.attempt === attempt ? forLoad : undefined;
   const busy = !current;
-  const { got, error } = current ?? {};
+  const error = current?.error;
+  const got = forLoad?.got;
+  const region = useRef<HTMLFieldSetElement>(null);
+  const retried = useRef<typeof result>();
+  const retry = (event: MouseEvent) => {
+    if (!current || (!current.error && !current.got?.retryable) || retried.current === current) return;
+    retried.current = current;
+    const box = region.current;
+    if (box && event.currentTarget === box.ownerDocument.activeElement) box.focus({ preventScroll: true });
+    setAttempt(n => n + 1);
+  };
   useEffect(() => {
     let live = true;
     load().then(
-      (got) => { if (live) setResult({ load, got }); },
-      (e: unknown) => { if (live) setResult({ load, error: `Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}` }); },
+      (got) => { if (live) setResult({ load, attempt, got }); },
+      (e: unknown) => { if (live) setResult({ load, attempt, error: `Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}` }); },
     );
     return () => { live = false; };
-  }, [load]);
+  }, [load, attempt]);
   return (
-    <fieldset id={id} class="ag-replay-peek-filebox" aria-label={`Files of “${title}”`} aria-busy={busy}>
+    <fieldset ref={region} tabIndex={-1} id={id} class="ag-replay-peek-filebox" aria-label={`Files of “${title}”`} aria-busy={busy}>
       <p class="muted ag-replay-peek-note">{PEEK_FILE_WORDS.readOnly} {PEEK_FILE_WORDS.thread}</p>
       <span role="status" class="sr-only">{busy ? "Reading the kept copies." : got ? `${plural(got.files.length, "file")} as they were right after “${title}”.` : ""}</span>
       {busy && <span class="muted">Reading the kept copies…</span>}
       {error && <span role="alert" class="ag-replay-peek-fileerror">{shownMasked(error)}</span>}
+      {current && (error || current.got?.retryable) && <Button size="sm" onClick={retry}>Retry kept copies</Button>}
       {!busy && !error && !got?.files.length && <span class="muted">{PEEK_FILE_WORDS.none}</span>}
       {got && got.files.length > 0 && (
         <ul class="ag-replay-peek-filelist" aria-label={`Files right after “${title}”`}>

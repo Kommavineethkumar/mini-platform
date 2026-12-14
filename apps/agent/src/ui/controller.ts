@@ -7362,10 +7362,11 @@ export class Controller {
       }
     };
     try {
-      return await peekStepFiles({ get }, conv, p.branchId, stepId, p.runs, this.state.runs, { cache });
+      const files = await peekStepFiles({ get }, conv, p.branchId, stepId, p.runs, this.state.runs, { cache });
+      return files && failed.size ? { ...files, retryable: true } : files;
     } finally {
       // A rejected read is unavailable for this look, not a confirmed missing copy.
-      // Keep in-flight reads coalesced, but let the next explicit opening try again.
+      // Keep in-flight reads coalesced, but let an explicit retry or reopening try again.
       for (const [key, entry] of failed) if (cache.get(key) === entry) cache.delete(key);
     }
   }
