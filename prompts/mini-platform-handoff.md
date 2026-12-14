@@ -25214,3 +25214,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add an exact, sender-scoped receipt for an explicitly shared task-text proposal. Bind it to the submission and the existing reviewed task revision, and let the sender explicitly check that receipt without resending or running a model. Keep the existing review, visibility and access rules. If Portal does not support the receipt or its response is absent, mismatched or unavailable, keep the result Unconfirmed. Do not identify a submission by title, list position or absence.
 
 **Acceptance:** With synthetic users, save proposal A but drop the reply. Record a same-title decoy B and advance the task revision. A deliberate read-only check recovers only A, with one A proposal total, no repeat POST or model call, and no change to the task. A failed or mismatched check leaves the sender’s private wording available and does not claim success.
+
+## Prompt 2955: Require a new Canvas restore review after history is replaced
+
+**Status:** Verified on main (286d2bdeb3c5b7d690b3c27be3eb326b11be523b). Not deployed.
+
+**Prompt:** Retire a pending Restore when the history replica changes, even on the same live board with matching moment IDs and during a held backup. Confirm again against the current history.
+
+**Verification:** Both old renderer cases removed the teammate shape. 131 scoped candidate tests and TypeScript passed. The wider source-removed receipt failure also reproduces without this patch and is being repaired separately.
+
+## Prompt 2956: Keep a plain Canvas receipt when the comment survives its removed frame
+
+**Status:** Verified on main (768b531d2a24df50698f7300af72e11f9174afe4). Not deployed.
+
+**Prompt:** Check that the exact original thread still exists before sending a version receipt. If its frame disappeared, keep the plain receipt without a frame link. Never send for a deleted thread.
+
+**Verification:** All 132 neighboring History tests passed without filters. The separate deleted-thread regression and Canvas TypeScript passed. This repairs the wider failure found during #2955; no provider or native proof.
+
+## Prompt 2957: Keep freshly typed Team Board labels when marking a decision
+
+**Status:** Verified on main (45f9bf8e6884779f94321e813c932451821388b3). Not deployed.
+
+**Prompt:** Apply Mark or Unmark to the latest completed labels without losing newer wording or acting during text composition. Leave saving a deliberate single action.
+
+**Verification:** Original lost text in mark, unmark and composing cases. 142 candidate tests and Team Board TypeScript passed; one opt-in skipped.
