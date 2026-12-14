@@ -1712,6 +1712,35 @@ describe("Canvas chat", () => {
     expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
   });
 
+
+  it.each([
+    ["Board history", "Close history", ".canvas-history"],
+    ["Present frames as slides", "Exit", ".canvas-present"],
+  ] as const)("keeps a teammate message unread while %s covers Canvas Chat", async (openView, closeView, overlay) => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Visible before the overlay");
+    mocks.messages = chat.api("usr_me");
+    const asha = await teammate("Asha Rao", "member", "usr_asha");
+    await twoFrames(asha);
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
+    await click(button(openView));
+    await waitFor(() => expect(host.querySelector(overlay)).not.toBeNull());
+
+    await act(() => { chat.store(channel.id, "usr_asha", "Arrived while Chat was covered"); });
+    await waitFor(() => expect(rows()).toContain("Asha Rao: Arrived while Chat was covered"));
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(chat.reads, "open-but-covered Chat must not acknowledge the teammate message").toEqual([{ user: "usr_me", seq: 1 }]);
+    expect(channel.read.get("usr_me")).toBe(1);
+
+    await click(button(closeView));
+    await waitFor(() => expect(host.querySelector(overlay)).toBeNull());
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(2));
+    expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 2 }]);
+    expect(chat.posts).toEqual([]);
+  });
   it("keeps unread after an unconfirmed Canvas read mark and retries on reopen", async () => {
     const chat = chatNet();
     const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);

@@ -30,8 +30,10 @@ const validDraft = (value: SavedDraft) => value.v === 1 && typeof value.id === "
   value.picked.every(p => p && typeof p.name === "string" && addressParts(p.address)?.kind === "user");
 type DraftStorage = { kv: Kv; workspace: string; key: string };
 
-export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true }: {
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
+  /** Presentation and History leave Chat mounted but keep its messages out of view. */
+  readingVisible?: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
@@ -59,6 +61,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const followingLatest = useRef(true);
+  const readingNow = useRef(readingVisible);
+  readingNow.current = readingVisible;
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
   const [confirmedAttempt, setConfirmedAttempt] = useState<string>();
@@ -194,9 +198,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
 
   // A new message below someone's reading position hasn't been seen just because chat is open.
   const markReadAtEnd = () => {
-    if (!closed.current && followingLatest.current && document.visibilityState !== "hidden") chat.markRead();
+    if (!closed.current && readingNow.current && followingLatest.current && document.visibilityState !== "hidden") chat.markRead();
   };
   const updateFollowing = (el: HTMLOListElement) => {
+    if (!readingNow.current) return;
     const wasFollowing = followingLatest.current;
     followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
     if (!wasFollowing && followingLatest.current) markReadAtEnd();
@@ -205,12 +210,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     markReadAtEnd();
     document.addEventListener("visibilitychange", markReadAtEnd);
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
-  }, [chat.items, chat.status]);
+  }, [chat.items, chat.status, readingVisible]);
   useLayoutEffect(() => { followingLatest.current = true; }, [chat.identity, chat.status]);
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && followingLatest.current) el.scrollTop = el.scrollHeight;
-  }, [chat.identity, chat.status, chat.items]);
+    if (el && readingVisible && followingLatest.current) el.scrollTop = el.scrollHeight;
+  }, [chat.identity, chat.status, chat.items, readingVisible]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
 
