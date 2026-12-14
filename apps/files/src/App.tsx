@@ -176,7 +176,7 @@ export function App() {
    *  line while that same failure is showing and the lab is on (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
   const premended = usePremended();
-  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string } | null>(null);
+  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
     diskReviewRequest.current++;
@@ -1017,7 +1017,7 @@ export function App() {
       if (!currentView()) return;
       if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
       if (current?.path !== selection) {
-        setDiskReview({ text: "Files could not verify this disk comparison. Close it and compare again." });
+        setDiskReview({ text: "Files could not verify this disk comparison.", retry: request });
         return;
       }
       const disk = current.revision ? rawText(current.preview) : undefined;
@@ -1027,7 +1027,8 @@ export function App() {
       setDiskReview({ text });
     } catch (e) {
       if (currentView()) {
-        setDiskReview({ text: workspace === mini.context?.workspace ? `Could not read the current file: ${explain(e)}` : changed });
+        setDiskReview(workspace === mini.context?.workspace
+          ? { text: `Could not read the current file: ${explain(e)}`, retry: request } : { text: changed });
       }
     }
   };
@@ -1328,7 +1329,12 @@ export function App() {
         {selection && <footer class="preview-footer" data-mini-region="preview/footer" data-mini-region-label="Preview footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
     </div>
-    {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<Button onClick={closeDiskReview}>Close comparison</Button>}>
+    {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
+      {"retry" in diskReview && <Button onClick={() => {
+        if (diskReview.retry === diskReviewRequest.current && openedWorkspace.current === mini.context?.workspace) void compareWithDisk();
+      }}>Retry comparison</Button>}
+      <Button onClick={closeDiskReview}>Close comparison</Button>
+    </>}>
       {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskReview.text}</pre></div>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}

@@ -122,6 +122,27 @@ describe("a failed save in Files", () => {
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
   });
 
+  it("retries a failed disk read in the same comparison without changing or saving the draft", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    await editAndSave("# Private draft");
+    apiMocks.read.mockRejectedValueOnce(new Error("Disk read timed out"));
+    await press("Compare with disk");
+    const comparison = root.querySelector('[role="dialog"][aria-label="Compare with disk"]');
+    expect(comparison?.textContent).toContain("Disk read timed out");
+    const retry = button("Retry comparison");
+    expect(retry).not.toBeNull();
+    const previousReads = apiMocks.read.mock.calls.length;
+    apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: "# Current disk", size: 14 }, revision: contentHash("# Current disk") });
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(comparison?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Current disk"));
+    expect(root.querySelector('[role="dialog"][aria-label="Compare with disk"]')).toBe(comparison);
+    expect(apiMocks.read.mock.calls.slice(previousReads)).toEqual([["README.md"]]);
+    expect(button("Retry comparison")).toBeNull();
+    expect(root.querySelector("textarea")?.value).toBe("# Private draft");
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Private draft", contentHash("# Welcome"));
+  });
+
   it("does not inspect another workspace after a Files save failure", async () => {
     act(() => premended.setPremended(true));
     let refuse = (_error: Error) => {};
