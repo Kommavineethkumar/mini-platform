@@ -1395,6 +1395,10 @@ export function App() {
       </section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}
-    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreShown}</pre></Dialog>}
+    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={restoreTarget.review.currentHash === null
+      ? `${restoreTarget.checkpoint.path} is missing. Restoring will recreate it from this checkpoint.`
+      : `${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">{restoreTarget.review.currentHash === null
+      ? "Files won’t overwrite a file that appears after this comparison."
+      : "Restore only if the current file still matches this comparison."}</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreShown}</pre></Dialog>}
   </main>;
 }

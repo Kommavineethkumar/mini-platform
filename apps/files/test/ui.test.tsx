@@ -2216,6 +2216,18 @@ it.each([false, true])("distinguishes an existing empty file from a missing file
   expect(calls.slice(firstCall).filter(call => call.capability === "host.fs").map(call => call.op))
     .toEqual(missing ? ["stat"] : ["stat", "read"]);
 
+  const restore = [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-card button")].find(button => button.textContent?.trim() === "Restore");
+  if (!restore) throw new Error("Missing Restore for this checkpoint");
+  await act(() => restore.click());
+  const dialog = host.querySelector('[role="dialog"][aria-label="Restore this checkpoint?"]');
+  expect(dialog?.textContent).toContain(missing
+    ? "README.md is missing. Restoring will recreate it from this checkpoint."
+    : "README.md will be replaced with the saved version. The current file will be checkpointed first.");
+  if (missing) expect(dialog?.textContent).not.toContain("checkpointed first");
+  expect(apiMocks.restore).toHaveBeenCalledTimes(restores);
+  const cancel = [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(button => button.textContent?.trim() === "Cancel");
+  await act(() => cancel?.click());
+
   const slider = host.querySelector<HTMLElement>('.mk-rewind [role="slider"]');
   if (!slider) throw new Error("Missing checkpoint timeline");
   await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
