@@ -22608,3 +22608,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Return focus to the current Add a checkpoint button if canceling removed the focused inline form. Leave focus alone if it already moved, and preserve composition and save behavior.
 
 **Verification:** Two intended offline failures reproduced; 37 focused tests and Agent TypeScript passed. No actual checkpoint or native keyboard use.
+
+## Prompt 2630: Reader Print options offer Cancel and explain a failed opening
+
+**Status:** Verified on main (a390f3f08d8ed7f445186ef311635d6e7a5079ed). Not deployed.
+
+**Prompt:** Show loading and let users cancel with the button or Escape. On a current load failure, leave the same PDF open and explain it. Ignore results after cancellation or replacement.
+
+**Verification:** Five intended regressions before the fix; 174 mock-driven tests and Reader TypeScript passed. No actual print, native shortcut or PDF I/O.
