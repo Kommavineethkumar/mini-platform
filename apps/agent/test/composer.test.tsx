@@ -574,9 +574,11 @@ describe("an unsent message whose outcome is unknown", () => {
       discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
     };
     const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec], ...catalog };
-    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const draw = (next: Record<string, unknown>) => act(() => render(<Composer c={c as never}
+      s={{ ...s, recovered: [next] } as never} />, root));
+    await draw(rec);
     const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
-    return { c, button };
+    return { c, button, draw };
   };
   const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
 
@@ -632,13 +634,50 @@ describe("an unsent message whose outcome is unknown", () => {
     expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true });
   });
 
+  it("does not discard an exact kept message while its Restore is still opening the saved chat", async () => {
+    const rec = { ...base, fromConv: "original-chat" };
+    const { c, button, draw } = await show(rec);
+    let finish!: () => void;
+    let finishOther!: () => void;
+    const restore = new Promise<void>(resolve => { finish = resolve; });
+    const discardOther = new Promise<void>(resolve => { finishOther = resolve; });
+    c.restoreRecovered.mockReturnValueOnce(restore);
+    c.discardRecovered.mockReturnValueOnce(discardOther);
+    const restoreButton = button("Not sent: restore")!;
+    const discardButton = button("It was sent")!;
+    const card = () => root.querySelector('[aria-label="Unsent messages"]')?.textContent ?? "";
+    try {
+      await act(() => { restoreButton.click(); discardButton.click(); restoreButton.click(); });
+      expect(c.discardRecovered).not.toHaveBeenCalled();
+      expect(c.restoreRecovered.mock.calls).toEqual([["kept_1", { resolve: true }]]);
+      expect(card()).toContain("Restoring kept message…");
+      expect(restoreButton.disabled).toBe(true);
+      expect(discardButton.disabled).toBe(true);
+
+      await draw({ ...rec, id: "kept_2", text: "Another kept message" });
+      expect(card()).not.toContain("Restoring kept message…");
+      expect(button("It was sent")?.disabled).toBe(false);
+      await act(() => { button("It was sent")!.click(); });
+      expect(c.discardRecovered.mock.calls).toEqual([["kept_2", { resolve: true }]]);
+      expect(card()).toContain("Removing kept message…");
+      await act(async () => { finish(); await restore; });
+      expect(card()).toContain("Removing kept message…");
+      expect(button("Not sent: restore")?.disabled).toBe(true);
+      await act(async () => { finishOther(); await discardOther; });
+      expect(button("Not sent: restore")?.disabled).toBe(false);
+      await act(() => { button("Not sent: restore")!.click(); });
+      expect(c.restoreRecovered.mock.calls).toEqual([["kept_1", { resolve: true }], ["kept_2", { resolve: true }]]);
+    } finally { finish(); finishOther(); }
+  });
+
   it("still held by a view that stopped responding: both choices come only under an explicit warning", async () => {
     const { c, button } = await show({ ...base, owner: "view_b", leaseUntil: 1 });
     expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')!.textContent).toContain("may still be running it");
     expect(button("Not sent: restore")).toBeUndefined();
-    button("Restore anyway")!.click();
+    await act(async () => { button("Restore anyway")!.click(); });
     expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
-    button("It was sent")!.click();
+    await vi.waitFor(() => expect(button("It was sent")?.disabled).toBe(false));
+    await act(async () => { button("It was sent")!.click(); });
     expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
   });
 });

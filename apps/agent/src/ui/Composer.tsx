@@ -981,6 +981,26 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
+  const keptActions = useMemo(() => new Map<string, "restore" | "discard">(), [c]);
+  const shownKept = useRef<{ c: Controller; kept: typeof kept }>();
+  shownKept.current = { c, kept };
+  useLayoutEffect(() => () => { shownKept.current = undefined; }, []);
+  const [, repaintKept] = useState(0);
+  const keptAction = kept && keptActions.get(kept.id);
+  const resolveKept = async (action: "restore" | "discard", opts?: Parameters<Controller["restoreRecovered"]>[1]) => {
+    const shown = shownKept.current;
+    if (!kept || shown?.c !== c || shown.kept !== kept || keptActions.has(kept.id)) return;
+    keptActions.set(kept.id, action);
+    repaintKept(n => n + 1);
+    try {
+      const args: [id: string, options?: typeof opts] = opts ? [kept.id, opts] : [kept.id];
+      if (action === "restore") await c.restoreRecovered(...args);
+      else await c.discardRecovered(...args);
+    } finally {
+      keptActions.delete(kept.id);
+      if (shownKept.current?.c === c) repaintKept(n => n + 1);
+    }
+  };
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
    *  blocks new ones; no model, no send), the same steer/queue choice while a run is going, and Ensemble. Only the
    *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
@@ -1341,19 +1361,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
           ? <>
             <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true, unresponsive: true })}>It was sent</Button>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true, unresponsive: true })}>Restore anyway</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true, unresponsive: true })}>It was sent</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true, unresponsive: true })}>Restore anyway</Button>
           </>
           : kept.dispatch
           // Handed to a run that may have sent it: only the person can settle that, so both choices say which they made.
           ? <>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true })}>It was sent</Button>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true })}>Not sent: restore</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true })}>It was sent</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true })}>Not sent: restore</Button>
           </>
           : <>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id)}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id)}>Discard</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore")}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard")}>Discard</Button>
           </>}
+        {keptAction && <span>{keptAction === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
       </div>}
       {!!s.imageLoss && <div class="queue" role="alert" aria-label="Images not kept">
         <span>
