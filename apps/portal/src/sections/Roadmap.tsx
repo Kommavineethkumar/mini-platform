@@ -1,6 +1,6 @@
 // Roadmap view of the Projects section: each project on a calendar by target date, with its milestones by due date,
 // coloured by health and always labelled in words. A timeline in wide panes, a dated agenda under 640 px (roadmap.ts).
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill } from "@mini/kit";
 import * as api from "../portal";
 import { LoadingRows, Note, useResource, useWidth } from "../kitx";
@@ -71,29 +71,16 @@ function Legend() {
 }
 
 function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
-  const [focus, paintFocus] = useState({ lane: 0, mark: 0 });
-  const currentFocus = useRef(focus);
-  const setFocus = (next: typeof focus) => {
-    currentFocus.current = next;
-    paintFocus(next);
-  };
+  const [focus, setFocus] = useState<{ project: string; kind: RoadmapMark["kind"]; id: string }>();
+  const lane = map.lanes.findIndex(row => row.row.key === focus?.project);
+  const mark = map.lanes[lane]?.marks.findIndex(m => m.kind === focus?.kind && m.id === focus.id) ?? -1;
+  const tabStop = mark < 0 ? { lane: 0, mark: 0 } : { lane, mark };
   const box = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
-  useEffect(() => {
-    const at = currentFocus.current;
-    if (!map.lanes[at.lane]?.marks[at.mark]) setFocus({ lane: 0, mark: 0 });
-  }, [map]);
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    box.current?.querySelector<HTMLButtonElement>(`[data-at="${focus.lane}:${focus.mark}"]`)?.focus();
-  }, [focus]);
-  const onKey = (e: KeyboardEvent) => {
-    const next = moveFocus(map, currentFocus.current, e.key);
+  const onKey = (e: KeyboardEvent, at: { lane: number; mark: number }) => {
+    const next = moveFocus(map, at, e.key);
     if (!next) return;
     e.preventDefault();
-    moved.current = true;
-    setFocus(next);
+    box.current?.querySelector<HTMLButtonElement>(`[data-at="${next.lane}:${next.mark}"]`)?.focus();
   };
   const todayAt = pctAt(map, dayNum(today));
   const minWidth = Math.max(480, map.months.length * 72);
@@ -108,7 +95,7 @@ function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>
             <span class="portal-roadmap-todaylabel" style={{ left: `${todayAt}%` }}>Today</span>
           </div>
         </div>
-        <ul class="portal-list" aria-label="Roadmap. Use the arrow keys to move between dates." onKeyDown={onKey}>
+        <ul class="portal-list" aria-label="Roadmap. Use the arrow keys to move between dates.">
           {map.lanes.map((lane, li) => (
             <li key={lane.row.key} class="portal-roadmap-lane">
               <button type="button" class="portal-rowbtn" onClick={() => onOpen(lane.row.key)} style={{ flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-05)" }}
@@ -129,8 +116,9 @@ function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>
                   }} />
                 )}
                 {lane.marks.map((m, mi) => (
-                  <MarkButton key={m.id} m={m} at={pctAt(map, dayNum(m.day))} today={today} focusable={focus.lane === li && focus.mark === mi} dataAt={`${li}:${mi}`}
-                    onFocus={() => setFocus({ lane: li, mark: mi })} onClick={() => onOpen(m.key, m.kind === "milestone" ? "milestones" : "overview")} />
+                  <MarkButton key={m.id} m={m} at={pctAt(map, dayNum(m.day))} today={today} focusable={tabStop.lane === li && tabStop.mark === mi} dataAt={`${li}:${mi}`}
+                    onFocus={() => setFocus({ project: lane.row.key, kind: m.kind, id: m.id })}
+                    onKeyDown={e => onKey(e, { lane: li, mark: mi })} onClick={() => onOpen(m.key, m.kind === "milestone" ? "milestones" : "overview")} />
                 ))}
               </div>
             </li>
@@ -141,11 +129,11 @@ function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>
   );
 }
 
-function MarkButton({ m, at, today, focusable, dataAt, onFocus, onClick }: { m: RoadmapMark; at: number; today: string; focusable: boolean; dataAt: string; onFocus: () => void; onClick: () => void }) {
+function MarkButton({ m, at, today, focusable, dataAt, onFocus, onKeyDown, onClick }: { m: RoadmapMark; at: number; today: string; focusable: boolean; dataAt: string; onFocus: () => void; onKeyDown: (event: KeyboardEvent) => void; onClick: () => void }) {
   const words = markWords(m, today);
   return (
     <button type="button" class={`portal-roadmap-mark ${m.kind}${m.overdue ? " overdue" : ""}${m.closed ? " closed" : ""}`} data-at={dataAt} tabIndex={focusable ? 0 : -1}
-      style={{ left: `${at}%`, ["--mark-fill" as any]: TONE_FILL[m.tone] }} aria-label={words} title={words} onFocus={onFocus} onClick={onClick}>
+      style={{ left: `${at}%`, ["--mark-fill" as any]: TONE_FILL[m.tone] }} aria-label={words} title={words} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
       {m.kind === "target" ? <Icon name="flag" size={11} /> : <span class="portal-roadmap-diamond" aria-hidden="true" />}
       {m.overdue && <span class="portal-roadmap-late" aria-hidden="true" />}
     </button>

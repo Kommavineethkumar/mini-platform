@@ -208,3 +208,33 @@ it("applies each rapid Roadmap arrow to the latest logical date", async () => {
     loadMilestones.mockReset();
   }
 });
+
+it("keeps one logical Roadmap tab stop when dates are re-ordered", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const update = (list: typeof rows) => act(() => render(h(Roadmap, { rows: list, today: TODAY, onOpen: vi.fn() }), root));
+  const mark = (name: string) => root.querySelector<HTMLButtonElement>(`button[aria-label^="${name}"]`)!;
+  const right = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  loadMilestones.mockReset().mockImplementation(async (id: string) => miles.get(id) ?? []);
+  try {
+    await update(rows);
+    await vi.waitFor(() => expect(mark("Alpha: milestone M0")).toBeTruthy());
+    const milestone = mark("Alpha: milestone M0");
+    await act(() => milestone.focus());
+    expect(milestone.tabIndex).toBe(0);
+    await update(rows.map(row => row.key === "p_a" ? { ...row, targetDate: "2026-10-15" } : row));
+    expect(mark("Alpha: milestone M0")).toBe(milestone);
+    expect(milestone.tabIndex, "the same milestone keeps its Roadmap tab stop").toBe(0);
+    expect(mark("Alpha: target date").tabIndex).toBe(-1);
+    await act(() => { milestone.focus(); right(milestone); });
+    const next = mark("Alpha: milestone M1");
+    expect(document.activeElement).toBe(next);
+    expect(next.tabIndex).toBe(0);
+    const label = root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]')!;
+    await act(() => { label.focus(); label.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    expect(document.activeElement).toBe(label);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
