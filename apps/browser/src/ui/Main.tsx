@@ -14,6 +14,7 @@ import { findTab, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
+import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
@@ -378,6 +379,8 @@ export function Main() {
   const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
+  // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
+  const agentStorageSite = agentSiteOf(tab).kind === "site";
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
@@ -687,7 +690,7 @@ export function Main() {
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.inspect": void inspect(); break;
       case "browser.inspectPick": void inspect("pick"); break;
-      // Agent storage: what agents saved for this site. Opens on any tab; the view itself says so in words on a private tab or a page that is not on the web.
+      // Agent storage: what agents saved for this site. The page menu, the toolbar menu and this menu offer it only on a site; the command itself opens on any tab, and the view says so in words on a private tab or a page that is not on the web.
       case "browser.agentStorage": setMenu(null); setPageMenu(null); setAgentStorageOpen(true); break;
       case "browser.back": if (tab) void control(tab.id, "back").catch(toastErr); break;
       case "browser.forward": if (tab) void control(tab.id, "forward").catch(toastErr); break;
@@ -1082,7 +1085,7 @@ export function Main() {
   };
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,
-    url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
+    url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web, agentStorage: agentStorageSite,
     color: info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
@@ -1585,7 +1588,7 @@ export function Main() {
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
             </>}
-            {web && tab && !tab.private && <MenuItem icon="agent" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
+            {agentStorageSite && <MenuItem icon="agent" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
             {tab && !tab.agent && !tab.private && (
               <>
                 <MenuSep />

@@ -31,6 +31,8 @@ export interface ToolbarInput {
   agentHeld: boolean;
   agentDriving: boolean;
   web: boolean;
+  /** The tab is on a site agents can keep notes for (a web page, not a private tab): the one question the Agent storage entry asks, answered by `agentSiteOf` so every menu agrees. Left out means no site to show, so no entry. */
+  agentStorage?: boolean;
   /** `pages[tab].canBack` and `canForward`: false = known not to be possible, undefined = unknown (allowed). */
   canBack?: boolean;
   canForward?: boolean;
@@ -205,8 +207,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
-  // Agent storage sits directly below Inspect, on a web page; a private tab keeps nothing for agents, so it offers nothing.
-  if (i.web && !i.isPrivate) m.push(MENU_AGENT_STORAGE);
+  // Agent storage sits directly below Inspect, on a site agents can keep notes for; a private tab keeps nothing for agents, so it offers nothing.
+  if (i.agentStorage) m.push(MENU_AGENT_STORAGE);
   if (i.canSnooze) {
     for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
   }

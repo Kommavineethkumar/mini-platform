@@ -13,7 +13,7 @@ function must<T>(x: T | null | undefined): T {
 }
 
 const base: ToolbarInput = {
-  url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
+  url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, agentStorage: true, loading: false, engineName: "Built-in", tabCount: 4,
   bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 2, inspectable: true, standalone: false, canShare: true, walkthroughOn: false, canSnooze: true,
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
@@ -229,8 +229,9 @@ describe("toolbarMenu", () => {
     const noInspect = toolbarMenu({ ...base, inspectable: false });
     expect(noInspect.some((x) => x.id === "menu:agentStorage")).toBe(true);
     expect(noInspect.some((x) => x.id === "menu:inspect")).toBe(false);
-    expect(ids({ ...base, isPrivate: true })).not.toContain("menu:agentStorage");
-    expect(ids({ ...base, web: false })).not.toContain("menu:agentStorage");
+    // Whether there is a site to show is decided once, by the Browser (agentSiteOf), and passed in as agentStorage.
+    expect(ids({ ...base, agentStorage: false })).not.toContain("menu:agentStorage");
+    expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
     const full = toolbarMenu({ ...base, designPick: true, lassoRegion: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
