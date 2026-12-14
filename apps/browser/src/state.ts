@@ -131,8 +131,9 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
 }
 
 /**
- * The saved tabs (shared and private), checked by restoreTabs. Passive reads tolerate a corrupt or missing shard;
- * a save must not rewrite the root from a partial tab list. Compare-and-swap needs the original root values.
+ * The saved tabs (shared and private), checked by restoreTabs. Cold start can show available shards;
+ * saves and live refreshes need all shards so incomplete storage cannot displace a known session.
+ * Compare-and-swap needs the original root values.
  */
 async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false) {
   // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
@@ -323,10 +324,10 @@ export function flushTabs(): Promise<void> {
   return tabSaves.flush();
 }
 
-/** Re-read tabs written by other views (sidebar, other panes). Keeps this view's active tab. */
+/** Re-read tabs written by other views. A failed read leaves the open session intact for retry. */
 export async function refreshTabs() {
   await enqueue(async () => {
-    const { shared, priv } = await readSavedTabs(true);
+    const { shared, priv } = await readSavedTabs(true, true);
     publishTabs(combineTabs(shared, priv, pendingTabs.length ? settledTabs : tabs.peek()));
   });
 }
