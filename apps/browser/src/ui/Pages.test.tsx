@@ -937,6 +937,92 @@ describe("StartPage", () => {
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
 
+  describe("open all and background open", () => {
+    const folderOf = (n: number) => {
+      S.bookmarks.value = { folders: [{ id: "f1", name: "Reading" }], items: Array.from({ length: n }, (_, i) => ({ id: `b${i}`, url: `https://p${i}.fixture.invalid/`, title: `Page ${i}`, folder: "f1", addedAt: i })) };
+    };
+    const showFolder = async () => { await act(() => { must([...root.querySelectorAll("nav button")].find(x => x.textContent?.includes("Reading")) as HTMLElement).click(); }); };
+    const openAllBtn = () => [...root.querySelectorAll("button")].find(x => x.textContent?.trim().startsWith("Open all")) as HTMLButtonElement | undefined;
+    const mount = async (bg: ReturnType<typeof vi.fn>) => { await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} />, root); }); };
+
+    it("opens every page in a small folder in the background, each after the one before", async () => {
+      folderOf(3);
+      const bg = vi.fn(async (u: string, _after?: string) => `tab:${u}`);
+      await mount(bg); await showFolder();
+      await act(async () => { must(openAllBtn()).click(); });
+      await vi.waitFor(() => expect(bg).toHaveBeenCalledTimes(3));
+      expect(bg.mock.calls.map(c => c[0])).toEqual(["https://p0.fixture.invalid/", "https://p1.fixture.invalid/", "https://p2.fixture.invalid/"]);
+      expect(bg.mock.calls.map(c => c[1])).toEqual([undefined, "tab:https://p0.fixture.invalid/", "tab:https://p1.fixture.invalid/"]);
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it("shows how many pages Open all opens and stays disabled until they are all open", async () => {
+      folderOf(3);
+      const releases: Array<() => void> = [];
+      const bg = vi.fn((u: string, _after?: string) => new Promise<string>(resolve => { releases.push(() => resolve(`tab:${u}`)); }));
+      await mount(bg); await showFolder();
+      expect(must(openAllBtn()).textContent).toBe("Open all 3");
+      expect(must(openAllBtn()).disabled).toBe(false);
+      await act(async () => { must(openAllBtn()).click(); });
+      await vi.waitFor(() => expect(bg).toHaveBeenCalledTimes(1));
+      expect(must(openAllBtn()).disabled).toBe(true);
+      await act(async () => { must(openAllBtn()).click(); });
+      expect(bg).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 3; i++) { await vi.waitFor(() => expect(releases.length).toBe(i + 1)); await act(async () => { releases[i](); }); }
+      await vi.waitFor(() => expect(must(openAllBtn()).disabled).toBe(false));
+      expect(bg).toHaveBeenCalledTimes(3);
+    });
+
+    it("re-enables Open all after a failed open and says so", async () => {
+      folderOf(2);
+      const bg = vi.fn(async () => { throw new Error("nope"); });
+      await mount(bg); await showFolder();
+      await act(async () => { must(openAllBtn()).click(); });
+      await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Couldn’t open every bookmark"));
+      expect(must(openAllBtn()).disabled).toBe(false);
+    });
+
+    it("asks before opening a folder over the cap, then opens only the first 20", async () => {
+      folderOf(25);
+      const bg = vi.fn(async (u: string) => u);
+      await mount(bg); await showFolder();
+      await act(async () => { must(openAllBtn()).click(); });
+      expect(bg).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("Open 20 of 25 bookmarks?");
+      await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
+      await vi.waitFor(() => expect(bg).toHaveBeenCalledTimes(20));
+    });
+
+    it("opens nothing when the ask is cancelled", async () => {
+      folderOf(25);
+      const bg = vi.fn(async (u: string) => u);
+      await mount(bg); await showFolder();
+      await act(async () => { must(openAllBtn()).click(); });
+      await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Cancel") as HTMLElement).click(); });
+      expect(bg).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain("Open 20 of 25");
+    });
+
+    it("shows no Open all on All bookmarks or without a background opener", async () => {
+      folderOf(2);
+      await mount(vi.fn(async (u: string) => u));
+      expect(openAllBtn()).toBeUndefined();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await showFolder();
+      expect(openAllBtn()).toBeUndefined();
+    });
+
+    it("middle-click opens one bookmark in the background and not in the current tab", async () => {
+      folderOf(2);
+      const bg = vi.fn(async (u: string) => u);
+      await mount(bg);
+      const row = must(q<HTMLElement>('[data-bookmark-id="b1"]'));
+      await act(async () => { row.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true })); });
+      expect(bg).toHaveBeenCalledWith("https://p1.fixture.invalid/");
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps the new folder name in the field until one bookmark write is confirmed", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;

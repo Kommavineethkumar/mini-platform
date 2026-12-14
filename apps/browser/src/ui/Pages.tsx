@@ -3,7 +3,8 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { Badge, Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
 import { RenameField, type RenameResult } from "./RenameField";
@@ -12,7 +13,7 @@ import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchEngine } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
-import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
@@ -768,13 +769,28 @@ const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minu
 const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 const BOOKMARKS_PAGE_STEP = 200;
 
+/** Asks before "Open all" opens a big folder; only the first OPEN_ALL_CAP go, so the page never floods with tabs. */
+function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: number; onOpen(): void; onClose(): void }) {
+  useEffect(() => occlude("bookmark-open-all"), []);
+  return (
+    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} in new tabs.`} width={400} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>}>
+      <p class="muted">They open in the background, beside this tab.</p>
+    </Dialog>
+  );
+}
+
 /**
  * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
-export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; viewer?: ListViewer }) {
+export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
+  const [openAllAsk, setOpenAllAsk] = useState<{ name: string; urls: string[] } | null>(null);
+  const [openProblem, setOpenProblem] = useState("");
+  const openingAll = useRef(false);
+  const [opening, setOpening] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(BOOKMARKS_PAGE_STEP);
   const [name, paintName] = useState("");
   const folderDraft = useRef({ name: "" });
@@ -826,6 +842,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   };
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search]);
+  useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); }, [folder, search]);
+  // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
+  // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
+  const openAll = async (urls: string[]) => {
+    const open = onOpenBackground;
+    if (!open || openingAll.current) return;
+    openingAll.current = true;
+    setOpening(true);
+    setOpenAllAsk(null);
+    setOpenProblem("");
+    try {
+      let after: string | undefined;
+      for (const url of urls.slice(0, OPEN_ALL_CAP)) after = await open(url, after);
+    } catch {
+      setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
+    } finally { openingAll.current = false; setOpening(false); }
+  };
+  const folderRecord = folder !== "all" && folder !== "none" ? b.folders.find(f => f.id === folder) : undefined;
+  const openAllUrls = folderRecord && !search.trim() && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   const items = useMemo(() => b.items.filter((x) => {
     if (folder !== "all" && (folder === "none" ? x.folder : x.folder !== folder)) return false;
@@ -1014,7 +1049,17 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           </div>
         </nav>
         <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ maxWidth: 320, marginBottom: "var(--sp-2)" }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginBottom: "var(--sp-2)" }}>
+            <div style={{ maxWidth: 320, flex: 1, minWidth: 0 }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+            {folderRecord && openAllUrls.length > 0 && (
+              <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
+                if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ name: folderRecord.name, urls: openAllUrls });
+                else void openAll(openAllUrls);
+              }}>{`Open all ${openAllUrls.length}`}</Button>
+            )}
+          </div>
+          {openProblem && <p role="alert">{openProblem}</p>}
+          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={() => void openAll(openAllAsk.urls)} onClose={() => setOpenAllAsk(null)} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}
@@ -1030,7 +1075,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)}
+                    onMouseDown={onOpenBackground ? (e) => { if (e.button === 1) e.preventDefault(); } : undefined}
+                    onAuxClick={onOpenBackground ? (e) => { if (e.button === 1) { e.preventDefault(); void onOpenBackground(x.url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); } } : undefined} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {x !== retainedDraft && b.folders.length > 0 && (

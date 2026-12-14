@@ -79,3 +79,20 @@ export function renameFolder(s: BookmarksState, id: string, name: string): Bookm
   if (!n || !f || f.name === n || s.folders.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return s;
   return { ...s, folders: s.folders.map((x) => (x.id === id ? { ...x, name: n } : x)) };
 }
+
+/** "Open all" opens at most this many bookmarks at once; a bigger folder asks first. */
+export const OPEN_ALL_CAP = 20;
+
+/** The addresses saved in one folder, in the order kept, each page once (the same page saved twice opens one tab). */
+export function folderUrls(s: BookmarksState, folderId: string): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const b of s.items) {
+    if (b.folder !== folderId) continue;
+    const key = bookmarkUrlKey(b.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    urls.push(b.url);
+  }
+  return urls;
+}
