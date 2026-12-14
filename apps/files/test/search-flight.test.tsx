@@ -55,15 +55,18 @@ const input = () => host.querySelector('input[aria-label="Filter and search work
 const type = (value: string) => act(async () => { input().value = value; input().dispatchEvent(new Event("input", { bubbles: true })); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const names = () => [...host.querySelectorAll(".file-name")].map((n) => n.textContent);
+const count = () => host.querySelector(".location-count")?.textContent;
 const hit = (path: string): Res => ({ results: [{ path, kind: "file", size: 1 }] });
 const searched = () => apiMocks.search.mock.calls.map((c) => c[0]);
 
 describe("Files content search", () => {
   it("offers a retry when the response omits search results", async () => {
+    expect(count()).toBe("1 items");
     await type("handoff");
     await wait(300);
     await act(async () => { pending[0]?.ok({ truncated:false } as Res); });
     expect(host.textContent).toContain("Files could not read these search results.");
+    expect(count()).toBeUndefined();
     expect(host.textContent).not.toContain("No matches");
     expect(input().value).toBe("handoff");
     const readCount = apiMocks.read.mock.calls.length;
@@ -73,6 +76,7 @@ describe("Files content search", () => {
     expect(apiMocks.search.mock.calls).toEqual([["handoff", ""], ["handoff", ""]]);
     await act(async () => { pending[1]?.ok({ results:[], truncated:false }); });
     expect(host.textContent).toContain("No matches");
+    expect(count()).toBe("0 items");
     expect(host.textContent).not.toContain("Files could not read these search results.");
     expect(apiMocks.read.mock.calls).toHaveLength(readCount);
   });
@@ -168,10 +172,12 @@ it("does not offer the old file as a match while a new query is pending or fails
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("earlier-query.md")); });
   expect(names()).toEqual(["earlier-query.md"]);
+  expect(count()).toBe("1 items");
   await type("before");
   expect(names()).toEqual(["earlier-query.md"]);
   await type("after");
   expect(names()).toEqual([]);
+  expect(count()).toBeUndefined();
   expect(host.textContent).toContain("Searching files");
   expect(host.textContent).not.toContain("No matches");
   await wait(300);
@@ -192,6 +198,7 @@ it("retries a failed Files search without changing the query", async () => {
   await wait(300);
   await act(async () => { pending[0]?.fail(new Error("Fixture scan failed")); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("Fixture scan failed");
+  expect(count()).toBeUndefined();
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
   if (!retry) throw new Error("expected the Retry search button");
   await act(() => { retry.click(); retry.click(); });
@@ -202,6 +209,7 @@ it("retries a failed Files search without changing the query", async () => {
   expect(apiMocks.search.mock.calls).toEqual([["draft", ""], ["draft", ""]]);
   await act(async () => { pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
   expect(names()).toEqual(["draft.md"]);
+  expect(count()).toBe("1 items");
   expect(peak).toBe(1);
 });
 
