@@ -919,8 +919,16 @@ export function Main() {
   const placeStep = gravityOn.value && tab ? toolbarPlaceStep(tab) : null;
   const pressPlace = () => {
     const t = activeTab.peek(), step = gravityOn.peek() && t ? toolbarPlaceStep(t) : null;
-    if (!t || !step) return;
-    void pagePlace().then((p) => p.press(t.id, step.action)).catch(toastErr);
+    const source = t && capturePageActionSource(t.id);
+    if (!source || !step) return;
+    void pagePlace().then((p) => {
+      if (!gravityOn.peek()) return;
+      if (activeTab.peek()?.id !== source.tabId || !isCurrentPageActionSource(source)) {
+        quietToast("The page changed. Try the place action again.");
+        return;
+      }
+      return p.press(source.tabId, step.action);
+    }).catch(toastErr);
   };
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,

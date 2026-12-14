@@ -9,12 +9,17 @@ const posted: Record<string, unknown>[] = [];
 vi.mock("../mini", async (orig) => ({ ...(await orig<typeof import("../mini")>()), standalone: false }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 const press = vi.hoisted(() => vi.fn(async (_id: string, _action: string) => {}));
-vi.mock("../pagePlaceRun", async (orig) => ({ ...(await orig<typeof import("../pagePlaceRun")>()), pagePlace: async () => ({ press, undo: async () => false, pending: () => null }) }));
+const loadPlace = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => {}));
+vi.mock("../pagePlaceRun", async (orig) => ({ ...(await orig<typeof import("../pagePlaceRun")>()), pagePlace: async () => {
+  await loadPlace();
+  return { press, undo: async () => false, pending: () => null };
+} }));
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { activeTab, boot, dispatch } from "../state";
 import { gravityOn } from "../gravity";
+import { toasts } from "../live";
 import { PLACE_ITEM } from "../core/toolbar";
 import { parseToolbarState } from "@mini/types/toolbar";
 import type { UiHandlerCtx } from "@mini/sdk";
@@ -27,7 +32,7 @@ let spy: { mockRestore(): void };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
 
 beforeEach(async () => {
-  posted.length = 0; handlers.clear(); press.mockClear(); gravityOn.value = false;
+  posted.length = 0; handlers.clear(); press.mockClear(); loadPlace.mockReset().mockResolvedValue(undefined); toasts.value = []; gravityOn.value = false;
   await init(); await boot({ wipePrivate: false });
   const handle = mini.handle.bind(mini);
   spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: (input: never, ctx: UiHandlerCtx) => unknown) => { handlers.set(name, fn as Handler); return handle(name, fn); });
@@ -63,6 +68,32 @@ it("the band gets the same item, and its press reaches the same step", async () 
   expect(lastItems().find((i) => i.id === PLACE_ITEM)).toMatchObject({ title: "Pin this place" });
   await act(async () => { await must(handlers.get("toolbar.item"))({ id: PLACE_ITEM }); await new Promise((r) => setTimeout(r, 20)); });
   expect(press).toHaveBeenCalledWith(must(activeTab.value).id, "pin");
+});
+
+it.each(["in-pane toolbar", "top band"] as const)("does not pin a replacement document after loading the action from the %s", async surface => {
+  gravityOn.value = true;
+  await settle();
+  const tabId = must(activeTab.peek()).id;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  loadPlace.mockReturnValueOnce(held);
+  const pressPin = () => act(async () => {
+    if (surface === "in-pane toolbar") must(pinButton()).click();
+    else await must(handlers.get("toolbar.item"))({ id: PLACE_ITEM });
+  });
+  try {
+    await pressPin();
+    expect(loadPlace).toHaveBeenCalledTimes(1);
+    expect(press).not.toHaveBeenCalled();
+    await act(async () => { await dispatch({ type: "update", id: tabId, patch: { url: "https://other.example/new" } }); });
+    expect(activeTab.peek()).toMatchObject({ id: tabId, url: "https://other.example/new" });
+    await act(async () => { release(); await held; });
+    expect(press).not.toHaveBeenCalled();
+    expect(toasts.peek().at(-1)?.text).toContain("Try the place action again");
+
+    await pressPin();
+    expect(press).toHaveBeenCalledExactlyOnceWith(tabId, "pin");
+  } finally { release(); }
 });
 
 it("a pinned page at its place: the button is drawn pressed and offers another place", async () => {
