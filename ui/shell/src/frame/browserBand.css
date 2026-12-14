@@ -40,6 +40,12 @@
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Flat at rest: the field is text on the strip. No fill at rest or on hover: the pointer becomes a text cursor and the title goes to full ink. A fill appears only while it is open. Keyboard focus keeps its outline. */
 .bb-pill.open { background: color-mix(in srgb, var(--bb-ink) 8%, transparent); }
+/* In the band the address is only as wide as what it shows (lock, host, rule, title, chips), up to the room the band measured (--bb-pill-max,
+   set with max-width, so it still truncates in a narrow strip). Everything right of it that is not a control is bare strip: a press there drags
+   the window (windowDrag.ts) and the pointer stays an arrow. A blank tab keeps a floor so "Search or type an address" stays easy to hit (not when the pill is icon-only: there is no text to protect, and no --bb-pill-max to cap it), and the
+   press area reaches 8 px above and below the 28 px pill without taking any height from the row (out of flow). */
+.bb-pill.snug { width: auto; }
+.bb-pill.snug.blank { min-width: min(var(--bb-pill-max, 0px), 220px); }
 /* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
    Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
    outlines stay inside the ring, so the ring never hides who holds the tab. */
@@ -57,6 +63,10 @@
 .bb-lock:hover { background: var(--hover); }
 .bb-lock.sec-insecure { color: var(--warn-ink); }
 .bb-text { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
+.bb-pill.snug .bb-text { position: relative; }
+/* The press area sticks out of the button's own box, so it says no-drag itself: where the engine reads the CSS drag map
+   (Windows, CEF) an overflow is not covered by its owner's no-drag box, and a press there would move the window. */
+.bb-pill.snug .bb-text::after { content: ""; position: absolute; inset: -8px 0; -webkit-app-region: no-drag; }
 .bb-pill .bb-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-pill .bb-t.ph { flex: 1 1 auto; color: var(--bb-ink-muted); }
 /* Host, then a 1 px rule, then the page's title in muted ink; the title gives way first. */

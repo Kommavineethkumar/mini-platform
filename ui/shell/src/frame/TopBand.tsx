@@ -390,7 +390,7 @@ export function TopBand() {
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (
-          <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
+          <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} snug />
         ) : solo ? (
           <div class="tb-title solo" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
         ) : title ? (

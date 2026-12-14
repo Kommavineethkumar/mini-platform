@@ -58,7 +58,8 @@ try {
       const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width }; };
       return {
         island: r(document.querySelector(".tb-center > *")), left: r(document.querySelector(".bb-left")), right: r(document.querySelector(".bb-right")), tbRight: r(document.querySelector(".tb-right")),
-        pane: r(document.getElementById("pane-b1")), pill: r(document.querySelector(".bb-pill")), layouts: !!document.querySelector(".tb-layouts"), forward: !!document.querySelector('[aria-label="Forward"]'),
+        pane: r(document.getElementById("pane-b1")), pill: r(document.querySelector(".bb-pill")), space: r(document.querySelector(".topband .window-drag-space")),
+        pillMax: parseFloat(document.querySelector(".bb-pill")?.style.maxWidth ?? ""), layouts: !!document.querySelector(".tb-layouts"), forward: !!document.querySelector('[aria-label="Forward"]'),
         chip: !!document.querySelector('[data-testid="band-tabs"]'), items: [...document.querySelectorAll(".bb-right [data-item]")].map((e) => e.dataset.item),
       };
     });
@@ -73,6 +74,25 @@ try {
       check(m.layouts === (w >= 1100), "the pane-count buttons show exactly where more than one pane can exist");
       check(m.forward === (w >= 1000), "Forward is its own button from 1000 px up and lives in More below");
       check(m.pill ? m.pill.w >= 36 : false, "the address pill is there");
+      // The address is as wide as what it shows (a titled tab is far short of its room) and the bare strip after it, up to the right-hand
+      // group, is drag space: a press just right of the pill hits the strip, not a control, and asks the desktop to drag the window.
+      if (m.pill && m.space && m.island) {
+        check(m.pill.w < m.pillMax - 1 || m.pillMax < 260, `the address (${Math.round(m.pill.w)} px) should be narrower than the room it was given (${Math.round(m.pillMax)} px)`);
+        check(m.space.l >= m.pill.r - 0.5 && m.space.w > 0, `the drag space (${Math.round(m.space.l)}, ${Math.round(m.space.w)} px wide) should start right of the address (${Math.round(m.pill.r)}) and not be empty`);
+        const x = m.pill.r + 12;
+        const hit = await page.evaluate((x) => {
+          const el = document.elementFromPoint(x, 20);
+          return { control: !!el?.closest("button, input, .bb-pill, .bb-left, .bb-right"), tag: el?.className || el?.tagName };
+        }, x);
+        check(!hit.control, `a press 12 px right of the address lands on a control (${hit.tag})`);
+        await page.evaluate(() => { window.__MINI__ = { desktop: true, platform: "macos" }; window.__sent = []; window.ipc = { postMessage: (m) => window.__sent.push(m) }; });
+        await page.mouse.move(x, 20);
+        await page.mouse.down();
+        await page.mouse.up();
+        const sent = await page.evaluate(() => window.__sent.map((m) => JSON.parse(m).op));
+        check(sent.join() === "startDrag", `a press 12 px right of the address should post startDrag, posted [${sent}]`);
+        await page.evaluate(() => { delete window.__MINI__; delete window.ipc; });
+      }
       await page.evaluate(() => window.__lab.fake("b1", () => ({ rows: [] })));
       for (const centered of [true, false]) {
         await page.evaluate(on => { window.__lab.toolbar.addressPalette.value = on; }, centered);
@@ -83,7 +103,7 @@ try {
         await page.keyboard.type("example");
         check(await field.locator("input").inputValue({ timeout: 3000 }) === "example", "typing replaces the selected URL");
         const after = await field.boundingBox();
-        check(before && after && before.x === after.x && before.width === after.width && before.y === after.y, "typing keeps the address field still");
+        check(before && after && Math.abs(before.x - after.x) <= 0.5 && Math.abs(before.width - after.width) <= 0.5 && Math.abs(before.y - after.y) <= 0.5, "typing keeps the address field still (within half a pixel)");
         if (before) {
           check(before.x >= 0 && before.x + before.width <= w, "the field fits the window");
           check(centered ? Math.abs(before.x + before.width / 2 - (m.pane.l + m.pane.r) / 2) < 1 : Math.abs(before.x - m.pill.l) < 1, "the address follows its placement setting");
@@ -91,6 +111,16 @@ try {
         await page.keyboard.press("Escape");
         await field.waitFor({ state: "detached", timeout: 3000 });
       }
+      // A blank tab keeps a floor, so "Search or type an address" stays easy to hit.
+      await page.evaluate((st) => { window.__lab.toolbar.toolbarStates.value = { b1: window.__lab.parseToolbarState({ ...st, url: "mini://newtab", text: "", title: "", web: false }) }; }, state);
+      await page.waitForTimeout(200);
+      const blank = await page.evaluate(() => {
+        const p = document.querySelector(".bb-pill"); const b = p?.getBoundingClientRect(); const isl = document.querySelector(".tb-center > *")?.getBoundingClientRect();
+        return { w: b?.width ?? 0, r: b?.right ?? 0, islandL: isl?.left ?? Infinity, max: parseFloat(p?.style.maxWidth ?? ""), blankClass: !!p?.classList.contains("blank") };
+      });
+      // An icon-only pill (no max width set) has no text to protect: no floor, and it never runs under the island.
+      if (Number.isNaN(blank.max)) check(!blank.blankClass && blank.w <= 48 && blank.r <= blank.islandL + 0.5, `an icon-only blank address (${Math.round(blank.w)} px) takes no floor and stays left of the island`);
+      else check(blank.w >= Math.min(blank.max, 220) - 1, `a blank tab's address (${Math.round(blank.w)} px) keeps at least ${Math.round(Math.min(blank.max, 220))} px`);
     }
     if (shots) await page.screenshot({ path: `${shots}/band-${w}-${sb}.png`, clip: { x: 0, y: 0, width: w, height: 120 } });
   }

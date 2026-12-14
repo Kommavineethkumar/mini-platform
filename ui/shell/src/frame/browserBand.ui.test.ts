@@ -12,7 +12,7 @@ import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store"
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { parseToolbarState } from "@mini/types/toolbar";
+import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -652,9 +652,10 @@ it("no change chip when the app says nothing, while loading, or on a built-in pa
 it("the pill makes room for the change chip", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  const before = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.width);
+  // The address is content-wide now (L1), so the room it is allowed is its max-width, not a fixed width.
+  const before = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.maxWidth);
   publish("b1", state({ changes: CHANGES }));
-  const after = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.width);
+  const after = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.maxWidth);
   expect(Number.isFinite(before) && Number.isFinite(after)).toBe(true);
   expect(after).toBeLessThan(before);
 });
@@ -778,6 +779,30 @@ it("retires the old address draft when a themed band follows another Browser pan
     expect(fresh.value).toBe("https://fixture-b.example/");
     act(() => void fresh.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ item: "b2", args: expect.objectContaining({ text: "https://fixture-b.example/" }) })]);
+  } finally {
+    act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it("a blank tab keeps its width floor only while the address shows text: an icon-only pill has no blank class and no max", () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const draw = (pill: number) => render(h(BandLeft, {
+    view: { itemId: "b1", appId: "dev.mini.browser", state: state({ tabId: "blank", url: "mini://newtab" }), tier: "full", solo: false, tabChip: false },
+    fit: { forward: true, pill, shown: [], overflow: [] }, hidden: false, part: "all", snug: true,
+  }), el);
+  try {
+    act(() => draw(260));
+    const wide = must(el.querySelector<HTMLElement>('[data-testid="band-pill"]'));
+    expect(wide.classList.contains("snug")).toBe(true);
+    expect(wide.classList.contains("blank")).toBe(true);
+    act(() => draw(PILL_ICON_ONLY));
+    const narrow = must(el.querySelector<HTMLElement>('[data-testid="band-pill"]'));
+    expect(narrow.classList.contains("snug")).toBe(true);
+    expect(narrow.classList.contains("blank")).toBe(false);
+    expect(narrow.style.getPropertyValue("--bb-pill-max")).toBe("");
+    expect(css).toMatch(/\.bb-pill\.snug\.blank \{ min-width: min\(var\(--bb-pill-max, 0px\), 220px\); \}/);
   } finally {
     act(() => render(null, el));
     el.remove();
@@ -1358,4 +1383,65 @@ it("writes the page's colour as three variables on the root while a Browser is h
   expect(read().every((v) => v !== "")).toBe(true);
   show({ mode: 1, items: [notes] });
   expect(read()).toEqual(["", "", ""]);
+});
+
+// Drag space on the address strip (L1): the address is as wide as what it shows, and the bare strip after it drags the window.
+describe("the address strip drags the window", () => {
+  const post = vi.fn();
+  const press = (el: Element, init: MouseEventInit = {}) => act(() => { el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, ...init })); });
+  const sentTypes = () => post.mock.calls.map((c) => (JSON.parse(c[0] as string) as { op: string }).op);
+  beforeEach(() => {
+    post.mockClear();
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+    vi.stubGlobal("ipc", { postMessage: post });
+    show({ mode: 1, items: [web] });
+    publish("b1");
+  });
+
+  it("a press on bare strip posts startDrag, and a double press posts titleDoubleClick", () => {
+    // The bare strip a person hits is the header itself (the drag space span is a zero-height flex filler), so press both.
+    for (const bare of [must(q(".topband")), must(q(".topband .window-drag-space"))]) {
+      post.mockClear();
+      press(bare);
+      expect(sentTypes()).toEqual(["startDrag"]);
+      post.mockClear();
+      press(bare, { detail: 2 });
+      expect(sentTypes()).toEqual(["titleDoubleClick"]);
+    }
+  });
+
+  it("the drag space sits between the address and the right-hand group", () => {
+    const left = must(q(".bb-left"));
+    const space = must(q(".topband .window-drag-space"));
+    const right = must(q(".bb-right"));
+    expect(left.compareDocumentPosition(space) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(space.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a press on the address text, a button or a chip posts neither", () => {
+    for (const el of [must(q(".bb-text")), must(q(".bb-left .ib")), must(q(".bb-right button")), must(q(".bb-pill"))]) press(el);
+    publish("b1", state({ private: true }));
+    for (const el of root.querySelectorAll(".bb-tag")) press(el);
+    expect(sentTypes()).toEqual([]);
+  });
+
+  it("a press while the address is open posts neither", () => {
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    expect(q(".bb-pill.open")).not.toBeNull();
+    press(must(q(".bb-pill")));
+    press(must(q(".bb-text")));
+    expect(sentTypes()).toEqual([]);
+  });
+
+  it("the address at rest is content-wide: a max width from the band's fit, no fixed width, and the stylesheet lets it shrink", () => {
+    const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+    expect(pill.classList.contains("snug")).toBe(true);
+    expect(pill.style.width).toBe("");
+    expect(Number.isFinite(parseFloat(pill.style.maxWidth))).toBe(true);
+    expect(css).toMatch(/\.bb-pill\.snug \{ width: auto; \}/);
+  });
+
+  it("the press area above and below the address is marked no-drag itself, since it sticks out of the button's no-drag box", () => {
+    expect(css).toMatch(/\.bb-pill\.snug \.bb-text::after \{[^}]*inset: -8px 0;[^}]*-webkit-app-region: no-drag;/);
+  });
 });

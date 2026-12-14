@@ -66,3 +66,22 @@ it("the field is a positioned box, declared before the line's own rule, so the a
   // Classic hosts the band in .topband (absolute) and never renders .frame-field, so every hosting box is positioned.
   expect(css).not.toMatch(/\.frame-field \{[^}]*position: (static|absolute|fixed)/);
 });
+
+// A frame's field is not the top band: its address keeps a fixed inline width and its frame's own CSS (wall.css and frames.css grow or
+// uncap it), so the band's content-wide ("snug") address must not leak into it. Only TopBand asks for it.
+it("a frame's field keeps a fixed width on its address and never gets the band's snug sizing", () => {
+  bands.value = new Map([["b1", view(false)]]);
+  // happy-dom has no layout: give the field's box room, or the fit folds the address to an icon (which draws no width at all).
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 900, bottom: 36, width: 900, height: 36, toJSON: () => ({}) });
+  try {
+    for (const props of [{ item, class: "x-field" }, { item, class: "x-field", nav: "x-nav" }]) {
+      act(() => render(h(FrameField, props), root));
+      const pill = root.querySelector<HTMLElement>("[data-testid=band-pill]");
+      expect(pill).not.toBeNull();
+      expect(pill?.classList.contains("snug")).toBe(false);
+      expect(pill?.style.width).toMatch(/^\d+px$/);
+      expect(pill?.style.maxWidth).toBe("");
+      act(() => render(null, root));
+    }
+  } finally { rect.mockRestore(); }
+});

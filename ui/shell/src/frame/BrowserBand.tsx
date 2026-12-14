@@ -203,8 +203,8 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
 /** The page title joins the host in the address field only when the field is at least this wide. */
 const TITLE_MIN_W = 220;
 
-type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
+type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart; snug?: boolean };
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", snug: snugProp = false }: BandLeftProps) {
   const s = view.state;
   const viewTabKey = `${view.itemId}\u0000${s.tabId ?? ""}`;
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -226,6 +226,10 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
   const iconOnly = pillW <= PILL_ICON_ONLY + 6;
+  // The top band asks for a snug address (`snug`, part "all"): only as wide as what it shows, `pillW` the most it may take, and what is
+  // left of the strip is bare and drags the window. A frame's field (any part, no `snug`) keeps a fixed width and its frame's own CSS.
+  const snug = part === "all" && snugProp;
+  const pillStyle = iconOnly ? undefined : snug ? { maxWidth: pillW, "--bb-pill-max": `${pillW}px` } : { width: pillW };
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
   const lens = lensOf(s);
@@ -243,7 +247,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {fit?.reload !== false && <ReloadButton key={viewTabKey} view={view} />}
           </>
         )}
-        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill" aria-busy={s.loading}>
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}${snug ? ` snug${blank && !iconOnly ? " blank" : ""}` : ""}`} style={pillStyle} data-testid="band-pill" aria-busy={s.loading}>
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 {indicator}
@@ -263,7 +267,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
       </div>
       {/* Keyed on the tab and on `web`: another tab starts a fresh line, and a page that turns into a built-in one mid-load drops its line at once. */}
       {part !== "nav" && <LoadLine key={`${viewTabKey}:${s.web ? "web" : "built-in"}`} on={s.loading && s.web} />}
-      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} openWidth={snug ? pillW : 0} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -374,7 +378,7 @@ function shieldGeometry(band: Element | null, shell: Element | null): ShieldBox 
 }
 
 /** Center the palette over the active pane, or anchor the inline editor to its pill. */
-function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null) {
+function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null, openWidth = 0) {
   if (pane) {
     const { left, width, top, height } = pane.getBoundingClientRect();
     if (width < 352) return;
@@ -383,11 +387,11 @@ function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null) {
   }
   if (!pill) return;
   const r = pill.getBoundingClientRect();
-  const width = Math.min(innerWidth - 24, Math.max(320, r.width));
+  const width = Math.min(innerWidth - 24, Math.max(320, r.width, openWidth));
   return { field: { top: Math.max(4, r.top + (r.height - 36) / 2), left: Math.max(12, Math.min(r.left, innerWidth - width - 12)), width } };
 }
 
-function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; selectRequest: number; onClose: (focusPage: boolean) => void }) {
+function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; openWidth: number; selectRequest: number; onClose: (focusPage: boolean) => void }) {
   const s = view.state;
   const blank = !s.url || s.url === "mini://newtab";
   const box = useRef<HTMLDivElement>(null);
@@ -415,7 +419,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     // The band is found from the pill (the address field's own box), not from the anchor: a centered palette anchors to the pane, which is no band.
     const bandOf = () => (pill.current ?? anchor)?.closest(".topband, .frame-field") ?? null;
     const update = () => {
-      setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor));
+      setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor, null, openWidth));
       const next = shieldGeometry(bandOf(), shell);
       setShield((prev) => prev && prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.height === next.height ? prev : next);
     };
@@ -429,7 +433,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     if (stage) observer?.observe(stage);
     window.addEventListener("resize", update);
     return () => { observer?.disconnect(); window.removeEventListener("resize", update); };
-  }, [centered, view.itemId]);
+  }, [centered, view.itemId, openWidth]);
   const close = (focusPage: boolean) => {
     if (closed.current) return;
     closed.current = true;
