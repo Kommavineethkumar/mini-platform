@@ -14,7 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   read: vi.fn(async (_path: string): Promise<{ path?: string; preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
   search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
-  diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
+  diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: { id }, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
@@ -2208,12 +2208,15 @@ describe("Files chrome in and out of Mini's shell", () => {
   });
 });
 
-it.each(["comparison text", "current revision"])("blocks Restore until the checkpoint response supplies its %s", async missing => {
+it.each(["comparison text", "current revision", "different checkpoint", "missing checkpoint ID"])("blocks Restore for an unverified comparison: %s", async issue => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
-  const shaped = { diff: "--- checkpoint\n+++ current\n-old\n+new", checkpoint: {}, currentExists: true,
+  const shaped = { diff: "--- checkpoint\n+++ current\n-old\n+new", checkpoint: CPS[0]!, currentExists: true,
     review: { path:"README.md", currentHash:"reviewed-cp_a" } };
-  apiMocks.diff.mockResolvedValueOnce((missing === "comparison text" ? { ...shaped, diff:undefined }
-    : { ...shaped, review:{ path:"README.md" } }) as unknown as Awaited<ReturnType<typeof apiMocks.diff>>);
+  const invalid = issue === "comparison text" ? { ...shaped, diff: undefined }
+    : issue === "current revision" ? { ...shaped, review: { path: "README.md" } }
+    : issue === "different checkpoint" ? { ...shaped, checkpoint: CPS[1] }
+    : { ...shaped, checkpoint: {} };
+  apiMocks.diff.mockResolvedValueOnce(invalid as unknown as Awaited<ReturnType<typeof apiMocks.diff>>);
   await mount();
   const count = apiMocks.restore.mock.calls.length;
   await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
@@ -2291,7 +2294,7 @@ it("does not replace the selected checkpoint comparison with a slower one", asyn
   await act(async () => { card("Before write").click(); });
   await act(async () => { card("Manual checkpoint").click(); });
   await vi.waitFor(() => expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b"));
-  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-cp_a" } }); });
+  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: { id: "cp_a" }, currentExists: true, review: { path: "README.md", currentHash: "reviewed-cp_a" } }); });
   expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
   expect(host.textContent).not.toContain("Outdated older comparison");
@@ -2307,7 +2310,7 @@ it.each(["result", "error"] as const)("keeps the current checkpoint comparison p
     .find(node => node.textContent === "Reading checkpoint comparison…");
   const diff = () => host.querySelector('[aria-label="Checkpoint difference"]');
   const card = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes(label))!;
-  const reply = (id: string) => ({ diff: `Comparison for ${id}`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: `reviewed-${id}` } });
+  const reply = (id: string) => ({ diff: `Comparison for ${id}`, checkpoint: { id }, currentExists: true, review: { path: "README.md", currentHash: `reviewed-${id}` } });
   let finishA!: (value: ReturnType<typeof reply>) => void, failA!: (reason: Error) => void;
   let finishB!: (value: ReturnType<typeof reply>) => void, failB!: (reason: Error) => void;
 

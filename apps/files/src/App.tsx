@@ -1087,7 +1087,7 @@ export function App() {
       if (!current()) return;
       const checkpoint = checkpointRows.find(row => row.id === id);
       const review = result?.review;
-      if (!checkpoint || typeof result?.diff !== "string" || review?.path !== checkpoint.path ||
+      if (!checkpoint || result?.checkpoint?.id !== checkpoint.id || typeof result.diff !== "string" || review?.path !== checkpoint.path ||
           (review.currentHash !== null && typeof review.currentHash !== "string")) {
         setComparisonError("Files could not verify this comparison. Choose the checkpoint again before restoring.");
         return;
