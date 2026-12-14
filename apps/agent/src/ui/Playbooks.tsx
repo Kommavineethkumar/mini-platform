@@ -475,8 +475,11 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {!confirmRetire && <Button onClick={() => setChecking(true)}>Check this revision</Button>}
         {canRetire && (confirmRetire ? <fieldset aria-label="Confirm playbook retirement" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <p>Retire revision {selected.revision} of {selected.title}? Teammates will no longer be able to start this revision. Its history and your local copy remain.</p>
-          <form aria-label="Search for a replacement" onSubmit={(e) => { e.preventDefault(); void searchReplacement(replacementSearch); }}>
-            <label>Replacement title <input aria-label="Replacement title" maxLength={120} value={replacementSearch}
+          <form aria-label="Search for a replacement" onSubmit={(e) => {
+            e.preventDefault();
+            void searchReplacement(String(new FormData(e.currentTarget).get("replacementTitle") ?? ""));
+          }}>
+            <label>Replacement title <input aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
               disabled={retiring} onInput={(e) => setReplacementSearch(e.currentTarget.value)} /></label>
             <Button size="sm" type="submit" disabled={retiring || !replacementSearch.trim()}>Find replacement</Button>
             {replacementQuery !== undefined && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => {

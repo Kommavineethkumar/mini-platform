@@ -620,6 +620,36 @@ describe("P83 recipient Portal library", () => {
     return projectPlaybookMethod(rev);
   };
 
+  it("uses the currently visible replacement playbook title at form submit", async () => {
+    const method = await createMethod(PROJECT, "Original method");
+    const base = `projects/${PROJECT}/playbooks`;
+    const author = "member_author";
+    const row = { projectId: PROJECT, publisherId: author, playbookId: method.playbookId,
+      revision: method.revision, methodHash: method.methodHash, title: method.method.title };
+    const opened = `${base}/${author}/${row.playbookId}/${row.revision}`;
+    const request = vi.fn(async (_account: string, verb: string, route: string) => {
+      expect(verb).toBe("GET");
+      if (route === base) return { playbooks: [row], hasMore: false };
+      if (route === opened) return { playbook: { ...row, method: method.method, publishedAt: 1800000000000, retiredAt: null } };
+      return { query: new URLSearchParams(route.split("?")[1]).get("q"), playbooks: [], hasMore: false };
+    });
+    const { c, started } = host({ role: "member", kv: new MemoryKv(), portal: { projectId: PROJECT, author, request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    await click(r, `Open Original method, revision ${row.revision}`);
+    await click(r, "Retire this revision");
+    const input = need(r.querySelector<HTMLInputElement>('input[aria-label="Replacement title"]'), "replacement title");
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("obsolete title"));
+    const form = need(input.form, "replacement search form");
+    await act(() => {
+      type("latest title");
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(request.mock.calls).toEqual([["a", "GET", base], ["a", "GET", opened], ["a", "GET", `${base}?q=latest+title`]]);
+    expect(input.value).toBe("latest title");
+    expect(started).toEqual([]);
+  });
+
   it("P91 searches for a replacement without leaving the exact revision being retired", async () => {
     const real = !!process.env.MINI_P83_PORTAL_BASE;
     const projectId = process.env.MINI_P83_PROJECT ?? PROJECT;
