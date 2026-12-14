@@ -22256,3 +22256,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit row open must not quietly discard typed or composing feedback in the current review. Keep the exact draft and explain how to finish or cancel it. Preserve deliberate Cancel and the existing review decision behavior.
 
 **Verification:** Both synthetic row-navigation cases failed on baseline. All 13 focused offline tests and scoped Portal TypeScript passed, with no added reads or writes before Cancel. No actual review submission, native test or deployment.
+
+## Prompt 2586: Expose stale Bookmark Remove as unavailable to assistive technology
+
+**Status:** Verified on main (7fc8c784c1db4493a77f291513b769a67dbfdf3d). Not deployed.
+
+**Prompt:** When Edit Bookmark already blocks a stale Remove after a changed-record refusal, expose that same unavailable state while keeping keyboard focus, the edit draft and remaining controls. Do not change removal or retry behavior.
+
+**Verification:** The baseline DOM lacked the disabled accessibility state. Freshly repinned 225 offline tests and Browser TypeScript passed after upstream Browser changes. No real bookmark operation, native assistive technology test or deployment.
