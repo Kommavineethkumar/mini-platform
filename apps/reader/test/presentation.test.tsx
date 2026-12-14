@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { applyMotion } from "@mini/kit";
 import { FADE_MS, Presentation } from "../src/view/Presentation";
 
 const host = document.createElement("div");
@@ -236,6 +237,24 @@ describe("the fade", () => {
     await mount();
     await tick(FADE_MS * 4);
     expect(faded()).toBe(false);
+  });
+
+  it.each([
+    ["reduced", false, false],
+    ["off", false, false],
+    ["full", true, true],
+    ["system", true, false],
+    ["system", false, true],
+  ] as const)("honors the effective Mini motion preference for Presentation controls: %s / OS reduced %s", async (preference, osReduced, shouldFade) => {
+    reduced = osReduced;
+    applyMotion(preference);
+    try {
+      await mount();
+      await tick(FADE_MS);
+      expect(faded()).toBe(shouldFade);
+      expect(onGo).not.toHaveBeenCalled();
+      expect(onExit).not.toHaveBeenCalled();
+    } finally { applyMotion("system"); }
   });
 
   it("clears its timer on unmount", async () => {
