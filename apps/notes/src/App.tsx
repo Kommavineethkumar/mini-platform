@@ -590,6 +590,13 @@ export function App() {
       if (!current()) return { done: false };
       try {
         const saved = await source.update(id, { pinned: false }, ws);
+        if (source === api) {
+          if (!current()) return { done: false };
+          if (saved?.id !== id || saved.pinned !== false) {
+            setError("Notes could not confirm the unpin. Check the note before trying again.");
+            return { done: false };
+          }
+        }
         if (current()) upsert(saved);
       } catch (e) {
         if (current()) setError(explain(e));
