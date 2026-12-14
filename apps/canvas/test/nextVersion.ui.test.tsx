@@ -92,10 +92,13 @@ describe("NextVersion", () => {
     const { el, props } = mount({ frame: V2, label: "Sign up · v2", chain: [{ id: F, label: "Sign up", exists: true }, { id: V2, label: "Sign up · v2", exists: true }, { id: "c1:9" as ShapeId, label: "Sign up · v3", exists: false }], compare });
     const rounds = [...el.querySelectorAll(".review-round")] as HTMLButtonElement[];
     expect(rounds.map((b) => b.textContent)).toEqual(["v1", "v2", "v3"]);
+    expect(rounds.map(b => b.getAttribute("aria-label"))).toEqual(["v1: Sign up", "v2: Sign up · v2", "v3: Sign up · v3 (removed)"]);
     expect(rounds[1]!.getAttribute("aria-current")).toBe("true");
     expect(rounds[2]!.disabled).toBe(true);
     act(() => rounds[0]!.click());
     expect(props.onShow).toHaveBeenCalledWith(F);
+    act(() => rounds[2]!.click());
+    expect(props.onShow).toHaveBeenCalledExactlyOnceWith(F);
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
     expect(el.querySelector('input[type="range"]')?.getAttribute("aria-valuetext")).toBe("v2 only");
   });

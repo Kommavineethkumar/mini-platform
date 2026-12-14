@@ -544,6 +544,7 @@ export function NextVersion(p: NextVersionProps) {
             {p.chain.map((c, i) => (
               <li key={c.id}>
                 <button type="button" class="review-round" aria-current={c.id === p.frame ? "true" : undefined} disabled={!c.exists}
+                  aria-label={`v${i + 1}: ${c.label}${c.exists ? "" : " (removed)"}`}
                   title={c.exists ? c.label : `${c.label} (removed)`} onClick={() => p.onShow(c.id)}>v{i + 1}</button>
               </li>
             ))}
