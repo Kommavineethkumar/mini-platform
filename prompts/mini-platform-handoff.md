@@ -24332,3 +24332,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a shared preview read fails, offer a read-only retry for the exact publisher, method and revision. Prevent rapid presses from creating duplicate reads or starting a run.
 
 **Verification:** Old renderer lacked Retry. All 14 focused recipient-library tests and scoped TypeScript passed; same-title decoys were not requested and no method started.
+
+## Prompt 2845: Wait for reconnect before declaring a shared Canvas link missing
+
+**Status:** Verified on main (7bb8ce8569c2806419a9d23193b6f12e3f39c112). Not deployed.
+
+**Prompt:** Open fully cached shared links immediately. If part or all of a target is missing offline, wait for reconnect or explicit cancellation; only report it missing after reading the current board. Never write to the board.
+
+**Verification:** Old synthetic relay cases reported deletion while offline. All 32 focused fixtures and scoped TypeScript passed, including cached, partly cached, missing and cancelled links. No native or live deployed verification.
+
+## Prompt 2846: Do not roll back a newer shared Team Board card when a Save reply arrives late
+
+**Status:** Verified on main (d4d56c034560b646190a6634a8c4905a32125bbd). Not deployed.
+
+**Prompt:** When a delayed successful Task Sheet Save arrives after a confirmed newer view of the same card, retain the newer card and finish the original save normally. Do not change a neighbor, resend, or alter personal-board behavior.
+
+**Verification:** Old renderer rolled back a teammate’s title. All 113 focused tests and scoped TypeScript passed, three opt-ins skipped. Reopening showed the newer title and saved notes in the synthetic collaboration case.
+
+## Prompt 2847: Move keyboard focus into an intentionally opened narrow Files preview
+
+**Status:** Verified on main (cda7c0046ebee824c031ccba83117048c2773ae5). Not deployed.
+
+**Prompt:** When Enter opens a file or reveals the same draft in a narrow panel, move focus from the hidden list into the labelled preview. Do not move focus on arrow navigation or pointer-driven opens. Preserve back-to-list and draft guards.
+
+**Verification:** Old rendered fixture left focus in the hidden list. All 159 focused tests and scoped TypeScript passed. Native keyboard behavior was not tested.
