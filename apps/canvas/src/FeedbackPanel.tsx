@@ -125,7 +125,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     }
   }
   // Frame navigation can unmount a thread row. Keep fallback drafts in the mounted room, not the row.
-  const localReplies = useMemo(() => ({ drafts: new Map<ThreadId, { text: string }>(), epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
+  const localReplies = useMemo(() => ({ drafts: new Map<ThreadId, { text: string }>(), sending: new Map<ThreadId, object>(), epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
   const replyEpoch = localReplies.epoch;
   const [, repaintLocalReplies] = useState(0);
   useLayoutEffect(() => {
@@ -133,6 +133,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     const clear = () => {
       localReplies.epoch++;
       localReplies.drafts.clear();
+      localReplies.sending.clear();
       repaintLocalReplies(n => n + 1);
     };
     const replaced = room.subscribe("replaced", clear);
@@ -142,7 +143,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       for (const id of removed) if (isThreadId(id) && localReplies.drafts.delete(id)) dirty = true;
       if (dirty) repaintLocalReplies(n => n + 1);
     });
-    return () => { localReplies.epoch++; localReplies.drafts.clear(); replaced(); status(); changed(); };
+    return () => { localReplies.epoch++; localReplies.drafts.clear(); localReplies.sending.clear(); replaced(); status(); changed(); };
   }, [room, localReplies]);
   const replyNeedsAttention = () => !!liveReply.current || [...localReplies.drafts.keys()].some(id => room?.get(id)?.value.kind === "thread");
   const currentLocalReply = () => !closed.current && !draftStorage && liveRoom.current === room && liveAuthor.current === me.id &&
@@ -285,15 +286,26 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
-                localDraft={localReplies.drafts.get(v.id)?.text ?? ""} onLocalDraft={text => updateLocalReply(v.id, text)}
+                localDraft={localReplies.drafts.get(v.id)?.text ?? ""} localSending={localReplies.sending.has(v.id)} onLocalDraft={text => updateLocalReply(v.id, text)}
                 canSend={() => canReply(v.id) && replying?.thread === v.id && liveReply.current === replying}
                 onReplying={(on) => { if (on ? canReply(v.id) : liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={async t => {
                   const submitted = localReplies.drafts.get(v.id);
-                  if (!currentLocalReply() || !submitted || submitted.text.trim() !== t || replying?.thread !== v.id || liveReply.current !== replying) return;
-                  if (await addReply(v.id, t) && currentLocalReply() && localReplies.drafts.get(v.id) === submitted) {
-                    updateLocalReply(v.id, "");
-                    if (liveReply.current === replying) setReplying(null);
+                  if (!currentLocalReply() || localReplies.sending.has(v.id) || !submitted ||
+                      submitted.text.trim() !== t || replying?.thread !== v.id || liveReply.current !== replying) return;
+                  const attempt = {};
+                  localReplies.sending.set(v.id, attempt);
+                  repaintLocalReplies(n => n + 1);
+                  try {
+                    if (await addReply(v.id, t) && currentLocalReply() && localReplies.drafts.get(v.id) === submitted) {
+                      updateLocalReply(v.id, "");
+                      if (liveReply.current === replying) setReplying(null);
+                    }
+                  } finally {
+                    if (localReplies.sending.get(v.id) === attempt) {
+                      localReplies.sending.delete(v.id);
+                      if (currentLocalReply()) repaintLocalReplies(n => n + 1);
+                    }
                   }
                 }}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={source => showComments(v.value.frame, source)} />
@@ -454,6 +466,7 @@ function ThreadItem(p: {
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
   localDraft: string;
+  localSending: boolean;
   onLocalDraft(text: string): void;
   canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<void>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
@@ -527,7 +540,7 @@ function ThreadItem(p: {
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
-            setDraft={p.onLocalDraft} submit="Reply" autoFocus onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && p.roomFull && draft && <div class="chat-compose">
+            setDraft={p.onLocalDraft} pending={p.localSending} submit="Reply" autoFocus onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && p.roomFull && draft && <div class="chat-compose">
               <label class="chat-input">Unsent reply to {name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
               <Button size="sm" kind="ghost" onClick={closeReply}>Close reply</Button>
             </div>}
@@ -537,7 +550,7 @@ function ThreadItem(p: {
 
 function Composer(p: {
   label: string; draft: string; setDraft(s: string): void; submit: string; onSubmit(text: string): Promise<void>;
-  readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
+  readOnly?: boolean; pending?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
   /** Bots this board can tag (Labs): typing `@` lists them. */
   tags?: readonly BoardBot[];
 }) {
@@ -582,7 +595,7 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (composing.current || p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+    if (composing.current || p.readOnly || p.pending || submitting.current || pickedFrom.current === p.draft ||
         ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
@@ -638,7 +651,8 @@ function Composer(p: {
           }} />
       </div>
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
-      <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || busy || !p.draft.trim()}>{p.submit}</Button>
+      {p.pending && <span role="status">Sending reply…</span>}
+      <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || p.pending || busy || !p.draft.trim()}>{p.submit}</Button>
     </form>
   );
 }

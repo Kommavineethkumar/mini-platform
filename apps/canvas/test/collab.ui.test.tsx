@@ -3964,6 +3964,56 @@ describe("Comments on frames", () => {
     expect(opens).not.toHaveBeenCalled();
   });
 
+  it("does not duplicate a fallback reply when the sender switches frames before it returns", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const first = noteId("t"), second = noteId("t");
+    await notes.update(first, newThread("asha1:1", ASHA, "First feedback", 1));
+    await notes.update(second, newThread("asha1:2", ASHA, "Second feedback", 2));
+    await mount(teamScope("member")); // No persistent draft provider.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
+    };
+    const form = () => must(field("Reply to Asha")?.closest("form"));
+    const send = () => must(form().querySelector<HTMLButtonElement>('button[type="submit"]'));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await frame(1);
+    await openReply();
+    const editor = must(field("Reply to Asha"));
+    await act(() => { editor.value = "A reply with exactly one delivery"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    relay.pause();
+    let lockedOnReturn = false, sendingOnReturn = false;
+    try {
+      await click(send());
+      expect(relay.waiting).toBe(1);
+      await click(button("All comments"));
+      await frame(2);
+      await click(button("All comments"));
+      await frame(1);
+      await openReply();
+      expect(field("Reply to Asha")?.value).toBe("A reply with exactly one delivery");
+      lockedOnReturn = send().disabled;
+      sendingOnReturn = form().textContent?.includes("Sending reply") ?? false;
+      await click(send());
+      await act(() => { form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      await tick(30);
+      expect(relay.waiting).toBe(1);
+    } finally { relay.resume(); }
+    await waitFor(() => expect(relay.waiting).toBe(0));
+    await tick(80); // A second send queued behind the held request would be delivered now.
+    expect(relay.log).toHaveLength(before + 1);
+    expect(lockedOnReturn).toBe(true);
+    expect(sendingOnReturn).toBe(true);
+    await waitFor(() => expect(field("Reply to Asha")?.value ?? "").toBe(""));
+    expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
+      .toMatchObject([{ thread: first, text: "A reply with exactly one delivery" }]);
+  });
+
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
