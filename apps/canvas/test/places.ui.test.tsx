@@ -194,6 +194,56 @@ it("does not apply a saved view after the workspace changes during its read", as
   } finally { finish(); }
 });
 
+it.each(["zoom", "selection"] as const)("does not override newer %s while a saved spot is read on the same board", async change => {
+  await click(button("Layers"));
+  const layer = (id: string) => must(host.querySelector<HTMLButtonElement>(`button[data-layer-id="${id}"]`), "layer");
+  await click(layer(RIGHT));
+  expect(layer(RIGHT).getAttribute("aria-pressed")).toBe("true");
+  await click(button("Zoom in"));
+  await click(button("Pin this board"));
+  const args = { id:SCOPE.key, action:"place" };
+  const before = roomState(), saved = copy(kept());
+  const write = vi.spyOn(appKv, "set");
+  const key = placesKey("local:ws_1"), get = appKv.get;
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish=resolve; });
+  const reading = new Promise<void>(resolve => { entered=resolve; });
+  const read = vi.spyOn(appKv, "get").mockImplementation(async k => {
+    if (k === key) { entered(); await held; }
+    return get(k);
+  });
+  try {
+    const going = Promise.resolve(must(mocks.handlers.get("action"), "action")(args));
+    await reading;
+    if (change === "zoom") await click(button("Zoom out"));
+    else await click(layer(LEFT));
+    const latestZoom = zoomLabel(), latestSelection = canvas().getAttribute("aria-label");
+    if (change === "zoom") expect(latestZoom).toBe("Zoom to fit, now 100%");
+    else expect(layer(LEFT).getAttribute("aria-pressed")).toBe("true");
+    const focus = must(button("Zoom in"), "Zoom in");
+    focus.focus();
+    expect(document.activeElement).toBe(focus);
+    let stale: unknown;
+    await act(async () => { finish(); stale = await going; });
+    expect(zoomLabel()).toBe(latestZoom);
+    expect(canvas().getAttribute("aria-label")).toBe(latestSelection);
+    expect(document.activeElement).toBe(focus);
+    expect(layer(change === "selection" ? LEFT : RIGHT).getAttribute("aria-pressed")).toBe("true");
+    expect(stale).toEqual({ done:false });
+    expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+
+    expect(await command("action", args)).toEqual({ done:true, found:"exact" });
+    expect(zoomLabel()).toBe("Zoom to fit, now 125%");
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+    expect(document.activeElement).toBe(canvas());
+    expect(layer(RIGHT).getAttribute("aria-pressed")).toBe("true");
+    expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(2);
+    expect(kept()).toEqual(saved);
+    expect(write).not.toHaveBeenCalled();
+    expect(roomState()).toBe(before);
+  } finally { finish(); }
+});
+
 it("keeps an unreadable saved spot distinct from no saved spot and allows a deliberate retry", async () => {
   await pinOnRight();
   await clickAt(-20,500);

@@ -216,6 +216,7 @@ export function usePins(host: PinsHost): PinsApi {
       const r = await boardReady();
       if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
+      const viewport = vpRef.current, selection = selRef.current;
       const kv = kvApi();
       let spot: unknown;
       try {
@@ -229,6 +230,8 @@ export function usePins(host: PinsHost): PinsApi {
       // typed is left to finish as their own edit when the canvas takes focus).
       if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
       if (!spot) return { done: true, found: "none" };
+      // The completed read does not get to undo a newer same-board view or steal focus.
+      if (vpRef.current !== viewport || selRef.current !== selection) return { done: false };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
       if (at.found !== "exact" && !canJudgeMissingSpot(r)) {
         tell("Reconnect before checking this saved spot. The saved spot was kept.");
