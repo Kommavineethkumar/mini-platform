@@ -39,7 +39,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (!open) return;
     const el = menu.current;
-    (el?.querySelector<HTMLButtonElement>('[aria-checked="true"], button') ?? null)?.focus();
+    (el?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)') ?? el?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
     const items = () => [...(el?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -54,7 +54,9 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
         const list = items();
         if (!list.length) return;
         const i = list.indexOf(document.activeElement as HTMLButtonElement);
-        const n = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+        const step = e.key === "ArrowUp" ? -1 : 1;
+        const n = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1
+          : i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length;
         list[n]?.focus();
         e.preventDefault();
       }

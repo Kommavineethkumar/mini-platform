@@ -438,6 +438,7 @@ describe("the panel's transcript, drawn", () => {
     const list = one(".ag-switch-list", menu);
     expect(list.getAttribute("role")).toBe("none");
     expect(all('[role="menuitemradio"]', list).map((b) => one(".t", b).textContent)).toEqual(["Notes"]);
+    expect(document.activeElement).toBe(menu.querySelector('[role="menuitemradio"][aria-checked="true"]'));
     // Arrow keys still walk every row, the pinned ones included.
     const rows = all<HTMLButtonElement>("button", menu);
     must(rows[0]).focus();
@@ -480,6 +481,13 @@ describe("the panel's transcript, drawn", () => {
     expect(read).toHaveBeenCalledTimes(count + 1);
     expect(document.activeElement).toBe(trigger);
     expect(list.querySelector('[role="status"]')?.textContent).toBe("Reading saved chats…");
+    const menuRows = all<HTMLButtonElement>("button", one(".ag-switch-menu"));
+    const key = (name: string) => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    await act(() => { key("ArrowDown"); });
+    expect(document.activeElement).toBe(menuRows[0]);
+    trigger.focus();
+    await act(() => { key("ArrowUp"); });
+    expect(document.activeElement).toBe(menuRows.at(-1));
     expect(list.textContent).not.toContain("No chats yet.");
     if (mode === "next workspace") {
       await act(() => {
