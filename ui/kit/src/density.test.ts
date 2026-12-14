@@ -1,7 +1,7 @@
 // Density (NU4), the viewport (NU5) and text size (NU8) as tokens.css and the kit's parts write them: finger-sized targets
 // from either trigger, fields that stay readable, the dynamic viewport and keyboard inset, a type scale that is the design
 // at 1 and grows with --text-scale, and text controls whose height grows with their text. Read from the files themselves.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -161,5 +161,19 @@ describe("text size (NU8)", () => {
     }
     // Apps size these two down with their own height: they keep one, and their text sets the minimum.
     for (const sel of [".inp", ".chip"]) expect(one(find(sel), "min-height"), sel).toMatch(/^calc\(var\(--lh\) \* 1em( \+ \d+px)?\)$/);
+  });
+
+  // Apps move to the type scale one by one. A migrated app may not bring back a fixed size; the rest are still to do.
+  it("keeps the apps already on the type scale free of fixed type sizes", () => {
+    const MIGRATED = ["voice", "teamboard", "browser-chromium"];
+    const GLYPHS = new Set([".runtime-mark"]); // a glyph in a fixed badge keeps its size, like the kit's own counters
+    const appsDir = join(here, "../../../apps");
+    for (const app of MIGRATED) {
+      const dir = join(appsDir, app, "src");
+      for (const file of readdirSync(dir).filter((f) => f.endsWith(".css"))) {
+        const fixed = rules(readFileSync(join(dir, file), "utf8")).filter((r) => !GLYPHS.has(r.selector) && [...r.decls].some(([k, vs]) => (k === "font-size" || k === "font") && vs.some((v) => /\d+(\.\d+)?px/.test(v) && !/var\(--text-scale/.test(v))));
+        expect(fixed.map((r) => r.selector), `${app}/${file}`).toEqual([]);
+      }
+    }
   });
 });

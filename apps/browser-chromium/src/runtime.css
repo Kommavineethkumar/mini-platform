@@ -3,8 +3,8 @@ body { margin: 0; font-family: var(--font); }
 .runtime { box-sizing: border-box; width: min(100%, 800px); margin: 0 auto; padding: clamp(18px, 4vw, 40px); display: grid; gap: var(--sp-5); color: var(--ink); }
 .runtime-header { display: flex; align-items: center; gap: 18px; padding: var(--sp-3) 0; }
 .runtime-mark { display: grid; place-items: center; flex: 0 0 56px; height: 56px; border-radius: var(--r-3xl); background: var(--accent); color: var(--on-accent); font-size: 32px; font-weight: var(--fw-bold); }
-.runtime-eyebrow { color: var(--muted); font-size: 10px; letter-spacing: .12em; font-weight: var(--fw-semibold); }
-.runtime h1 { font-size: clamp(19px, 3vw, 27px); letter-spacing: -.025em; margin: 5px 0; }
+.runtime-eyebrow { color: var(--muted); font-size: calc(10px * var(--text-scale)); letter-spacing: .12em; font-weight: var(--fw-semibold); }
+.runtime h1 { font-size: calc(clamp(19px, 3vw, 27px) * var(--text-scale)); letter-spacing: -.025em; margin: 5px 0; }
 .runtime h2 { font-size: var(--fs-lead); margin: 0; }
 .runtime h3 { font-size: var(--fs-sm); color: var(--muted); margin: 0 0 var(--sp-25); font-weight: var(--fw-medium); }
 .runtime p { color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; margin: 5px 0; }
@@ -14,7 +14,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .runtime-progress { width: 100%; height: 7px; accent-color: var(--accent); }
 .runtime-progress-copy { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.runtime-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-25) var(--sp-6); margin: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.runtime-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-25) var(--sp-6); margin: 0; font-size: calc(12.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
 .runtime-facts dt { color: var(--muted); }.runtime-facts dd { margin: 0; overflow-wrap: anywhere; }
 .runtime-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-3); }
 .runtime-profile { background: var(--fill); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-35); }.runtime-profile strong { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
