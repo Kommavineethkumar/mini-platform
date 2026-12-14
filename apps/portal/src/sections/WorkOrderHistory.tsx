@@ -213,7 +213,7 @@ function RevisionPicker({ account, order, label, value, change }: {
 function ComparisonView({ account, left, right }: { account: string; left: RecommendationRef; right: RecommendationRef }) {
   const key = JSON.stringify([left.order.id, left.revision, right.order.id, right.revision]);
   const { result, reload } = useScopedRead(account, key, () => compareRecommendations(account, left, right),
-    "Comparison unavailable. You may no longer review both reports, or this Portal may not support comparisons.");
+    "Comparison unavailable. You may no longer review both reports, or this Portal may not support comparisons.", true);
   if (!result) return <p role="status">Loading comparison…</p>;
   if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry comparison</Button></p>;
   const comparison = result.data;

@@ -890,6 +890,42 @@ it("waits for the new Portal revision selection before comparing work orders", a
   ]));
 });
 
+it("retries an unusable exact comparison without changing the selected reports", async () => {
+  const first = row("a", "Same-title report"), second = { ...row("b", "Same-title report"), to: { id: "research", name: "Research" } };
+  const pair = "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=1";
+  const report = (workOrderId: string, provider: typeof first.to, title: string) =>
+    ({ workOrderId, revision: 1, contractVersion: 1, provider, isCurrent: true, title });
+  let reads = 0;
+  fx.request.mockImplementation(async (account, method, path: string) => {
+    expect([account, method]).toEqual(["compare-retry-fixture", "GET"]);
+    if (path === "/workspaces/eng/work-orders") return { sent: [first, second], received: [] };
+    if (path === pair) return { comparison: {
+      left: report("a", first.to, "First selected report"),
+      right: ++reads === 1 ? report("wrong", second.to, "Wrong report") : report("b", second.to, "Right selected report"),
+      evidenceStatus: "not_rechecked",
+      sections: [{ heading: "Findings", relation: "same_text", left: "Confirmed fixture", right: "Confirmed fixture" }],
+    } };
+    if (/^\/work-orders\/[ab]\/timeline$/.test(path)) {
+      const base = timeline(path.split("/")[2], "submitted");
+      return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
+    }
+    throw new Error(`Unexpected comparison fixture request ${path}`);
+  });
+  await show("compare-retry-fixture");
+  await compareOrders("a", "b");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm both selected report revisions."));
+  expect(root.textContent).not.toContain("Wrong report");
+  expect(reads).toBe(1);
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry comparison"), "comparison retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(reads, "Retry must get a new reply for the exact selected pair").toBe(2);
+  await vi.waitFor(() => expect(root.textContent).toContain("Right selected report"));
+  expect(root.textContent).not.toContain("Wrong report");
+  expect(fx.request.mock.calls.filter(([, , path]) => String(path).includes("/recommendation-comparison?"))).toEqual([
+    ["compare-retry-fixture", "GET", pair, undefined], ["compare-retry-fixture", "GET", pair, undefined],
+  ]);
+});
+
 it("compares only explicit revisions, labels historical text, and clears it when a selection changes", async () => {
   const first = row("a", "Returns"), second = { ...row("b", "Returns"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
