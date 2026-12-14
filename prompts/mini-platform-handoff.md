@@ -26178,3 +26178,29 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind footer actions to the exact currently reviewed Rewind sheet. A close retires its button before repaint. A fresh valid sheet may create one checkpoint; leave toolbar and already-issued writes unchanged.
 
 **Verification:** Old footer issued a synthetic create after dismissal. 162 focused offline tests and independent Files TypeScript passed. No actual local files or writes.
+
+## Prompt 3075: Portal thread mentions stay tied to the current draft and caret
+
+**Status:** Verified on main (6618d54e37183f8dba31beea293200fc97be9d9a). Not deployed.
+
+**Prompt:** Ignore a stale click on a suggestion for the previous query. Enter immediately after typing a valid prefix selects the current matching mention without sending. A separate deliberate Enter still sends once.
+
+**Verification:** Baseline could truncate the draft or send while accepting a mention. 51 focused offline tests and independent Portal TypeScript passed (1 opted out). All sends mocked.
+
+## Prompt 3076: Agent announces pending saved-output searches and retries
+
+**Status:** Verified on main (6286534ed7173eb4d4fe102a115eb64eb1fc2f26). Not deployed.
+
+**Prompt:** After the first output page is ready, announce a pending exact-query search or Retry until confirmed matches or failure. Keep existing reads, stored output and result behavior unchanged.
+
+**Verification:** Old rendered fixture lacked the waiting state. Nine focused offline tests and independent Agent TypeScript passed. Three synthetic reads, no writes.
+
+## Prompt 3077: Verify recommendation review cannot reconcile a staged rollback
+
+**Status:** Proposed verification for the remaining #3058 work. Not run.
+
+**Why:** Library's read-only recommendations (#3064) use the exact workspace template and do not check installability. The normal Host catalog status read can reconcile an existing rollout rollback (`crates/mini-host/src/updates.rs:583–596`); the template's package-level availability does not verify an exact version (`crates/mini-portal/src/service/admin.rs:282–305`).
+
+**Prompt:** Keep the recommendation action separate from Host catalog or Updates refresh and package download. Keep recommendations visible as Offer not confirmed unless there is a side-effect-free receipt for the exact Portal, member, workspace, listing, version, and digest. Leave Get/install separate and do not treat generic version-list metadata as member eligibility.
+
+**Acceptance:** In a disposable Host/Portal fixture, let ordinary Library entry settle, then hold background reconciliation and stage a matching rollback. Review recommendations and verify no additional catalog/update/download request, no installed bytes, grants, history, or owned-work changes. An explicit Updates read is a separate positive control using the existing Host rollback fixture (`crates/mini-host/tests/updates.rs:553–578`). Include a same-package offer from the wrong Portal and an older pinned version alongside a visible newer offer. No real installs, workspaces, or native launch are required.
