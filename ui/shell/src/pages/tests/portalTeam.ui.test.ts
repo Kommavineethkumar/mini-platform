@@ -219,6 +219,30 @@ describe("onboarding, managed step", () => {
     expect(srv.orgs).toHaveLength(1);
   });
 
+  it("does not carry an unsubmitted first workspace name into a team that appeared externally", async () => {
+    await openManaged();
+    await type("Team name", "Acme");
+    await type("First workspace", "Internal-only draft");
+    srv.orgs = [{ id: "other-org", name: "Acme", role: "owner", workspaces: [] }];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(() => field("Team name")).toThrow();
+    expect(field("First workspace").value, "Do not borrow an unsubmitted workspace name for another team").toBe("General");
+    expect(srv.calls).toEqual([]);
+
+    await type("First workspace", "Other team's draft");
+    srv.orgs = [];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(field("First workspace").value).toBe("Internal-only draft");
+
+    srv.orgs = [{ id: "other-org", name: "Acme", role: "owner", workspaces: [] }];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(field("First workspace").value).toBe("Other team's draft");
+    expect(srv.calls).toEqual([]);
+  });
+
   it("keeps the typed workspace name when a half-made team turns the form into the workspace-only form", async () => {
     srv.taken = "workspace";
     await openManaged();

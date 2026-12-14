@@ -112,12 +112,13 @@ function idOf(res: PortalCreated | null | undefined, key: "org" | "workspace"): 
   return String(res?.[key]?.id ?? res?.id ?? "");
 }
 
-export async function createTeamSpace(api: TeamApi, gap: TeamGap, f: TeamForm): Promise<Context> {
+export async function createTeamSpace(api: TeamApi, gap: TeamGap, f: TeamForm, onOrgCreated?: (orgId: string) => void): Promise<Context> {
   const account = gap.account.id;
   let orgId = gap.kind === "no-workspace" ? gap.org.id : "";
   if (gap.kind === "no-org") {
     const org = await api.portal(account, "POST", "orgs", { name: f.team.trim() });
     orgId = idOf(org, "org");
+    if (orgId) onOrgCreated?.(orgId);
     await api.refreshAccount(account);
   }
   if (!orgId) throw new Error("The portal did not return the new team. Try again.");
