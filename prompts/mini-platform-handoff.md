@@ -26130,3 +26130,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a failed save, compare only confirmed text for the exact file and matching content hash. Missing or mismatched text revision gets a read-only Retry. Preserve the draft, confirmed binary behavior and prior save state.
 
 **Verification:** Old missing/mismatched text checks failed; binary passed. 178 focused offline tests and independent Files TypeScript passed. Synthetic only.
+
+## Prompt 3069: Portal Goal Review keeps checking until it can confirm the response
+
+**Status:** Verified on main (753a467f88d17e4cb18a8990fa6c0b614de38dec). Not deployed.
+
+**Prompt:** After an acknowledged or indeterminate submission, a readable detail with no decision is still unconfirmed. Keep a read-only Check team response instead of allowing a second decision. Known refusal and positive confirmation paths stay unchanged.
+
+**Verification:** Both baseline cases allowed response controls too soon. 25 rendered offline tests and independent Portal TypeScript passed. No live decisions.
+
+## Prompt 3070: Agent Replay step scrub keeps one active pointer
+
+**Status:** Verified on main (edbf9a318f785c802b7be69adb80ea3c1389d98e). Not deployed.
+
+**Prompt:** Keep the original pointer in control of read-only Replay until release, cancellation or lost capture. A second touch must not change the visible revision or trigger another historical read. Fresh gestures still work.
+
+**Verification:** Baseline read unwanted revisions on second touch. Eleven focused synthetic Replay tests and independent Agent TypeScript passed. No rewinds, model calls, or actual writes.
+
+## Prompt 3071: Browser Reader highlight shortcut changes color once per key press
+
+**Status:** Verified on main (f88502680a12af6cf2f36bf9572a7a266f9ae52f). Not deployed.
+
+**Prompt:** Ignore repeat events for an already handled color shortcut, while retaining deliberate separate inputs and ordering. Do not leak repeat events into underlying controls.
+
+**Verification:** Old focused fixture wrote three color changes from one key hold. 110 offline tests across three suites plus independent Browser TypeScript passed. No native test.
