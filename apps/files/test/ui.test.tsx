@@ -95,6 +95,42 @@ describe("Files view", () => {
     await vi.waitFor(() => expect(preview?.textContent).toContain("Welcome"));
     expect(apiMocks.read.mock.calls.slice(count)).toEqual([["README.md"], ["README.md"]]);
   });
+  it.each(["in the retry", "back in search"] as const)(
+    "keeps keyboard focus usable when Files finishes a held preview retry (%s)",
+    async focus => {
+      const failure = "Temporary preview read failure";
+      apiMocks.read.mockRejectedValueOnce(new Error(failure));
+      const calls = apiMocks.read.mock.calls.length;
+      await mount();
+      const pane = host.querySelector<HTMLElement>('section[aria-label="File preview"]')!;
+      const search = host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]')!;
+      await vi.waitFor(() => expect(pane.textContent).toContain(failure));
+      const retry = [...pane.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry preview");
+      if (!retry) throw new Error("Missing Files preview Retry button");
+      let finish!: (result: Awaited<ReturnType<typeof apiMocks.read>>) => void;
+      apiMocks.read.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const data = { preview: { kind: "text", content: "Recovered preview content", size: 25 }, revision: "fixture-revision" };
+      const before = [apiMocks.list.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length];
+      try {
+        retry.focus();
+        expect(document.activeElement).toBe(retry);
+        await act(() => retry.click());
+        expect(pane.textContent).toContain("Reading README.md");
+        expect(pane.contains(document.activeElement)).toBe(true);
+        if (focus === "back in search") search.focus();
+        await act(async () => { finish(data); });
+        expect(pane.textContent).toContain(data.preview.content);
+        expect(pane.textContent).not.toContain(failure);
+        expect(document.activeElement).toBe(focus === "in the retry" ? pane : search);
+        expect(pane.tabIndex).toBe(-1);
+        expect(apiMocks.read.mock.calls.slice(calls)).toEqual([["README.md"], ["README.md"]]);
+        expect([apiMocks.list.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length]).toEqual(before);
+      } finally {
+        await act(async () => { finish(data); });
+      }
+    },
+  );
+
   it("retries an actual worker read failure as text rather than classifying it as binary", async () => {
     const { ctx, calls } = fakeCtx({ "README.md": "Reading worked on the second attempt" });
     const cap = ctx.cap.bind(ctx);
