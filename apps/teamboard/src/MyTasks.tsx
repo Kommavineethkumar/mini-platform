@@ -30,6 +30,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   };
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
+  const [checkingScope, setCheckingScope] = useState<typeof scope>();
   useLayoutEffect(() => {
     scope.active = true;
     return () => { scope.active = false; scope.ticket++; scope.accessTicket++; };
@@ -39,6 +40,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     if (!scope.active) return;
     const ticket = ++scope.ticket;
     const current = () => scope.active && ticket === scope.ticket;
+    setCheckingScope(scope);
     try {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
@@ -52,6 +54,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         scope.confirmed = undefined;
         setError(explain(e));
       }
+    } finally {
+      if (current()) setCheckingScope(undefined);
     }
   }, [api, scope]);
 
@@ -86,6 +90,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
+  const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
   const groups = useMemo(() => {
     const g: { key: string; label: string; items: MyTask[] }[] = [
       { key: "overdue", label: "Overdue", items: [] }, { key: "today", label: "Today", items: [] },
@@ -174,7 +179,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     <div class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
-        {tasks && <Badge>{open.length}</Badge>}
+        {tasks && !checkingEmpty && <Badge>{open.length}</Badge>}
         <span class="grow" />
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
         <IconButton icon="kanban" label="Open the team board" onClick={() => mini.ui.openView({ view: "main" })} />
@@ -195,7 +200,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       <div class="panel-scroll">
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
-        {tasks && !error && open.length === 0 && <Empty icon="check"
+        {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
+        {tasks && !error && !checkingEmpty && open.length === 0 && <Empty icon="check"
           title={tasks.length ? "No open tasks assigned to you" : "Nothing assigned to you"}
           sub={tasks.length ? "Your completed tasks aren't shown here." : "Open tasks assigned to you on any board in this organisation show up here."} />}
         {groups.map((g) => (
