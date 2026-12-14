@@ -137,9 +137,12 @@ it("ignores a late bookmark read from the previous workspace", async () => {
   }
 });
 
-it("checks a lost bookmark write reply without writing again", async () => {
+it.each(["throws", "incomplete"] as const)("keeps an uncertain Files bookmark change visible until an exact list succeeds: %s", async failedRead => {
   const root = document.body.appendChild(document.createElement("div"));
-  api.bookmarks.mockReset().mockResolvedValueOnce({ bookmarks: [] }).mockResolvedValue({ bookmarks: [""] });
+  api.bookmarks.mockReset().mockResolvedValueOnce({ bookmarks: [] });
+  if (failedRead === "throws") api.bookmarks.mockRejectedValueOnce(new Error("Synthetic unavailable bookmark list"));
+  else api.bookmarks.mockResolvedValueOnce({ bookmarks: ["", 42] });
+  api.bookmarks.mockResolvedValue({ bookmarks: [""] });
   api.addBookmark.mockReset().mockRejectedValue(new Error("Synthetic lost bookmark reply"));
   api.removeBookmark.mockClear();
   const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
@@ -153,8 +156,15 @@ it("checks a lost bookmark write reply without writing again", async () => {
     expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("");
     const retry = required(find("Retry bookmarks") ?? null);
     await act(() => { retry.click(); retry.click(); });
-    await vi.waitFor(() => expect(find("Remove folder bookmark")?.disabled).toBe(false));
+    const retryAgain = await vi.waitFor(() => required(find("Retry bookmarks") ?? null));
+    expect(root.textContent).toContain("Bookmark change not confirmed");
+    expect(find("Bookmark this folder")?.disabled).toBe(true);
     expect(api.bookmarks).toHaveBeenCalledTimes(2);
+    expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("");
+    await act(() => { retryAgain.click(); retryAgain.click(); });
+    await vi.waitFor(() => expect(find("Remove folder bookmark")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("Bookmark change not confirmed");
+    expect(api.bookmarks).toHaveBeenCalledTimes(3);
     expect(api.addBookmark).toHaveBeenCalledTimes(1);
     expect(api.removeBookmark).not.toHaveBeenCalled();
   } finally {

@@ -155,7 +155,7 @@ export function App() {
   const setRecentRead = (next: RecentRead) => { recentReadNow.current = next; paintRecentRead(next); };
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const bookmarkFlight = useRef(false);
-  type BookmarkRead = { kind: "loading" } | { kind: "ready"; workspace?: string } | { kind: "error"; workspace?: string; unconfirmed?: boolean };
+  type BookmarkRead = { workspace?: string } & ({ kind: "ready" } | { kind: "loading" | "error"; unconfirmed?: boolean });
   const [bookmarkRead, paintBookmarkRead] = useState<BookmarkRead>({ kind: "loading" });
   const bookmarkReadNow = useRef(bookmarkRead);
   const setBookmarkRead = (next: BookmarkRead) => { bookmarkReadNow.current = next; paintBookmarkRead(next); };
@@ -433,15 +433,18 @@ export function App() {
     const read = { workspace };
     bookmarkReading.current = read;
     const current = () => mounted.current && bookmarkReading.current === read && workspace === mini.context?.workspace;
-    setBookmarkRead({ kind: "loading" });
+    // Only a trustworthy list can resolve an uncertain write in the same workspace.
+    const previous = bookmarkReadNow.current;
+    const unconfirmed = previous.workspace === workspace && previous.kind !== "ready" && previous.unconfirmed;
+    setBookmarkRead({ kind: "loading", workspace, unconfirmed });
     try {
       const result = await api.bookmarks();
       if (!current()) return;
-      if (!readableBookmarks(result?.bookmarks)) { setBookmarkRead({ kind: "error", workspace }); return; }
+      if (!readableBookmarks(result?.bookmarks)) { setBookmarkRead({ kind: "error", workspace, unconfirmed }); return; }
       setBookmarks(result.bookmarks);
       setBookmarkRead({ kind: "ready", workspace });
     } catch {
-      if (current()) setBookmarkRead({ kind: "error", workspace });
+      if (current()) setBookmarkRead({ kind: "error", workspace, unconfirmed });
     } finally { if (bookmarkReading.current === read) bookmarkReading.current = undefined; }
   };
   useEffect(() => () => { mounted.current = false; }, []);
