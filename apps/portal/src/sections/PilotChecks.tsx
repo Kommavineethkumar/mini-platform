@@ -165,12 +165,17 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
           if (r.orgId !== org) return [];
           const p = r.pilots.find(p => p.workspaceId === workspace);
           const label = r.portalRequirement && WORKFLOWS.get(r.portalRequirement);
-          return p && label ? [{ r, p, label }] : [];
+          const observation = p?.check?.portalObservation;
+          const support = observation && observation.capability === r.portalRequirement
+            ? observation.status === "supported" ? "Supported" : observation.status === "unsupported" ? "Not supported" : "Not reported"
+            : "Not reported";
+          return p && label ? [{ r, p, label, support }] : [];
         });
         return !pilots?.length ? <p>No Portal-dependent pilot checks for this workspace.</p> : <ul class="portal-list">
-          {pilots.map(({r, p, label}) => <li key={r.id}>
+          {pilots.map(({r, p, label, support}) => <li key={r.id}>
             <strong>{r.subject.id} · {r.toVersion}</strong>
-            <p>{label} · {p.check?.portalObservation?.status ?? "Not checked"}</p>
+            <p>{label}</p>
+            <p>App check: {p.check?.ok === true ? "Passed" : p.check?.ok === false ? "Failed" : "Not reported"} · Reported Portal support: {support}</p>
             {p.canReport === true && <Button size="sm" disabled={!fresh || busy || protectDraft} onClick={() => {
               if (!canReview() || sending.current || checkingReport.current || !r.portalRequirement ||
                   (!needsRefresh && (composing.current || hasDraftInput(currentDraft.current)))) return;

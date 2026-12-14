@@ -1328,3 +1328,35 @@ it.each(["empty","unsupported"] as const)("retires a cached %s rollout result wh
     refuse({ code:"unavailable", status:503, message:"Fixture released." });
   }
 });
+
+it("displays the latest saved app outcome independently of reported Portal support", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const capability = "canvasWorkshopPublicationV1";
+  const fixture = (id: string, check: unknown) => ({
+    id, orgId:"org-1", subject:{ id:`fixture.${id}` }, toVersion:"2.0.0",
+    portalRequirement:capability, pilots:[{ workspaceId:"fixture-ws", canReport:false, check }],
+  });
+  const observation = (status: string, workflow = capability) => ({ capability:workflow, status, portalVersion:"2.1.0" });
+  fx.request.mockImplementation(async (_account, method) => {
+    expect(method).toBe("GET");
+    return { rollouts:[
+      fixture("failed", { ok:false, revision:2, portalObservation:observation("supported") }),
+      fixture("passed", { ok:true, revision:3, portalObservation:observation("unsupported") }),
+      fixture("different-workflow", { ok:true, revision:4, portalObservation:observation("supported","browserPacketRevisionsV1") }),
+      fixture("not-reported", null),
+    ] };
+  });
+  await act(() => render(h(PilotChecks, { account:"fixture", org:"org-1", workspace:"fixture-ws",
+    workspaceName:"Pilot team", onClose:vi.fn() }), root));
+  const row = (id: string) => [...root.querySelectorAll("li")].find(li => li.querySelector("strong")?.textContent === `fixture.${id} · 2.0.0`)?.textContent;
+  await vi.waitFor(() => expect(row("failed")).toBeDefined());
+  expect(row("failed"), "App outcome and Portal support are different pilot results").toContain("App check: Failed");
+  expect(row("failed")).toContain("Reported Portal support: Supported");
+  expect(row("passed")).toContain("App check: Passed");
+  expect(row("passed")).toContain("Reported Portal support: Not supported");
+  expect(row("different-workflow")).toContain("App check: Passed");
+  expect(row("different-workflow")).toContain("Reported Portal support: Not reported");
+  expect(row("not-reported")).toContain("App check: Not reported");
+  expect(row("not-reported")).toContain("Reported Portal support: Not reported");
+  expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET"]);
+});
