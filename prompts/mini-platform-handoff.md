@@ -22168,3 +22168,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the History address and any retained visits visible while the exact History read is loading or unavailable, but hide the unconfirmed numeric count. Restore exact zero/nonzero after success, with Retry and all deletion behavior unchanged.
 
 **Verification:** Five intended baseline failures. 208 scoped offline tests and full Browser TypeScript passed. An unchanged older deletion-copy assertion and the Host opt-in were excluded; no real History, native test or deployment.
+
+## Prompt 2575: Confirm an empty Team Board comment thread before saying it is empty
+
+**Status:** Verified on main (c5597309cf3570fe8a256525c9d530519e5fd082). Not deployed.
+
+**Prompt:** Remove the empty claim when a newer comment read is pending or has failed. Keep known comments, the unsent draft, and Retry; only the current verified empty result restores the empty message.
+
+**Verification:** Two intended rendered failures on baseline. 65 offline tests and full Team Board TypeScript passed; 2 Portal opt-ins skipped. Synthetic teammates used exactly the same GETs without sending comments. No live, native or deployment.
