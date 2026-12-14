@@ -777,7 +777,7 @@ export function Main() {
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
       const focused = document.activeElement;
       if (focused !== findInput.current &&
-        (!focused || focused === document.body || focused.closest(".find-bar, .br-page iframe"))) {
+        (!focused || focused === document.body || focused.closest(".br-page iframe"))) {
         findInput.current?.focus({ preventScroll: true });
       }
       setFind((f) => {

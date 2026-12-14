@@ -52,6 +52,39 @@ afterEach(() => {
   pages.value = {};
 });
 
+it.each(["Next match", "Previous match"] as const)("keeps the focused %s button when its Browser Find result arrives", async (label) => {
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const input = field();
+  const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!input || !button) throw new Error("Missing the rendered Find input or match button");
+  findIn.mockResolvedValueOnce({ count: 3 });
+  await act(async () => {
+    input.value = "fixture";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 3");
+  expect(button.disabled).toBe(false);
+  expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "fixture", false);
+
+  let finish!: (value: { count: number }) => void;
+  const pending = new Promise<{ count: number }>(resolve => { finish = resolve; });
+  findIn.mockReturnValueOnce(pending);
+  try {
+    button.focus();
+    await act(() => button.click());
+    expect(findIn).toHaveBeenCalledTimes(2);
+    expect(findIn).toHaveBeenLastCalledWith(source.id, "fixture", label === "Previous match");
+    expect(document.activeElement).toBe(button);
+  } finally {
+    await act(async () => { finish({ count: 3 }); await pending; });
+  }
+  expect(root.querySelector(".find-count")?.textContent).toBe(label === "Previous match" ? "3 of 3" : "2 of 3");
+  expect(document.activeElement).toBe(button);
+  expect(input.value).toBe("fixture");
+  expect(findIn).toHaveBeenCalledTimes(2);
+});
+
 it.each(["ordinary close", "newer toolbar focus", "same-tab replacement"] as const)("restores focus only to the reviewed Find surface (%s)", async (mode) => {
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
   const input = field();
