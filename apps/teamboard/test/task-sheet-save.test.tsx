@@ -610,8 +610,9 @@ async function sharedTitleFixture(writable = true) {
     if (patch.notes !== undefined && patch.base?.notes !== current.notes && patch.notes !== current.notes) {
       throw new Error("A teammate changed notes. Review the latest task before saving.");
     }
-    const { title, notes, due } = patch;
-    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due };
+    const { title, notes, due, labels } = patch;
+    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due,
+      labels: labels ?? current.labels };
     return current;
   });
   const api = {
@@ -913,4 +914,49 @@ it("keeps edited shared Notes and the last shown base when the teammate updates 
   expect(fx.notes().value).toBe(wanted);
   expect(fx.closed).not.toHaveBeenCalled();
   expect(root.textContent).toContain("A teammate changed notes.");
+});
+
+it.each([false, true])("preserves the latest shared labels when toggling the Decision label before repaint: %s", async marked => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, labels: marked ? ["Docs", "Decision"] : ["Docs"] };
+  await fx.show(first);
+  const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
+  const decision = must(button(marked ? "Unmark decision" : "Mark as decision"));
+  const wanted = marked ? ["Docs", "Release team"] : ["Docs", "Release team", "Decision"];
+  await act(() => {
+    editTaskText(input, marked ? "Docs, Release team, Decision" : "Docs, Release team");
+    decision.click();
+  });
+  expect(input.value).toBe(wanted.join(", "));
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: wanted, base: first });
+  expect(fx.current().labels).toEqual(wanted);
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it("waits for the labels input method before staging a Decision label", async () => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, labels: ["Docs"] };
+  await fx.show(first);
+  const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
+  const mark = must(button("Mark as decision"));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    editTaskText(input, "Docs, 候補");
+    mark.click();
+  });
+  expect(input.value).toBe("Docs, 候補");
+  expect(mark.disabled).toBe(true);
+  expect(must(button("Save")).disabled).toBe(true);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+
+  await act(() => {
+    input.value = "Docs, 設計";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(() => mark.click());
+  expect(input.value).toBe("Docs, 設計, Decision");
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });
 });

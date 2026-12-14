@@ -99,19 +99,24 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [assignee, paintAssignee] = useState(assigneeValue(task));
   const currentAssignee = useRef(assignee);
   const setAssignee = (value: string) => { currentAssignee.current = value; paintAssignee(value); };
-  const composingTaskText = useRef(new Set<"title" | "notes">());
+  type TaskTextField = "title" | "notes" | "labels";
+  const composingTaskText = useRef(new Set<TaskTextField>());
   const [unfinishedTaskText, setUnfinishedTaskText] = useState(false);
-  const startTaskComposition = (field: "title" | "notes") => editDraft(() => {
+  const startTaskComposition = (field: TaskTextField) => editDraft(() => {
     composingTaskText.current.add(field);
     setUnfinishedTaskText(true);
   });
-  const finishTaskComposition = (field: "title" | "notes", value: string) => {
+  const finishTaskComposition = (field: TaskTextField, value: string) => {
     if (!composingTaskText.current.delete(field)) return;
     setUnfinishedTaskText(composingTaskText.current.size > 0);
-    editDraft(() => { if (field === "title") setTitle(value); else setNotes(value); });
+    editDraft(() => {
+      if (field === "title") setTitle(value);
+      else if (field === "notes") setNotes(value);
+      else setLabels(value);
+    });
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
-    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due;
+    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due && currentLabels.current === labels;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -162,7 +167,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const dueReview = useRef(due);
   const dueBase = dueReview.current;
   const setDue = (value: string) => { currentDue.current = value; paintDue(value); };
-  const [labels, setLabels] = useState(task.labels.join(", "));
+  const [labels, paintLabels] = useState(task.labels.join(", "));
+  const currentLabels = useRef(labels);
+  const setLabels = (value: string) => { currentLabels.current = value; paintLabels(value); };
   const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
   const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
@@ -366,7 +373,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);
-  const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
+  const toggleDecision = () => {
+    if (composingTaskText.current.has("labels")) return;
+    const latest = parseLabels(currentLabels.current);
+    // Keep the visible button's mark/unmark intent without dropping newer edits to other labels.
+    if (isDecision({ labels: latest }) === decision) setLabels(withDecisionLabel(latest, !decision).join(", "));
+  };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
@@ -750,7 +762,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               {risk === "high" && !personal && task.risk !== "high" && <span class="hint">Save first. A high risk task needs an approval before an agent runs it.</span>}
             </div>
             <label for="ts-labels">Labels</label>
-            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))} />
+            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
+              onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
             {shownFields.map((d) => {
               const id = `ts-f-${d.id}`;
               const bad = cleared.some((x) => x.id === d.id);
@@ -773,7 +786,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
-                <Button size="sm" icon="check" aria-pressed={decision} disabled={saving} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
+                <Button size="sm" icon="check" aria-pressed={decision} disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
                 <Button size="sm" onClick={() => editDraft(() => setNotes(applyDecisionTemplate))} disabled={!decision || saving}>Insert decision template</Button>
               </div>
             )}
