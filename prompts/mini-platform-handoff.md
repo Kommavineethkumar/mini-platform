@@ -27358,3 +27358,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat active text composition as unsaved before the first input commits. Preserve the current editor during ordinary pause and exact reattach, without a preview read or write while composition is active. Leave folder access checks and clean recovery unchanged.
 
 **Verification:** Two old editor-loss failures; 173 synthetic tests and scoped Files TypeScript passed. Native IME behavior and actual permissions were not exercised.
+
+## Prompt 3222: Portal correction notes wait for text composition to finish
+
+**Status:** Verified on main (5d990797f5e805d5906d9802de906bfa53398e9a). Not deployed.
+
+**Prompt:** Invalidate old preview as soon as composing starts and synchronously block Review and Send. Stage the exact finished text on composition end, and require a deliberate new review. Leave existing scope, journaling, and sending untouched.
+
+**Verification:** Both old regressions reproduced; six tests and scoped Portal TypeScript passed. Synthetic fixture recorded zero journal or send writes.
+
+## Prompt 3223: Agent hides an obsolete recipient while checking teammate eligibility
+
+**Status:** Verified on main (2b89beb37b4db682bb02b457465bdfd308c6b6e9). Not deployed.
+
+**Prompt:** Show the roster check as pending or unavailable without displaying the previous teammate as eligible. Keep the private title, note and question, and require a deliberate selection from the newly confirmed roster. Do not reserve or send during the recheck.
+
+**Verification:** Old retained-recipient failure; 17 synthetic tests passed, one opt-in skipped, scoped Agent TypeScript passed. Only mock reads; no reservations, offers or models.
+
+## Prompt 3224: Keep keyboard focus through landing download shelf Retry
+
+**Status:** Verified on main (86fdee23311fbde4d1080df08d71df3d399a7106). Not deployed.
+
+**Prompt:** When focused Retry is temporarily removed, move focus to the current shelf's persistent Hide control. On refusal, return to Retry only if that anchor still owns focus. Do not affect initial reads, newer focus, or download actions.
+
+**Verification:** Three baseline focus losses reproduced; 38 scoped tests and Browser TypeScript passed. No writes or download opens.
