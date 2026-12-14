@@ -24820,3 +24820,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the original sending view knows a per-recipient verification stopped before create was ever called, release only that exact journal reservation while the scope is still current. Keep ambiguous or actually attempted sends check-only; don’t resend or store recipient addresses or codes.
 
 **Verification:** Rendered three-recipient case opens, confirms the first synthetic POST, fails before the second, then unmounts and reopens. Reopened batch shows one confirmed and two not attempted; lost-response control remains check-only. All 25 focused tests and TypeScript passed, no real invites.
+
+## Prompt 2906: Canvas Review Queue: open the exact frame without dropping an unsent reply
+
+**Status:** Verified on main (a6ef416878a8e6c4bde809149e3ced483a7031eb). Not deployed.
+
+**Prompt:** Let live Review Queue rows open ordinary Comments for the exact selected frame, even when two frames have the same title. Protect active and unsent replies before navigation, then move keyboard focus to the destination heading. Don’t open new rooms or write anything.
+
+**Verification:** Simulated teammate fixture verifies original missing action, two same-label frames, active and closed unsent reply protection, exact destination after explicitly clearing the reply, and no extra rooms/writes. 83 focused tests and TypeScript passed. No deployed or native verification.
+
+## Prompt 2907: Team Board Inbox: create a channel only with the latest completed title
+
+**Status:** Verified on main (2d717c576d9b3c20df1eb26abb011aecbfe566ad). Not deployed.
+
+**Prompt:** Wait for text composition to finish and read the latest completed title, even when the user activates Create before repaint. Keep the existing workspace, chosen members and transport unchanged.
+
+**Verification:** Rendered tests reproduce submission of the old title during composition and after same-turn typing. Candidate sends no create while composing, then one synthetic create with the exact intended title and unchanged teammate. 118 focused tests and TypeScript passed, two opt-ins skipped.
+
+## Prompt 2908: Browser Bookmarks: keep the rename draft when search hides its row
+
+**Status:** Verified on main (63b69520eca625260fc19a796661bf0eccd1ea23). Not deployed.
+
+**Prompt:** Keep the exact inline rename editor mounted outside the search results while its bookmark exists and the draft is active. Don’t undo the search, steal its focus, send another write, or prevent explicit Discard.
+
+**Verification:** Rendered fixture filters out a bookmark during a pending rename and verifies exact text remains visible after an unconfirmed reply. Other results still filter; one synthetic write only, and explicit Discard works. 183 focused tests and TypeScript passed.
