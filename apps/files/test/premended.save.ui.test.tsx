@@ -143,6 +143,36 @@ describe("a failed save in Files", () => {
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["missing", "different", "binary"] as const)("requires a matching disk revision for a text comparison (%s)", async state => {
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    const draft = "# Work still in progress";
+    await editAndSave(draft);
+    const editor = root.querySelector("textarea");
+    const text = "# Disk version fixture";
+    apiMocks.read.mockResolvedValueOnce({
+      path: "README.md",
+      preview: state === "binary" ? { kind: "binary", summary: "Binary file" } : { kind: "markdown", content: text },
+      revision: state === "different" ? contentHash("# Different bytes") : undefined,
+    });
+    await press("Compare with disk");
+    const panel = root.querySelector('[role="dialog"][aria-label="Compare with disk"]');
+    if (state === "binary") {
+      expect(panel?.textContent).toContain("The current file is not readable as text.");
+      expect(button("Retry comparison")).toBeNull();
+    } else {
+      expect(panel?.textContent).toContain("Files could not verify this disk comparison.");
+      expect(panel?.textContent).not.toContain(text);
+      const reads = apiMocks.read.mock.calls.length;
+      apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: text }, revision: contentHash(text) });
+      await press("Retry comparison");
+      expect(panel?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+" + text);
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    }
+    expect(root.querySelector("textarea")).toBe(editor);
+    expect(editor?.value).toBe(draft);
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", draft, contentHash("# Welcome"));
+  });
+
   it("retries a failed disk read in the same comparison without changing or saving the draft", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
