@@ -315,6 +315,31 @@ describe("TabStrip options", () => {
     expect(handleSidebarCommand).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { label: "a consumed Shift+F10", key: "F10", shiftKey: true, consumed: true },
+    { label: "a modified Shift+F10", key: "F10", shiftKey: true, ctrlKey: true },
+    { label: "a modified ContextMenu key", key: "ContextMenu", altKey: true },
+  ])("leaves $label to its existing keyboard owner", async ({ label, consumed, ...keys }) => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const target = chip("b");
+    const menu = () => document.querySelector('[aria-label="Tab options"]');
+    target.focus();
+    const shortcut = new KeyboardEvent("keydown", { ...keys, bubbles: true, cancelable: true });
+    if (consumed) shortcut.preventDefault();
+    await act(() => { target.dispatchEvent(shortcut); });
+    expect(menu(), label).toBeNull();
+    expect(shortcut.defaultPrevented).toBe(!!consumed);
+    expect(document.activeElement).toBe(target);
+
+    const plain = new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true });
+    await act(() => { target.dispatchEvent(plain); });
+    expect(menu()).not.toBeNull();
+    expect(plain.defaultPrevented).toBe(true);
+    expect(activate).not.toHaveBeenCalled();
+  });
+
   const openOptions = (id: string) => chip(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const option = (name: string) => {
     const item = [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find(el => el.textContent?.trim() === name);

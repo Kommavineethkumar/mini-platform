@@ -254,8 +254,8 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
           if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && onMoveFocus(e.currentTarget, e.key)) e.preventDefault();
           return;
         }
-        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-          if (!currentStripTab(t.id)) return;
+        if ((e.key === "ContextMenu" && !e.shiftKey) || (e.shiftKey && e.key === "F10")) {
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !currentStripTab(t.id)) return;
           e.preventDefault();
           if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH) });
           return;
