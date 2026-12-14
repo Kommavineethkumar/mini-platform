@@ -1106,8 +1106,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (e.key === "ArrowDown" && pos < list.length - 1) target = [t.column, pos + 1];
     if (!target) return;
     e.preventDefault();
-    const id = t.id;
-    void doMove(id, target[0], target[1]).then(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-task="${id}"]`)?.focus()));
+    const id = t.id, origin = e.currentTarget;
+    void doMove(id, target[0], target[1]).then(() => requestAnimationFrame(() => {
+      if (!(origin instanceof HTMLElement) || liveBoardApi.current !== api) return;
+      const doc = origin.ownerDocument, focused = doc.activeElement;
+      // A reparented card can drop focus to the document, but don't take it back from a newer control.
+      if (!origin.contains(focused) && (focused !== doc.body || origin.isConnected)) return;
+      doc.querySelector<HTMLElement>(`[data-task="${id}"]`)?.focus();
+    }));
   };
 
   // ---- drag and drop (HTML5: works with a mouse; Alt+arrows is the keyboard way)

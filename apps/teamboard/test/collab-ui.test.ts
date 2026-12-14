@@ -1082,6 +1082,38 @@ describe("organisation board", () => {
     expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t2/move", { column: "todo", index: 0 });
   });
 
+  it.each(["focus stayed", "reader focused search"] as const)("settles a keyboard move without overriding newer Board focus: %s", async mode => {
+    const request = must(sdk.mini.portal.request.getMockImplementation());
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "POST" && path === "tasks/t2/move") await held;
+      return request(account, method, path, body);
+    });
+    try {
+      await mount();
+      const card = () => must(host.querySelector<HTMLElement>('[data-task="t2"]'));
+      const original = card();
+      const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+      original.focus();
+      expect(document.activeElement).toBe(original);
+
+      await key("ArrowRight", original, { altKey: true });
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+        ["acct", "POST", "tasks/t2/move", { column: "doing", index: undefined }],
+      ]);
+      await vi.waitFor(() => expect(card().closest(".col")?.textContent).toContain("Doing"));
+      if (mode === "reader focused search") search.focus();
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(host.querySelector(".tb-undo")?.textContent).toContain("Moved to Doing"));
+      await act(async () => { await new Promise<void>(done => requestAnimationFrame(() => done())); });
+      expect(document.activeElement).toBe(mode === "reader focused search" ? search : card());
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    } finally {
+      release();
+    }
+  });
+
   it.each(["old column", "another task", "another board"] as const)(
     "does not claim an ordinary Team Board move when the reply identifies %s", async reply => {
       await mount();
