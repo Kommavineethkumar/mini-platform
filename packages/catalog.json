@@ -5068,8 +5068,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "e39522c5cfbab893165f6f6c2d603d0504a203c6ed0d0fefa5e82d1a84df35e2",
-    "size": 563422,
+    "sha256": "67ab9602847f2fbbdccce1d1416322229a6ff17ef62ac8c6ceef0e9ad03e156d",
+    "size": 604357,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6758,6 +6758,37 @@
           "handler": "worker"
         },
         {
+          "id": "browser.tabs.export.v1",
+          "title": "Export tabs and bookmarks as Markdown",
+          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "markdown": {
+                "type": "string"
+              },
+              "tabs": {
+                "type": "number"
+              },
+              "bookmarks": {
+                "type": "number"
+              },
+              "cut": {
+                "type": "number"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "browser.tabs.group.v1",
           "title": "Tidy tabs into groups",
           "description": "Lists the person's open tabs by id, title and host only (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
@@ -6859,7 +6890,7 @@
         {
           "id": "browser.history.search.v1",
           "title": "Search history",
-          "description": "Searches pages visited (private tabs are never recorded). Newest first.",
+          "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
           "input": {
             "type": "object",
             "properties": {
@@ -6867,6 +6898,12 @@
                 "type": "string"
               },
               "limit": {
+                "type": "number"
+              },
+              "since": {
+                "type": "number"
+              },
+              "until": {
                 "type": "number"
               }
             }
@@ -7552,6 +7589,13 @@
             "never"
           ],
           "default": "auto"
+        },
+        {
+          "key": "newTabsOnTop",
+          "type": "boolean",
+          "title": "Open new tabs at the top",
+          "description": "New tabs you open go above your other tabs, under any pinned ones, instead of at the end. Links opened from a page, copies and reopened tabs keep their place.",
+          "default": false
         },
         {
           "key": "askBeforeEngineSwitch",
