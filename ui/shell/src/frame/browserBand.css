@@ -9,6 +9,12 @@
 .bb-left .ib:hover:not(:disabled), .bb-right .ib:hover:not(:disabled) { color: var(--bb-ink); }
 .bb-left, .bb-right { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; -webkit-app-region: no-drag; }
 .bb-left { flex: 0 1 auto; margin-left: var(--sp-05); }
+/* Half the content box, corrected for asymmetric padding, ends at the island centre.
+   Reserve the island and the folding toggle before the address field can push the pill aside. */
+:root:not([data-material="liquid"]) .shell > .topband > .tb-lead > .bb-left {
+  --toggle-room: calc((var(--icon-hit) + var(--sp-15)) * var(--fold));
+  max-width: max(0px, calc(50% + (var(--sp-25) - var(--live-pad)) / 2 - var(--toggle-room) - var(--sp-05) - var(--island-half, 80px) - 55px));
+}
 .bb-right { flex: none; }
 
 /* The page loading line (BrowserBand.tsx LoadLine): 2 px on the bottom edge of the strip, out of flow so it takes no room, no track and no wash,

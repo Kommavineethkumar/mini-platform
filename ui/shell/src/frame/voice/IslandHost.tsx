@@ -7,6 +7,7 @@
 import "./voice.css";
 import { useEffect, useRef } from "preact/hooks";
 import { effect } from "@preact/signals";
+import { currentSlideW, onSidebarPlacement } from "../sidebarSlide";
 import { AppFrame } from "../AppFrame";
 import { frameById, post, tapFrameMessages, waitReady } from "../bridge";
 import { micActive, micBridge } from "../micRuntime";
@@ -50,7 +51,7 @@ const frames = (n: number) => new Promise<void>((resolve) => {
 
 export function currentGeometry(): Geometry {
   const m = sidebarMode.value;
-  const sbw = m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0;
+  const sbw = currentSlideW() ?? (m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0);
   // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`). Under Liquid Glass it floats
   // like the panels around it instead of running edge to edge against them.
   return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
@@ -230,6 +231,11 @@ export function IslandHost() {
       if (dockRaf) return;
       dockRaf = requestAnimationFrame(() => { dockRaf = 0; placeDock(); });
     };
+    const stopPlacement = onSidebarPlacement(() => {
+      if (dockRaf) { cancelAnimationFrame(dockRaf); dockRaf = 0; }
+      if (ctrl.settled === "rest") placeDock();
+      else ctrl.relayout();
+    });
     const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; scheduleDock(); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
@@ -339,6 +345,8 @@ export function IslandHost() {
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", onBlur);
+      stopPlacement();
+      if (dockRaf) cancelAnimationFrame(dockRaf);
       stopLayout(); stopDock(); stopState(); stopSettled(); stopRegister(); stopLoad(); stopTideCard(); stopTideGuard(); stopTideWait(); stopTideGoTo();
       if (hooks.pushSettings !== prevPush) hooks.pushSettings = prevPush;
       if (shell && saved) { shell.command = saved.command; shell.shortcut = saved.shortcut; shell.shortcutResult = saved.shortcutResult; shell.globalShortcuts = saved.globalShortcuts; }

@@ -46,6 +46,17 @@ describe("Sheet", () => {
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+  it("leaves Escape to the page while a mounted panel is inert and resumes on reveal", () => {
+    let closed = 0;
+    mount(<Sheet title="Sidebar" onClose={() => closed++}><input /></Sheet>);
+    const panel = document.querySelector('[role="dialog"]')!;
+    panel.setAttribute("inert", "");
+    key(document.body, "Escape");
+    expect(closed).toBe(0);
+    panel.removeAttribute("inert");
+    key(document.body, "Escape");
+    expect(closed).toBe(1);
+  });
   it("lets the input method handle Escape without dismissing the sheet", () => {
     mount(<Host />);
     const opener = root.querySelector<HTMLButtonElement>("#opener")!;

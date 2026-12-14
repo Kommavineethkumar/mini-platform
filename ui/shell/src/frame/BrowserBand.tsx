@@ -35,6 +35,8 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       if (!hr.width) return; // not laid out (hidden, or no layout engine): keep what we had
       const isl = h.querySelector<HTMLElement>(".tb-center > *");
       const islW = isl ? isl.getBoundingClientRect().width : 160;
+      // The address field can shrink with the band even while fit changes are suspended.
+      h.style.setProperty("--island-half", `${islW / 2}px`);
       const left = h.querySelector<HTMLElement>(".bb-left");
       const right = h.querySelector<HTMLElement>(".tb-right");
       const mine = h.querySelector<HTMLElement>(".bb-right");
@@ -66,7 +68,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
     }) : null;
     const center = h.querySelector(".tb-center");
     if (mo && center) mo.observe(center, { childList: true, subtree: true });
-    return () => { window.removeEventListener("mini:sidebar-settled", measure); ro.disconnect(); mo?.disconnect(); if (moRaf) cancelAnimationFrame(moRaf); };
+    return () => { h.style.removeProperty("--island-half"); window.removeEventListener("mini:sidebar-settled", measure); ro.disconnect(); mo?.disconnect(); if (moRaf) cancelAnimationFrame(moRaf); };
   }, [on]);
   return room;
 }
