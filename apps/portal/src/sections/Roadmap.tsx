@@ -1,6 +1,6 @@
 // Roadmap view of the Projects section: each project on a calendar by target date, with its milestones by due date,
 // coloured by health and always labelled in words. A timeline in wide panes, a dated agenda under 640 px (roadmap.ts).
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill } from "@mini/kit";
 import * as api from "../portal";
 import { LoadingRows, Note, useResource, useWidth } from "../kitx";
@@ -31,6 +31,17 @@ async function loadMilestones(rows: ProjectRow[]) {
 export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
   const idsKey = rows.filter((r) => r.kind === "project").map((r) => r.key).join("|");
   const res = useResource(() => loadMilestones(rows), [idsKey], false, ["tasks", "tree"]);
+  const retryScope = useRef<{ idsKey: string; pending: boolean }>();
+  useLayoutEffect(() => {
+    retryScope.current = { idsKey, pending: false };
+    return () => { retryScope.current = undefined; };
+  }, [idsKey]);
+  const retry = async () => {
+    const visit = retryScope.current;
+    if (!visit || visit.idsKey !== idsKey || visit.pending || res.loading) return;
+    visit.pending = true;
+    try { await res.reload(); } finally { visit.pending = false; }
+  };
   const map = useMemo(() => buildRoadmap(rows, res.data?.milestones ?? new Map(), today), [rows, res.data, today]);
   // An absent milestone result is not a confirmed undated project.
   const confirmedUnplaced = res.loading || res.error ? []
@@ -43,7 +54,7 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
       <Legend />
       {(res.data?.incomplete || res.error) && <Note icon="warn">
         Could not load every project’s milestones. The roadmap may be incomplete.{" "}
-        <Button size="sm" disabled={res.loading} onClick={res.reload}>Retry milestones</Button>
+        <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
       </Note>}
       {res.data === undefined && !res.error ? <LoadingRows rows={4} />
         : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>)

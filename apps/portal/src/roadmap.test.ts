@@ -102,6 +102,44 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
   }
 });
 
+it("starts one Roadmap milestone scan on rapid Retry and shows the pending check", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const shown = rows.filter(row => row.key === "p_b" || row.key === "p_c");
+  let recovering = false;
+  let finish!: (value: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockImplementation(async id => {
+    if (id === "p_b") return miles.get(id);
+    if (id === "p_c" && recovering) return held;
+    throw new Error("One project’s milestones are temporarily unavailable");
+  });
+  try {
+    await act(() => render(h(Roadmap, { rows: shown, today: TODAY, onOpen: vi.fn() }), root));
+    const retry = await vi.waitFor(() => {
+      const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones");
+      expect(found).toBeDefined();
+      return found!;
+    });
+    expect(root.querySelector('[aria-label*="M2"]')).not.toBeNull();
+    const initial = loadMilestones.mock.calls.length;
+    recovering = true;
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadMilestones.mock.calls.slice(initial), "One deliberate retry runs a single milestone scan").toEqual([["p_b"], ["p_c"]]);
+    expect(retry.disabled).toBe(true);
+    expect(retry.textContent).toContain("Checking milestones");
+    expect(root.querySelector('[aria-label*="M2"]')).not.toBeNull();
+    await act(async () => { finish([ms("current fixture", "2026-12-01")]); await held; });
+    await vi.waitFor(() => expect(root.querySelector('[aria-label*="CURRENT FIXTURE"]')).not.toBeNull());
+    expect(root.textContent).not.toContain("Could not load every project’s milestones");
+    expect(loadMilestones.mock.calls.slice(initial)).toEqual([["p_b"], ["p_c"]]);
+  } finally {
+    finish([]);
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
+
 it.each([false, true])("still loads later visible milestones after first-batch failures (all 404: %s)", async allMissing => {
   const root = document.body.appendChild(document.createElement("div"));
   const workspaces = [{ ...tree[0], projects: Array.from({ length: 7 }, (_, n) => ({
