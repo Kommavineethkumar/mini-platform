@@ -219,6 +219,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     showInstruction(value);
   };
   const [working, setWorking] = useState(false);
+  const [checkingAttempt, setCheckingAttempt] = useState(false);
   const [startPhase, setStartPhase] = useState<"pending" | "unconfirmed">();
   const [models, setModels] = useState<TextModel[] | null>(null);
   const [choice, showChoice] = useState("");
@@ -301,6 +302,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     if (action === "close" && (!data.supportsCloseUnconfirmed || step?.state !== "unconfirmed"
       || currentCloseReview.current !== step.successorId || mutationError !== null)) return;
     operating.current = true; setWorking(true); setCloseReview(null);
+    if (action === "check") setCheckingAttempt(true);
     try {
       const ref = scopedRef(mini, params);
       if (action === "close" && step) {
@@ -333,7 +335,10 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       if (action === "close" && step) setUncertainClose(step.successorId);
       setMutationError(action === "close" ? "Portal did not confirm closure. Check Portal before taking another action."
         : "Mini couldn't check the attempt with Portal. Nothing was started or closed by this check.");
-    } finally { operating.current = false; setWorking(false); }
+    } finally {
+      operating.current = false; setWorking(false);
+      if (action === "check") setCheckingAttempt(false);
+    }
   }
 
   async function chooseModel() {
@@ -397,7 +402,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       if (current()) setState({ data, resultCheck, reloadUnavailable: true });
     } finally { operating.current = false; setWorking(false); }
   };
-  const stepStatus = resultCheck === "closed" ? "Portal confirmed the selected attempt closed without a saved result. Mini cannot tell whether its model ran."
+  const stepStatus = checkingAttempt ? "Checking Portal for the selected attempt’s saved result…"
+    : resultCheck === "closed" ? "Portal confirmed the selected attempt closed without a saved result. Mini cannot tell whether its model ran."
     : resultCheck === "unconfirmed" ? "Mini could not confirm the selected attempt."
     : startPhase === "pending" ? "Waiting for the start or result to be confirmed."
     : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
@@ -432,7 +438,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
                   <><b>Saved text result</b><p style={{ whiteSpace: "pre-wrap" }}>{preparation.output}</p></>
                 ) : preparation.state === "unconfirmed" ? (
                   <>
-                    <p role="status">Portal has one start receipt and no saved result. This step cannot be started or discarded again.</p>
+                    <p role="status">{checkingAttempt
+                      ? "This check does not start or discard the attempt."
+                      : "Portal has one start receipt and no saved result. This step cannot be started or discarded again."}</p>
                     {mutationError === null && <Button disabled={working} onClick={() => void resolveAttempt("check")}>Check for saved result</Button>}
                     {state.data?.supportsCloseUnconfirmed && mutationError === null && (closeReview === preparation.successorId ? <>
                       <p>Closing does not stop a model that already started. It prevents Portal from saving a late result for this attempt.</p>

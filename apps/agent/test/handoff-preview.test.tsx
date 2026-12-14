@@ -775,14 +775,24 @@ describe("checking the selected handoff result", () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it("shows a completed result for the same exact selected attempt without a second read", async () => {
+  it("shows a pending read before recovering only the exact selected handoff result", async () => {
     const same = { ...initial, preparation: { ...pending, state: "completed", finishedAt: 3, output: "Exact checked answer from A." } };
     const { request, catalog, complete, show } = fixture();
-    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(same);
+    let release = () => {};
+    const pendingResult = new Promise<typeof same>(resolve => { release = () => resolve(same); });
+    request.mockResolvedValueOnce(initial).mockReturnValueOnce(pendingResult);
     await show();
     await text("Portal has one start receipt");
-    await click("Check for saved result");
+    const check = need(button("Check for saved result"), "check for saved result");
+    try {
+      await act(() => { check.click(); check.click(); });
+      expect(request.mock.calls).toEqual(calls("accepted", "accepted"));
+      expect([...root.querySelectorAll('[role="status"]')].map(node => node.textContent)).toContain("Checking Portal for the selected attempt’s saved result…");
+      expect(root.textContent).not.toContain(same.preparation.output);
+      expect(check.disabled).toBe(true);
+    } finally { await act(async () => { release(); await pendingResult; }); }
     await text(same.preparation.output);
+    expect(root.textContent).not.toContain("Checking Portal for the selected attempt’s saved result");
     expect(button("Reload handoff")).toBeUndefined();
     expect(request.mock.calls).toEqual(calls("accepted", "accepted"));
     expect(catalog).not.toHaveBeenCalled();
