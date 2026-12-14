@@ -47,6 +47,23 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     visible.current = false;
     currentReview.current = undefined;
   }, []);
+  const reviewIntro = useRef<HTMLParagraphElement>(null);
+  const reviewControl = useRef<HTMLSpanElement>(null);
+  const focusTransition = useRef<{ from: HTMLButtonElement; toReview: boolean }>();
+  const navigateReview = (from: EventTarget | null, next?: Draft) => {
+    focusTransition.current = from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from
+      ? { from, toReview: !!next } : undefined;
+    setReviewing(next);
+  };
+  useLayoutEffect(() => {
+    const transition = focusTransition.current;
+    focusTransition.current = undefined;
+    if (!transition || transition.toReview !== !!reviewing) return;
+    const doc = transition.from.ownerDocument;
+    if (doc.activeElement !== doc.body && doc.activeElement !== transition.from) return;
+    const target = reviewing ? reviewIntro.current : reviewControl.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    target?.focus({ preventScroll: true });
+  }, [reviewing]);
   if (!scope) return null;
 
   async function work(fn: () => Promise<void>) {
@@ -103,12 +120,12 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         <Button size="sm" disabled={busy} onClick={checkMembers}>Prepare teammate offer</Button>
       ) : reviewing && member ? (
         <>
-          <p>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
+          <p ref={reviewIntro} tabIndex={-1}>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
           <div><b>{text.task.trim()}</b></div>
           {text.note.trim() && <div style={{ whiteSpace: "pre-wrap" }}>{text.note.trim()}</div>}
           <div><b>Decision:</b> {text.question.trim()}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <Button size="sm" disabled={busy} onClick={() => setReviewing()}>Edit offer</Button>
+            <Button size="sm" disabled={busy} onClick={(event) => navigateReview(event.currentTarget)}>Edit offer</Button>
             <Button kind="primary" size="sm" disabled={busy} onClick={() => void work(async () => {
               if (currentReview.current !== reviewing) return;
               setReviewing();
@@ -128,8 +145,8 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
             <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
             <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>
             <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} /></div>
-            <Button size="sm" disabled={busy || isComposing || !ready(draft)}
-              onClick={() => { if (composing.current || !ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
+            <span ref={reviewControl}><Button size="sm" disabled={busy || isComposing || !ready(draft)}
+              onClick={(event) => { if (composing.current || !ready(currentDraft.current)) return; setError(""); navigateReview(event.currentTarget, { ...currentDraft.current }); }}>Review offer</Button></span>
           </>}
         </>
       )}

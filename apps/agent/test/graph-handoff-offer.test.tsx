@@ -331,6 +331,47 @@ it("does not send or reserve an offer from a closed Agent handoff panel", async 
   expect((await f.read()).handoffDraft?.offering).toBeUndefined();
 });
 
+it.each(["owned", "moved"] as const)("moves teammate offer review focus only when the trigger still owns it (%s)", async (focus) => {
+  const f = await fixture();
+  const outside = document.createElement("button");
+  document.body.append(panel, outside);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  try {
+    await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={f.graph} onSaved={vi.fn()} />, panel));
+    await act(() => button("Prepare teammate offer").click());
+    await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+    const select = need(panel.querySelector("select"), "teammate picker");
+    const inputs = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+    await act(() => {
+      select.value = "recipient";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      for (const [i, text] of [copy.task, copy.note, copy.question].entries()) {
+        inputs[i].value = text;
+        inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const review = button("Review offer");
+    await act(() => {
+      review.focus();
+      review.click();
+      if (focus === "moved") outside.focus();
+    });
+    const destination = need([...panel.querySelectorAll("p")].find(p => p.textContent?.startsWith("Review for Recipient")), "review recipient");
+    expect(document.activeElement).toBe(focus === "owned" ? destination : outside);
+    const edit = button("Edit offer");
+    await act(() => { edit.focus(); edit.click(); });
+    expect(document.activeElement).toBe(button("Review offer"));
+    expect([...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map(input => input.value))
+      .toEqual([copy.task, copy.note, copy.question]);
+    expect(posts(f.request)).toEqual([]);
+    expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+  } finally {
+    await act(() => render(null, panel));
+    panel.remove();
+    outside.remove();
+  }
+});
+
 it("previews the latest teammate offer fields together before repaint", async () => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
