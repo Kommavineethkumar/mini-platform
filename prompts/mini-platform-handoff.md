@@ -28542,3 +28542,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the current Canvas Chat history Retry owns focus, move focus to its existing heading before the error control disappears. Leave focus elsewhere alone and never move it after completion. Preserve the exact single history read with no send, rejoin, or read mark.
 
 **Verification:** Focused Retry fell back to body on old code while the read was held. Candidate passed 26 collaboration checks, 41 adjacent offline checks, and Canvas TypeScript. No live or native run.
+
+## Prompt 3370: Keep newer Team Board moves when older receipts arrive
+
+**Status:** Verified on main (4e7a90ec4dee075cb53aa16d2b3c86e1ac3311a6). Not deployed.
+
+**Prompt:** Do not let a valid older move receipt replace a strictly newer scoped teammate row from Refresh Board. If the destination changed, do not offer obsolete Undo or report the old move as current. If it still matches, preserve the newer fields and ordinary Undo. Leave other cards and request count unchanged.
+
+**Verification:** Two old-source newer-row rollbacks reproduced; 109 focused tests and Team Board TypeScript passed, two opt-ins skipped. No live or native testing.
+
+## Prompt 3371: Keep the exact live Reader comment draft on device
+
+**Status:** Verified on main (1b216e1e3e94f56d925274e7855914bf3197acd2). Not deployed.
+
+**Prompt:** Use the exact current top-level Reader comment editor value when Keep draft on device is activated, even before the last input event is staged. Preserve page, revision and passage, skip empty or actively composing text, and do not change shared sending or replace newer typing after the local save.
+
+**Verification:** Two old-source exact-text regressions. Candidate passed 99 offline tests and Reader TypeScript, two opt-ins skipped; no actual network or real draft data.
+
+## Prompt 3372: Recheck the exact current role when retrying Portal invitation checks
+
+**Status:** Verified on main (af0a6dccf5b86e9c4f41808d8ef74e426010ca02). Not deployed.
+
+**Prompt:** A deliberate Retry in Invitation checks must read the current account role for the selected organization rather than replay a cached refusal. Initial checks and authorization rules remain unchanged; do not open an invite composer, mutate saved receipts, or send anything on Retry.
+
+**Verification:** Old code only made the first mocked read. Candidate used exactly two mocked reads, passed 26 offline tests and scoped Portal TypeScript, and made no invite or write requests.
