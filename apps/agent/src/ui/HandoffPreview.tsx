@@ -410,6 +410,12 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
     <main style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
+      {!p && instruction && viewIsCurrent.current() && (
+        <div>
+          <p>Portal has not confirmed the preparation. You can copy your instruction while checking again.</p>
+          <textarea class="inp" rows={3} aria-label="Your instruction (preparation unconfirmed)" readOnly value={instruction} />
+        </div>
+      )}
       {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={() => setAttempt((n) => n + 1)}>Check again</Button></>
         : !p ? <Spinner size={18} /> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>

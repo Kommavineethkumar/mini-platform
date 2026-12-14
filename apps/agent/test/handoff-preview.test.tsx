@@ -178,7 +178,7 @@ it("does not repeat an unconfirmed handoff preparation before the recovery contr
   expect(writes).toBe(1);
   expect(root.textContent).toContain("Portal did not confirm");
   await act(async () => button("Check Portal").click());
-  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(instruction));
+  await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")?.value).toBe(instruction));
   expect(writes).toBe(1);
   await act(async () => button("Prepare next step").click());
   await vi.waitFor(() => expect(root.textContent).toContain("Prepared next step"));
@@ -475,9 +475,55 @@ it("keeps unsaved instructions when checking an unconfirmed preparation finds no
   await act(async () => { button("Prepare next step")?.click(); });
   expect(root.textContent).toContain("Portal did not confirm");
   await act(async () => { button("Check Portal")?.click(); });
-  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe("Keep these words for retry."));
+  await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")?.value).toBe("Keep these words for retry."));
   expect(button("Prepare next step")?.disabled).toBe(false);
   expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+  expect(complete).not.toHaveBeenCalled();
+});
+
+it.each(["retry", "leave project"] as const)("keeps the exact private handoff instruction copyable during a failed check (%s)", async (next) => {
+  let reads = 0;
+  let failRead!: (reason: Error) => void;
+  const heldRead = new Promise<never>((_resolve, reject) => { failRead = reject; });
+  const request = vi.fn(async (_account: string, method: string) => {
+    if (method !== "GET") throw new Error("Preparation response was lost");
+    if (++reads === 2) return heldRead;
+    return receipt;
+  });
+  let contextChanged: (() => void) | undefined;
+  const complete = vi.fn();
+  const mini = { context: { ...context }, on: (_: string, listener: () => void) => {
+    contextChanged = listener;
+    return () => {};
+  }, portal: { request }, model: { complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const exact = "  Keep my exact words.\nIncluding the next line.  ";
+  const recoverable = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Your instruction (preparation unconfirmed)"]');
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  const field = await vi.waitFor(() => need(root.querySelector("textarea"), "instruction"));
+  await act(() => { field.value = exact; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => need(button("Prepare next step"), "Prepare").click());
+  await act(() => need(button("Check Portal"), "read-only Check Portal").click());
+  expect(recoverable()?.value).toBe(exact);
+  expect(recoverable()?.readOnly).toBe(true);
+  await act(async () => failRead(new Error("Fixture Portal unavailable")));
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture Portal unavailable"));
+  expect(recoverable()?.value).toBe(exact);
+  expect(button("Prepare next step")).toBeUndefined();
+  expect(request.mock.calls.map(c => c[1])).toEqual(["GET", "POST", "GET"]);
+
+  if (next === "retry") {
+    await act(async () => need(button("Check again"), "same handoff retry").click());
+    await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")?.value).toBe(exact));
+    expect(recoverable()).toBeNull();
+    expect(root.querySelector("textarea")?.readOnly).toBe(false);
+    expect(request.mock.calls.map(c => c[1])).toEqual(["GET", "POST", "GET", "GET"]);
+  } else {
+    await act(() => { mini.context.project = "another"; contextChanged?.(); });
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.textContent).not.toContain("Keep my exact words.");
+    expect(request.mock.calls).toHaveLength(3);
+  }
   expect(complete).not.toHaveBeenCalled();
 });
 
