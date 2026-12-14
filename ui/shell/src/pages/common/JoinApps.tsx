@@ -19,7 +19,7 @@ import {
 } from "../../state/orgJoin";
 import { joinAppsFor, markOffered, templateResults, wasOffered } from "../../state/orgJoinStore";
 
-/** How long to wait for the host's template report before saying the template installed nothing. */
+/** How long to wait before marking the template install report as unconfirmed. */
 export const TEMPLATE_WAIT_MS = 8000;
 
 /** The organisation and role of the workspace, from the contexts tree. */
@@ -66,7 +66,7 @@ function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: stri
       {joined && <p style={{ margin: 0 }}>{joined}</p>}
       <p role="status" style={{ margin: 0 }} data-template-line>{templateLine(result, nameOf, waiting)}</p>
       <SuggestedApps workspace={workspace} current={current} catalog={catalog.data ?? []} loading={catalog.loading} error={catalog.error}
-        fromEvent={result?.suggested ?? []} templateInstalled={result?.installed ?? []} nameOf={nameOf} />
+        fromEvent={result?.suggested ?? []} templateInstalled={result?.installed} nameOf={nameOf} />
     </div>
   );
 }
@@ -74,7 +74,7 @@ function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: stri
 /** Suggested apps beside the required ones: Add opens the install flow for that app; Skip (the default) adds nothing. */
 export function SuggestedApps(p: {
   workspace: string; current: () => boolean; catalog: SuggestableEntry[]; loading?: boolean; error?: string; fromEvent: readonly string[];
-  templateInstalled: readonly string[]; nameOf: (id: string) => string;
+  templateInstalled?: readonly string[]; nameOf: (id: string) => string;
 }) {
   const [choices, setChoices] = useState<Record<string, SuggestChoice>>({});
   const [adding, setAdding] = useState<SuggestableEntry | undefined>();
@@ -126,7 +126,7 @@ export function SuggestedApps(p: {
       {withoutOffer.length > 0 && <ul aria-label="Suggested apps without a catalog offer" class="muted">
         {withoutOffer.map(id => <li key={id}><strong>{p.nameOf(id)}</strong> · Not offered in this workspace’s catalog. Ask your admin about availability.</li>)}
       </ul>}
-      <div role="status" data-sidebar-summary style={{ fontSize: "var(--fs-sm)" }}>{sidebarSummary(p.templateInstalled, added, p.nameOf)}</div>
+      {p.templateInstalled && <div role="status" data-sidebar-summary style={{ fontSize: "var(--fs-sm)" }}>{sidebarSummary(p.templateInstalled, added, p.nameOf)}</div>}
       {adding && p.current() && (
         <InstallFlow target={{ source: installSource(adding), name: adding.name, icon: adding.icon, category: adding.category }} tree={contexts.value ?? undefined}
           onDone={(app) => done(adding, app)} onClose={() => done(adding)} toast={(t) => { if (p.current()) toast(t); }} />

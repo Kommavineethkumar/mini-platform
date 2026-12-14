@@ -57,12 +57,12 @@ describe("what joining did (ACC-03, ACC-06)", () => {
     const r = { workspace: "acct_1/eng", installed: [], suggested: [], at: 1 };
     expect(resultFor({ "acct_1/eng": r }, "eng")).toBe(r);
   });
-  it("says what the template installed, waits for it, or says it installed nothing", () => {
+  it("reports recorded installs and distinguishes silence from a zero-install report", () => {
     const r = { workspace: "w", installed: ["dev.mini.agent", "dev.mini.teamboard"], suggested: [], at: 1 };
     expect(templateLine(r, nameOf, false)).toBe("Your organisation's template installed Agent and Team board.");
-    expect(templateLine({ ...r, installed: [] }, nameOf, false)).toMatch(/no new apps: its required apps were already here/);
+    expect(templateLine({ ...r, installed: [] }, nameOf, false)).toBe("The template reported no new app installs.");
     expect(templateLine(undefined, nameOf, true)).toMatch(/Applying/);
-    expect(templateLine(undefined, nameOf, false)).toBe("Your organisation's template installed no apps on this Mac.");
+    expect(templateLine(undefined, nameOf, false)).toBe("Mini has not received the template's install report.");
   });
 });
 
@@ -88,7 +88,7 @@ describe("suggested apps (ACC-04, ACC-06)", () => {
     expect(sidebarSummary(["dev.mini.agent", "dev.mini.teamboard"], ["dev.mini.notes"], nameOf)).toBe("Sidebar updated: 3 apps added (Agent, Team board and Notes).");
     expect(sidebarSummary([], ["dev.mini.notes"], nameOf)).toBe("Sidebar updated: 1 app added (Notes).");
     expect(sidebarSummary(["dev.mini.agent"], ["dev.mini.agent"], nameOf)).toBe("Sidebar updated: 1 app added (Agent).");
-    expect(sidebarSummary([], [], nameOf)).toBe("Sidebar unchanged: no apps added.");
+    expect(sidebarSummary([], [], nameOf)).toBe("Sidebar: no additions reported.");
   });
   it("remembers which workspaces were offered, the newest last, and survives a bad value", () => {
     expect(readOffered("not json")).toEqual([]);

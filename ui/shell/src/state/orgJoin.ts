@@ -82,12 +82,11 @@ export function resultFor(results: Record<string, TemplateResult>, workspace: st
 const listWords = (xs: string[]): string => xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /**
- * The result line for the template. `waiting`: the host has not reported yet (it applies the template just after the
- * workspace opens, and sends nothing when the template has nothing to install or suggest).
+ * The result line for the template. Neither silence nor an empty installed list confirms required apps were present.
  */
 export function templateLine(r: TemplateResult | undefined, nameOf: (id: string) => string, waiting: boolean): string {
-  if (!r) return waiting ? "Applying your organisation's template…" : "Your organisation's template installed no apps on this Mac.";
-  if (!r.installed.length) return "Your organisation's template installed no new apps: its required apps were already here.";
+  if (!r) return waiting ? "Applying your organisation's template…" : "Mini has not received the template's install report.";
+  if (!r.installed.length) return "The template reported no new app installs.";
   return `Your organisation's template installed ${listWords(r.installed.map(nameOf))}.`;
 }
 
@@ -120,7 +119,7 @@ export const choiceOf = (choices: Readonly<Record<string, SuggestChoice>>, id: s
 /** "Sidebar updated: 3 apps added (Agent, Team board and Notes)." The template's installs and the ones the person added. */
 export function sidebarSummary(templateInstalled: readonly string[], added: readonly string[], nameOf: (id: string) => string): string {
   const all = [...new Set([...templateInstalled, ...added])];
-  if (!all.length) return "Sidebar unchanged: no apps added.";
+  if (!all.length) return "Sidebar: no additions reported.";
   return `Sidebar updated: ${all.length} ${all.length === 1 ? "app" : "apps"} added (${listWords(all.map(nameOf))}).`;
 }
 

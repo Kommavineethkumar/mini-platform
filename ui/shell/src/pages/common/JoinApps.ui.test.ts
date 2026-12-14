@@ -26,7 +26,7 @@ vi.mock("../../api/client", async (importOriginal) => {
   };
 });
 
-import { JoinAppsMount, JoinResult } from "./JoinApps";
+import { JoinAppsMount, JoinResult, TEMPLATE_WAIT_MS } from "./JoinApps";
 import { ConnectDialog } from "../settings/Accounts";
 import { apps, contexts, handleEvent, onboarded, toasts } from "../../state/store";
 import { joinAppsFor, templateResults } from "../../state/orgJoinStore";
@@ -78,6 +78,36 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     await settle();
     expect(text()).toContain("Your organisation's template installed Agent and Team board.");
     expect(text()).toContain("Sidebar updated: 2 apps added (Agent and Team board).");
+  });
+
+  it("keeps a silent template unconfirmed after the wait and shows a late positive report", async () => {
+    vi.useFakeTimers();
+    try {
+      render(h(JoinResult, { workspace: WS }), root);
+      expect(text()).toContain("Applying your organisation's template");
+      await vi.advanceTimersByTimeAsync(TEMPLATE_WAIT_MS + 250);
+      expect(text(), "timeout is not an install receipt").toContain("Mini has not received the template's install report.");
+      expect(text()).not.toContain("Sidebar unchanged");
+      expect(root.querySelector("[data-sidebar-summary]")).toBeNull();
+      template(["dev.mini.agent"], ["dev.mini.notes"]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(text()).toContain("Your organisation's template installed Agent.");
+      expect(text()).toContain("Sidebar updated: 1 app added (Agent).");
+      expect(button("Add Notes")).toBeDefined();
+      expect(host.installs).toHaveLength(0);
+    } finally {
+      render(null, root);
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not infer required apps were present from a suggestion-only install report", async () => {
+    template([], ["dev.mini.notes"]);
+    await mount(h(JoinResult, { workspace: WS }));
+    expect(text(), "zero reported installs do not verify required app readiness").toContain("The template reported no new app installs.");
+    expect(text()).not.toContain("required apps were already here");
+    expect(button("Add Notes")).toBeDefined();
+    expect(host.installs).toHaveLength(0);
   });
 
   it("lists suggested apps beside the required ones, Skip by default, and adds one only through the install flow", async () => {
@@ -138,7 +168,7 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     await click("Cancel");
     expect(host.installs).toHaveLength(0);
     expect(button("Skip Notes")?.getAttribute("aria-pressed")).toBe("true");
-    expect(text()).toContain("Sidebar unchanged: no apps added.");
+    expect(text()).toContain("Sidebar: no additions reported.");
   });
 
   it("outside first run, says it once per workspace with Review for the suggested apps", async () => {
