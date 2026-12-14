@@ -4548,6 +4548,74 @@ describe("Comments on frames", () => {
   });
 
 
+  it.each(["confirmed", "refused", "still queued", "lost reply"] as const)("keeps an SDK-queued fallback frame comment until its exact receipt (%s)", async outcome => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM), open = relay.driver;
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First frame anchor", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Second frame anchor", 2));
+    type Driver = ReturnType<typeof open>;
+    let deliver: Parameters<Driver["listen"]>[0] | undefined;
+    let flush: (() => Promise<void>) | undefined;
+    let calls = 0;
+    vi.spyOn(relay, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(fn) { deliver = fn; return driver.listen(fn); },
+        send: async ops => {
+          calls++;
+          if (outcome === "lost reply") throw new MiniApiError("network_error", "Synthetic lost reply", 0);
+          const head = Math.max(0, ...notes.entries().map(e => e.seq));
+          flush = async () => {
+            const result = outcome === "confirmed" ? await driver.send(ops)
+              : { head, applied: [], rejected: [{ i: 0, code: "invalid" }] };
+            deliver?.({ k: "flushed", ops, result });
+          };
+          return { head, applied: [], rejected: [], queued: true };
+        } };
+    });
+    await mount(teamScope("member")); // No persistent draft provider.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const fieldAt = () => field("Comment on Frame 1");
+    const send = () => fieldAt()?.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const text = "  Exactly one comment even when queued  ";
+    await frame(1);
+    const editor = must(fieldAt());
+    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(must(send()));
+    await waitFor(() => expect(calls).toBe(1));
+    await click(button("All comments"));
+    await frame(2);
+    expect(field("Comment on Frame 2")?.value).toBe("");
+    await click(button("All comments"));
+    await frame(1);
+    expect(fieldAt()?.value, "a queued note is not a posting receipt").toBe(text);
+    expect(send()?.disabled).toBe(true);
+    expect(fieldAt()?.closest("form")?.textContent).toContain("Waiting for Canvas to confirm this comment");
+
+    const before = relay.log.length;
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, text.trim(), 7)); // same words, a different note and author
+    await act(() => { must(fieldAt()?.closest("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(fieldAt()?.value).toBe(text);
+    expect(calls).toBe(1);
+    if (outcome === "confirmed" || outcome === "refused") await act(async () => { await flush?.(); });
+    if (outcome === "confirmed") {
+      await waitFor(() => expect(fieldAt()?.value).toBe(""));
+      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(relay.log).toHaveLength(before + 2);
+    } else {
+      expect(fieldAt()?.value).toBe(text);
+      expect(send()?.disabled).toBe(outcome !== "refused");
+      expect(relay.log).toHaveLength(before + 1);
+    }
+    expect(calls).toBe(1);
+  });
+
   it("posts a fallback frame comment only once when returning before its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
