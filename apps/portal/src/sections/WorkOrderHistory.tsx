@@ -674,10 +674,13 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
     "This delivery revision is unavailable. Check the selected work order and your access.");
   const data = result?.data;
   const r = data?.revision;
-  const [blocked, setBlocked] = useState(false);
+  const [confirmation, setConfirmation] = useState<"unconfirmed" | "recorded">();
+  const blocked = confirmation !== undefined;
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
   const check = () => { setChecking(true); reload(); };
+  // Retrying the report must also recover an unsettled decision on that exact revision.
+  const refresh = confirmation === "unconfirmed" ? check : reload;
   useEffect(() => {
     if (!checking || !result) return;
     setChecking(false);
@@ -688,7 +691,7 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
   }, [checking, result, data]);
   return <section aria-label="Opened delivery report">
     {!result && <p role="status">Opening delivery revision…</p>}
-    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={reload}>Retry report</Button></>}
+    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={refresh}>Retry report</Button></>}
     {data === null && <p>This Portal version does not open individual delivery revisions.</p>}
     {r && data && <>
       <h4>{r.artifact.title} · revision {r.number}</h4>
@@ -731,9 +734,9 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
       {blocked && !r.verdict && <Button size="sm" onClick={check}>Check this exact decision</Button>}
       {data.canReview === true && r.number === data.currentRevision && !r.verdict && !r.checks.superseded && !blocked &&
         <ExactDeliveryDecision key={r.binding} account={account} opened={data} onBlocked={message => {
-          setBlocked(true); setNotice(message);
-        }} onSaved={() => { setBlocked(true); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
-      <Button size="sm" onClick={reload}>Refresh this revision</Button>
+          setConfirmation("unconfirmed"); setNotice(message);
+        }} onSaved={() => { setConfirmation("recorded"); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
+      <Button size="sm" onClick={refresh}>Refresh this revision</Button>
     </>}
   </section>;
 }

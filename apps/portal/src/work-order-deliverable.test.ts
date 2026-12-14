@@ -604,6 +604,41 @@ it("distinguishes an exact undecided receipt from a failed approval and checks a
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
 
+it.each([false, true])("reconciles a delivery decision after a failed exact check (recorded: %s)", async recorded => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  const verdict = { decision: "accepted", reasons: [], by: { name: "Reviewer" }, at: 2 };
+  const path = "/work-orders/order/deliverable/revisions/2";
+  let exactReads = 0;
+  fx.request.mockImplementation(async (_account, method, route) => {
+    if (route.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (route.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && route === path + "/decision") throw { code: "network_error", status: 0, message: "Fixture lost reply" };
+    if (method === "GET" && route === path) {
+      if (++exactReads === 2) throw { code: "network_error", status: 0, message: "Fixture failed the first decision read" };
+      return { ...copy, revision: { ...copy.revision, verdict: exactReads === 3 && recorded ? verdict : null } };
+    }
+    throw new Error("Unexpected fixture route");
+  });
+  await show("decision-retry-fixture", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+  await click("Accept delivery");
+  await click("Confirm delivery decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
+  await click("Check this exact decision");
+  await vi.waitFor(() => expect(text()).toContain("Fixture failed the first decision read"));
+  await click("Retry report");
+  await vi.waitFor(() => expect(text()).toContain("Chosen report"));
+  const message = recorded ? "Portal shows the recorded decision for this exact revision."
+    : "Portal has not recorded a decision for this exact revision. Nothing was sent again.";
+  expect(text(), "Retry must reconcile the exact delivery decision").toContain(message);
+  expect(text()).not.toContain("Portal did not confirm the decision");
+  expect(text().includes("Accepted by Reviewer")).toBe(recorded);
+  expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
+  expect(fx.request.mock.calls.filter(([, method, route]) => method === "GET" && route === path)).toHaveLength(3);
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST").map(c => c[2])).toEqual([path + "/decision"]);
+});
+
 it.each([false, true])("can retry an unreadable delivery check before exposing a draft (pending: %s)", async pending => {
   const prior = { v: 1, deliverableId: "dlv_fixture", reviewBinding: "a".repeat(64),
     artifactDigest: "b".repeat(64), expectedRevision: 1 };
