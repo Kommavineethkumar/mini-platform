@@ -141,6 +141,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 
       {st.status === "asking" && (
         <form ref={askForm} class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
+          {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
           <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
             setAsk(tabId, { ...st.ask, mode });
