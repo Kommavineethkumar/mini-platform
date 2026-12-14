@@ -23660,3 +23660,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When one branding field changes, send only that field. Keep the existing handling for edits to the same field, and preserve colour or logo changes made elsewhere that this user did not edit.
 
 **Verification:** Old code resent stale colour and logo when only the name changed. Six focused tests and Portal TypeScript passed. Synthetic only; not native or deployed.
+
+## Prompt 2761: Browser: keep renamed bookmark folders safe from a stale Delete
+
+**Status:** Verified on main (7c2ba09eb9612069156b30c6c9b6e9879fcf4d4a). Not deployed.
+
+**Prompt:** Compare the folder shown at the point of deletion with its newest name. If another view renamed it, show the conflict and keep the bookmarks filed; a deliberate delete using the current name still works.
+
+**Verification:** Old code removed the renamed folder and unfiled the bookmark. 149 focused tests and Browser TypeScript passed. Rendered synthetic checks only; no native or deployed verification.
+
+## Prompt 2762: Canvas: separate placed versions from unconfirmed teammate replies
+
+**Status:** Verified on main (b04b7c9a9cc16c67e87467667e8290276898b9b6). Not deployed.
+
+**Prompt:** After Place Next Version succeeds, count only a numbered reply that matches the exact comment, thread, author, and version. Keep placement visible and report unconfirmed replies separately without resending.
+
+**Verification:** Old code counted three mismatched or unnumbered replies as delivered. All 59 Next Version and History tests and Canvas TypeScript passed. Synthetic only; not native or deployed.
+
+## Prompt 2763: Team Board test: complete a threaded teammate reply after Portal handoff
+
+**Status:** Verified on main (42251e3996ce769c19405f6562c6360b87666491). Not deployed.
+
+**Prompt:** Rehearse the mapped assignee and a teammate on the imported task. The teammate replies to the exact comment; the assignee reopens it from My Tasks and sees the authored threaded reply without replay. Keep the source and same-title decoy untouched.
+
+**Verification:** Both disposable two-Portal modes passed, with one root comment and one parent-linked reply in threaded mode. 45 focused offline tests passed, two opt-ins skipped, TypeScript and Node syntax passed. Current source-rendered Team Board used previously verified compatible Portal binary bytes with unknown exact build-source provenance. Test only; not installed, native, or deployed.
