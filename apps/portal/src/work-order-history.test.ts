@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", async orig => ({
   ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request },
     request: (method: string, path: string, body: unknown, init: RequestInit) => {
       fx.freshSummary(method, path, body, init);
-      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison\/summary-preview\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
+      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison(?:\/summary-preview)?\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
       return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
     },
@@ -902,27 +902,38 @@ async function enterRationale(value: string) {
   await act(async () => { need(textarea(), "textarea()").value = value; need(textarea(), "textarea()").dispatchEvent(new Event("input", { bubbles: true })); });
 }
 
-it("checks for a lost decision without re-sending and keeps the rationale if a revision is stale", async () => {
+it.each(["stale", "recorded"] as const)("checks exact saved decision without resending (%s)", async outcome => {
+  const account = `compare-decision-fixture-${outcome}`;
+  const pairPath = "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=1";
   const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
   const basis = "fixture-pair";
-  let stale = false, called = 0;
+  let stale = false, called = 0, reads = 0;
   fx.request.mockImplementation(async (_account, method, path: string, body) => {
     if (path.endsWith("/work-orders")) return { sent: [first, second], received: [] };
     if (method === "POST") {
       called++;
       expect(body).toEqual({ otherOrder: "b", leftRevision: 1, rightRevision: 1, binding: basis, choice: "combine", reason: "Keep the two findings." });
-      stale = true;
-      throw { status: 409, code: "conflict", message: "A report changed." };
+      stale = outcome === "stale";
+      if (stale) throw { status: 409, code: "conflict", message: "A report changed." };
+      throw { status: 503, code: "unavailable", message: "Decision response was lost." };
     }
-    if (path.includes("/recommendation-comparison?")) return { comparison: {
-      left: { workOrderId: "a", revision: 1, contractVersion: 1, provider: first.to, isCurrent: !stale, title: "First report" },
-      right: { workOrderId: "b", revision: 1, contractVersion: 1, provider: second.to, isCurrent: true, title: "Second report" },
-      binding: basis, comparisonDecision: null, evidenceStatus: "not_rechecked", sections: [],
-    } };
+    if (path === pairPath) {
+      reads++;
+      return { comparison: {
+        left: { workOrderId: "a", revision: 1, contractVersion: 1, provider: first.to, isCurrent: !stale, title: "First report" },
+        right: { workOrderId: "b", revision: 1, contractVersion: 1, provider: second.to, isCurrent: true, title: "Second report" },
+        binding: basis,
+        comparisonDecision: outcome === "recorded" && called ? {
+          id: "exact-decision", binding: basis, reviewerId: "fixture-reviewer", at: 100,
+          reason: "Keep the two findings.", outcome: { kind: "combine" },
+        } : null,
+        evidenceStatus: "not_rechecked", sections: [],
+      } };
+    }
     const base = timeline(path.split("/")[2], "submitted");
     return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
   });
-  await show();
+  await show(account);
   await compareOrders("a", "b");
   await choose("Recommendation decision", "left");
   await enterRationale("Keep the first finding.");
@@ -947,9 +958,19 @@ it("checks for a lost decision without re-sending and keeps the rationale if a r
   const writes = fx.request.mock.calls.filter(c => c[1] === "POST");
   expect(writes.map(c => c[3])).toEqual([{ otherOrder: "b", leftRevision: 1, rightRevision: 1, binding: basis,
     choice: "combine", reason: "Keep the two findings." }]);
+  expect(reads).toBe(1);
   await click("Check for a saved decision");
-  await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
-  expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
+  expect(reads, "An uncertain decision requires an exact fresh read").toBe(2);
+  expect(fx.freshSummary).toHaveBeenCalledExactlyOnceWith("GET", `/api/v1/portal/${account}${pairPath}`,
+    undefined, { cache: "no-store" });
+  if (outcome === "stale") {
+    await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
+  } else {
+    await vi.waitFor(() => expect(root.textContent).toContain("Decision saved"));
+    expect(root.textContent).toContain("Keep the two findings.");
+  }
+  expect(root.querySelector('[aria-label="Record comparison decision"] button')).toBeNull();
   expect(called).toBe(1);
 });
 

@@ -312,7 +312,7 @@ function ComparisonDecision({ initial, account, left, right }: {
     busy.current = true;
     setPending(true); setMessage("");
     try {
-      const fresh = await compareRecommendations(account, left, right);
+      const fresh = await compareRecommendations(account, left, right, { fresh: true });
       if (fresh.binding !== binding) throw new Error("Portal could not confirm the same report pair.");
       if (active()) {
         setReport(fresh); setNeedsCheck(false);

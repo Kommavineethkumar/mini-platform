@@ -612,10 +612,12 @@ function validRecommendationDecision(decision: RecommendationDecision, binding: 
       || (decision.outcome?.kind === "preferred" && [left.order.id, right.order.id].includes(decision.outcome.workOrderId)));
 }
 
-export async function compareRecommendations(account: string, left: RecommendationRef, right: RecommendationRef) {
+export async function compareRecommendations(account: string, left: RecommendationRef, right: RecommendationRef,
+  { fresh = false }: { fresh?: boolean } = {}) {
   const query = new URLSearchParams({ otherOrder: right.order.id, leftRevision: String(left.revision), rightRevision: String(right.revision) });
-  const result = (await req<{ comparison: RecommendationComparison }>(
-    "GET", `/work-orders/${enc(left.order.id)}/recommendation-comparison?${query}`, undefined, account))?.comparison;
+  const path = `/work-orders/${enc(left.order.id)}/recommendation-comparison?${query}`;
+  type Reply = { comparison: RecommendationComparison };
+  const result = (await (fresh ? readPortalReviewFresh<Reply>(account, path) : req<Reply>("GET", path, undefined, account)))?.comparison;
   const exact = (source: RecommendationSource, ref: RecommendationRef) => source?.workOrderId === ref.order.id
     && source.revision === ref.revision && source.provider?.id === ref.order.to.id && typeof source.provider.name === "string"
     && typeof source.title === "string" && typeof source.isCurrent === "boolean" && Number.isSafeInteger(source.contractVersion);
