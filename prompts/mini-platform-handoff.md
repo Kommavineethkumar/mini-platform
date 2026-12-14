@@ -25728,3 +25728,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** During the existing post-Record history read or after its failure, preserve the reviewed versions but mark them Last confirmed, not Applies now. Let fresh successful read restore current status and its successor. Keep one Record and existing Retry.
 
 **Verification:** Old rendered test asserted false current state while pending and failed. 204 offline tests and Team Board TypeScript passed; three opt-ins skipped. No service mutation.
+
+## Prompt 3019: Reader disables stale Save a copy actions after closing More
+
+**Status:** Verified on main (263e471c321999a632213065e7404d5898a0fae5). Not deployed.
+
+**Prompt:** Do not start a read or download from a dismissed More menu. A fresh deliberate activation may save the exact PDF once; do not alter Print or other menus.
+
+**Verification:** Old stale button started a PDF read; all 114 offline tests and Reader TypeScript passed. No actual downloads.
+
+## Prompt 3020: Portal Goal Review keeps unsent feedback on accidental dismissal
+
+**Status:** Verified on main (b63f3a66b3dbfd5771f6395e2e3d22c8905110af). Not deployed.
+
+**Prompt:** Do not discard the exact review draft on Escape or incidental dismissal, including while composing text. Keep explicit Close and normal dismissal for clean reviews. Do not add persistence or change any decision.
+
+**Verification:** Old dirty dialogs closed in two cases. All 23 focused offline tests and Portal TypeScript passed. Mocked reads only.
