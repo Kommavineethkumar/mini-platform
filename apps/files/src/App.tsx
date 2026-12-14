@@ -607,6 +607,8 @@ export function App() {
       default: return source;
     }
   }, [entries, filter, recentSet, searching, result]);
+  const emptyKindInNonemptyFolder = !searching && !shown.length && (filter === "files" || filter === "folders") &&
+    entries.some(e => !e.hidden || e.blocked);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
   const focusFilesOnReturn = useRef<"list" | "filter">();
@@ -1237,7 +1239,13 @@ export function App() {
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
           {showingRecent && recentRead.kind === "loading" && <p class="muted" role="status">Checking saved recent files…</p>}
-          {!shown.length && (!unreadableFolder || searching) && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+          {!shown.length && (!unreadableFolder || searching) && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) &&
+            <EmptyPanel size="compact" fill icon="folder"
+              title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches")
+                : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder"
+                : emptyKindInNonemptyFolder ? `No visible ${filter} in this folder` : "Folder is empty"}
+              body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.")
+                : emptyKindInNonemptyFolder ? "Choose All to see the other items." : "Files in this workspace directory will appear here."} />}
         </div>}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
