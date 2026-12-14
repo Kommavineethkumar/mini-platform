@@ -433,22 +433,26 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     }
   };
 
+  const historyCurrent = !reading && !loadError;
   return (
     <section class="dr" aria-label="Decisions this work follows">
       <div class="cap">Decisions</div>
+      {reading && !loadError && !!items?.length && (
+        <div class="muted" role="status">Checking review history. Showing the last confirmed reviews.</div>
+      )}
       {items && items.length > 0 && (
         <ul class="dr-work">
           {items.map((w) => {
-            const s = workDecisionState(w);
+            const s = historyCurrent ? workDecisionState(w) : undefined;
             return (
               <li key={w.decision.taskId}>
-                <b>{w.decision.title}</b> <Pill kind={s.applies ? "ok" : "warn"}>{s.applies ? "Applies" : "Changed"}</Pill>
-                <div class="muted">{s.text} · reviewed {ago(w.reviewedAt)}</div>
+                <b>{w.decision.title}</b> <Pill kind={s ? (s.applies ? "ok" : "warn") : "neutral"}>{s ? (s.applies ? "Applies" : "Changed") : "Last confirmed"}</Pill>
+                <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {ago(w.reviewedAt)}</div>
                 <details>
                   <summary>Version that applied when reviewed</summary>
                   <VersionBody v={w.reviewedUnder} />
                 </details>
-                {w.current && !w.stillApplies && <div><span class="muted">Applies now:</span><VersionBody v={w.current} /></div>}
+                {w.current && !w.stillApplies && <div><span class="muted">{historyCurrent ? "Applies now:" : "Last confirmed applied version:"}</span><VersionBody v={w.current} /></div>}
               </li>
             );
           })}

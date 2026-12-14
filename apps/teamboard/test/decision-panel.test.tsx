@@ -530,6 +530,54 @@ describe("decisions on ordinary work", () => {
     expect(text()).toContain("Use SQLite with WAL");
   });
 
+  it("shows work decision history without claiming it is current during a held or failed refresh", async () => {
+    const applying: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
+    const changed: WorkDecision = {
+      decision: { ...record().decision, taskId: "dec2", title: "Release checklist" },
+      reviewedUnder: { ...v1, taskId: "dec2" }, current: { ...v2, taskId: "dec2" }, stillApplies: false, reviewedAt: 1,
+    };
+    let refuse = () => {};
+    const held = new Promise<WorkDecision[]>((_, reject) => { refuse = () => reject(new Error("Fixture decision refresh failed")); });
+    const history = vi.fn<(id: string) => Promise<WorkDecision[]>>()
+      .mockResolvedValueOnce([applying, changed])
+      .mockReturnValueOnce(held)
+      .mockResolvedValue([{ ...applying, stillApplies: false, current: ver(3, { current: true, outcome: "Teammate’s updated storage decision" }) }, changed]);
+    const a = api({ taskDecisions: history });
+    const assertHistorical = () => {
+      expect.soft(text()).toContain("Last confirmed");
+      expect.soft(text()).toContain("Version that applied when reviewed");
+      expect.soft(text()).not.toContain("Still applies (version 2)");
+      expect.soft(text()).not.toContain("superseded by version 2");
+      expect.soft(text()).not.toContain("Applies now:");
+    };
+    try {
+      await showWork(a);
+      expect(text()).toContain("Still applies (version 2)");
+      expect(text()).toContain("Applies now:");
+      const selector = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+      if (!selector) throw new Error("Expected decision selector");
+      await act(() => { selector.value = decision.id; selector.dispatchEvent(new Event("change", { bubbles: true })); });
+      await click(btn("Record review"));
+      expect(history).toHaveBeenCalledTimes(2);
+      expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
+      assertHistorical();
+
+      await act(async () => { refuse(); await held.catch(() => {}); });
+      expect(text()).toContain("Fixture decision refresh failed");
+      assertHistorical();
+      await click(btn("Retry review history"));
+      expect(history.mock.calls).toEqual([[workA.id], [workA.id], [workA.id]]);
+      expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
+      expect(text()).toContain("Reviewed under version 2; superseded by version 3");
+      expect(text()).toContain("Teammate’s updated storage decision");
+      expect(text()).toContain("Applies now:");
+      expect(text()).not.toContain("Last confirmed");
+    } finally {
+      refuse();
+      await held.catch(() => {});
+    }
+  });
+
   it("requires a fresh decision selection after switching work and records just once", async () => {
     const a = api();
     const panel = (task: Task) => h(WorkDecisionsPanel, { task, api: a as never, tasks: [decision, workA, workB], canEdit: true });
