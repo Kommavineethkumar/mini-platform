@@ -66,7 +66,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .hist-toggle { gap: 5px; margin-right: var(--sp-05); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes.compact .hist-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .hist-label { display: none; }
-.notes .bar .kind-toggle { gap: 5px; height: var(--hit); min-height: var(--hit); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
+.notes .bar .kind-toggle { gap: 5px; height: var(--hit); min-height: var(--hit); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); } /* style-ok: no exact token for 5px */
 .notes.compact .kind-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .kind-label { display: none; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }

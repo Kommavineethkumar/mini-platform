@@ -28,9 +28,6 @@
     "apps/agent/src/ui/MemorySheet.tsx": {
       "fontSize": 3
     },
-    "apps/agent/src/ui/Panel.tsx": {
-      "fontSize": 2
-    },
     "apps/agent/src/ui/PlanReviewCards.tsx": {
       "spacing": 5
     },
@@ -46,11 +43,11 @@
       "fontSize": 1
     },
     "apps/agent/src/ui/agent.css": {
-      "color": 35,
-      "fontSize": 51,
+      "color": 32,
+      "fontSize": 50,
       "radius": 8,
-      "spacing": 74,
-      "shadow": 28,
+      "spacing": 66,
+      "shadow": 25,
       "zIndex": 16,
       "duration": 10
     },
@@ -68,8 +65,7 @@
       "spacing": 3
     },
     "apps/agent/src/ui/parts.tsx": {
-      "fontSize": 1,
-      "spacing": 3
+      "spacing": 2
     },
     "apps/browser-chromium/src/runtime.css": {
       "fontSize": 4,
@@ -123,7 +119,7 @@
       "fontSize": 1
     },
     "apps/browser/src/ui/styles.css": {
-      "color": 11,
+      "color": 10,
       "fontSize": 13,
       "radius": 4,
       "spacing": 23,
@@ -386,7 +382,7 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Server.tsx": {
-      "fontSize": 2
+      "fontSize": 1
     },
     "apps/portal/src/sections/Shared.tsx": {
       "fontSize": 4,

@@ -49,7 +49,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .page-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); padding: var(--sp-3); text-align: center; color: var(--ink-soft); font-size: var(--fs-body); }
 .page-error p { margin: 0; }
 /* Keep text-layer status in the 12 px page gutter, outside the document image and links. */
-.page-text-unavailable { position: absolute; top: 100%; inset-inline: 0; margin: 0; color: var(--ink-soft); font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.page-text-unavailable { position: absolute; top: 100%; inset-inline: 0; margin: 0; color: var(--ink-soft); font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; } /* style-ok: no exact token for 10px */
 /* The canvas's size is set by PageView: the current picture's own size, or the page box's (stretched) for a kept one. */
 .page canvas { display: block; }
 .page:not(.drawn) canvas { visibility: hidden; }

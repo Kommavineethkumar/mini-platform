@@ -307,7 +307,8 @@
 .sb-scrim.sb-scrim-clear { background: transparent; animation: none; pointer-events: none; visibility: hidden; }
 .sb-scrim.sb-scrim-clear.open { pointer-events: auto; visibility: visible; }
 /* Pre-mounted Overlay sidebar host: zero DOM mount/unmount stall on Cmd+S; pure GPU 120Hz slide in & out. */
-.sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
+/* The overlay host must sit one layer above the sheet scrim (--z-sheet-scrim, 44 in tokens.css), so it is written relative to it. */
+.sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: calc(var(--z-sheet-scrim) + 1); }
 .sb-overlay-host > .sidebar.sheet {
   animation: none;
   -webkit-backdrop-filter: none;

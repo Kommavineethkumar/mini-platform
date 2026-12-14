@@ -624,7 +624,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             </>}
           </div>
         ) : missingProject ? (
-          <div class="muted" role="status" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
+          <div class="muted" role="status" style={{ fontSize: 12.5 /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
         ) : composing ? null : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
