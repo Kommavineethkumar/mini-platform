@@ -12,31 +12,38 @@ import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profile
 
 let latestProfileRead = 0;
 let loadedProfileScope: string | undefined;
+let latestDefaultChoice: { scope: string; saving: boolean } | undefined;
 
 export async function loadProfiles() {
   const read = ++latestProfileRead;
   const { account, workspace, project } = mini.context ?? {};
   const scope = JSON.stringify([account, workspace, project]);
+  const choiceAtRead = latestDefaultChoice;
+  const duringChoice = choiceAtRead?.scope === scope && choiceAtRead.saving;
   const [listRead, defaultRead] = await Promise.allSettled([
     mini.kv.get(KV.profiles, workspace),
     mini.kv.get<string>(KV.newTabProfile, workspace),
   ]);
   const live = mini.context;
   if (read !== latestProfileRead || live?.account !== account || live?.workspace !== workspace || live?.project !== project) return false;
+  // A read begun before a local choice, or while it was saving, can contain the old default.
+  const keepLocalChoice = latestDefaultChoice?.scope === scope && (latestDefaultChoice !== choiceAtRead || duringChoice);
   if (listRead.status === "rejected" || defaultRead.status === "rejected") {
     // A transient failure is not an empty list; keep the last verified choice only in its original context.
     if (loadedProfileScope !== scope) {
       profiles.value = [];
-      newTabIdentity.value = PERSONAL;
+      if (!keepLocalChoice) newTabIdentity.value = PERSONAL;
       loadedProfileScope = undefined;
     }
     return false;
   }
   loadedProfileScope = scope;
   try { profiles.value = readProfiles(listRead.value); } catch { profiles.value = []; }
-  const stored = defaultRead.value;
-  const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
-  newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
+  if (!keepLocalChoice) {
+    const stored = defaultRead.value;
+    const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
+    newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
+  }
   return true;
 }
 
@@ -85,7 +92,6 @@ export function ensureProfile(project: { id: string; name: string; orgName?: str
 }
 
 let defaultProfileWrites: Promise<unknown> = Promise.resolve();
-let latestDefaultChoice = 0;
 
 /** Choose the profile new tabs open in. Open tabs keep theirs; a save may be unconfirmed. */
 export async function chooseNewTabIdentity(to: Identity): Promise<{ others: number; label: string; outcome: "saved" | "unconfirmed" | "superseded" }> {
@@ -95,7 +101,8 @@ export async function chooseNewTabIdentity(to: Identity): Promise<{ others: numb
     const live = mini.context;
     return live?.account === account && live?.workspace === workspace && live?.project === project;
   };
-  const choice = ++latestDefaultChoice;
+  const choice = { scope: JSON.stringify([account, workspace, project]), saving: true };
+  latestDefaultChoice = choice;
   newTabIdentity.value = r.default;
   // The picker closes immediately; persist rapid choices in order without carrying queued writes into another scope.
   const write = defaultProfileWrites.then(async () => {
@@ -105,6 +112,7 @@ export async function chooseNewTabIdentity(to: Identity): Promise<{ others: numb
   }).catch(() => false);
   defaultProfileWrites = write;
   const saved = await write;
+  choice.saving = false;
   const outcome = choice !== latestDefaultChoice || !scopeMatches() || !sameIdentity(newTabIdentity.peek(), r.default)
     ? "superseded" : saved ? "saved" : "unconfirmed";
   return { others: r.others.length, label: labelOf(r.default, profiles.value).label, outcome };

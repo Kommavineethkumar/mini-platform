@@ -10,7 +10,7 @@ const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }
 const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
 const closePage = vi.fn(async () => {});
 vi.mock("./webview", () => ({ wv: { clearStore } }));
-vi.mock("./pages", () => ({ closePage, ensurePage: vi.fn(async () => {}), hidePageNow: vi.fn(), navigate: vi.fn(), restoreScrollOnLoad: vi.fn(), scrollOf: vi.fn(async () => undefined), sleepTab: vi.fn() }));
+vi.mock("./pages", () => ({ closePage, ensurePage: vi.fn(async () => {}), hidePageNow: vi.fn(), preconnectUrl: vi.fn(), navigate: vi.fn(), restoreScrollOnLoad: vi.fn(), scrollOf: vi.fn(async () => undefined), sleepTab: vi.fn() }));
 vi.mock("./shell", () => ({ occlude: vi.fn() }));
 vi.mock("./mini", () => ({
   standalone: false,
@@ -272,6 +272,57 @@ it("retires a pending default profile receipt after the workspace changes", asyn
   } finally { finish(); }
   expect((await result).outcome).toBe("superseded");
   expect(kvSet).toHaveBeenCalledTimes(1);
+});
+
+it.each(["before choice", "during save"] as const)("keeps a new tab on the chosen profile after an old default read starts %s", async order => {
+  const choice = { kind: "project", key: beta.key } as const;
+  const old = `project-${acme.key}`;
+  const added = { key: "prj-third-3", projectId: "prj_third", name: "Third fixture", createdAt: 3 };
+  store.set(KV.newTabProfile, old);
+  await P.loadProfiles();
+  expect(PS.profiles.peek()).toEqual([acme, beta]);
+  store.set(KV.profiles, [acme, beta, added]);
+  let releaseRead!: (value: unknown) => void;
+  let releaseWrite!: () => void;
+  const heldRead = new Promise<unknown>(resolve => { releaseRead = resolve; });
+  const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  const read = kvGet.getMockImplementation()!;
+  const save = kvSet.getMockImplementation()!;
+  let called = false;
+  kvGet.mockImplementation((key, workspace) => {
+    if (key === KV.newTabProfile && !called) { called = true; return heldRead; }
+    return read(key, workspace);
+  });
+  if (order === "during save") kvSet.mockImplementationOnce(async (key, value) => {
+    await heldWrite;
+    await save(key, value);
+  });
+
+  let oldRead: Promise<boolean> | undefined;
+  let selected: ReturnType<typeof P.chooseNewTabIdentity> | undefined;
+  try {
+    if (order === "before choice") oldRead = P.loadProfiles();
+    selected = P.chooseNewTabIdentity(choice);
+    if (order === "before choice") expect((await selected).outcome).toBe("saved");
+    else {
+      await vi.waitFor(() => expect(kvSet).toHaveBeenCalledWith(KV.newTabProfile, `project-${beta.key}`, context.workspace));
+      oldRead = P.loadProfiles();
+    }
+    expect(called).toBe(true);
+    releaseRead(old);
+    expect(await oldRead).toBe(true);
+    expect(PS.profiles.peek()).toEqual([acme, beta, added]);
+    const id = await openTab("mini://newtab");
+    expect(S.tabs.peek().tabs.find(tab => tab.id === id)?.profile).toBe(`project-${beta.key}`);
+
+    releaseWrite();
+    expect((await selected).outcome).toBe("saved");
+    expect(store.get(KV.newTabProfile)).toBe(`project-${beta.key}`);
+  } finally {
+    releaseRead(old); releaseWrite();
+    await oldRead; await selected;
+    kvGet.mockImplementation(read); kvSet.mockImplementation(save);
+  }
 });
 
 it("keeps the latest new-tab profile after two quick choices and a reload", async () => {
