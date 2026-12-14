@@ -12,6 +12,7 @@ import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { MailView } from "../src/ui/MailView";
+import type { UiState } from "../src/ui/uiState";
 import { createMailPort } from "../src/platform/mail";
 import { action, done, text, tool } from "./fake";
 
@@ -160,6 +161,49 @@ describe("a bot's address in Bot Studio", () => {
     await settle();
     expect(root.querySelector('[aria-label="Mail address"] code')?.textContent).toBe(`bot:usr_me/${id}`);
   });
+});
+
+it("refreshes the current mail roster by identity and hides late rows for replaced bots", async () => {
+  const loadMail = vi.fn(async () => {});
+  const checkMail = vi.fn(), approveMail = vi.fn(), declineMail = vi.fn(), deleteMail = vi.fn(), restoreMail = vi.fn();
+  const c = { loadMail, checkMail, approveMail, declineMail, deleteMail, restoreMail } as unknown as Controller;
+  const bot = (id: string) => ({ id, title: "Same display name", bot: true });
+  const row = (id: string, subject: string) => ({ id, title: "Same display name", unread: 1, records: [{
+    id: `mail:${id}`, conversation: `mailbox:${id}`, seq: 1, from: "user:colleague", subject,
+    hops: 0, at: 1, state: "waiting", handledAt: 1,
+  }] });
+  const a = bot("bot-a"), b = bot("bot-b"), peer = bot("unchanged-bot");
+  const old = row(a.id, "Earlier roster mail"), current = row(b.id, "Replacement roster mail"), stable = row(peer.id, "Unchanged mail");
+  const show = (convs: ReturnType<typeof bot>[], bots: ReturnType<typeof row>[]) => act(() => {
+    const s = { convs, mail: { bots, loading: false }, runs: {}, sessions: {} } as unknown as UiState;
+    render(<MailView c={c} s={s} />, root);
+  });
+  const heldTotal = () => [...root.querySelectorAll('[role="tab"]')].find(e => e.textContent?.startsWith("Held"))?.textContent;
+  await show([a], [old]);
+  expect(root.textContent).toContain("Earlier roster mail");
+  expect(loadMail).toHaveBeenCalledTimes(1);
+
+  await show([b], [old]);
+  expect(root.textContent).not.toContain("Earlier roster mail");
+  expect(heldTotal()).toContain("count unavailable");
+  expect(root.textContent).not.toContain("No bots yet");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+  await show([b], [row(a.id, "Late earlier response")]);
+  expect(root.textContent).not.toContain("Late earlier response");
+  expect(heldTotal()).toContain("count unavailable");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+
+  await show([b], [old, current]);
+  expect(root.textContent).toContain("Replacement roster mail");
+  expect(root.textContent).not.toContain("Earlier roster mail");
+  expect(heldTotal()).toContain(", 1");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+
+  await show([b, peer], [current, stable]);
+  await show([peer, b], [stable, current]);
+  expect(heldTotal()).toContain(", 2");
+  expect(loadMail).toHaveBeenCalledTimes(3);
+  for (const action of [checkMail, approveMail, declineMail, deleteMail, restoreMail]) expect(action).not.toHaveBeenCalled();
 });
 
 describe("saved mail reads", () => {
