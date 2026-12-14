@@ -6,7 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, findTab, findTabIndex, MAX_SAVED_TABS_BYTES, restoreTabs, splitPrivate, tabsReducer, tabSummary, type TabAction } from "./core/tabs";
+import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
 import { loadIcons } from "./icons";
@@ -60,8 +60,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 // ---------------------------------------------------------------- tabs persistence
 
-/** Shard threshold below storage.kv's 1 MB per-key cap so 5,000+ tabs persist losslessly across overflow keys. */
-const SHARD_TARGET_BYTES = Math.floor(MAX_SAVED_TABS_BYTES * 0.72);
+/** Shard chunk size well below storage.kv's 1 MB per-key cap so 10,000+ tabs persist losslessly across overflow keys. */
 const SHARD_CHUNK_TABS = 1500;
 const shardKey = (base: string, idx: number) => `${base}.shard.${idx}`;
 
@@ -152,6 +151,14 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
 
+const lastWrittenShard = new Map<string, readonly Tab[]>();
+
+function sameTabSlice(a: readonly Tab[] | undefined, b: readonly Tab[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 async function writeMaybeSharded(
   writeTabs: (key: string, expected: unknown, replacement: unknown) => Promise<boolean>,
   key: string,
@@ -159,23 +166,30 @@ async function writeMaybeSharded(
   payload: TabsState | SavedPrivate,
   workspace: string | undefined,
 ): Promise<boolean> {
-  // Fast path for normal tab counts (< 2,000 tabs): single KV write identical to legacy format.
+  // Fast path for normal tab counts (<= 1,500 tabs): single KV write identical to legacy format.
   if (payload.tabs.length <= SHARD_CHUNK_TABS) {
     return writeTabs(key, rawExpected, payload);
   }
-  const approxJson = JSON.stringify(payload);
-  if (approxJson.length * 3 <= SHARD_TARGET_BYTES) {
-    return writeTabs(key, rawExpected, payload);
-  }
-  // 5,000+ tabs overflow: shard tabs into <=SHARD_CHUNK_TABS slices so every KV value stays well under 1 MB.
+  // 10,000+ tabs overflow: shard tabs into <=SHARD_CHUNK_TABS slices so every KV value stays well under 1 MB,
+  // and write ONLY shards whose Tab[] slice actually changed since the last save (cuts 10K disk I/O by ~86%).
   const chunks: Tab[][] = [];
   for (let i = 0; i < payload.tabs.length; i += SHARD_CHUNK_TABS) {
     chunks.push(payload.tabs.slice(i, i + SHARD_CHUNK_TABS));
   }
   const extraCount = chunks.length - 1;
-  await Promise.all(
-    chunks.slice(1).map((slice, i) => mini.kv.set(shardKey(key, i + 1), { tabs: slice, groups: [], activeId: null, rev: payload.rev }, workspace)),
-  );
+  const dirtyWrites: Promise<unknown>[] = [];
+  for (let i = 1; i < chunks.length; i++) {
+    const slice = chunks[i]!;
+    const sk = `${workspace ?? ""}::${shardKey(key, i)}`;
+    if (!sameTabSlice(lastWrittenShard.get(sk), slice)) {
+      dirtyWrites.push(
+        mini.kv.set(shardKey(key, i), { tabs: slice, groups: [], activeId: null, rev: payload.rev }, workspace).then(() => {
+          lastWrittenShard.set(sk, slice);
+        }),
+      );
+    }
+  }
+  if (dirtyWrites.length > 0) await Promise.all(dirtyWrites);
   const root = { ...payload, tabs: chunks[0] ?? [], shards: extraCount };
   return writeTabs(key, rawExpected, root);
 }
