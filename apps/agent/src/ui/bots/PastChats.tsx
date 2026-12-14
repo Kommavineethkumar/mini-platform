@@ -14,11 +14,14 @@ import { BotTurn } from "./Thread";
 import { errText } from "./actions";
 import { pastChatLine, pastChatTitle } from "./pastChatWords";
 
-/** How a turn ended when that needs saying: it failed, it was stopped, or it left no words. */
+/** How a turn ended when that needs saying: it failed, stopped, was interrupted, or left no words. */
 function endedLine(run: Run | undefined, name: string, replied: boolean): string {
   if (!run) return "This reply is unavailable in this past chat.";
   if (run.status === "error") return `${name}'s run failed: ${run.error ?? "unknown error"}`;
-  if (run.status === "stopped" || run.status === "interrupted") return replied ? "The run was stopped here." : "The run was stopped before it replied.";
+  if (run.status === "interrupted") return replied
+    ? "This run was interrupted. The saved reply may be incomplete."
+    : "This run was interrupted before it left a written reply.";
+  if (run.status === "stopped") return replied ? "The run was stopped here." : "The run was stopped before it replied.";
   return replied ? "" : "The run finished without a written reply.";
 }
 
