@@ -1601,3 +1601,61 @@ it.each(["Channel", "Direct message"] as const)(
     expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  { from: "Channel", next: "Direct message", response: "refused", submit: "Create channel" },
+  { from: "Direct message", next: "Channel", response: "confirmed", submit: "Message" },
+] as const)("keeps the submitted $from selected while conversation creation is pending", async mode => {
+  seedTeam();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const create = sdk.mini.messages.create;
+  const spy = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async draft => {
+    await held;
+    if (mode.response === "refused") throw new Error("Fixture conversation creation refused");
+    return create(draft);
+  });
+  try {
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab(mode.from));
+    const first = need(tab(mode.from));
+    const next = need(tab(mode.next)) as HTMLElement;
+    const title = "Website launch";
+    if (mode.from === "Channel") await type(need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), title);
+    else {
+      const to = need(host.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+      await focus(to);
+      await type(to, "Pri");
+      await key(to, "Enter");
+    }
+    const submit = need(btn(mode.submit));
+    await act(async () => { submit.click(); next.click(); });
+    expect(spy).toHaveBeenCalledExactlyOnceWith(mode.from === "Channel"
+      ? { kind: "channel", title, scope: { kind: "workspace", id: "ws1" }, members: [] }
+      : { kind: "dm", members: [PRIYA] });
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(next.closest("fieldset")?.disabled).toBe(true);
+    await act(() => next.click());
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(fake.created).toEqual([]);
+
+    await act(async () => { release(); await held; });
+    if (mode.response === "refused") {
+      await vi.waitFor(() => expect(host.textContent).toContain("Fixture conversation creation refused"));
+      expect(next.closest("fieldset")?.disabled).toBe(false);
+      expect(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')?.value).toBe(title);
+      await click(next);
+      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(fake.created).toEqual([]);
+    } else {
+      await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).toBeNull());
+      expect(fake.created).toEqual([{ kind: "dm", members: [PRIYA] }]);
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});

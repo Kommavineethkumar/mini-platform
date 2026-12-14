@@ -1053,19 +1053,22 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
-        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
-          if (k !== "channel" && titleComposition.current) {
-            setTitleComposition(false);
-            setTitle(latestTitle.current);
-          }
-          if (k !== "mail" && mailComposition.current.size > 0) {
-            mailComposition.current.clear();
-            paintMailComposition(false);
-            paintMailText(latestMail.current);
-          }
-          latestKind.current = k;
-          setKind(k); setError("");
-        }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
+          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+            if (submitting.current) return;
+            if (k !== "channel" && titleComposition.current) {
+              setTitleComposition(false);
+              setTitle(latestTitle.current);
+            }
+            if (k !== "mail" && mailComposition.current.size > 0) {
+              mailComposition.current.clear();
+              paintMailComposition(false);
+              paintMailText(latestMail.current);
+            }
+            latestKind.current = k;
+            setKind(k); setError("");
+          }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        </fieldset>
         {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
         {kind === "channel" && (
           <>
