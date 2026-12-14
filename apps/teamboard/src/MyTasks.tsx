@@ -100,12 +100,20 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const add = async (draft: string) => {
     const title = draft.trim();
-    if (!scope.active || !title || submission.current || !quickAddUser) return;
+    const assignee = userAddress(quickAddUser);
+    if (!scope.active || !title || submission.current || !assignee) return;
+    const previousIds = new Set((scope.confirmed ?? tasks ?? []).map(task => task.id));
     submission.current = true;
     setAdding(true);
     try {
-      await api.createTask({ title, assignee: userAddress(quickAddUser) });
+      const created = await api.createTask({ title, assignee });
       if (!scope.active) return;
+      const expectedTitle = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
+          created.title !== expectedTitle || created.assignee !== assignee || created.workspaceId !== bare(ctx.workspace) ||
+          created.projectId !== (bare(ctx.project) || null)) {
+        throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
+      }
       setText(current => current === draft ? "" : current);
       mini.ui.toast("Task added.");
       void load();

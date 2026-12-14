@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -25,6 +25,8 @@ import { MyTasks } from "../src/MyTasks";
 
 const root = document.createElement("div");
 const ctx = { account: "a", org: "o", workspace: "w", project: "p" };
+const created = (title: string) => ({ id: "created-fixture-task", title, assignee: "user:usr_fixture", workspaceId: "w", projectId: "p" });
+beforeEach(() => { test.create.mockImplementation(async ({ title }) => created(title)); });
 afterEach(() => {
   render(null, root); root.remove(); test.create.mockReset(); test.toast.mockReset(); test.toastError.mockReset();
 });
@@ -94,7 +96,7 @@ it("unlocks quick add after confirmed creation without waiting for the refreshed
   let release!: (rows: []) => void;
   const oldRead = new Promise<[]>((yes) => { release = yes; });
   test.orgTasks.mockReturnValueOnce(oldRead);
-  test.create.mockResolvedValueOnce({ id: "created-fixture-task" });
+  test.create.mockResolvedValueOnce(created("First fixture task"));
   try {
     await act(async () => { enter(input); });
     expect(test.create).toHaveBeenCalledTimes(1);
@@ -158,7 +160,7 @@ it("uses the current quick-add title before repaint and keeps a newer draft", as
   expect(test.create).not.toHaveBeenCalled();
   await inputText(input, "Previous title");
   let confirm = () => {};
-  const confirmation = new Promise(resolve => { confirm = () => resolve({ id: "fixture-task" }); });
+  const confirmation = new Promise(resolve => { confirm = () => resolve(created("Latest title")); });
   test.create.mockReturnValueOnce(confirmation);
   try {
     await act(() => { type("  Latest title  "); enter(input); enter(input); type("Next draft"); });
@@ -182,4 +184,30 @@ it("keeps candidate-confirmation Enter from posting unfinished input when key fl
   expect(test.create).not.toHaveBeenCalled();
   await act(() => { enter(input); enter(input); });
   expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "候補を確認", assignee: "user:usr_fixture" });
+});
+
+it.each(["missing", "already listed", "exact new task"] as const)("clears a My Tasks draft only for a confirmed new assignment: %s", async outcome => {
+  const title = "Review the release checklist";
+  const assignee = "user:usr_fixture";
+  const known = { id: "known-task", title, assignee, workspaceId: "w", projectId: "p", done: false, due: null, columnName: "To do",
+    scope: { workspace: { id: "w", name: "Fixture workspace" }, project: { id: "p", name: "Fixture project" } } };
+  test.orgTasks.mockResolvedValueOnce([known] as never);
+  const input = await mount();
+  await vi.waitFor(() => expect(root.querySelector(".mine-title")?.textContent).toBe(title));
+  await inputText(input, title);
+  const before = test.orgTasks.mock.calls.length;
+  test.create.mockResolvedValueOnce(outcome === "missing" ? undefined : outcome === "already listed" ? known : { ...known, id: "new-task" });
+  await act(async () => { enter(input); enter(input); });
+  expect(test.create).toHaveBeenCalledExactlyOnceWith({ title, assignee });
+  expect(input.readOnly).toBe(false);
+  if (outcome === "exact new task") {
+    expect(input.value).toBe("");
+    expect(test.toast).toHaveBeenCalledExactlyOnceWith("Task added.");
+    expect(test.orgTasks).toHaveBeenCalledTimes(before + 1);
+  } else {
+    expect.soft(input.value).toBe(title);
+    expect.soft(test.toast).not.toHaveBeenCalled();
+    expect.soft(test.toastError).toHaveBeenCalledWith(expect.stringContaining("Your draft is still here."));
+    expect(test.orgTasks).toHaveBeenCalledTimes(before);
+  }
 });
