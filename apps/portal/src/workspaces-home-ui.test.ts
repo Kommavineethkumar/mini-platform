@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, clearPortalGetCache } from "./portal";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
-  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
+  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[], directoryRead: undefined as (() => Promise<unknown>) | undefined }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -27,7 +27,7 @@ vi.mock("./host", async (orig) => {
           state.requests.push(`${method} ${path}`);
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: state.meWorkspaces }] };
           const u = new URL(path, "https://test.invalid").pathname;
-          if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
+          if (u === "/orgs/acme/workspaces") return state.directoryRead ? state.directoryRead() : { workspaces: state.workspaces };
           if (u === "/orgs/acme/workspace-access") {
             await state.readHold;
             if (state.accessStatus !== 200) throw { status: state.accessStatus, message: "fixture access read failed" };
@@ -67,15 +67,15 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
-function Harness({ edit }: { edit?: boolean }) {
-  const { boot } = useBoot("acct", "acme", { section: "workspaces", params: {} }, () => {});
+function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
+  const { boot } = useBoot("acct", "acme", { section: "workspaces", params: workspace ? { workspace } : {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
-  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
@@ -138,6 +138,59 @@ it.each([false, true])("distinguishes duplicate Mine workspace names with known 
   await act(() => openDesign.click());
   await findText("at:workspaces:internal-b");
   expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
+});
+
+it.each(["member", "guest"] as const)("keeps an unavailable explicit workspace link from selecting a sibling for a %s", async role => {
+  state.role = role;
+  state.workspaces = [ws("product", "Product", role === "member" ? "member" : "viewer"), ws("platform", "Platform", "viewer")];
+  state.meWorkspaces = state.workspaces;
+  let release!: () => void;
+  let fail!: (reason: unknown) => void;
+  const held = new Promise<void>((resolve, reject) => { release = resolve; fail = reject; });
+  const directory = vi.fn(async () => { await held; return { workspaces: state.workspaces }; });
+  state.directoryRead = directory;
+  const childReads = () => state.requests.filter(r => /GET \/workspaces\/(product|platform)\/(members|projects)/.test(r));
+  const current = () => root.querySelector('ul[aria-label="Workspaces"] button[aria-current="true"]');
+  const message = "This workspace isn’t in your current list.";
+  try {
+    await act(() => render(h(Harness, { workspace: "retired" }), root));
+    await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(1));
+    expect(root.textContent).not.toContain(message);
+    expect(childReads()).toEqual([]);
+    if (role === "guest") {
+      await act(async () => { fail({ status: 503, message: "Fixture directory unavailable" }); await held.catch(() => {}); });
+      await findText("Fixture directory unavailable");
+      expect(root.textContent).not.toContain(message);
+      expect(childReads()).toEqual([]);
+      let finishRetry!: () => void;
+      const retry = new Promise<void>(resolve => { finishRetry = resolve; });
+      directory.mockImplementation(async () => { await retry; return { workspaces: state.workspaces }; });
+      await click("Try again");
+      await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(2));
+      expect(root.textContent).not.toContain(message);
+      expect(childReads()).toEqual([]);
+      await act(async () => { finishRetry(); await retry; });
+    } else await act(async () => { release(); await held; });
+    await findText("Platform");
+    expect(current()).toBeNull();
+    expect(root.textContent).toContain(message);
+    expect(root.textContent).toContain("at:workspaces:retired");
+    expect(root.textContent).not.toContain("You are a workspace admin");
+    expect(childReads()).toEqual([]);
+    expect(directory).toHaveBeenCalledTimes(role === "guest" ? 2 : 1);
+
+    const platform = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("Platform"));
+    if (!platform) throw new Error("Missing deliberate workspace choice");
+    await act(() => platform.click());
+    expect(current()).toBe(platform);
+    expect(root.textContent).not.toContain(message);
+    await vi.waitFor(() => expect(childReads()).toContain("GET /workspaces/platform/projects"));
+    expect(childReads().some(r => r.includes("/product/"))).toBe(false);
+    expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
+    await click("All your workspaces");
+    await findText("at:workspaces:");
+    expect(root.textContent).not.toContain("at:workspaces:retired");
+  } finally { release(); state.directoryRead = undefined; }
 });
 
 it("still lists a workspace when its counts cannot be read, and omits Available when empty", async () => {
