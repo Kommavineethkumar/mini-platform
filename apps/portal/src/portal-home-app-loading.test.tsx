@@ -4,17 +4,18 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Home } from "./sections/Home";
 
-const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn() }));
+const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture-account", role: "member", isOperator: false,
   me: { user: { id: "member", name: "Ari" } },
   org: { id: "fixture-org", name: "Studio", workspaces: [{ id: "studio", name: "Studio team", role: "member", projects: [] }] },
   nav: { params: {} }, go: fx.go, nameOf: (id: string) => id,
 }) }));
-vi.mock("./portal", () => ({
+vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: fx.request } } }));
+vi.mock("./portal", async original => ({
   effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: async () => [],
   orgTasks: async () => [], snapshots: async () => [], people: async () => [], catalog: async () => [],
-  withFreshPortalReads: (read: () => Promise<unknown>) => read(),
+  withFreshPortalReads: (await original<typeof import("./portal")>()).withFreshPortalReads,
 }));
 vi.mock("./sections/CollaborationInbox", () => ({
   CollaborationInbox: ({ layout: Layout }: { layout: (props: { needs: () => null }) => ReturnType<typeof h> }) =>
@@ -47,4 +48,55 @@ it.each([false, true])("distinguishes a held workspace-app check from a confirme
   }
   expect(fx.apps).toHaveBeenCalledTimes(1);
   expect(fx.go).not.toHaveBeenCalled();
+});
+
+it.each([{ apps: null }, { items: [{}] }])("offers existing Retry for an unconfirmed workspace app list (%j)", async malformed => {
+  const api = await vi.importActual<typeof import("./portal")>("./portal");
+  api.setAccount("fixture-account");
+  api.clearPortalGetCache();
+  fx.apps.mockImplementation(api.effectiveTemplate);
+  fx.request.mockReset().mockResolvedValueOnce(malformed).mockResolvedValueOnce({
+    items: [{ packageId: "example.app", name: "Example app", version: null, required: true }],
+  });
+  try {
+    await act(() => render(h(Home, {}), root));
+    const retry = await vi.waitFor(() => {
+      const button = [...(section()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
+      expect(button).toBeDefined();
+      return button!;
+    });
+    expect(section()?.textContent).toContain("Portal did not confirm the workspace app list.");
+    expect(section()?.textContent).not.toContain("No apps are set");
+    expect(fx.request).toHaveBeenCalledTimes(1);
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(section()?.textContent).toContain("Example app"));
+    expect(section()?.textContent).toContain("Required");
+    expect(section()?.textContent).not.toContain("Portal did not confirm");
+    expect(fx.request.mock.calls.map(([account, method, path]) => [account, method, path])).toEqual([
+      ["fixture-account", "GET", "/orgs/fixture-org/templates/effective?workspace=studio"],
+      ["fixture-account", "GET", "/orgs/fixture-org/templates/effective?workspace=studio"],
+    ]);
+    expect(fx.go).not.toHaveBeenCalled();
+  } finally {
+    api.clearPortalGetCache();
+    api.setAccount("");
+    fx.request.mockReset();
+  }
+});
+
+it.each([null, "apps", "installs", "packages", "items", "data", "results"])("keeps the supported workspace app list shape (%s)", async key => {
+  const api = await vi.importActual<typeof import("./portal")>("./portal");
+  api.setAccount("fixture-account");
+  const legacy = [{ id: "example.app", availability: "required" }];
+  fx.request.mockReset().mockResolvedValueOnce(key ? { [key]: legacy } : legacy)
+    .mockResolvedValueOnce(key ? { [key]: [] } : []);
+  try {
+    const read = () => api.withFreshPortalReads(() => api.effectiveTemplate("fixture-org", "studio"));
+    expect(await read()).toEqual([{ packageId: "example.app", required: true }]);
+    expect(await read()).toEqual([]);
+  } finally {
+    api.clearPortalGetCache();
+    api.setAccount("");
+    fx.request.mockReset();
+  }
 });

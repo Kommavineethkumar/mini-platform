@@ -1435,8 +1435,20 @@ export const putReviewedTemplate = (account: string, id: string, stamp: number, 
 export const deleteReviewedTemplate = (account: string, id: string, stamp: number) =>
   reviewedTemplateRequest(account, "DELETE", id, stamp);
 export async function effectiveTemplate(o: string, workspace?: string): Promise<EffectiveItem[]> {
-  const r: any = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
-  return asList<any>(r, "apps", "installs", "packages").map((i) => ({ packageId: String(i.packageId ?? i.id ?? ""), version: i.version, required: !!i.required || i.availability === "required", name: i.name }));
+  const r = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
+  const envelope = r !== null && typeof r === "object" ? r as Record<string, unknown> : undefined;
+  const rows = Array.isArray(r) ? r : ["apps", "installs", "packages", "items", "data", "results"]
+    .map(key => envelope?.[key]).find(Array.isArray);
+  const unconfirmed = () => new Error("Portal did not confirm the workspace app list.");
+  if (!rows) throw unconfirmed();
+  return rows.map((value: unknown) => {
+    if (!value || typeof value !== "object") throw unconfirmed();
+    const i = value as Record<string, unknown>;
+    const packageId = i.packageId ?? i.id;
+    if (typeof packageId !== "string" || !packageId.trim()) throw unconfirmed();
+    return { packageId, version: typeof i.version === "string" ? i.version : undefined,
+      required: !!i.required || i.availability === "required", name: typeof i.name === "string" ? i.name : undefined };
+  });
 }
 
 export type PublishedOnboardingSource = { packageId: string; name?: string; source: "org" | "workspace" | "listing" };
