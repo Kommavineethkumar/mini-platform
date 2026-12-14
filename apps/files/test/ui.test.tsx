@@ -3069,9 +3069,11 @@ it.each(["open with newer draft", "closed with newer draft", "closed with clean 
   expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toHaveLength(1);
 });
 
-it.each(["closed with malformed reply", "closed with timeout", "new preview", "open sheet"] as const)(
+it.each(["closed with malformed reply", "closed with timeout", "reopened with malformed reply", "reopened with timeout", "new preview", "open sheet"] as const)(
   "reports an exact unconfirmed Files restore without replaying it: %s", async route => {
+    const reopened = route === "reopened with malformed reply" || route === "reopened with timeout";
     apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+    if (reopened) apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: [CPS[1]!] });
     let finish!: (reply: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
     let fail!: (error: Error) => void;
     apiMocks.restore.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
@@ -3096,6 +3098,10 @@ it.each(["closed with malformed reply", "closed with timeout", "new preview", "o
     await press(button("Discard changes"));
     expect(apiMocks.restore.mock.calls.slice(restoreCalls)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
     if (route !== "open sheet") await press(sheet()?.querySelector<HTMLButtonElement>('[aria-label="Close"]'));
+    if (reopened) {
+      await press(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+      await vi.waitFor(() => expect(sheet()?.querySelector(".checkpoint-list")?.textContent).toContain("Manual checkpoint"));
+    }
     if (route === "new preview") {
       await act(() => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
       await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
@@ -3105,7 +3111,7 @@ it.each(["closed with malformed reply", "closed with timeout", "new preview", "o
     const before = calls();
     sdkMocks.toast.mockClear();
     await act(async () => {
-      if (route === "closed with timeout") fail(Object.assign(new Error("Synthetic restore timeout"), { code: "timeout" }));
+      if (route === "closed with timeout" || route === "reopened with timeout") fail(Object.assign(new Error("Synthetic restore timeout"), { code: "timeout" }));
       else finish({ restored: true, path: "README.md", checkpointId: "other_checkpoint" });
     });
     const message = "Files could not confirm this restore. Check the file on disk before trying again.";
@@ -3114,7 +3120,12 @@ it.each(["closed with malformed reply", "closed with timeout", "new preview", "o
     expect(host.textContent).not.toContain("The checkpoint was restored on disk");
     expect(host.querySelector("textarea")).toBe(newer);
     expect(newer.value).toBe("Keep the newer edit");
-    expect(!!sheet()).toBe(route === "open sheet");
+    expect(!!sheet()).toBe(reopened || route === "open sheet");
+    if (reopened) {
+      expect(sheet()?.querySelector('[aria-live="assertive"]')?.textContent ?? "").toContain(message);
+      expect(sheet()?.querySelector(".checkpoint-list")?.textContent).toContain("Manual checkpoint");
+      expect(sheet()?.querySelector(".checkpoint-list")?.textContent).not.toContain("Before write");
+    }
     expect(calls()).toEqual(before);
     expect(sdkMocks.toast).not.toHaveBeenCalled();
   },

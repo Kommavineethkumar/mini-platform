@@ -861,15 +861,16 @@ export function App() {
       && workspaceVisit.current === visit && previewRequest.current === expectedView && !activeRestoreTarget.current;
     const current = (expectedView: number, expectedList: number) =>
       samePreview(expectedView) && checkpointListRequest.current === expectedList;
+    const exactPreview = () => samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
     // Closing only this Rewind list does not retire the already-requested restore of the file still in view.
-    const closedForExactPreview = () => checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list &&
-      samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
+    const closedForExactPreview = () => checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list && exactPreview();
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
     const unconfirmed = "Files could not confirm this restore. Check the file on disk before trying again.";
+    const mismatchedReceipt = new Error(unconfirmed);
     try {
       const result = await api.restore(target.id, review);
       if (result?.restored !== true || result.path !== target.path || result.checkpointId !== target.id) {
-        throw new Error(unconfirmed);
+        throw mismatchedReceipt;
       }
       closeSpentConfirmation();
       const rewindClosed = closedForExactPreview();
@@ -893,10 +894,13 @@ export function App() {
     } catch (e) {
       closeSpentConfirmation();
       if (current(view, list)) { restoreComparison.current = null; setCheckpointComparison(undefined); setError(explain(e)); }
-      else if (closedForExactPreview()) {
+      else {
         const code = (e as { code?: unknown } | null)?.code;
-        const text = code === "timeout" || code === "network_error" || code === "not_ready" ? unconfirmed : explain(e);
-        setClosedRestoreNotice({ path: target.path, view, workspace, visit, text });
+        const uncertain = e === mismatchedReceipt || code === "timeout" || code === "network_error" || code === "not_ready";
+        // A newly opened list must not hide an uncertain restore of the same file or lose its own comparison.
+        if (closedForExactPreview() || (uncertain && exactPreview())) {
+          setClosedRestoreNotice({ path: target.path, view, workspace, visit, text: uncertain ? unconfirmed : explain(e) });
+        }
       }
     } finally {
       restoreFlight.current = false;
@@ -1465,6 +1469,10 @@ export function App() {
   const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
   const countUnconfirmed = searching ? result?.rows === undefined : !folderConfirmed || (showingRecent && !recentReady);
   const count = countUnconfirmed ? null : <span class="location-count">{shown.length} items</span>;
+  const restoreNotice = closedRestoreNotice && closedRestoreNotice.path === selection && closedRestoreNotice.view === previewRequest.current &&
+    closedRestoreNotice.workspace === mini.context?.workspace && closedRestoreNotice.visit === workspaceVisit.current &&
+    <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss restore message"
+      onDismiss={() => setClosedRestoreNotice(undefined)}>{closedRestoreNotice.text}</Banner>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
     {shell
       // Hosted: one slim bar. The shell already shows the app's name and the open file, so only navigation and actions remain.
@@ -1546,10 +1554,7 @@ export function App() {
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
-        {closedRestoreNotice && closedRestoreNotice.path === selection && closedRestoreNotice.view === previewRequest.current &&
-          closedRestoreNotice.workspace === mini.context?.workspace && closedRestoreNotice.visit === workspaceVisit.current &&
-          <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss restore message"
-            onDismiss={() => setClosedRestoreNotice(undefined)}>{closedRestoreNotice.text}</Banner>}
+        {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }
@@ -1590,6 +1595,7 @@ export function App() {
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>
+      {restoreNotice}
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
       <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
