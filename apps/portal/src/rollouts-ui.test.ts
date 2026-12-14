@@ -1298,6 +1298,50 @@ it("retries unreadable modern promotion attempts locally without enabling anothe
   } finally { release([marker]); }
 });
 
+it("shows only a neutral saved promotion status when the exact rollout leaves the list", async () => {
+  fx.workspace = "acct/eng";
+  const marker = { rolloutId: "fixture", attemptId: "00000000-0000-4000-8000-000000000001",
+    expectedReview: "a".repeat(64), toVersion: "2.0.0" };
+  const row = { id: marker.rolloutId, orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: marker.toVersion,
+    stage: "pilot", promotionReceiptSupported: true, promotionAttemptClosureSupported: true,
+    readyToPromote: true, promotionReview: marker.expectedReview, pilots: [] };
+  const neighbor = { ...row, id: "different-rollout", subject: { id: "fixture.neighbor" } };
+  let reads = 0;
+  fx.readKv.mockImplementation(key => key.startsWith("rollout-promotion:v2:") ? [marker] : undefined);
+  fx.request.mockImplementation(async (_account, method, target) => {
+    expect(method).toBe("GET");
+    if (target === "/listings/pending?org=org-1") return { listings: [] };
+    if (target !== path) throw new Error("Unexpected rollout route");
+    return { rollouts: [++reads === 2 ? neighbor : row] };
+  });
+  const text = "A saved promotion check is still on this device, but its rollout is not in the current list.";
+  const controls = () => [...root.querySelectorAll("button")].filter(b => b.textContent === "Check promotion attempt");
+  const { mini } = await import("./host");
+  const localWrite = vi.spyOn(mini.kv as { compareExchange: NonNullable<typeof mini.kv.compareExchange> }, "compareExchange");
+  try {
+    await mount();
+    await vi.waitFor(() => expect(controls()).toHaveLength(1));
+    expect(root.textContent).not.toContain(text);
+    const before = fx.readKv.mock.calls.length;
+    await act(() => button("Refresh rollouts").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("fixture.neighbor"));
+    const status = [...root.querySelectorAll('[role="status"]')].find(node => node.textContent?.includes(text));
+    expect(status, "A hidden rollout must not make its saved promotion check disappear").toBeDefined();
+    for (const privateValue of Object.values(marker)) expect(status?.textContent).not.toContain(privateValue);
+    expect(controls()).toHaveLength(0);
+    expect(fx.readKv.mock.calls).toHaveLength(before);
+    await act(() => button("Refresh rollouts").click());
+    await vi.waitFor(() => expect(controls()).toHaveLength(1));
+    expect(root.textContent).not.toContain(text);
+    expect(fx.readKv.mock.calls).toHaveLength(before);
+    expect(fx.request.mock.calls.filter(([, , target]) => target === path)).toEqual(
+      Array.from({ length: 3 }, () => ["fixture", "GET", path, undefined]));
+    expect(fx.request.mock.calls.filter(([, , target]) => target !== path)).toEqual(
+      [["fixture", "GET", "/listings/pending?org=org-1", undefined]]);
+    expect(localWrite).not.toHaveBeenCalled();
+  } finally { localWrite.mockRestore(); }
+});
+
 it("shows a confirmed promotion attempt even if clearing its local check fails", async () => {
   fx.workspace = "acct/eng";
   const marker = { rolloutId: "fixture", attemptId: "00000000-0000-4000-8000-000000000001",

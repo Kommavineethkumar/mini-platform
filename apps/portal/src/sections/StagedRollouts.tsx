@@ -216,6 +216,9 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     && (latest.orgId === undefined || latest.orgId === org);
   // The last successful list is useful to read, but cannot confirm an action after a failed refresh.
   const hasFreshList = !res.loading && !res.error;
+  const currentRollouts = hasFreshList && Array.isArray(res.data) ? res.data : undefined;
+  const hiddenAttempt = attemptsReady && currentRollouts && attempts.some(marker =>
+    !currentRollouts.some(row => row.orgId === org && row.id === marker.rolloutId));
   const submit = async () => {
     if (!active() || !choice || !stillCurrent || !hasFreshList || sending.current) return;
     sending.current = true;
@@ -336,6 +339,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         }}>Retry saved promotion attempts</Button>
       </>}
       {active() && notice && <p role="status">{notice}</p>}
+      {active() && hiddenAttempt && <p role="status">A saved promotion check is still on this device, but its rollout is not in the current list. Refresh rollouts to check again.</p>}
       {active() && supported && pending && <>
         <p role="status">Promotion to {pending.toVersion} is awaiting confirmation.</p>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check recorded promotion</Button>
