@@ -397,6 +397,56 @@ it.each([true, false])("recovers a lost pilot reply only when the latest saved r
   }
 });
 
+it("keeps the verified saved pilot report when an earlier background refresh finishes afterward", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let finishEarlier!: () => void;
+  let finishPost!: () => void;
+  let reads = 0, writes = 0;
+  let check: Record<string, unknown> = { revision: 3 };
+  const rows = () => ({ rollouts: [{
+    id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+    portalRequirement: "canvasWorkshopPublicationV1",
+    pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+  }] });
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    expect(account).toBe("fixture");
+    if (method === "POST") {
+      expect(url).toBe("/rollouts/rollout/checks");
+      writes++;
+      await new Promise<void>(resolve => { finishPost = resolve; });
+      check = { ...body, revision: 4 };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    expect(method).toBe("GET");
+    expect(url).toBe(path);
+    const snapshot = rows();
+    if (++reads === 2) await new Promise<void>(resolve => { finishEarlier = resolve; });
+    return snapshot;
+  });
+  const invalidate = () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); };
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(() => button("Submit pilot check").click());
+  await vi.waitFor(() => expect(finishPost).toBeTypeOf("function"));
+  await act(invalidate);
+  await vi.waitFor(() => expect(finishEarlier).toBeTypeOf("function"));
+  await act(() => finishPost());
+  await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+  expect(root.textContent).toContain("App check: Passed");
+  expect(root.querySelector("form")).toBeNull();
+  await act(async () => { finishEarlier(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(root.textContent, "An earlier refresh must not replace the verified saved report").toContain("App check: Passed");
+
+  check = { ...check, revision: 5, ok: false };
+  await act(invalidate);
+  await vi.waitFor(() => expect(root.textContent).toContain("App check: Failed"));
+  expect(reads).toBe(4);
+  expect(writes).toBe(1);
+});
+
 it("retries an unverified pilot report as a read only, even after two immediate clicks", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   let check: Record<string, unknown> = { revision: 3 };
