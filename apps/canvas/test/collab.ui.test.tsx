@@ -2165,7 +2165,7 @@ describe("Canvas chat", () => {
     expect(chat.posts).toEqual([]);
   });
 
-  it("retries a Canvas chat history failure without joining again or sending", async () => {
+  it.each(["retry focus", "outside focus"] as const)("retries a Canvas chat history failure without joining again or sending (%s)", async focus => {
     const chat = chatNet();
     const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
     const existing = chat.store(channel.id, "usr_asha", "An existing room update");
@@ -2190,14 +2190,22 @@ describe("Canvas chat", () => {
     const release = chat.holdNextHistory();
     try {
       const current = must(retry(), "current chat retry");
+      const heading = must(host.querySelector<HTMLElement>("aside.chat .chat-title"), "Chat heading");
+      const outside = canvas();
+      const previous = focus === "retry focus" ? current : outside;
+      previous.focus();
+      expect(document.activeElement).toBe(previous);
       await act(() => { current.click(); current.click(); });
+      expect(document.activeElement).toBe(focus === "retry focus" ? heading : outside);
       expect(chat.routes.slice(before)).toEqual([{
         method: "GET", path: `/api/v1/messages/conversations/${channel.id}/messages`, account: "acc_1", org: "org_1",
       }]);
       expect(composer()).toBeNull();
       expect(rows()).toEqual([]);
+      outside.focus();
       await act(async () => { release(); });
       await waitFor(() => expect(rows()).toEqual(["Asha Rao: An existing room update"]));
+      expect(document.activeElement).toBe(outside);
       expect(retry()).toBeNull();
       expect(chat.creates).toHaveLength(1);
       expect(chat.reads).toEqual([]);

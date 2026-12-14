@@ -59,6 +59,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     paintQuery(next);
     setActive(null);
   };
+  const heading = useRef<HTMLSpanElement>(null);
+  const retryHistory = chat.retryHistory;
+  const currentHistoryRetry = useRef(retryHistory);
+  currentHistoryRetry.current = retryHistory;
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
@@ -362,7 +366,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   return (
     <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
-        <span class="chat-title">Chat</span>
+        <span ref={heading} class="chat-title" role="heading" aria-level={2} tabIndex={-1}>Chat</span>
         <IconButton icon="x" label="Close chat" onClick={requestClose} disabled={busy} />
       </header>
       {closeReview && <Dialog alert title="Close without keeping your message?"
@@ -379,8 +383,11 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         <p>Closing will discard the text in this message box. Nothing will be sent.</p>
       </Dialog>}
       <ErrorNote error={chat.error} />
-      {chat.retryHistory && <Button type="button" size="sm" onClick={() => {
-        if (!closed.current) chat.retryHistory?.();
+      {retryHistory && <Button type="button" size="sm" onClick={event => {
+        const source = event.currentTarget as HTMLButtonElement | null, title = heading.current;
+        if (closed.current || !live.current || currentHistoryRetry.current !== retryHistory || !source?.isConnected) return;
+        if (title?.isConnected && title.ownerDocument.activeElement === source) title.focus({ preventScroll: true });
+        retryHistory();
       }}>Retry reading chat</Button>}
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
