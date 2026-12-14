@@ -113,9 +113,13 @@ export function useMermaid(host: MermaidHost): Mermaid {
     return true;
   }, []);
 
+  const copySeq = useRef(0);
   const copy = useCallback((ids?: readonly ShapeId[]) => {
-    const h = live.current, current = h.copyTarget();
-    if (!h.ready || !current?.()) return;
+    const h = live.current, target = h.copyTarget();
+    if (!h.ready || !target?.()) return;
+    const attempt = ++copySeq.current;
+    // Only the newest copy may fall back to a second clipboard write or report its result.
+    const current = () => attempt === copySeq.current && target();
     const world = h.layout(), from = ids ?? h.selection;
     const out = boardMermaid(world.doc, world.tree, from);
     if (out.text === null) { h.say(from.length ? "Nothing in the selection can be written as Mermaid." : "Nothing to copy: the board has no shapes.", false); return; }
