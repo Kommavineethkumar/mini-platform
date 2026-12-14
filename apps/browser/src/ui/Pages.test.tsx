@@ -752,6 +752,36 @@ describe("StartPage", () => {
     } finally { read.mockRestore(); write.mockRestore(); }
   });
 
+  it("does not retarget the focused New Tab bookmark when another view removes the preceding bookmark", async () => {
+    const marks = ["A", "B", "C"].map((name, i) => ({
+      id: "bookmark-" + name, title: "Saved " + name,
+      url: "https://bookmark.fixture.invalid/" + name, addedAt: i + 1, folder: null,
+    }));
+    const b = must(marks[1]);
+    S.bookmarks.value = { folders: [], items: marks };
+    P.startPick.value = "bookmarks";
+    P.startersHidden.value = true;
+    const read = vi.spyOn(mini.kv, "get");
+    const write = vi.spyOn(mini.kv, "set");
+    const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Bookmarks"] .start-tile')];
+    try {
+      await mount();
+      expect(tiles().map(tile => tile.querySelector(".n")?.textContent)).toEqual(["Saved A", "Saved B", "Saved C"]);
+      const focused = must(tiles()[1]);
+      focused.focus();
+      const reads = read.mock.calls.slice();
+
+      await act(() => { S.bookmarks.value = { folders: [], items: marks.slice(1) }; });
+      expect(tiles().map(tile => tile.querySelector(".n")?.textContent)).toEqual(["Saved B", "Saved C"]);
+      expect(document.activeElement).toBe(focused);
+      await act(() => focused.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(b.url);
+      expect(tiles()[0]).toBe(focused);
+      expect(read.mock.calls).toEqual(reads);
+      expect(write).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); write.mockRestore(); }
+  });
+
   it.each(["old preference", "read failure"])("keeps the selected new-tab list after a delayed %s", async (outcome) => {
     P.startPick.value = null;
     P.startersHidden.value = false;
