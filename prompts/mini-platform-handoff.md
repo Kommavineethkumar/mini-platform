@@ -25480,3 +25480,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Trace the shared-room reconnect and reload lifecycle in `sdk/js/src/collab.ts` and its Canvas consumers. Expose the smallest reliable signal that the current room has adopted its first confirmed post-reconnect read, including an unchanged read. Keep exact anchors in a complete cache usable. While a saved anchor is absent and that read is pending, show that its location is not confirmed; do not navigate elsewhere or offer Forget. Keep exact room ownership and the existing local compare/write path. Do not automatically retry navigation or add writes, privileges, or model work.
 
 **Acceptance:** Hold the first post-reconnect read after the synthetic relay reports live. Verify the incomplete spot remains available but unconfirmed and a complete cached spot still opens. Deliver the anchor and verify deliberate retry opens exactly that location; in a separate unchanged-snapshot case verify a confirmed read can establish that the anchor is gone. A late reply from the previous room must not clear the current room’s pending state. Cover existing SDK consumers before changing any shared status semantics.
+
+## Prompt 2988: Team Board opens the exact newly arrived card from a mention
+
+**Status:** Verified on main (d9799a6d5b561ca298c14982a974bb42731535ca). Not deployed.
+
+**Prompt:** After the existing lookup, open the exact mentioned card if the current Board caught up. Do not open a same-title decoy or mark a disappeared card read; preserve current task, existing scope guards, and request count.
+
+**Verification:** The original missed the arrived card. 114 focused offline tests and Team Board TypeScript passed; three opt-ins skipped. No live acknowledgement.
+
+## Prompt 2989: Holding Files Rewind no longer restarts the checkpoint read
+
+**Status:** Verified on main (becfce364782dee654337dde81b3102b44574891). Not deployed.
+
+**Prompt:** Ignore OS key repeat when invoking Rewind outside text fields, without affecting ordinary Redo or a deliberate fresh shortcut press. Let the original pending exact-file read settle instead of replacing it.
+
+**Verification:** Both modifier regressions failed on old code; 159 offline tests and Files TypeScript passed. No checkpoint restoration, native or deployed check.
+
+## Prompt 2990: Portal Work Orders restores keyboard focus around Compare
+
+**Status:** Verified on main (5b4b98316570b51ef0d7b5e7a2815bdb96837281). Not deployed.
+
+**Prompt:** Focus Back when Compare opens. On return, focus the exact still-visible Compare launcher, or the list heading if that launcher no longer exists. Preserve Timeline behavior and do not change any work-order requests.
+
+**Verification:** Two old focus regressions landed on body. Four focused offline tests and Portal TypeScript passed; 25 cases outside the filter were skipped.
