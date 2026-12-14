@@ -256,7 +256,7 @@ it("compares only conflicting fields, with a cleared target date, and does not e
 it("requires a fresh delete review after a teammate changes the milestone", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let latest: Milestone = { id: "one", title: "Original milestone", description: "Original notes", dueDate: null, status: "open" };
-  const remove = vi.fn<BoardApi["deleteMilestone"]>(async () => {});
+  const remove = vi.fn<BoardApi["deleteMilestone"]>(async () => ({ ok: true }));
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone: remove };
   const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
     onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
@@ -671,6 +671,47 @@ it("keeps private milestone wording to copy when a teammate removes the exact mi
     await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
     expect(desc().value).toBe(other.description);
     expect(request).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([
+  { description: "missing confirmation", reply: undefined },
+  { description: "negative confirmation", reply: { ok: false } },
+  { description: "invalid confirmation", reply: { ok: "true" } },
+  { description: "confirmed success", reply: { ok: true } },
+])("keeps the milestone editor unless deletion is acknowledged: $description", async ({ reply }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original: Milestone = { id: "one", title: "Shared launch", description: "Plan", dueDate: null, status: "open" };
+  const other = { ...original, id: "another" };
+  const request = vi.fn().mockResolvedValue(reply);
+  const api = boardApi({ request }, { account: "acct", workspace: "work", project: "proj" });
+  const changed = vi.fn();
+  const button = (scope: ParentNode, label: string) => must([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await act(() => render(<MilestoneManager milestones={[original, other]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+    const details = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+    await act(() => {
+      details.value = "My unsaved launch notes";
+      details.dispatchEvent(new Event("input", { bubbles: true }));
+      button(must(root.querySelector(".mini-sheet")), "Delete").click();
+    });
+    const confirm = button(must(root.querySelector('[role="dialog"][aria-label="Delete this milestone?"]')), "Delete");
+    await act(async () => { confirm.click(); confirm.click(); });
+    expect(request).toHaveBeenCalledExactlyOnceWith("DELETE", "/milestones/one");
+    if (reply?.ok === true) {
+      expect(changed).toHaveBeenCalledOnce();
+      expect(root.querySelector("#ms-desc")).toBeNull();
+    } else {
+      expect(changed).not.toHaveBeenCalled();
+      expect(root.querySelector("#ms-desc")).toBe(details);
+      expect(details.value).toBe("My unsaved launch notes");
+      expect(root.textContent).toContain("Team Board could not confirm this milestone deletion.");
+      expect(button(root, "Save").disabled).toBe(false);
+    }
   } finally {
     await act(() => render(null, root));
     root.remove();

@@ -240,8 +240,13 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     }
     begin();
     setConfirmDelete(undefined);
-    try { await api.deleteMilestone(milestone.id); finish(); }
-    catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
+    try {
+      const reply = await api.deleteMilestone(milestone.id);
+      if (!reply || typeof reply !== "object" || !("ok" in reply) || reply.ok !== true) {
+        throw new Error("Team Board could not confirm this milestone deletion. Your draft is still here. Check the milestones before trying again.");
+      }
+      finish();
+    } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
 
   return (
