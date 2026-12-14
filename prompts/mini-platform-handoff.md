@@ -22392,3 +22392,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Give Review Round buttons a label that includes the version and frame name, and identify removed versions without changing which frame opens.
 
 **Verification:** Reproduced missing accessible labels. All 76 focused offline tests and Canvas TypeScript passed; native assistive technology not tested.
+
+## Prompt 2603: Agent distinguishes an incomplete teammate roster from an empty one
+
+**Status:** Verified on main (133039b82e02eceb834cc8e4318fb9c55020c2ea). Not deployed.
+
+**Prompt:** Do not say a project has no eligible teammates when the roster response is incomplete. Keep the parked draft and let people explicitly check again.
+
+**Verification:** Two intended failures for missing or null roster. Four focused rendered tests and Agent TypeScript passed. No actual offer or live provider.
