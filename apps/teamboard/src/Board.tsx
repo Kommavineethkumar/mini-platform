@@ -832,7 +832,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- adding
   const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
     const t = title.trim();
-    if (!t || quickAddFlight.current) return false;
+    if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
     const fields = fieldsPatch(shownDefs, {}, values);
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
@@ -841,8 +841,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
     quickAddFlight.current = true;
     try {
-      const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
-      if (!made || liveBoardApi.current !== api) return false;
+      const result = await write(async () => ({
+        task: await api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined,
+          fields: Object.keys(fields).length ? fields : undefined, milestoneId }),
+      }));
+      if (!result || liveBoardApi.current !== api) return false;
+      const made = result.task;
+      const expectedTitle = data.board.personal ? t.slice(0, 200) : t.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      // The response must describe a new card, not a card present when the draft was submitted.
+      if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
+          made.title !== expectedTitle || data.tasks.some(task => task.id === made.id)) {
+        mini.ui.toastError("Team Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
+        return false;
+      }
       // A refresh may already show this card, including changes made after creation.
       setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);

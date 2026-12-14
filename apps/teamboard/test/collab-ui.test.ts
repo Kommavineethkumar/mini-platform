@@ -812,6 +812,48 @@ describe("organisation board", () => {
     expect(sdk.mini.portal.request).not.toHaveBeenCalledWith("acct", "PATCH", "tasks/t5", expect.anything());
   });
 
+  it.each(["already listed", "stale title", "stale column", "missing task", "exact"] as const)(
+    "keeps a Board Quick Add draft unless a new exact card is confirmed (%s)", async reply => {
+      const title = "Continue the launch handoff";
+      const known = mk("known", title, "todo", 8);
+      tasks.push(known);
+      const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "POST" && path === "projects/prj_1/tasks") {
+          if (reply === "missing task") return {};
+          if (reply === "already listed") return { task: { ...known } };
+          const made = mk("made", reply === "stale title" ? "An earlier title" : title, reply === "stale column" ? "doing" : "todo", 9);
+          if (reply === "exact") tasks.push(made);
+          return { task: { ...made } };
+        }
+        return portal(account, method, path, body);
+      });
+
+      await mount();
+      await act(() => must(button("New task", host), "New task").click());
+      const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'), "Quick Add title");
+      const draft = "  " + title + "  ";
+      await type(input, draft);
+      const add = must(button("Add task", must(input.closest(".quick"))), "Quick Add action");
+      await act(async () => { add.click(); add.click(); });
+      await flush();
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === "projects/prj_1/tasks"))
+        .toEqual([["acct", "POST", "projects/prj_1/tasks", expect.objectContaining({ title, column: "todo" })]]);
+      expect(host.querySelectorAll('[data-task="known"]')).toHaveLength(1);
+
+      if (reply === "exact") {
+        expect(input.value).toBe("");
+        expect(host.querySelectorAll('[data-task="made"]')).toHaveLength(1);
+        expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+      } else {
+        expect(input.value).toBe(draft);
+        expect(input.readOnly).toBe(false);
+        expect(host.querySelector('[data-task="made"]')).toBeNull();
+        expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("could not confirm this new task"));
+      }
+    },
+  );
+
   it("restores the remembered view on the next visit", async () => {
     sdk.kv.set("teamboard.view.prj_1", { view: "table", sort: { key: "due", dir: "desc" } });
     await mount();
