@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { fileNameOf, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type OpenTab } from "./composerAdd";
+import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type FileMatch, type OpenTab } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1527,6 +1527,26 @@ export class Controller {
       return res.status === "ok" ? openTabsFrom(res.output) : [];
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Workspace files whose name matches what the person typed, for the "Attach files…" list: one read-only call to the Files
+   * search, names only, with no file text read (a one-byte budget) and blocked paths dropped by the Files action and again
+   * here. Undefined when no search ran or none answered: too few characters, a typed path, no search installed, or a call that
+   * threw, is waiting for a decision, was denied or answered junk. A call can still be logged or ask first if the person's rules
+   * say so, so the caller stops searching on undefined. It never shows an error and never logs the query.
+   */
+  async searchFiles(q: string): Promise<FileMatch[] | undefined> {
+    const query = fileSearchQuery(q);
+    const action = fileSearchSource(this.state.actions);
+    if (!query || !action) return undefined;
+    try {
+      const res = await this.mini.invoke(action, { query, byteBudget: 1 });
+      const out = res.status === "ok" && typeof res.output === "object" && res.output ? (res.output as { results?: unknown }) : undefined;
+      return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
+    } catch {
+      return undefined;
     }
   }
 

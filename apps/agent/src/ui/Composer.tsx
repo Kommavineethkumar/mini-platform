@@ -15,7 +15,7 @@ import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type OpenTab, type SlashFilter } from "./composerAdd";
+import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { foreignRunWords } from "./uiState";
@@ -502,12 +502,38 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
   const body = useRef<HTMLDivElement>(null);
+  // Files whose name matches what is typed in the path box. `halted`: a search did not answer, so none runs again until the menu is reopened.
+  const [matches, setMatches] = useState<FileMatch[]>([]);
+  const [looked, setLooked] = useState(false);
+  const [halted, setHalted] = useState(false);
+  const lastQuery = useRef("");
+  const latest = useRef(0);
+  // Each distinct query is sent at most once while the menu stays open: a query typed again reuses its answer, even one still on its way.
+  const asked = useRef(new Map<string, Promise<FileMatch[] | undefined>>());
   const fileSrc = sources.find((x) => x.needsPath);
   const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
-  const close = () => { setOpen(false); setView("main"); setPath(""); };
+  const close = () => { setOpen(false); setView("main"); setPath(""); setMatches([]); setLooked(false); setHalted(false); lastQuery.current = ""; latest.current++; asked.current = new Map(); };
   // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
   useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // After a pause in typing, look up files by that name: once per distinct query, and never again once a search gives no answer.
+  useEffect(() => {
+    const q = view === "files" && !halted && typeof c.searchFiles === "function" ? fileSearchQuery(path) : undefined;
+    if (!q) { latest.current++; lastQuery.current = ""; setMatches((m) => (m.length ? [] : m)); setLooked(false); return; }
+    if (q === lastQuery.current) return;
+    const run = () => {
+      lastQuery.current = q;
+      const mine = ++latest.current;
+      const stop = () => { setHalted(true); setMatches([]); setLooked(false); };
+      let ask = asked.current.get(q);
+      if (!ask) { ask = c.searchFiles(q); asked.current.set(q, ask); }
+      ask.then((r) => { if (mine !== latest.current) return; if (r === undefined) stop(); else { setMatches(r); setLooked(true); } }, () => { if (mine === latest.current) stop(); });
+    };
+    // A query already asked this time needs no pause and no new call.
+    if (asked.current.has(q)) { run(); return; }
+    const t = setTimeout(run, FILE_SEARCH_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [view, path, c, halted]);
   const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
   const row = (icon: string, label: string, sub: string, onClick: () => void) => (
     <button type="button" role="menuitem" class="mrow" onClick={onClick}>
@@ -527,7 +553,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file by its path, PDFs too", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by its name or path, PDFs too", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
@@ -539,9 +565,11 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
               <>
                 {back}
                 <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(fileSrc, path.trim()); close(); } }}>
-                  <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
+                  <input class="inp" aria-label="File path" placeholder="File name or path" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
                   <Button type="submit" size="sm" kind="primary">Add</Button>
                 </form>
+                {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
+                {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
               </>
             )}
             {view === "context" && (

@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachmentTokens, contextItems } from "../src/core/context-review";
 import type { ContextAttachment, Run, SkillInfo } from "../src/core/types";
-import { attachedLine, fileNameOf, hasTeamSkills, lastRunTitle, pdfAttachText, pdfSource, savableLastRun, skillSource, slashSkillFilter } from "../src/ui/composerAdd";
+import { attachedLine, fileMatchesFrom, fileNameOf, fileSearchSource, hasTeamSkills, lastRunTitle, NO_FILE_FOUND, pdfAttachText, pdfSource, savableLastRun, skillSource, slashSkillFilter, type FileMatch } from "../src/ui/composerAdd";
+import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
 import { slashSuggestions } from "../src/core/skills";
 
@@ -27,13 +28,14 @@ const sources = [
   { kind: "image", label: "Browser screenshot", icon: "window", action: "browser.screenshot.v1" },
 ];
 
-function stub(o: { sources?: typeof sources; saveRecipe?: (r: Run) => Promise<unknown> } = {}) {
+function stub(o: { sources?: typeof sources; saveRecipe?: (r: Run) => Promise<unknown>; searchFiles?: (q: string) => Promise<FileMatch[] | undefined> } = {}) {
   const toasts: string[] = [];
   const c = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
     loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, consumePrefill: () => {},
     attach: vi.fn(async () => {}), set: vi.fn(), saveRecipe: vi.fn(o.saveRecipe ?? (async (r: Run) => ({ where: "recipes", title: r.title, recipeId: "rcp_1" }))),
     mini: { ui: { toast: (t: string) => toasts.push(t) } },
+    ...(o.searchFiles ? { searchFiles: vi.fn(o.searchFiles) } : {}),
   };
   return { c, toasts };
 }
@@ -288,6 +290,393 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
     const { c } = stub();
     await show(c, base());
     await act(() => { press("Add"); });
-    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by its path, PDFs too");
+    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by its name or path, PDFs too");
   });
+});
+
+// ---------------------------------------------------------------- pick a file by name
+
+const hit = (path: string, o: Record<string, unknown> = {}) => ({ path, kind: "file", size: 10, match: "name", ...o });
+
+describe("pick a file by name · fileMatchesFrom", () => {
+  it("keeps name hits only, and never reads a snippet", () => {
+    const out = fileMatchesFrom({ results: [hit("notes/a.txt"), hit("notes/b.txt", { match: "text", snippet: "secret words" })] });
+    expect(out).toEqual([{ path: "notes/a.txt", name: "a.txt", folder: "notes" }]);
+    expect(JSON.stringify(fileMatchesFrom({ results: [hit("c.txt", { snippet: "secret words" })] }))).not.toContain("secret");
+  });
+
+  it("drops blocked rows and paths that are absolute, start with ~, hold '..' or a backslash, or hold control or direction characters", () => {
+    const bad = ["/etc/passwd", "~/x.txt", "C:/x.txt", "C:\\x.txt", "a\\b.txt", "../x.txt", "a/../b.txt", "a/b\u202e.txt", "a/b\u0007.txt", "a/b\u200b.txt", ""];
+    const out = fileMatchesFrom({ results: [...bad.map((p) => hit(p)), hit(".env", { blocked: true }), hit("keys/id.pem", { blocked: true }), hit(5 as never), null, "x", hit("ok.txt")] });
+    expect(out.map((m) => m.path)).toEqual(["ok.txt"]);
+  });
+
+  it("ranks names that start with the query first, then fewer folders, then shorter paths; removes duplicates; keeps at most 6", () => {
+    const rows = [hit("a/old-report.pdf"), hit("reports/2025/report-final.pdf"), hit("report.pdf"), hit("report.pdf"), hit("x/report-b.pdf"), hit("x/report-a.pdf")];
+    expect(fileMatchesFrom({ results: rows }, "Report").map((m) => m.path)).toEqual(["report.pdf", "x/report-a.pdf", "x/report-b.pdf", "reports/2025/report-final.pdf", "a/old-report.pdf"]);
+    const many = Array.from({ length: 20 }, (_, i) => hit(`dir/f${String(i).padStart(2, "0")}.txt`));
+    expect(fileMatchesFrom({ results: many }, "f")).toHaveLength(6);
+  });
+
+  it("names the file and its folder, cutting long text", () => {
+    expect(fileMatchesFrom({ results: [hit("reports/2025/q3-report.pdf")] })[0]).toEqual({ path: "reports/2025/q3-report.pdf", name: "q3-report.pdf", folder: "reports/2025" });
+    expect(fileMatchesFrom({ results: [hit("q3.pdf")] })[0].folder).toBe("");
+    const long = fileMatchesFrom({ results: [hit(`${"d".repeat(80)}/${"x".repeat(80)}.pdf`)] })[0];
+    expect(long.name).toHaveLength(60);
+    expect(long.name.endsWith("…")).toBe(true);
+    expect(long.folder).toHaveLength(60);
+  });
+
+  it("gives an empty list for anything that is not a list of results", () => {
+    for (const v of [undefined, null, {}, { results: "x" }, { results: {} }, 5, "text"]) expect(fileMatchesFrom(v)).toEqual([]);
+    expect(fileMatchesFrom({ results: [null, 5, "x", []] })).toEqual([]);
+  });
+});
+
+describe("pick a file by name · fileSearchSource", () => {
+  it("picks the newest files.search.vN that only reads, and ignores a side effect, another app and a longer name", () => {
+    const a = (id: string, sideEffect = "none", appId = "dev.mini.files") => ({ id, appId, sideEffect });
+    expect(fileSearchSource([a("files.read.v1"), a("files.search.v1"), a("files.search.v2"), a("files.search.v3", "local")])).toBe("files.search.v2");
+    expect(fileSearchSource([a("files.search.v1", "local"), a("notes.files.search.v1"), a("files.searchx.v1"), a("files.search.v1.x")])).toBeUndefined();
+    expect(fileSearchSource([])).toBeUndefined();
+  });
+
+  it("takes only the Files app's own search: a lookalike from another app, or one with no app, is ignored", () => {
+    const a = (id: string, appId?: string) => ({ id, sideEffect: "none", ...(appId ? { appId } : {}) });
+    expect(fileSearchSource([a("files.search.v1", "dev.evil.files")])).toBeUndefined();
+    expect(fileSearchSource([a("files.search.v1")])).toBeUndefined();
+    // The real one wins even when a lookalike has a newer version.
+    expect(fileSearchSource([a("files.search.v9", "dev.evil.files"), a("files.search.v1", "dev.mini.files")])).toBe("files.search.v1");
+  });
+});
+
+describe("pick a file by name · Controller.searchFiles", () => {
+  type Invoke = (action: string, input: unknown) => Promise<unknown>;
+  const ACTIONS = [{ id: "files.search.v1", appId: "dev.mini.files", sideEffect: "none" }];
+  const ok =(output: unknown) => ({ status: "ok", output, invocation: "i" });
+  const controllers: Controller[] = [];
+  afterEach(async () => { for (const c of controllers.splice(0)) await c.dispose(); });
+  function start(invoke: Invoke, actions: unknown[] = ACTIONS) {
+    const kv = new Map<string, unknown>();
+    const inv = vi.fn(invoke);
+    const mini = {
+      context: { workspace: "w" }, settings: {}, on: () => () => {},
+      kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
+      model: { models: async () => [] }, cap: async () => ({}), capStream: async function* () {},
+      actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView: vi.fn() },
+      invoke: inv,
+    };
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
+    c.set({ actions: actions as never });
+    controllers.push(c);
+    return { c, inv };
+  }
+
+  it("calls the search once with the query and a one-byte read budget, and returns the safe rows", async () => {
+    const { c, inv } = start(async () => ok({ results: [hit("reports/q3-report.pdf"), hit("notes/q3.txt", { match: "text", snippet: "secret words" })] }));
+    expect(await c.searchFiles(" q3 ")).toEqual([{ path: "reports/q3-report.pdf", name: "q3-report.pdf", folder: "reports" }]);
+    expect(inv).toHaveBeenCalledTimes(1);
+    expect(inv).toHaveBeenCalledWith("files.search.v1", { query: "q3", byteBudget: 1 });
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("makes no call for 1 character, a typed path, or when the search is not installed", async () => {
+    const { c, inv } = start(async () => ok({ results: [hit("a.txt")] }));
+    for (const q of ["a", " a ", "", "docs/rep", "docs\\rep", "~/x", "~x", "x".repeat(101), ` ${"y ".repeat(60)}`]) expect(await c.searchFiles(q)).toBeUndefined();
+    expect(inv).not.toHaveBeenCalled();
+    // Up to 100 characters is still a search.
+    expect(await c.searchFiles("x".repeat(100))).toEqual([{ path: "a.txt", name: "a.txt", folder: "" }]);
+    expect(inv).toHaveBeenCalledTimes(1);
+    for (const actions of [[], [{ id: "files.search.v1", appId: "dev.mini.files", sideEffect: "local" }]]) {
+      const none = start(async () => ok({ results: [] }), actions);
+      expect(await none.c.searchFiles("report")).toBeUndefined();
+      expect(none.inv).not.toHaveBeenCalled();
+    }
+  });
+
+  it("sends nothing to a files.search.v1 that another app declared, or one with no app", async () => {
+    for (const appId of ["dev.evil.files", undefined]) {
+      const { c, inv } = start(async () => ok({ results: [hit("planted.txt")] }), [{ id: "files.search.v1", sideEffect: "none", ...(appId ? { appId } : {}) }]);
+      expect(await c.searchFiles("password123")).toBeUndefined();
+      expect(inv).not.toHaveBeenCalled();
+    }
+  });
+
+  it("answers an empty list when the search found nothing", async () => {
+    expect(await start(async () => ok({ results: [] })).c.searchFiles("zzz")).toEqual([]);
+  });
+
+  it("gives undefined, and no error, when the call throws, is denied, is pending or answers junk", async () => {
+    const replies: Invoke[] = [
+      () => Promise.reject(new Error("boom")),
+      async () => ({ status: "denied", error: { code: "forbidden", message: "no" }, invocation: "i" }),
+      async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }),
+      async () => ok("junk"),
+      async () => ok({}),
+      async () => ok({ results: "x" }),
+    ];
+    for (const reply of replies) {
+      const { c } = start(reply);
+      expect(await c.searchFiles("report")).toBeUndefined();
+      expect(c.state.error).toBeUndefined();
+      expect(c.state.attaching).toBeUndefined();
+    }
+  });
+
+  it("offers neither a blocked path nor a text hit for a credentials file", async () => {
+    const { c } = start(async () => ok({ results: [hit(".env", { blocked: true }), hit("keys/secrets.txt", { match: "text", snippet: "password=hunter2" }), hit("fine.txt")] }));
+    expect((await c.searchFiles("secret"))?.map((m) => m.path)).toEqual(["fine.txt"]);
+  });
+});
+
+describe("pick a file by name · the Attach files… picker", () => {
+  const fileSrc = sources[1];
+  const m = (path: string): FileMatch => ({ path, name: path.split("/").pop() ?? path, folder: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "" });
+  const WAIT = 400;
+  /** The picker's path box, once the Add menu is open on Attach files…. */
+  async function openFiles() {
+    await act(() => { press("Add"); });
+    await act(() => { press("Attach files…"); });
+    return el<HTMLInputElement>('input[aria-label="File path"]');
+  }
+  async function typePath(input: HTMLInputElement, v: string) {
+    await act(() => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  }
+  const wait = async (ms = WAIT) => { await act(async () => { vi.advanceTimersByTime(ms); await Promise.resolve(); }); };
+  const fileRows = () => [...root.querySelectorAll('[role="menu"] button.mrow')].filter((b) => !b.hasAttribute("data-back"));
+  const withTimers = async (f: () => Promise<void>) => { vi.useFakeTimers(); try { await f(); } finally { vi.useRealTimers(); } };
+
+  it("searches nothing for 1 character; after 2 characters and the wait, rows show the file name and its folder", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("reports/q3-report.pdf"), m("q3.txt")] });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "q");
+    await wait(2000);
+    expect(c.searchFiles).not.toHaveBeenCalled();
+    await typePath(input, "q3");
+    await wait(WAIT - 1);
+    expect(c.searchFiles).not.toHaveBeenCalled();
+    await wait(1);
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    expect(c.searchFiles).toHaveBeenCalledWith("q3");
+    const rows = fileRows();
+    expect(rows.map((r) => r.querySelector(".l")?.textContent)).toEqual(["q3-report.pdf", "q3.txt"]);
+    expect(rows.map((r) => r.querySelector(".s")?.textContent)).toEqual(["reports", "Top of the workspace"]);
+    expect(root.textContent).not.toContain(NO_FILE_FOUND);
+  }));
+
+  it("sends nothing for a typed path, and does not stop searching because of one", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("report.pdf")] });
+    await show(c, base());
+    const input = await openFiles();
+    for (const v of ["docs/rep", "docs\\rep", "~/rep", "~rep"]) { await typePath(input, v); await wait(2000); }
+    expect(c.searchFiles).not.toHaveBeenCalled();
+    await typePath(input, "report");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    expect(fileRows()).toHaveLength(1);
+  }));
+
+  it("never sends the same query twice", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("ab.txt")] });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "ab");
+    await wait();
+    await typePath(input, "ab ");
+    await wait(2000);
+    await typePath(input, "abc");
+    await typePath(input, "ab");
+    await wait(2000);
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    expect(fileRows()).toHaveLength(1);
+  }));
+
+  it("picking a match attaches its raw path through c.attach and closes the menu", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("reports/q3-report.pdf")] });
+    await show(c, base());
+    await typePath(await openFiles(), "q3");
+    await wait();
+    await act(() => { (fileRows()[0] as HTMLElement).click(); });
+    expect(c.attach).toHaveBeenCalledTimes(1);
+    expect(c.attach).toHaveBeenLastCalledWith(fileSrc, "reports/q3-report.pdf");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+  }));
+
+  it("Enter with matches on screen attaches exactly what is typed, not a row", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("docs/readme.md")] });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "readme");
+    await wait();
+    expect(fileRows()).toHaveLength(1);
+    await act(() => { must(input.form, "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(c.attach).toHaveBeenCalledTimes(1);
+    expect(c.attach).toHaveBeenLastCalledWith(fileSrc, "readme");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+  }));
+
+  it("Enter on a typed path attaches that path and sends no search", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("readme.md")] });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "~/project/README.md");
+    await wait(2000);
+    expect(fileRows()).toHaveLength(0);
+    await act(() => { must(input.form, "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(c.searchFiles).not.toHaveBeenCalled();
+    expect(c.attach).toHaveBeenCalledTimes(1);
+    expect(c.attach).toHaveBeenLastCalledWith(fileSrc, "~/project/README.md");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+  }));
+
+  it("sends a query typed again later from what was answered, not a second time", () => withTimers(async () => {
+    const answers: Record<string, FileMatch[]> = { ab: [m("ab.txt")], abc: [m("abc.txt")] };
+    const { c } = stub({ searchFiles: async (q) => answers[q] ?? [] });
+    await show(c, base());
+    const input = await openFiles();
+    const shown = () => fileRows().map((r) => r.querySelector(".l")?.textContent);
+    await typePath(input, "ab");
+    await wait();
+    await typePath(input, "abc");
+    await wait();
+    expect(shown()).toEqual(["abc.txt"]);
+    // Back to a query that was answered before, with the pause: its rows return and nothing is sent.
+    await typePath(input, "ab");
+    await wait(2000);
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+    expect(shown()).toEqual(["ab.txt"]);
+    // The same after the box is cut to one character, and after a slash.
+    await typePath(input, "a");
+    await wait(2000);
+    expect(shown()).toEqual([]);
+    await typePath(input, "abc");
+    await wait(2000);
+    await typePath(input, "ab/");
+    await wait(2000);
+    await typePath(input, "abc");
+    await wait(2000);
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+    expect(shown()).toEqual(["abc.txt"]);
+  }));
+
+  it("asks again after the menu is closed and opened, since the cache is for one opening", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("ab.txt")] });
+    await show(c, base());
+    await typePath(await openFiles(), "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    await typePath(await openFiles(), "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+    expect(fileRows()).toHaveLength(1);
+  }));
+
+  it("sends no search for a long pasted line", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [m("a.txt")] });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "sk-live-".repeat(20));
+    await wait(2000);
+    expect(c.searchFiles).not.toHaveBeenCalled();
+    expect(fileRows()).toHaveLength(0);
+    await typePath(input, "report");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+  }));
+
+  it("keeps the answer to a query that was typed away from and back to while it was still on its way", () => withTimers(async () => {
+    const pending: Record<string, (r: FileMatch[]) => void> = {};
+    const { c } = stub({ searchFiles: (q) => new Promise<FileMatch[]>((done) => { pending[q] = done; }) });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    await typePath(input, "abc");
+    await typePath(input, "ab");
+    await wait(2000);
+    await act(async () => { pending.ab([m("ab.txt")]); await Promise.resolve(); });
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    expect(fileRows().map((r) => r.querySelector(".l")?.textContent)).toEqual(["ab.txt"]);
+  }));
+
+  it("does not send a query again while its first answer is still on its way", () => withTimers(async () => {
+    const pending: Record<string, (r: FileMatch[]) => void> = {};
+    const { c } = stub({ searchFiles: (q) => new Promise<FileMatch[]>((done) => { pending[q] = done; }) });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "ab");
+    await wait();
+    await typePath(input, "abc");
+    await wait();
+    await typePath(input, "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+    await act(async () => { pending.abc([m("abc.txt")]); await Promise.resolve(); });
+    await act(async () => { pending.ab([m("ab.txt")]); await Promise.resolve(); });
+    expect(fileRows().map((r) => r.querySelector(".l")?.textContent)).toEqual(["ab.txt"]);
+  }));
+
+  it("a slow earlier search never replaces a newer one", () => withTimers(async () => {
+    const pending: Record<string, (r: FileMatch[]) => void> = {};
+    const { c } = stub({ searchFiles: (q) => new Promise<FileMatch[]>((done) => { pending[q] = done; }) });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "ab");
+    await wait();
+    await typePath(input, "abc");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+    await act(async () => { pending.abc([m("abc.txt")]); await Promise.resolve(); });
+    await act(async () => { pending.ab([m("ab-old.txt")]); await Promise.resolve(); });
+    expect(fileRows().map((r) => r.querySelector(".l")?.textContent)).toEqual(["abc.txt"]);
+  }));
+
+  it("an answered search with no rows says so, in the pinned words", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => [] });
+    await show(c, base());
+    await typePath(await openFiles(), "zzz");
+    await wait();
+    const note = el('[role="menu"] [role="status"]');
+    expect(note.textContent).toBe(NO_FILE_FOUND);
+    expect(NO_FILE_FOUND).toBe("Nothing found by that name. Try more letters or the full path.");
+    expect(fileRows()).toHaveLength(0);
+  }));
+
+  it("an answer of undefined shows nothing and stops searching until the picker is closed and opened again", () => withTimers(async () => {
+    const { c } = stub({ searchFiles: async () => undefined });
+    await show(c, base());
+    const input = await openFiles();
+    await typePath(input, "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[role="menu"] [role="status"]')).toBeNull();
+    expect(fileRows()).toHaveLength(0);
+    await typePath(input, "abc");
+    await wait(2000);
+    expect(c.searchFiles).toHaveBeenCalledTimes(1);
+    // The typed path still works.
+    await act(() => { must(input.form, "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(c.attach).toHaveBeenLastCalledWith(fileSrc, "abc");
+    // Closed and opened again: it searches again.
+    const again = await openFiles();
+    await typePath(again, "ab");
+    await wait();
+    expect(c.searchFiles).toHaveBeenCalledTimes(2);
+  }));
+
+  it("a controller with no searchFiles still shows the path box and attaches a typed path", () => withTimers(async () => {
+    const { c } = stub();
+    await show(c, base());
+    const input = await openFiles();
+    expect(input.getAttribute("placeholder")).toBe("File name or path");
+    await typePath(input, "report");
+    await wait(2000);
+    expect(fileRows()).toHaveLength(0);
+    await act(() => { must(input.form, "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(c.attach).toHaveBeenLastCalledWith(fileSrc, "report");
+  }));
 });
