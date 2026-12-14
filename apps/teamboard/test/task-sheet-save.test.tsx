@@ -6,7 +6,7 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Comment, Milestone, Task } from "../src/core";
+import type { Comment, FieldDef, Milestone, Task } from "../src/core";
 const portal = vi.hoisted(() => ({ request: vi.fn() }));
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
@@ -594,7 +594,7 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
-async function sharedTitleFixture(writable = true, milestones: Milestone[] = []) {
+async function sharedTitleFixture(writable = true, milestones: Milestone[] = [], fields?: FieldDef[]) {
   const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const board = await seed.board();
   const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
@@ -629,7 +629,7 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [])
   const show = (next: Task = current) => {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
-      projectId: first.projectId }, can: { ...board.can, write: writable }, tasks: [current] };
+      projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current] };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
@@ -911,6 +911,45 @@ it.each(["Save", "Close"] as const)(
       base: fx.first, milestoneId: "second-release", ...(action === "Save" ? { notes: "My release checklist" } : {}),
     });
     expect(fx.saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fx.first.id, milestoneId: "second-release" }));
+    expect(fx.closed).toHaveBeenCalledOnce();
+  },
+);
+
+it.each(["Save", "Close"] as const)(
+  "keeps the exact shared task custom-field edit made just before %s", async action => {
+    const fx = await sharedTitleFixture(true, [], [
+      { id: "review-detail", name: "Review detail", type: "text" },
+      { id: "release-code", name: "Release code", type: "text" },
+    ]);
+    const first: Task = { ...fx.first, fields: { "review-detail": "Original review", "release-code": "R17" } };
+    await fx.show(first);
+    const field = must(root.querySelector<HTMLInputElement>("#ts-f-review-detail"));
+    expect(field.value).toBe("Original review");
+    const nextTitle = "Review teammate release notes";
+    if (action === "Save") await act(() => editTaskText(fx.title(), nextTitle));
+    const previous = must(button(action));
+    expect(previous.disabled).toBe(false);
+
+    const nextDetail = "Verify the rollout checklist";
+    await act(async () => { editTaskText(field, nextDetail); previous.click(); });
+    expect(fx.updateTask).not.toHaveBeenCalled();
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(field.value).toBe(nextDetail);
+
+    if (action === "Close") {
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => must(button("Keep editing")).click());
+      expect(field.value).toBe(nextDetail);
+    }
+
+    const saved: Task = { ...first, title: action === "Save" ? nextTitle : first.title,
+      fields: { ...first.fields, "review-detail": nextDetail } };
+    fx.updateTask.mockResolvedValueOnce(saved);
+    await act(async () => { const commit = must(button("Save")); commit.click(); commit.click(); });
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, {
+      base: first, fields: { "review-detail": nextDetail }, ...(action === "Save" ? { title: nextTitle } : {}),
+    });
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(saved);
     expect(fx.closed).toHaveBeenCalledOnce();
   },
 );
