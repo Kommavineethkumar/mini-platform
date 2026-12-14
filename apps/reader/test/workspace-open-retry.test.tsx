@@ -100,9 +100,10 @@ it.each(["same visit", "leave and return", "unavailable permission"] as const)(
       await act(() => changeWorkspace("local:two"));
       await act(() => changeWorkspace("local:one"));
     }
-    await act(() => back.click());
+    await act(() => { back.focus(); back.click(); });
     const recovered = pathInput();
     expect(recovered?.value).toBe(outcome === "same visit" ? typedPath : "");
+    expect(document.activeElement === recovered).toBe(outcome === "same visit");
     expect(fx.stat).toHaveBeenCalledExactlyOnceWith(hostPath(typedPath));
     expect(fx.read).not.toHaveBeenCalled();
     if (outcome !== "same visit" || !recovered) return;

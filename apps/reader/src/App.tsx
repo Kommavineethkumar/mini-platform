@@ -167,7 +167,7 @@ export function App() {
   const reviewVisit = useRef(0);
   const commentsContextVisit = useRef(0);
   const typedOpening = useRef<TypedPdfPath>();
-  const [returnedPath, setReturnedPath] = useState<TypedPdfPath>();
+  const [returnedPath, setReturnedPath] = useState<TypedPdfPath & { focus: boolean }>();
   useEffect(() => {
     const { generation, status } = session.state;
     if (typedOpening.current && (typedOpening.current.generation !== generation || (status !== "loading" && status !== "error"))) {
@@ -1017,13 +1017,13 @@ export function App() {
     }
     void opening;
   };
-  const backFromOpenError = (generation: number) => {
+  const backFromOpenError = (generation: number, focus: boolean) => {
     if (session.state.status !== "error" || session.state.generation !== generation) return;
     const typed = typedOpening.current;
     const recover = typed && typed.generation === generation && pathVisitCurrent(typed) && session.canCorrectMissingWorkspacePath(generation);
     typedOpening.current = undefined;
     session.close();
-    setReturnedPath(recover ? { ...typed, generation: session.state.generation } : undefined);
+    setReturnedPath(recover ? { ...typed, generation: session.state.generation, focus } : undefined);
   };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
@@ -1226,7 +1226,7 @@ export function App() {
   const stageBody = () => {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
-      return <Empty key={seed?.generation} initialPath={seed?.text} recent={recent} recentLoading={recentLoading}
+      return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     }
@@ -1234,7 +1234,7 @@ export function App() {
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
       {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
-      <Button onClick={() => backFromOpenError(s.generation)}>Back</Button>
+      <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
     </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
@@ -1457,9 +1457,15 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const input = pathField.current;
+    if (focusInitialPath && input && input.ownerDocument.activeElement === input.ownerDocument.body) {
+      input.focus({ preventScroll: true });
+    }
+  }, [focusInitialPath]);
   const composingPath = useRef(false);
   const shell = inShell();
   return (
