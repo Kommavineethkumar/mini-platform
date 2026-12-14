@@ -26236,3 +26236,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Allow a deliberate click or Enter on the current exact search result during a quiet same-folder refresh. Keep foreground navigation, current query, composition and workspace guards. Later folder data must not displace the chosen preview.
 
 **Verification:** Both old pointer and keyboard paths skipped the file read. 183 focused offline tests and independent Files TypeScript passed. No actual file access.
+
+## Prompt 3082: Portal checks the current work-order publication after a lost reply
+
+**Status:** Verified on main (bc109920574348c86a8e3f3b42a29e542207c8f9). Not deployed.
+
+**Prompt:** Use a no-store read of the exact order pair and revision IDs when confirming publication; stale ready previews must not unlock a new publication attempt. Keep the reviewed destination and do not send again.
+
+**Verification:** Old target missed the required GET. Four focused offline tests and independent Portal TypeScript passed. Whole-file comparison removed that failure with no new ones; 15 existing broader failures remain. No real publication.
+
+## Prompt 3083: Agent Replay keeps an active branch switch visible
+
+**Status:** Verified on main (7cb884c2a0da1d3ebbf6775643e8132c19112b69). Not deployed.
+
+**Prompt:** Escape or a same-turn duplicate must not hide or restart a pending local switch. Announce the pending change and guard Compare; preserve idle Close and successful Switch back behavior.
+
+**Verification:** Old render detached the pane during storage. Eight focused offline tests and independent Agent TypeScript passed. No provider, native or model activity.
+
+## Prompt 3084: Browser Rewrite keeps finished goals independent across tabs
+
+**Status:** Verified on main (ead1c52154a3dacf3cf3bf7871babeb8a4c55955). Not deployed.
+
+**Prompt:** Scope unfinished goal composition to its tab and article. Restore only that tab’s last completed goal and do not block Rewrite on another tab. Do not add provider calls or send anything automatically.
+
+**Verification:** Old fixture disabled the second tab’s Rewrite. 68 focused offline tests across four suites and independent Browser TypeScript passed.
