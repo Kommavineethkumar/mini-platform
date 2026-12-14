@@ -18,7 +18,7 @@ import { openAction } from "../agent";
 import type { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
-import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -33,7 +33,8 @@ import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, open
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
-import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
+import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
+import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { CutQuick } from "./CutQuick";
@@ -242,6 +243,10 @@ function bookmarkReviewScope(): string {
   return JSON.stringify([account, org, workspace, project]);
 }
 
+const ownsStartDraft = (tab: Tab | null | undefined, held: Owners): tab is Tab =>
+  !!tab && tab.url === "mini://newtab" && !tab.private && !tab.agent && !tab.peek && !tab.snoozedUntil &&
+  canPlace(held, tab.id, instanceId(), Date.now());
+
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
 export const mainMounted = new Promise<void>((resolve) => { markMounted = resolve; });
@@ -265,11 +270,26 @@ export function Main() {
     edit?: { bookmark: Bookmark };
   } | null>(null);
   const bookmarkVisit = useRef(0);
+  // Unsent Start input belongs to the same visit in this pane, never to session storage.
+  const startDrafts = useRef(new Map<string, { profile?: string; openedAt?: number; draft: StartSearchDraft }>());
+  const [startEpoch, setStartEpoch] = useState(0);
+  useLayoutEffect(() => effect(() => {
+    const current = tabs.value.tabs, held = owners.value;
+    for (const [id, saved] of startDrafts.current) {
+      const t = current.find(row => row.id === id);
+      if (!ownsStartDraft(t, held) || t.profile !== saved.profile || t.openedAt !== saved.openedAt) startDrafts.current.delete(id);
+    }
+  }), []);
   useLayoutEffect(() => {
     let scope = bookmarkReviewScope();
     return mini.on("context", () => {
       const next = bookmarkReviewScope();
-      if (scope !== next) { scope = next; bookmarkVisit.current++; }
+      if (scope !== next) {
+        scope = next;
+        bookmarkVisit.current++;
+        startDrafts.current.clear();
+        setStartEpoch(epoch => epoch + 1);
+      }
     });
   }, []);
   const [packetOpen, setPacketOpen] = useState(false);
@@ -301,6 +321,20 @@ export function Main() {
   useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
+  const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
+  const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
+  const startScopeAtRender = bookmarkReviewScope();
+  const startVisitAtRender = bookmarkVisit.current;
+  const keepStartDraft = (patch: Partial<StartSearchDraft>) => {
+    if (!tab || bookmarkReviewScope() !== startScopeAtRender || bookmarkVisit.current !== startVisitAtRender) return;
+    const current = activeTab.peek();
+    if (!ownsStartDraft(current, owners.peek()) || current.id !== tab.id ||
+        current.profile !== tab.profile || current.openedAt !== tab.openedAt) return;
+    const previous = startDrafts.current.get(current.id);
+    const draft = { text: "", scope: "web" as const, ...previous?.draft, ...patch };
+    if (draft.text || draft.scope !== "web") startDrafts.current.set(current.id, { profile: current.profile, openedAt: current.openedAt, draft });
+    else startDrafts.current.delete(current.id);
+  };
   const info = activeShellPage.value;
   const rd = activeReader.value;
   const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
@@ -1267,7 +1301,9 @@ export function Main() {
           <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
-          {internal === "newtab" && <StartPage key={tab?.id} privateTab={!!tab?.private} viewer={tab} onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)} />}
+          {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
+            privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
+            onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}

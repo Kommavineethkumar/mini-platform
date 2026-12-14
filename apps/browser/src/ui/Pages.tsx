@@ -28,6 +28,7 @@ import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } f
 // ---------------------------------------------------------------- start page
 
 export type SearchScope = "web" | "github" | "mdn" | "wikipedia";
+export type StartSearchDraft = { text: string; scope: SearchScope };
 export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[] = [
   { value: "web", label: "Web" },
   { value: "github", label: "GitHub", url: "https://github.com/search?type=repositories&q=" },
@@ -128,9 +129,11 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
   );
 }
 
-function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
-  const [text, setText] = useState("");
-  const [scope, setScope] = useState<SearchScope>("web");
+function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
+  onOpen(url: string): void; privateTab: boolean; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
+}) {
+  const [text, setText] = useState(draft?.text ?? "");
+  const [scope, setScope] = useState<SearchScope>(draft?.scope ?? "web");
   const [menu, paintMenu] = useState<symbol>();
   const activeMenu = useRef<symbol>();
   useLayoutEffect(() => () => { activeMenu.current = undefined; }, []);
@@ -148,13 +151,14 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   const input = useRef<HTMLInputElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLDivElement>(null);
-  const currentScope = useRef<SearchScope>("web");
+  const currentScope = useRef<SearchScope>(draft?.scope ?? "web");
   const composing = useRef(false);
   const [unfinished, setUnfinished] = useState(false);
   const composition = (next: boolean) => { composing.current = next; setUnfinished(next); };
-  const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); };
+  const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); onDraftChange?.({ scope: next }); };
+  const finishText = (next: string) => { setText(next); onDraftChange?.({ text: next }); };
   const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
-  useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (!draft) input.current?.focus({ preventScroll: true }); }, []);
   // The scope list opens on its chosen row; a press outside it closes it.
   useEffect(() => {
     if (!menu || activeMenu.current !== menu) return;
@@ -193,8 +197,11 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
           onCompositionStart={() => composition(true)}
-          onCompositionEnd={e => { setText(e.currentTarget.value); composition(false); }}
-          onInput={e => { if (e.isComposing) composition(true); setText(e.currentTarget.value); }} />
+          onCompositionEnd={e => { composition(false); finishText(e.currentTarget.value); }}
+          onInput={e => {
+            if (e.isComposing) composition(true);
+            if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
+          }} />
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={!!menu} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
@@ -432,7 +439,10 @@ function PageTile({ url, title, viewer, onOpen, onOpenAtChange }: { url: string;
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
-export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; privateTab: boolean; viewer?: ListViewer }) {
+export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDraft, onSearchDraftChange }: {
+  onOpen(url: string): void; onOpenAtChange?(url: string): void; privateTab: boolean; viewer?: ListViewer;
+  searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
+}) {
   useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
   const recent = useMemo(() => {
     const seen = new Set<string>(); const out = [];
@@ -481,7 +491,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
       {/* Inside Mini the shell already titles this tab; the heading is kept for standalone use only. */}
       {!inShell() && <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>}
       <StartMark privateTab={privateTab} />
-      <StartSearch onOpen={onOpen} privateTab={privateTab} />
+      <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
       {tiles.length > 0 && (
         <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>

@@ -270,6 +270,78 @@ it.each(["menu:newTab", "menu:newPrivate"] as const)("does not carry a Start sea
   expect(root.querySelector('[role="radiogroup"][aria-label="Search with"]')).toBeNull();
 });
 
+it.each(["same visit", "IME draft", "private", "Agent", "left Start", "profile changed", "moved pane", "switched project and back"] as const)(
+  "restores only eligible completed Start drafts without taking newer focus (%s)", async scenario => {
+    const { openTab, activate } = await import("../tabActions");
+    const { owners } = await import("../pages");
+    const original = tabs.peek(), originalOwners = owners.peek();
+    const laterFocus = document.body.appendChild(document.createElement("input"));
+    const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search or enter address"]'));
+    const provider = () => must(root.querySelector<HTMLButtonElement>(".start-scope-chip"));
+    const completed = "keep the exact fixture query ";
+    const input = (text: string) => { const el = field(); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const context = mini.context;
+    const contextCallbacks: (() => void)[] = [];
+    const readScope = vi.spyOn(mini, "context", "get").mockReturnValue(context);
+    const subscribe = mini.on.bind(mini);
+    const watch = vi.spyOn(mini, "on").mockImplementation((name, listener) => {
+      if (name === "context") contextCallbacks.push(listener as () => void);
+      return subscribe(name, listener);
+    });
+    try {
+      if (scenario === "switched project and back") {
+        await act(() => { render(null, root); render(h(Main, {}), root); });
+        expect(contextCallbacks.length).toBeGreaterThan(0);
+      }
+      let source = "", other = "";
+      await act(async () => {
+        if (scenario === "Agent") {
+          source = "fixture-agent-start";
+          const { dispatch } = await import("../state");
+          await dispatch({ type: "open", id: source, url: "mini://newtab", agent: true, now: Date.now() });
+        } else source = await openTab("mini://newtab", { private: scenario === "private" });
+        other = await openTab("mini://newtab", { activate: false });
+      });
+      await act(() => { input(completed); provider().click(); });
+      const github = must([...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(row => row.textContent === "GitHub"));
+      await act(() => github.click());
+      if (scenario === "IME draft") await act(() => {
+        field().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input("unfinished characters");
+      });
+      await act(async () => { await activate(other); });
+      expect(field().value).toBe("");
+      expect(provider().getAttribute("aria-label")).toBe("Search with: Web");
+      if (scenario === "left Start") {
+        await act(() => { tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.map(t => t.id === source ? { ...t, url: "mini://history" } : t) }; });
+        await act(() => { tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.map(t => t.id === source ? { ...t, url: "mini://newtab" } : t) }; });
+      } else if (scenario === "profile changed") {
+        await act(() => { tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.map(t => t.id === source ? { ...t, profile: "fixture-different-project" } : t) }; });
+      } else if (scenario === "moved pane") {
+        await act(() => { owners.value = { ...originalOwners, [source]: { instance: "another-fixture-pane", at: Date.now() } }; });
+        await act(() => { owners.value = originalOwners; });
+      } else if (scenario === "switched project and back") {
+        await act(() => { readScope.mockReturnValue({ ...context, project: "other-start-fixture-project" }); contextCallbacks.forEach(update => update()); });
+        await act(() => { readScope.mockReturnValue(context); contextCallbacks.forEach(update => update()); });
+      }
+      laterFocus.focus();
+      await act(async () => { await activate(source); });
+      const retained = scenario === "same visit" || scenario === "IME draft";
+      expect(tabs.peek().activeId).toBe(source);
+      expect(field().value).toBe(retained ? completed : "");
+      expect(provider().getAttribute("aria-label")).toBe(retained ? "Search with: GitHub" : "Search with: Web");
+      if (retained) expect(document.activeElement === laterFocus).toBe(true);
+      expect(tabs.peek().tabs.find(t => t.id === source)?.url).toBe("mini://newtab");
+      expect(tabs.peek().tabs.find(t => t.id === other)?.url).toBe("mini://newtab");
+    } finally {
+      watch.mockRestore();
+      readScope.mockRestore();
+      laterFocus.remove();
+      await act(() => { owners.value = originalOwners; tabs.value = original; });
+    }
+  },
+);
+
 it.each(["another tab selected", "same tab already left Start"] as const)("ignores a submit from the outgoing Start page (%s)", async (change) => {
   const { openTab } = await import("../tabActions");
   let source = "", other = "";
