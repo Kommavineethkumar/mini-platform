@@ -330,6 +330,40 @@ describe("the run page says who started the run", () => {
     expect(provider).not.toHaveBeenCalled();
   });
 
+  it.each(["unavailable bot", "wrong bot"] as const)(
+    "keeps the exact run trigger retry available after an %s lookup",
+    async kind => {
+      const { c, id, mini } = await setup();
+      const expected = await c.store.getConversation(id);
+      if (!expected) throw new Error("Missing exact test bot");
+      const other = {
+        ...expected, id: "other-bot",
+        botTriggers: expected.botTriggers?.map(trigger => ({ ...trigger, label: "Decoy trigger" })),
+      };
+      await c.store.saveRun(run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }));
+      const lookup = vi.spyOn(c.store, "getConversation")
+        .mockResolvedValueOnce(kind === "wrong bot" ? other : undefined)
+        .mockResolvedValueOnce(expected);
+      const stop = vi.spyOn(c, "requestStop");
+      const writes = vi.spyOn(mini.kv, "set");
+      const provider = vi.spyOn(mini, "capStream");
+      await act(() => render(<RunView c={c} runId="run_1" />, root));
+      await vi.waitFor(() => expect(lookup.mock.calls).toEqual([[id]]));
+      await settle();
+      expect(namedTrigger()).toBe("Started by a trigger");
+      expect(root.textContent).not.toContain("Decoy trigger");
+      expect(retryTrigger()).toBeDefined();
+      const retry = retryTrigger()!;
+      await act(async () => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(namedTrigger()).toBe("Started by its schedule “Daily digest”"));
+      expect(retryTrigger()).toBeUndefined();
+      expect(lookup.mock.calls).toEqual([[id], [id]]);
+      expect(stop).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+      expect(provider).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps a run's known trigger origin when the named trigger is truly missing", async () => {
     const { c, id } = await setup();
     expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: "trigger:removed" }))).toBe("Started by a trigger");

@@ -443,16 +443,20 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       if (!current()) return;
       failed = false;
       setTriggers(from ? { ...target, retry, retrying: true } : undefined);
+      const unavailable = () => {
+        failed = true;
+        setTriggers({ ...target, retry });
+      };
       try {
         const conv = await c.store.getConversation(target.of);
         if (!current()) return;
-        const value = { ...target, list: conv?.id === target.of ? conv?.botTriggers : undefined };
+        // A missing or different bot record does not establish that this bot removed the trigger.
+        if (conv?.id !== target.of) { unavailable(); return; }
+        const value = { ...target, list: conv.botTriggers };
         if (from && from.ownerDocument.activeElement === from) triggerFocus.current = { from, value };
         setTriggers(value);
       } catch {
-        if (!current()) return;
-        failed = true;
-        setTriggers({ ...target, retry });
+        if (current()) unavailable();
       }
     };
     const retry = (event: MouseEvent) => {
