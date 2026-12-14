@@ -26332,3 +26332,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the Print click to the current opening and PDF generation. A retired button may not read old or replacement pages. Fresh Print can prepare the current document; keep existing native printing behavior unchanged.
 
 **Verification:** Old rendered fixture issued an obsolete page read. Reconnected Mac recovered final numbered receipts: 109 focused offline tests and independent Reader TypeScript passed. No native print.
+
+## Prompt 3094: Preview the current partner proposal terms
+
+**Status:** Verified on main (444164bb64260942653d42a33014f50ca1c96929). Not deployed.
+
+**Prompt:** Ensure Preview uses the latest objective, partner address, and acceptance condition if clicked in the same turn as a local edit. Private Save must still use the exact reviewed response; no send is implied.
+
+**Verification:** Old rendered fixture failed on the stale objective; candidate 26 scoped tests and independent TypeScript passed, no live Portal or native app.
+
+## Prompt 3095: Keep Side Question follow-ups while consulting the chat
+
+**Status:** Verified on main (0e7b0a6749effe19b11e0ec8804ecabd711cd785). Not deployed.
+
+**Prompt:** Preserve the unsent follow-up and pending answer when clicking the same transcript. Retain normal dismissal elsewhere and explicit Stop.
+
+**Verification:** Old rendered fixture dismissed the question. 14 focused offline tests and independent Agent TypeScript passed; no model run or native session.
