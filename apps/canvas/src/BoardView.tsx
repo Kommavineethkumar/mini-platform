@@ -210,7 +210,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const { activeElement, body } = field.ownerDocument;
     if (!activeElement || activeElement === body || activeElement === move.source) field.focus({ preventScroll: true });
   };
-  const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId; source: EventTarget | null; composeRequest: number }>();
+  const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId | null; source: EventTarget | null; composeRequest: number }>();
   const isInspectReply = (move: NonNullable<typeof inspectReply.current>) =>
     feedbackOpen && move.room === room && move.frame === focus && move.composeRequest === composeRequest;
   useLayoutEffect(() => {
@@ -435,8 +435,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               onRetryOpen: unavailable ? undefined : feedback.retry }}
             onOpenComments={(frame, trigger) => {
               const active = stageRef.current?.ownerDocument.activeElement;
-              inspectReply.current = { room, frame, source: active === trigger ? trigger : null, composeRequest };
-              setSelection([frame]);
+              const target = frame && store.current.doc.get(frame)?.kind === "frame" ? frame : null;
+              inspectReply.current = { room, frame: target, source: active === trigger ? trigger : null, composeRequest };
+              setSelection(target ? [target] : []);
               setFeedbackOpen(true);
             }} onClose={(trigger) => {
               setReviewOpen(false);

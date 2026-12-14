@@ -4199,6 +4199,43 @@ describe("Comments on frames", () => {
     expect(comments.entries()).toEqual([]);
   });
 
+  it.each(["moved", "mixed threads", "original frame removed"] as const)("opens the filed comments for a teammate’s reviewed shape (%s)", async change => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3", from = "asha1:1", to = "asha1:2";
+    const original = rect({ parent: { id: from, pos: "V" }, x: 30, y: 30 });
+    await asha.update(id, original);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread(from, ASHA, "Review filed on the original frame", 1, id), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const pin = () => pins().find(node => node.dataset.frame === id);
+    await waitFor(() => expect(pin()).toBeTruthy());
+    await click(must(pin()));
+    await waitFor(() => expect(button("Reply in Comments")).toBeTruthy());
+    await act(async () => { await asha.update(id, { ...original, parent: { id: to, pos: "V" } }); });
+    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("top-left corner of Frame 2"));
+    if (change === "mixed threads") {
+      await act(async () => { await notes.update(noteId("t"), newThread(to, ASHA, "A separate thread on the new frame", 2, id), { ifSeq: 0 }); });
+      await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("A separate thread on the new frame"));
+    }
+    if (change === "original frame removed") {
+      await act(async () => { await asha.remove(from); });
+      await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("top-left corner of Frame 1"));
+    }
+    const writes = net.room(FEEDBACK_ROOM).log.length, boardWrites = net.log.length;
+    const route = must(button(change === "mixed threads" ? "Reply in Comments on Frame 1" : "Reply in Comments"));
+    route.focus();
+    await click(route);
+    const title = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    await waitFor(() => expect(title()?.textContent).toBe(change === "original frame removed" ? "Comments" : "Comments on Frame 1"));
+    expect(document.activeElement).toBe(title());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review filed on the original frame");
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("A separate thread on the new frame");
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+    expect(net.log).toHaveLength(boardWrites);
+  });
+
   it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

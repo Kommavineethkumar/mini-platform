@@ -39,7 +39,7 @@ export interface ReviewPanelProps {
   threads: readonly ThreadView[];
   comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null; onRetryOpen?: (() => void) | undefined };
   me: Author;
-  onOpenComments(frame: ShapeId, source: EventTarget | null): void;
+  onOpenComments(frame: ShapeId | null, source: EventTarget | null): void;
   onClose(trigger: HTMLButtonElement): void;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
@@ -450,6 +450,8 @@ function PinnedComments(p: ReviewPanelProps & {
     else p.drafts.delete(p.draftKey);
     p.onDraft();
   };
+  // A teammate can move this shape without moving threads already filed under its previous frame.
+  const filedFrames = [...new Set(p.threads.map(thread => thread.orphan ? null : thread.value.frame))];
   const open = p.threads.filter((v) => !v.value.resolved && !v.pending).length;
   const unconfirmed = p.threads.filter((v) => v.pending).length;
   const submit = async () => {
@@ -493,7 +495,12 @@ function PinnedComments(p: ReviewPanelProps & {
           ))}
         </ol>
       )}
-      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={(e) => { if (p.isOpen()) p.onOpenComments(frame, e.currentTarget); }}>Reply in Comments</Button>}
+      {filedFrames.map(filed => (
+        <Button key={filed ?? "overview"} size="sm" kind="ghost" onClick={(e) => { if (p.isOpen()) p.onOpenComments(filed, e.currentTarget); }}>
+          {filedFrames.length === 1 ? "Reply in Comments"
+            : filed ? `Reply in Comments on ${p.frameName(filed)}` : "Reply in All Comments"}
+        </Button>
+      ))}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
       {earlier.length > 0 && <details class="chat-note">
