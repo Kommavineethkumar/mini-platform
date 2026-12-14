@@ -27966,3 +27966,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Remember the exact world position, viewport and frame when the user explicitly starts Paste as mind map. If those no longer match on clipboard reply, ask the user to paste again before creating shapes. Preserve ordinary synchronous paste and do not automatically retry or reread.
 
 **Verification:** 37 offline Canvas tests and TypeScript passed. Both peer frame swap and zoom failures reproduced with a fake clipboard and synthetic board. Fresh exact paste still works; no actual clipboard or live board.
+
+## Prompt 3298: Team Board goal drafts: show selected work orders from other pages
+
+**Status:** Verified on main (633938a0fda9e080fee5e2dd6e24797282051bff). Not deployed.
+
+**Prompt:** Show previously selected work orders from other pages with their previously read team, title and exact identity. Allow deliberate exact removal without fetching again or changing the draft wording. Keep current page checks, scope, limits, Preview and Submit behavior unchanged; do not imply live status.
+
+**Verification:** 20 offline Team Board tests and TypeScript passed. Old cases hid earlier picks. The same-title fixture uses existing pagination reads only, no proposal or private-state write.
+
+## Prompt 3299: Reader: Keep reply draft stores the latest completed text
+
+**Status:** Verified on main (34ba2b39e8869f987b288047b78fb53d8e779574). Not deployed.
+
+**Prompt:** Read the current completed value of the exact reply field when Keep is deliberately activated. Never resurrect a cleared draft or store interim composition. Preserve any later typing and existing per-comment checks. Do not send anything or call Portal.
+
+**Verification:** 94 offline Reader tests and TypeScript passed; two opt-ins skipped. Both old saved-text cases reproduced; exact synthetic restore recovered the newest submitted draft.
+
+## Prompt 3300: Portal Project Check-ins: show empty only when confirmed
+
+**Status:** Verified on main (93e74e5ee43eb6e1e9b68afdecdf014c4c612ea6). Not deployed.
+
+**Prompt:** When an earlier empty list is still being refreshed or that refresh failed, show the existing checking or retry state rather than asking for the first check-in. Preserve nonempty rows, verified empty and legacy behavior, ordinary Post and all draft/mutation paths.
+
+**Verification:** 28 offline Portal tests and TypeScript passed; one opt-in skipped. Old stale-empty wording reproduced in a held/failed synthetic refresh. No POST or delete.
