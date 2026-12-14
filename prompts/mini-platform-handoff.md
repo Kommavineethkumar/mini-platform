@@ -23812,3 +23812,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Publish one Workshop follow-up, then open its assigned card from My Tasks in a different workspace without handing the UI a task ID. Move it to Doing once and verify the facilitator sees the change while a same-title assignment stays untouched.
 
 **Verification:** A disposable loopback Portal rehearsal passed using both source-rendered apps and simulated Canvas collaboration transport. Seven focused offline controls, opt-in rehearsal, scoped Canvas and Team Board TypeScript passed. Known compatible backend bytes, exact build-source provenance unknown. Test only; not native, installed, or deployed.
+
+## Prompt 2780: Browser: apply saved tab scroll only to the original address
+
+**Status:** Verified on main (c32987a947014ff6d39c5be56bf55e57e2d57aa5). Not deployed.
+
+**Prompt:** When the person chooses a different address while a reopened tab is still loading, drop the old queued scroll. Reopening the original address still restores the saved position.
+
+**Verification:** The old fake-bridge case jumped to the previous page's scroll position. 137 Browser page tests and TypeScript passed. A separate Kin fixture also fails on unchanged source and is being handled separately. No native or deployed confirmation.
+
+## Prompt 2781: Browser test: align Kin reopen fixture with current signal and missing storage behavior
+
+**Status:** Verified on main (dbf3472f653e9ecf2a3171f7285080caf193d49b). Not deployed.
+
+**Prompt:** Make the existing Kin fixture support tab signal reads and return undefined for missing storage. Keep all product code and assertions unchanged.
+
+**Verification:** Old fixture reproduced its signal failure on unchanged source. 34 related offline tests and Browser TypeScript passed after fixture repair. Test only, excluded from product fix count.
+
+## Prompt 2782: Canvas: distinguish offline Board History from an empty timeline
+
+**Status:** Verified on main (26a804110d67df4b32a61e795736cdfbe07ceca5). Not deployed.
+
+**Prompt:** Do not claim there is no history if the room is offline. Keep readable cached moments with a freshness warning and clear the warning when the room reconnects.
+
+**Verification:** Two old cases did not disclose offline status. 105 focused History tests and Canvas TypeScript passed, including two simulated editors and no new history writes. Not deployed or native.
