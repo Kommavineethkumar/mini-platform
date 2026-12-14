@@ -271,9 +271,10 @@ export function Main() {
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
   const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"]; openedBy?: OpenedBy }>(null);
-  const heldTransfers = useRef<Set<string>>();
+  const heldTransfers = useRef<Map<string, { source: PageActionSource; profile?: string; reason: string }>>();
+  const [, paintHeldTransfers] = useState(0);
   useLayoutEffect(() => {
-    heldTransfers.current = new Set();
+    heldTransfers.current = new Map();
     return () => { heldTransfers.current = undefined; };
   }, []);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
@@ -1077,9 +1078,12 @@ export function Main() {
   };
   const heldReason = tab && profileHeld.value[tab.id];
   const heldSource = heldReason && web && tab && !tab.private && !tab.agent ? capturePageActionSource(tab.id) : undefined;
+  const heldTransfer = heldSource && heldTransfers.current?.get(heldSource.tabId);
+  const checkingPersonalTab = heldTransfer && heldTransfer.profile === tab?.profile &&
+    heldTransfer.reason === heldReason && isCurrentPageActionSource(heldTransfer.source);
   const openHeldInPersonal = async () => {
     const pending = heldTransfers.current;
-    if (!pending || !heldSource || activeTab.peek()?.id !== heldSource.tabId || pending.has(heldSource.tabId)) return;
+    if (!pending || !heldReason || !heldSource || activeTab.peek()?.id !== heldSource.tabId || pending.has(heldSource.tabId)) return;
     const { tabId, url } = heldSource;
     const current = () => {
       const old = tabs.peek().tabs.find(t => t.id === tabId);
@@ -1087,7 +1091,8 @@ export function Main() {
         profileHeld.peek()[tabId] === heldReason && isCurrentPageActionSource(heldSource);
     };
     if (!current()) return;
-    pending.add(tabId);
+    pending.set(tabId, { source: heldSource, profile: tab?.profile, reason: heldReason });
+    paintHeldTransfers(value => value + 1);
     setNote(null);
     try {
       let opened: string;
@@ -1102,7 +1107,10 @@ export function Main() {
       await closeTab(tabId);
     } catch {
       if (current()) setNote("The Personal tab opened, but Browser couldn’t confirm closing the original.");
-    } finally { pending.delete(tabId); }
+    } finally {
+      pending.delete(tabId);
+      if (heldTransfers.current === pending) paintHeldTransfers(value => value + 1);
+    }
   };
   const readerUrl = rd?.state === "ready" ? rd.article.url : "";
   const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
@@ -1243,6 +1251,7 @@ export function Main() {
               action={heldSource ? { label: "Open in Personal", run: () => void openHeldInPersonal() } : undefined}
               secondary={{ label: "Close tab", run: () => void closeTabWithUndo(tab.id) }}>
               {heldReason}
+              {checkingPersonalTab && <span role="status" style={{ display: "block" }}>Checking the new Personal tab…</span>}
             </PageNote>
           )}
           {blockedInfo && web && !covered && tab && (

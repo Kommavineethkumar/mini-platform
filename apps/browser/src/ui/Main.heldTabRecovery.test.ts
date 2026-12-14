@@ -29,6 +29,9 @@ const control = () => {
   return button;
 };
 
+const personalStatus = () => [...root.querySelectorAll('[role="status"]')]
+  .find(status => status.textContent === "Checking the new Personal tab…");
+
 let root: HTMLDivElement;
 beforeEach(async () => {
   await init();
@@ -54,13 +57,42 @@ it("leaves the held tab when the requested replacement cannot be confirmed", asy
   void opening.catch(() => {});
   openIn.mockReturnValueOnce(opening);
   try {
-    await act(() => { control().click(); });
+    expect(personalStatus()).toBeUndefined();
+    await act(() => { control().click(); control().click(); });
+    expect(personalStatus()).toBeDefined();
+    expect(openIn).toHaveBeenCalledTimes(1);
+    expect(closeTab).not.toHaveBeenCalled();
     await act(async () => { fail(new Error("Synthetic tab creation refusal")); await opening.catch(() => {}); });
+    expect(personalStatus()).toBeUndefined();
     expect(closeTab).not.toHaveBeenCalled();
     expect(tabs.peek().tabs).toEqual([source]);
     expect(root.textContent).toContain("Couldn’t confirm opening in Personal");
     expect(control().isConnected).toBe(true);
   } finally { fail(new Error("Fixture ended")); }
+});
+
+it.each(["another held tab", "another visit"] as const)("does not show a pending Personal recovery on %s", async (change) => {
+  let fail!: (err: Error) => void;
+  const opening = new Promise<string>((_, reject) => { fail = reject; });
+  void opening.catch(() => {});
+  openIn.mockReturnValueOnce(opening);
+  try {
+    await act(() => { control().click(); });
+    expect(personalStatus()).toBeDefined();
+    const other = { ...source, id: change === "another held tab" ? "unrelated-tab" : source.id, url: "https://held.fixture.invalid/other" };
+    await act(() => {
+      heldTabs.value = { ...heldTabs.peek(), [other.id]: heldTabs.peek()[source.id] };
+      tabs.value = { ...tabs.peek(), tabs: change === "another held tab" ? [source, other] : [other], activeId: other.id };
+    });
+    expect(personalStatus()).toBeUndefined();
+    expect(control().isConnected).toBe(true);
+    expect(openIn).toHaveBeenCalledTimes(1);
+    expect(closeTab).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { fail(new Error("Synthetic tab creation refusal")); await opening.catch(() => {}); });
+  }
+  expect(personalStatus()).toBeUndefined();
+  expect(closeTab).not.toHaveBeenCalled();
 });
 
 it.each(["same source", "changed source"] as const)("closes at most one held tab after Personal creation (%s)", async (review) => {
