@@ -99,9 +99,17 @@ async function loadStartPick() {
   // The list switch is usable while storage loads; its newer choice wins.
   if (startPick.peek() === null) startPick.value = saved;
 }
+let startPickWrites = Promise.resolve();
 function setStartPick(v: StartPick) {
+  const { account, workspace, project } = mini.context ?? {};
   startPick.value = v;
-  void mini.kv.set(START_PICK_KEY, v).catch(() => { /* still chosen for this session */ });
+  // Keep switching immediate, but persist choices in the order they were made.
+  startPickWrites = startPickWrites.then(async () => {
+    const live = mini.context;
+    if (live?.account === account && live?.workspace === workspace && live?.project === project) {
+      await mini.kv.set(START_PICK_KEY, v, workspace);
+    }
+  }).catch(() => { /* still chosen for this session */ });
 }
 
 /** The Browser's own compass (apps/browser/icon.svg) in one ink, drawn faint. A private tab shows the private glyph instead. */

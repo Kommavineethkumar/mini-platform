@@ -778,6 +778,38 @@ describe("StartPage", () => {
     }
   });
 
+  it("persists the last new-tab list choice when an older write is slow", async () => {
+    P.startPick.value = "recent";
+    P.startersHidden.value = false;
+    S.history.value = [{ url: "https://recent.fixture.invalid/", title: "Recent page", visitedAt: 1, by: "you" }];
+    S.bookmarks.value = addBookmark(emptyBookmarks(), { id: "kept", url: "https://kept.fixture.invalid/", title: "Kept page", at: 1 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const persisted: unknown[] = [];
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => {
+      if (key === P.START_PICK_KEY && value === "bookmarks") await held;
+      store.set(key, value);
+      if (key === P.START_PICK_KEY) persisted.push(value);
+    });
+    try {
+      await mount();
+      await act(() => must(btn("Bookmarks")).click());
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      await act(() => must(btn("Recent")).click());
+      expect(q('section[aria-label="Recently visited"]')?.textContent).toContain("Recent page");
+      expect(write.mock.calls[0]?.slice(0, 2)).toEqual([P.START_PICK_KEY, "bookmarks"]);
+
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(persisted).toHaveLength(2));
+      expect(store.get(P.START_PICK_KEY)).toBe("recent");
+      expect(persisted).toEqual(["bookmarks", "recent"]);
+    } finally {
+      release();
+      write.mockRestore();
+      P.startPick.value = null;
+    }
+  });
+
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
