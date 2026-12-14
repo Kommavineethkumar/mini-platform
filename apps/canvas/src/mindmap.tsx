@@ -180,12 +180,23 @@ export function useMindMap(host: MindMapHost): MindMap {
       const h = live.current, target = h.pasteTarget();
       if (!h.ready || h.readOnly || !target?.()) return;
       const request = ++latestPaste;
+      const at = midView(), parent = frameAt(h.layout(), at), viewport = { ...h.viewport() };
       const current = () => request === latestPaste && target();
       const fail = () => {
         if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
       };
       if (!navigator.clipboard?.readText) { fail(); return; }
-      navigator.clipboard.readText().then((text) => { if (current()) pasteOutline(text, midView()); }, fail);
+      navigator.clipboard.readText().then((text) => {
+        if (!current()) return;
+        const h = live.current, point = midView(), view = h.viewport();
+        // A teammate can move another frame under the same point while the clipboard read is pending.
+        if (point.x !== at.x || point.y !== at.y || view.x !== viewport.x || view.y !== viewport.y ||
+            view.zoom !== viewport.zoom || frameAt(h.layout(), at) !== parent) {
+          h.say("The paste location changed. Choose where to paste and try again.", false);
+          return;
+        }
+        pasteOutline(text, at);
+      }, fail);
     };
     const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
     const undo = [

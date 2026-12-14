@@ -161,6 +161,67 @@ beforeEach(async () => {
 afterEach(() => { mine.close(); asha.close(); mocks.collab = undefined; });
 
 describe("two people editing one mind map at the same moment", () => {
+  it.each(["teammate frame move", "viewport zoom"] as const)("does not paste an outline after its reviewed Canvas destination changes (%s)", async change => {
+    // These synthetic panes share one module registry; the later-opened pane owns its command callbacks.
+    const peer = await fakeCollab(teamScope("member"), net).collab.room<Shape, never>("canvas");
+    const first = "peer:101" as ShapeId, next = "peer:102" as ShapeId;
+    const frame = (x: number, text: string): BoxShape => ({
+      kind: "frame", parent: { id: "root", pos: "W" }, x, y: 0, w: 1000, h: 900,
+      rot: 0, fill: "neutral", stroke: "none", text,
+    });
+    let resolve!: (text: string) => void;
+    const pending = new Promise<string>(finish => { resolve = finish; });
+    const outline = "- Quarterly plan\n  - First item";
+    const readText = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(outline);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+    const paste = async () => {
+      await asha.click("Command menu");
+      const field = asha.el.querySelector<HTMLInputElement>('input[role="combobox"]');
+      if (!field) throw new Error("Missing command menu");
+      await act(() => {
+        field.value = "Paste as mind map";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" })); });
+    };
+    try {
+      await act(async () => {
+        await peer.update(first, frame(0, "Original frame"), { ifSeq: 0 });
+        await peer.update(next, frame(1400, "Other frame"), { ifSeq: 0 });
+      });
+      await vi.waitFor(() => expect(mine.doc().get(first)).toMatchObject({ x: 0 }));
+      await paste();
+      expect(readText).toHaveBeenCalledTimes(1);
+      if (change === "teammate frame move") {
+        await act(async () => {
+          await peer.update(first, frame(1400, "Original frame"), { ifSeq: peer.get(first)?.seq });
+          await peer.update(next, frame(0, "Other frame"), { ifSeq: peer.get(next)?.seq });
+        });
+        await vi.waitFor(() => expect(agreed().get(next)).toMatchObject({ x: 0 }));
+      } else {
+        await asha.click("Zoom in");
+        await vi.waitFor(() => expect(asha.el.textContent).toContain("125%"));
+      }
+      const writes = net.log.length;
+      await act(() => resolve(outline));
+      await tick(50);
+      expect(maps(agreed()), "a delayed paste must not insert shared notes after its destination changes").toEqual(["Plan(A,B(B1))"]);
+      expect(net.log).toHaveLength(writes);
+      await vi.waitFor(() => expect(asha.el.textContent).toContain("The paste location changed. Choose where to paste and try again."));
+      expect(readText).toHaveBeenCalledTimes(1);
+
+      await paste();
+      await vi.waitFor(() => expect(maps(agreed())).toContain("Quarterly plan(First item)"));
+      expect(boxOf(mine.doc(), "Quarterly plan").parent.id).toBe(change === "teammate frame move" ? next : first);
+      expect(readText).toHaveBeenCalledTimes(2);
+    } finally {
+      peer.close();
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("a change that arrives is drawn, and answered with nothing", async () => {
     const sent = net.log.length;
     await asha.pick("A");
