@@ -494,6 +494,39 @@ describe("a thread", () => {
     expect(button(/^Show earlier messages$/)).toBeUndefined();
   });
 
+  it.each([true, false])("preserves the current history scroll after a prepend (newer scroll: %s)", async newerScroll => {
+    await mount();
+    await open(/^Channel: design/);
+    const log = root.querySelector<HTMLElement>('[role="log"]');
+    if (!log) throw new Error("Missing conversation log");
+    let height = 1_000;
+    Object.defineProperties(log, {
+      scrollHeight: { configurable: true, get: () => height },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    log.scrollTop = 300;
+    await act(() => { log.dispatchEvent(new Event("scroll")); });
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+    try {
+      const before = world.calls.length;
+      await act(() => { button(/^Show earlier messages$/).click(); });
+      await settle();
+      expect(items()[0]).toBe("message 1");
+      expect(frames).toHaveLength(1);
+      expect(world.calls.slice(before)).toEqual([["history", "c1", 0, 10]]);
+      height = 1_200;
+      if (newerScroll) {
+        log.scrollTop = 410;
+        await act(() => { log.dispatchEvent(new Event("scroll")); });
+      }
+      await act(() => { frames[0]!(0); });
+      expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("pauses automatic older history reads after a failed page and offers one exact retry", async () => {
     world.linkHistoryFailure = true;
     await mount();

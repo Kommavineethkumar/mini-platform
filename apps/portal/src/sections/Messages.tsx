@@ -371,6 +371,8 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const handle = useRef<ConversationHandle | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const scrollVersion = useRef(0);
+  const prependFrame = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [olderFailed, setOlderFailed] = useState(false);
   const pausedHistory = useRef<ConversationHandle>();
@@ -417,13 +419,20 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         const page = await h.history(p.since, p.limit);
         if (handle.current !== h) return null;
         const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+        const anchoredScroll = scrollVersion.current;
+        const frame = ++prependFrame.current;
         const r = mergeOlder(held.current, page, oldestSeq(held.current));
         held.current = r.list;
         setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
         pausedHistory.current = undefined;
         setOlderFailed(false);
         setMore(r.more);
-        requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+        requestAnimationFrame(() => {
+          if (el && log.current === el && handle.current === h &&
+              prependFrame.current === frame && scrollVersion.current === anchoredScroll) {
+            el.scrollTop = el.scrollHeight - before;
+          }
+        });
         return r.list;
       } catch {
         if (handle.current === h) {
@@ -496,7 +505,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items.length, status]);
-  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+  const onScroll = () => {
+    scrollVersion.current++;
+    const el = log.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
 
   const member = !!conv && canWrite(conv, me);
   const latest = latestSeq(items);
