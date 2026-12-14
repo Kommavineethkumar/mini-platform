@@ -787,7 +787,7 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  */
 export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
-  const [openAllAsk, setOpenAllAsk] = useState<{ name: string; urls: string[] } | null>(null);
+  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
   const [opening, setOpening] = useState(false);
@@ -858,6 +858,20 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     } catch {
       setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
     } finally { openingAll.current = false; setOpening(false); }
+  };
+  const confirmOpenAll = () => {
+    if (!openAllAsk) return;
+    // The saved list may refresh while the confirmation is open, even before this pane repaints.
+    const current = bookmarks.peek();
+    const reviewed = current.folders.find(f => f.id === openAllAsk.id);
+    const urls = reviewed ? folderUrls(current, reviewed.id) : [];
+    if (reviewed?.name !== openAllAsk.name || urls.length !== openAllAsk.urls.length ||
+        urls.slice(0, OPEN_ALL_CAP).some((url, index) => url !== openAllAsk.urls[index])) {
+      setOpenAllAsk(null);
+      setOpenProblem("This folder changed. Review Open all again before opening tabs.");
+      return;
+    }
+    void openAll(urls);
   };
   const folderRecord = folder !== "all" && folder !== "none" ? b.folders.find(f => f.id === folder) : undefined;
   const openAllUrls = folderRecord && !search.trim() && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
@@ -1053,13 +1067,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
             <div style={{ maxWidth: 320, flex: 1, minWidth: 0 }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
             {folderRecord && openAllUrls.length > 0 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
-                if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ name: folderRecord.name, urls: openAllUrls });
+                if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ id: folderRecord.id, name: folderRecord.name, urls: openAllUrls });
                 else void openAll(openAllUrls);
               }}>{`Open all ${openAllUrls.length}`}</Button>
             )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
-          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={() => void openAll(openAllAsk.urls)} onClose={() => setOpenAllAsk(null)} />, document.body)}
+          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}

@@ -993,6 +993,27 @@ describe("StartPage", () => {
       await vi.waitFor(() => expect(bg).toHaveBeenCalledTimes(20));
     });
 
+    it("requires a fresh Open all review when the saved folder changes", async () => {
+      folderOf(25);
+      const bg = vi.fn(async (u: string) => u);
+      await mount(bg); await showFolder();
+      await act(async () => { must(openAllBtn()).click(); });
+      expect(document.body.textContent).toContain("Open 20 of 25 bookmarks?");
+      const reviewed = must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement);
+      await act(async () => {
+        const current = S.bookmarks.peek();
+        S.bookmarks.value = { ...current, items: current.items.filter(x => x.url !== "https://p0.fixture.invalid/") };
+        reviewed.click();
+      });
+      expect(bg).not.toHaveBeenCalled();
+      expect(q("[role=alert]")?.textContent).toContain("This folder changed");
+      await act(async () => { must(openAllBtn()).click(); });
+      expect(document.body.textContent).toContain("Open 20 of 24 bookmarks?");
+      await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
+      await vi.waitFor(() => expect(bg).toHaveBeenCalledTimes(20));
+      expect(bg.mock.calls[0][0]).toBe("https://p1.fixture.invalid/");
+    });
+
     it("opens nothing when the ask is cancelled", async () => {
       folderOf(25);
       const bg = vi.fn(async (u: string) => u);
