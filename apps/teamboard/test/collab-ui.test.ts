@@ -398,6 +398,71 @@ describe("organisation board", () => {
     }
   });
 
+  it.each([false, true])("requires a fresh Follow on a replacement Board room unless the exact session is already present: %s", async alreadyPresent => {
+    const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const next = { ...picked, selection: ["t2"] };
+    const scope = {
+      kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+      workspaceId: "ws_1", projectId: "prj_1", role: "member",
+      label: { workspace: "Engineering", project: "Mini 1.4" },
+      capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+    };
+    const room = (initial: typeof picked[]) => {
+      let peers = initial;
+      const listeners = new Set<(event: unknown) => void>();
+      return {
+        scope, readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+        subscribe(kind: string, fn: (event: unknown) => void) {
+          if (kind === "presence") listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+        setPresence: vi.fn(), close: vi.fn(),
+        publish(peer: typeof picked) {
+          const joined = peers.length ? [] : [peer];
+          peers = [peer];
+          for (const notify of [...listeners]) notify({ peers, joined, left: [] });
+        },
+      };
+    };
+    const first = room([picked]), replacement = room(alreadyPresent ? [picked] : []);
+    const join = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(replacement);
+    let replace = () => {};
+    Object.assign(sdk.mini, { collab: { room: join, onScope: (notify: (at: typeof scope) => void) => {
+      replace = () => notify(scope);
+      return () => {};
+    } } });
+    try {
+      await mount();
+      const follow = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const pick = () => { follow().value = picked.session; follow().dispatchEvent(new Event("change", { bubbles: true })); };
+      const task = () => host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value;
+      await act(() => pick());
+      await vi.waitFor(() => expect(task()).toBe("Fix login redirect"));
+
+      await act(() => replace());
+      await vi.waitFor(() => expect(replacement.setPresence).toHaveBeenCalled());
+      expect(join).toHaveBeenCalledTimes(2); // only the existing scope-triggered reopen
+      expect(first.close).toHaveBeenCalledOnce();
+      await act(() => replacement.publish(next));
+      await flush();
+      if (alreadyPresent) {
+        expect(task()).toBe("Write release notes");
+        expect(follow().value).toBe(picked.session);
+      } else {
+        expect(task()).toBe("Fix login redirect");
+        expect(follow().value).toBe("");
+        expect(host.textContent).toContain("Choose the teammate again to resume following.");
+        await act(() => pick());
+        await vi.waitFor(() => expect(task()).toBe("Write release notes"));
+      }
+      expect(host.textContent).not.toContain("Choose the teammate again to resume following.");
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
   it("keeps a local task draft while following a teammate and follows again when clean", async () => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };

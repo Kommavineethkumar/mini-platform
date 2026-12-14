@@ -56,15 +56,22 @@ export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; o
 
 function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id: string): void }) {
   const activeRoom = useRef<BoardRoom>();
-  useLayoutEffect(() => {
-    activeRoom.current = room;
-    return () => { activeRoom.current = undefined; };
-  }, [room]);
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
   const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    activeRoom.current = room;
+    // A replacement can have the same scope key without carrying the old room's departure event.
+    const session = currentFollow.current;
+    if (session && !room.presence().some(peer => peer.session === session)) {
+      currentFollow.current = "";
+      follow("");
+      setFollowEnded(true);
+    }
+    return () => { activeRoom.current = undefined; };
+  }, [room]);
   useEffect(
     () =>
       room.subscribe("presence", (e) => {
