@@ -814,18 +814,38 @@ export interface BridgeRect { x: number; y: number; w: number; h: number }
 export const LASSO_RUN_ACTIONS = ["summarize", "translate", "explain"] as const;
 export type LassoRunAction = (typeof LASSO_RUN_ACTIONS)[number];
 
+/** How many rectangles one `overlay.rects` report may carry; a longer list is refused whole (CONTRACT § 5). */
+export const OVERLAY_RECTS_MAX = 16;
+/** The largest coordinate, width or height (CSS px) an `overlay.rects` rectangle may carry. */
+export const OVERLAY_COORD_MAX = 100_000;
+/** The largest corner radius (CSS px) an `overlay.rects` rectangle may carry. */
+export const OVERLAY_RADIUS_MAX = 1000;
+/** One box of an open menu or pop-up, in the app viewport's CSS pixels; `r` is its corner radius. */
+export interface OverlayRect { x: number; y: number; w: number; h: number; r?: number }
+/** App → shell: where the app's own menu or pop-up is while it is open (`mini.ui.overlayRects`, CONTRACT § 5). `modal`: the app takes every press while it is open. An empty `rects` clears. */
+export interface OverlayRectsMessage { mini: 1; type: "overlay.rects"; rects: OverlayRect[]; modal?: boolean }
+/** Shell → app: whether a page can stay live under the app's own menus now. `init.liveOverlays` says it at the start; this says it again only when it turns false (a window that cannot lift a page) or true (`mini.ui.onLiveOverlays`, CONTRACT § 5). */
+export interface OverlayLiveMessage { mini: 1; type: "overlay.live"; on: boolean }
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
   | ({ mini: 1 } & LayoutEditFromApp)
   | ({ mini: 1 } & SiteLayoutToBrowser)
   | ({ mini: 1 } & SiteLayoutFromBrowser)
+  // A frame reports the rectangles of its own open menus and pop-ups, and the shell says whether the page is live (CONTRACT.md § 5, "Pop-ups over native pages").
+  | OverlayRectsMessage
+  | OverlayLiveMessage
+  // An app with a native page (the Browser) says where the page sits inside its frame (CSS px of the frame, `radius` its corner), so the
+  // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
+  | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
+  | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }

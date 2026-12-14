@@ -20,7 +20,8 @@ import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
 import { noteAppDid } from "../state/recdoStore";
-import { isDesktop, occlude, postDesktop } from "../state/occlusion";
+import { isDesktop, liftsAtRest, occludeApp, postDesktop, type AppHold } from "../state/occlusion";
+import { parseOverlayEvent, type AppOverlay, type FrameBox } from "../state/appOverlay";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
@@ -277,8 +278,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     shownRef.current = shown;
     scheduleGlass(); // a hidden frame's glass goes, a shown one's comes back
     const ctx = frameById(item.id);
+    if (!shown) releaseHold.current?.(); // a hidden frame has no menu open, ready or not
     if (!ctx?.ready) return;
-    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
+    if (!shown) { micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";
     if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
@@ -484,11 +486,23 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       }
       if (!layered && (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging"))) raf = requestAnimationFrame(() => pushRect());
     };
-    const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(() => pushRect()); };
+    const schedule = () => { glass.changed(); appHold?.moved(); if (rectOn && !raf) raf = requestAnimationFrame(() => pushRect()); };
     const follow = (ms = 450) => { followUntil = Math.max(followUntil, performance.now() + ms); schedule(); };
     // An app asked for pop-up room over its native pages (`occlude` message, CONTRACT § 5).
-    let appHold: (() => void) | null = null;
-    releaseHold.current = () => { if (appHold) { appHold(); appHold = null; } };
+    let appHold: AppHold | null = null;
+    // ...and, before it, where its own menu is (`overlay.rects`): that keeps the page live under the menu, with the boxes
+    // clipped to this frame (state/appOverlay.ts). Kept only while the app holds; every way the hold ends forgets it.
+    let appOverlay: AppOverlay | null = null;
+    // What this app was last told about live overlays (`init.liveOverlays`, then `overlay.live` when it turns false). A hold
+    // takes the app's boxes only while the shell can lift a page: after a refusal the pages are pictures, so the app must not
+    // count on a live page (it would leave its own page up, under a picture, with its menu hidden by it).
+    let liveTold = false;
+    const frameBox = (): FrameBox | null => {
+      const b = iframe?.getBoundingClientRect();
+      return b ? { left: b.left, top: b.top, width: b.width, height: b.height, scale: iframe && iframe.clientWidth > 0 ? b.width / iframe.clientWidth : 1 } : null;
+    };
+    const dropHold = () => { appHold?.release(); appHold = null; appOverlay = null; };
+    releaseHold.current = dropHold;
 
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
     let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
@@ -517,6 +531,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
+          dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           clearLassoSelection(a.id); // ...and so did its selection
 
           // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
@@ -553,8 +568,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const audienceNow = audienceContext.value;
             const roomNow = roomFor(a.id);
             roomSent = roomWire(roomNow);
+            liveTold = liftsAtRest();
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
+              type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
               context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
@@ -748,8 +764,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);
           break;
         case "occlude":
-          if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
-          else if (appHold) { appHold(); appHold = null; }
+          if (msg.on && !hid) { if (!appHold) appHold = occludeApp(a.id, frameBox, liftsAtRest() ? appOverlay : null); }
+          else dropHold();
           break;
         case "seam.crossed": // Living seams (labs): something arrived in this pane from outside; kinds only, a no-op with the lab off
           if (!hid) recordAppCrossing({ app: a.id, item: it.id }, msg);
@@ -843,6 +859,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     };
 
     const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, context, handler });
+    // `overlay.rects` is read here, not in the bridge: only this frame's window counts, and only while it is shown.
+    const onOverlayRects = (ev: MessageEvent) => {
+      const report = parseOverlayEvent(ev, reg.ctx.win, reg.ctx.hostOrigin);
+      if (!report || live.current.hidden) return;
+      appOverlay = report.rects.length > 0 && liftsAtRest() ? report : null;
+      appHold?.set(appOverlay);
+    };
+    window.addEventListener("message", onOverlayRects);
     // Follow role and personal-copy changes within the context the token was issued for.
     wireCollabRelay();
     function pushScope(force = false) {
@@ -854,6 +878,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "collab.scope", ...scopes });
     }
     const stopScope = effect(() => pushScope());
+    // The desktop refused a lift (a window that cannot lift a page): the app's boxes stop counting and the app is told, so it
+    // puts its own page away like for any other pop-up. `liftsAtRest` reads the signal, so this runs when it flips.
+    const stopLive = effect(() => {
+      const on = liftsAtRest();
+      if (!reg.ctx.ready || on === liveTold) return;
+      liveTold = on;
+      if (!on) { appOverlay = null; appHold?.set(null); }
+      post(reg.ctx, { type: "overlay.live", on });
+    });
     // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.
     const stopRoom = effect(() => {
       const room = roomFor(app.id);
@@ -908,11 +941,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
-      if (appHold) { appHold(); appHold = null; }
+      window.removeEventListener("message", onOverlayRects);
+      dropHold();
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      stop(); stopScope(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopLive(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
