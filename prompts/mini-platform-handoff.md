@@ -26662,3 +26662,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a disappearing unaccepted offer owned focus, move it to a neutral surviving row or to the Canvas. Do not follow another presenter or take focus already placed elsewhere. No board write occurs.
 
 **Verification:** Old synthetic two-relay cases moved focus to the body. 113 focused offline tests and independent Canvas TypeScript passed. No native or installed-client test.
+
+## Prompt 3135: Keep one Team Board Timeline due-date change pending per shared task
+
+**Status:** Verified on main (62adad0756d488152a014c91cf8e35abde95fafd). Not deployed.
+
+**Prompt:** Do not send a second due-date change for the same shared task while its first change is unsettled. Explain waiting with no auto-replay; other tasks still work, and a later deliberate drag starts from the current date. Keep exact receipts and newer teammate comparison.
+
+**Verification:** Two old fake cases dispatched competing requests. 90 focused tests and independent Team Board TypeScript passed. Signed push confirmed by both GitHub refs and the recovered local receipt.
