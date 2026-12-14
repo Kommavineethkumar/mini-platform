@@ -28518,3 +28518,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show Nobody matches only after the current People List filter returns a successful empty result. A pending or failed refresh is not evidence of absence; keep useful retained matching rows and the exact query, and leave the existing Retry path unchanged.
 
 **Verification:** Two old-source false-empty cases (empty and removed-only) reproduced. Candidate passed 18 offline tests and scoped Portal TypeScript; no real teammate data or writes.
+
+## Prompt 3367: Retry local discovery of an Agent Playbook publication check
+
+**Status:** Verified on main (e272cc8732e805a4ba5f7eefbb6220a83d27ff28). Not deployed.
+
+**Prompt:** If the exact project's saved Playbook publication check cannot be found because its private marker read failed, let the author deliberately retry that one local read. Coalesce repeat clicks, ignore retired project replies, and leave the exact Portal receipt check explicit. Never republish or invoke actions.
+
+**Verification:** Two old-source recovery regressions; 55 offline tests and Agent TypeScript passed, two opt-ins skipped. No Portal receipt request, publication, provider call or marker write.
+
+## Prompt 3368: Keep Open in Personal refusals with the originating Browser tab
+
+**Status:** Verified on main (690ceac40454d05447f873e3fc2a8e57364f4e4f). Not deployed.
+
+**Prompt:** An Open in Personal refusal belongs only to the exact currently visible held tab and visit. Clear the notice when leaving and never show a delayed rejection on another tab. Leave operation routing, tab lifecycle, profiles and policy unchanged.
+
+**Verification:** Two old-source stale feedback regressions; 44 offline focused tests and Browser TypeScript passed. No real browser session or native checks.
+
+## Prompt 3369: Keep keyboard focus in Canvas Chat during a history retry
+
+**Status:** Verified on main (803483442d3feb3b0f3c7006d947d6dfc3fda069). Not deployed.
+
+**Prompt:** When the current Canvas Chat history Retry owns focus, move focus to its existing heading before the error control disappears. Leave focus elsewhere alone and never move it after completion. Preserve the exact single history read with no send, rejoin, or read mark.
+
+**Verification:** Focused Retry fell back to body on old code while the read was held. Candidate passed 26 collaboration checks, 41 adjacent offline checks, and Canvas TypeScript. No live or native run.
