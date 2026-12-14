@@ -23264,3 +23264,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Escape closes the focused revision editor, return keyboard focus to that exact plan’s Revise button, keep the unsent draft, and avoid moving focus if a different control owns it.
 
 **Verification:** Old source left focus on the body. All five focused Plan Card tests and Agent TypeScript passed, including retained text and outside-focus control. No native keyboard, provider, tool or approval action exercised.
+
+## Prompt 2712: Browser: restore groups past the 1,500-tab storage boundary
+
+**Status:** Verified on main (200f19843ec0425f2ed350ef1d127c95ae3582c3). Not deployed.
+
+**Prompt:** Restore each saved overflow tab’s membership using validated group IDs from the root record, preserving exact order and active tab while clearing groups missing from the root.
+
+**Verification:** Two old-source failures reproduced with a synthetic 1,503-tab session and shard-only group evidence. A later save and reopen retained membership, including distinct same-name groups. 111 offline tests and Browser TypeScript passed; no native full quit or relaunch tested.
