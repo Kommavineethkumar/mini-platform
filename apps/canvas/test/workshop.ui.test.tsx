@@ -2668,12 +2668,13 @@ it("starts a workshop with the title just typed rather than its earlier draft", 
   expect(net.room(WORKSHOP_ROOM).log).toHaveLength(1);
 });
 
-it("does not share the workshop title from a form submitted after Close", async () => {
+it.each(["live", "offline"] as const)("keeps a private workshop title behind explicit Close review while %s", async status => {
   const net = relay();
   const a = await join(net, "admin", asha);
   const b = await join(net, "member", ben);
   const workshop = net.room(WORKSHOP_ROOM);
-  const title = "A workshop that is not ready to share";
+  const title = "  A workshop that is not ready to share  ";
+  if (status === "offline") await act(() => workshop.status("offline"));
   await a.type(".wk-form input", title);
   const form = must(a.host.querySelector(".wk-form"), "workshop start form");
   await act(() => {
@@ -2681,14 +2682,52 @@ it("does not share the workshop title from a form submitted after Close", async 
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
   expect(workshop.log).toHaveLength(0);
-  expect(b.text()).not.toContain(title);
+  expect(b.text()).not.toContain(title.trim());
+  expect(a.onClose).not.toHaveBeenCalled();
+  const editor = must(form.querySelector("input"), "private title");
+  expect(editor.value).toBe(title);
+  const stale = must(a.button("Discard title and close"), "title discard review");
+  await act(() => {
+    must(a.button("Keep workshop open")).click();
+    stale.click();
+  });
+  expect(a.onClose).not.toHaveBeenCalled();
+  expect(editor.value).toBe(title);
+  expect(workshop.log).toHaveLength(0);
+  await a.click("Close workshop");
+  await a.click("Discard title and close");
+  expect(a.onClose).toHaveBeenCalledOnce();
+  expect(workshop.log).toHaveLength(0);
+  expect(b.text()).not.toContain(title.trim());
 
+  if (status === "offline") await act(() => workshop.status("live"));
   await act(() => render(null, a.host));
   const reopened = await mountWorkshop(a.room, a.kv, asha);
+  expect(reopened.host.querySelector<HTMLInputElement>(".wk-form input")?.value).toBe("");
   await reopened.type(".wk-form input", title);
   await reopened.click("Start workshop");
-  await vi.waitFor(() => expect(b.text()).toContain(title));
+  await vi.waitFor(() => expect(b.text()).toContain(title.trim()));
   expect(workshop.log).toHaveLength(1);
+});
+
+it("retires the title discard review when a teammate starts the current workshop", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "My unfinished workshop";
+  await a.type(".wk-form input", title);
+  await a.click("Close workshop");
+  const stale = must(a.button("Discard title and close"));
+  await b.type(".wk-form input", "The teammate's workshop");
+  await b.click("Start workshop");
+  await vi.waitFor(() => expect(a.text()).toContain("The teammate's workshop"));
+  expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
+  await act(() => { stale.click(); });
+  expect(a.onClose).not.toHaveBeenCalled();
+  expect(workshop.log).toHaveLength(1);
+  expect(sessionIn(net)?.title).toBe("The teammate's workshop");
+  expect(b.text()).not.toContain(title);
 });
 
 it("keeps an offline workshop title private until a fresh start", async () => {

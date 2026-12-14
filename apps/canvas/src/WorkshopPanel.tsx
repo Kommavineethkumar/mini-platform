@@ -86,12 +86,14 @@ function WorkshopPane(p: WorkshopProps) {
 
   const closed = useRef(false);
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
+  const unfinishedTitle = useRef<HTMLInputElement>(null);
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
   const unfinishedDecision = useRef<DecisionCloseDraft>();
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
-  type CloseReview = { room: WorkshopRoom; session: string } &
-    ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft });
+  type CloseReview = { room: WorkshopRoom; session: string | undefined } &
+    ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft } |
+      { kind: "title"; field: HTMLInputElement; text: string });
   const [closeReview, showCloseReview] = useState<CloseReview>();
   const closeIntent = useRef<CloseReview>();
   const clearCloseReview = () => { closeIntent.current = undefined; showCloseReview(undefined); };
@@ -107,11 +109,16 @@ function WorkshopPane(p: WorkshopProps) {
     if (!row || (!row.pending && ownSession(row)?.publication?.state === "publishing")) return undefined;
     return draft;
   };
+  const titleForClose = () => {
+    const field = unfinishedTitle.current;
+    return !starting.current && !waitingForStart && field?.isConnected && field.value.trim() ? field : undefined;
+  };
   const closeWorkshop = () => {
-    if (!room || !session || !isOpen()) { closeNow(); return; }
-    const decision = currentDecisionDraft(), field = unfinishedIdea.current;
-    const review: CloseReview | undefined = decision ? { room, session: session.id, kind: "decision", draft: decision }
-      : field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value } : undefined;
+    if (!room || !isOpen()) { closeNow(); return; }
+    const decision = currentDecisionDraft(), field = unfinishedIdea.current, title = titleForClose();
+    const review: CloseReview | undefined = session && decision ? { room, session: session.id, kind: "decision", draft: decision }
+      : session && field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value }
+      : title ? { room, session: session?.id, kind: "title", field: title, text: title.value } : undefined;
     if (!review) { closeNow(); return; }
     closeIntent.current = review;
     showCloseReview(review);
@@ -120,7 +127,8 @@ function WorkshopPane(p: WorkshopProps) {
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
     readSession(review.room.entries())?.id === review.session &&
     (review.kind === "decision" ? currentDecisionDraft() === review.draft
-      : unfinishedIdea.current === review.field && review.field.isConnected && review.field.value === review.text);
+      : (review.kind === "title" ? titleForClose() : unfinishedIdea.current) === review.field &&
+        review.field.isConnected && review.field.value === review.text);
   useLayoutEffect(() => {
     if (closeReview && !reviewCurrent(closeReview)) clearCloseReview();
   });
@@ -147,7 +155,7 @@ function WorkshopPane(p: WorkshopProps) {
     finally { savingSession.current = false; setBusy(false); }
   };
   const start = async (title: string) => {
-    if (!isOpen() || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    if (!isOpen() || closeIntent.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
     const entries = room.entries(), current = readSession(entries);
     if (current?.id !== session?.id || current?.stage !== session?.stage || publicationUnconfirmed(current, entries)) return;
     const draft = newSession(newId(), title, me, Date.now());
@@ -161,9 +169,11 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const startForm = {
     allowed: starter && !readOnly, busy, connected: state.status === "live",
-    title: startDraft, onTitle: setStartDraft,
+    title: startDraft, onTitle: setStartDraft, titleInput: unfinishedTitle,
     onStart: start,
   };
+
+  const closeLabel = closeReview?.kind === "decision" ? "decision draft" : closeReview?.kind === "title" ? "title" : "idea";
 
   return (
     <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
@@ -175,12 +185,13 @@ function WorkshopPane(p: WorkshopProps) {
         </span>
       </header>
       {closeReview && (
-        <Dialog alert title={closeReview.kind === "decision" ? "Close without keeping your decision draft?" : "Close without keeping your idea?"} onClose={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}
+        <Dialog alert title={`Close without keeping your ${closeLabel}?`} onClose={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}
           footer={<>
             <Button onClick={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}>Keep workshop open</Button>
-            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>{closeReview.kind === "decision" ? "Discard decision draft and close" : "Discard idea and close"}</Button>
+            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>{`Discard ${closeLabel} and close`}</Button>
           </>}>
           <p>{closeReview.kind === "decision" ? "Closing drops your unpublished decision and follow-up edits."
+            : closeReview.kind === "title" ? "Closing discards this private title. It won’t start a workshop."
             : "Closing discards this text from the Workshop panel. It won’t submit an idea."}</p>
         </Dialog>
       )}
@@ -247,7 +258,7 @@ function WorkshopPane(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(title: string): Promise<void> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; titleInput: { current: HTMLInputElement | null }; onTitle(title: string): void; onStart(title: string): Promise<void> }) {
   const composing = useRef(false);
   const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
@@ -259,7 +270,7 @@ function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected:
         if (p.connected && !p.busy && !composing.current && current?.trim()) void p.onStart(current);
       }}>
       <label class="wk-field"><span>What should the team decide?</span>
-        <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
+        <input ref={p.titleInput} class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
       {!p.connected && <p class="chat-note" role="status">Reconnect before starting the workshop. Your title has not been shared.</p>}
       <Button type="submit" kind="primary" size="sm" disabled={!p.connected || p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
