@@ -437,6 +437,60 @@ it("keeps an in-flight channel preview when a list refresh returns the same mess
   } finally { finish(); spy.mockRestore(); }
 });
 
+describe("Team Board Inbox current-head previews", () => {
+  const row = (id: string) => need(rows().find(element => element.dataset.conversation === id));
+  const resync = () => emitHost("portal.resync", { account: "acct", orgId: "org1" });
+
+  it("does not show the previous channel message when the refreshed head has no excerpt yet", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await vi.waitFor(() => expect(row("c1").textContent).toContain("Thoughts?"));
+    Object.assign(fake.convs[0], { head: 4, lastAt: 6_000, mine: [{ address: ME, readSeq: 1, unread: 3 }] });
+    await resync();
+    await vi.waitFor(() => expect(row("c1").getAttribute("aria-label")).toContain("3 unread"));
+
+    expect(row("c1").textContent).not.toContain("Thoughts?");
+    expect(row("c1").getAttribute("aria-label")).not.toContain("Thoughts?");
+    expect(row("c2").textContent).toContain("Ping");
+    expect(row("c3").textContent).toContain("Dates attached");
+    expect(fake.read).toEqual([]);
+    expect(fake.sent).toEqual([]);
+    expect(fake.created).toEqual([]);
+  });
+
+  it("checks a missing DM excerpt again on the next normal resync at the same head", async () => {
+    seedTeam();
+    Object.assign(fake.convs[1], { head: 2, lastAt: 6_000, mine: [{ address: ME, readSeq: 0, unread: 2 }] });
+    const read = vi.fn();
+    const open = sdk.mini.messages.open;
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const h = open(id);
+      return id === "c2" ? { ...h, history: async (since, limit) => {
+        read(since, limit);
+        return h.history(since, limit);
+      } } : h;
+    });
+    try {
+      await mount(TEAM);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(1, 1));
+      await flush();
+      expect(row("c2").textContent).not.toContain("Ping");
+
+      need(fake.hist.c2).push(msg("c2", 2, PRIYA, "Ready to review", 6_000));
+      await flush();
+      expect(read).toHaveBeenCalledTimes(1);
+      await resync();
+      await vi.waitFor(() => expect(row("c2").textContent).toContain("Priya Raman: Ready to review"), { timeout: 2000 });
+      expect(read.mock.calls).toEqual([[1, 1], [1, 1]]);
+      expect(row("c2").getAttribute("aria-label")).toContain("2 unread");
+      expect(row("c1").textContent).toContain("Thoughts?");
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+});
+
 it("keeps a newer live preview when a slower sibling completes or an old event replays", async () => {
   seedTeam();
   let finish!: () => void;
