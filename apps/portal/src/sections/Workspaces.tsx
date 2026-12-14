@@ -28,6 +28,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
   const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
+  const scope = JSON.stringify([s.account, s.me.user.id, org]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const [created, setCreated] = useState<{ scope: string; workspace: string }>();
+  const awaitingCreated = !keepLinkedSelection && created?.scope === scope && created.workspace === sel;
+  const checkingCreated = useRef<typeof created>();
   type WorkspaceView = { account: string; person: string; org: string; workspace: string };
   const [directory, setDirectory] = useState<WorkspaceView>();
   const [goalReviews, setGoalReviews] = useState<WorkspaceView>();
@@ -43,9 +49,18 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
 
   useEffect(() => {
     if (keepLinkedSelection) return;
+    if (awaitingCreated) {
+      if (!list.loading && !list.error && list.data?.some(w => bare(w.id) === sel)) setCreated(undefined);
+      return;
+    }
     const first = list.data?.[0];
     if (list.data && (!sel || !list.data.some((w) => bare(w.id) === sel)) && first) setSel(bare(first.id));
-  }, [list.data, keepLinkedSelection]);
+  }, [list.data, list.loading, list.error, keepLinkedSelection, awaitingCreated]);
+  const checkCreated = async () => {
+    if (!created || !awaitingCreated || currentScope.current !== scope || checkingCreated.current === created || list.loading) return;
+    checkingCreated.current = created;
+    try { await list.reload(); } finally { if (checkingCreated.current === created) checkingCreated.current = undefined; }
+  };
 
   const ws = list.data?.find((w) => bare(w.id) === sel);
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
@@ -88,14 +103,18 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
       {back}
       <PageHead title="Workspaces" sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
-      <Async res={list} isEmpty={(d) => d.length === 0} empty={missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
+      {awaitingCreated && !ws && <div role="status">
+        {list.loading ? "Checking for the newly created workspace…" : "The workspace was created, but it isn’t in the current list yet."}
+        {!list.error && <Button size="sm" disabled={list.loading} onClick={() => void checkCreated()}>Check workspace list</Button>}
+      </div>}
+      <Async res={list} isEmpty={(d) => d.length === 0} empty={awaitingCreated ? null : missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
           <div class="portal-split">
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
             <ul class="portal-list gap" aria-label="Workspaces">
               {items.map((w) => (
                 <li key={w.id}>
-                  <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setSel(bare(w.id)); }}
+                  <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
@@ -187,7 +206,14 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
           onClose={() => setPilotChecks(undefined)} />}
 
       {dlg?.kind === "newWs" && <NameDialog title="New workspace" sub="A place for a team to work, with its own projects and members." confirmLabel="Create workspace" onClose={() => setDlg(null)}
-        onSubmit={async (v) => { let made = ""; const ok = await run<any>({ done: `${v.name} created` }, async () => { const w = await api.createWorkspace(org, v); made = w?.id ? bare(w.id) : ""; return w; }, async () => { if (made) setSel(made); await refresh(); }); return ok; }} />}
+        onSubmit={async (v) => { let made = ""; const ok = await run<any>({ done: `${v.name} created` }, async () => { const w = await api.createWorkspace(org, v); made = w?.id ? bare(w.id) : ""; return w; }, async () => {
+          if (currentScope.current !== scope) return;
+          if (made) {
+            if (!keepLinkedSelection) setCreated({ scope, workspace: made });
+            setSel(made);
+          }
+          await refresh();
+        }); return ok; }} />}
       {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), v), refresh)} />}
       {dlg?.kind === "team" && <TeamDialog ws={dlg.ws} onClose={() => setDlg(null)} onSaved={refresh} />}
