@@ -352,6 +352,35 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
   });
 
+  it.each([
+    ["bot", "Scout"],
+    ["human", "Sam"],
+    ["unnamed bot", "Sam"],
+    ["missing", "a comment"],
+    ["ambiguous", "a comment"],
+  ] as const)("attributes the exact saved reply parent: %s", async (kind, expected) => {
+    const scout: Comment = {...earlier, id: "scout-report", body: "Scout's release report",
+      from: "bot:s/scout", fromName: "Scout"};
+    const otherBot: Comment = {...scout, id: "other-report", body: "Sparrow's separate report",
+      from: "bot:s/sparrow", fromName: "Sparrow"};
+    const human: Comment = {...earlier, id: "sams-comment", body: "Sam's own comment"};
+    const unnamed: Comment = {...scout, id: "unnamed-report", fromName: null, body: "An unnamed bot's report"};
+    const replies = {...later, id: "reply", author: {id: "p", name: "Priya"}, body: "My saved reply",
+      thread: {parentId: kind === "human" ? human.id : kind === "unnamed bot" ? unnamed.id : "scout-report", reactions: []}};
+    const parents = kind === "missing" ? []
+      : kind === "ambiguous" ? [scout, {...scout, fromName: "Duplicate record"}] : [scout];
+    const request = vi.fn(async (method: string, path: string) => {
+      if (method !== "GET") throw new Error("A reply label cannot write");
+      return path.endsWith("/comments") ? {comments: [otherBot, replies, human, unnamed, ...parents]} : {members: []};
+    });
+    await mountReply(request)();
+    const reply = must([...root.querySelectorAll(".cm")].find(row => row.querySelector(".cm-body")?.textContent === replies.body));
+    expect(reply.querySelector("small")?.textContent).toBe(`Reply to ${expected}`);
+    expect(root.textContent).toContain("Sparrow");
+    expect(reads(request)).toBe(1);
+    expect(request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+  });
+
   it("shows Sam's exact older parent beside Priya's unsent reply without another read or write", async () => {
     let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
     const request = vi.fn(async (method: string, path: string) => {

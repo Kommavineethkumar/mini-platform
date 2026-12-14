@@ -656,6 +656,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
 
   const people = data.people;
+  const savedParentAuthors = useMemo(() => {
+    const authors = new Map<string, string | undefined>();
+    for (const comment of comments ?? []) {
+      if (comment.taskId !== task.id) continue;
+      const author = comment.from && comment.fromName ? comment.fromName : comment.author.name;
+      authors.set(comment.id, authors.has(comment.id) ? undefined : author);
+    }
+    return authors;
+  }, [comments, task.id]);
   const parents = replyTo && comments && commentReceipt?.scope === commentScope && commentReceipt.rows === comments
     ? comments.filter(row => row?.id === replyTo) : [];
   const parent = parents.length === 1 && parents[0].taskId === task.id ? parents[0] : undefined;
@@ -908,7 +917,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
-                  {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
+                  {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
                   {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
