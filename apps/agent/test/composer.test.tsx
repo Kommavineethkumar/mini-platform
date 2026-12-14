@@ -151,6 +151,36 @@ describe("composer drafts", () => {
     } finally { resolveDraft(""); }
   });
 
+  it.each(["same chat, newer copy", "different chat, same copy id"] as const)(
+    "does not clear a failed message via the older row (%s)",
+    async replacement => {
+      const first = { id: "failed-a", text: "Identical text", attachments: [] };
+      const second = replacement === "same chat, newer copy" ? { ...first, id: "failed-b" } : { ...first };
+      const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true,
+        attachments: [], mode: "ask", thinking: "off", failedSend: first };
+      const c = {
+        state, followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+        loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: vi.fn(),
+        discardFailedSend: vi.fn(async () => {}), restoreFailedSend: vi.fn(), send: vi.fn(),
+      };
+      const show = (s: typeof state) => act(() => render(<Composer c={c as never} s={s as never} />, root));
+      const clear = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Clear saved copy")!;
+      await show(state);
+      const oldClear = clear();
+      await act(() => {
+        c.state = { ...state, conv: { id: replacement === "same chat, newer copy" ? "a" : "b" }, failedSend: second };
+        oldClear.click();
+      });
+      expect(c.discardFailedSend).not.toHaveBeenCalled();
+      expect(c.state.failedSend).toBe(second);
+      await show(c.state);
+      await act(() => clear().click());
+      expect(c.discardFailedSend).toHaveBeenCalledTimes(1);
+      expect(c.restoreFailedSend).not.toHaveBeenCalled();
+      expect(c.send).not.toHaveBeenCalled();
+    },
+  );
+
   it("does not restore a saved message while an empty composer is starting an IME edit", async () => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,

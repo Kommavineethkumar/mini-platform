@@ -1393,6 +1393,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, []);
+  const failedCopy = s.failedSend;
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
@@ -1405,13 +1406,19 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
         </div>
       )}
-      {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
-        <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
+      {failedCopy && !s.conv?.bot && <div class="queue" role="alert">
+        <span>Saved message (not retried; outcome may be unknown): {failedCopy.text} ({failedCopy.attachments?.length ?? 0} attachments)</span>
         <Button size="sm" disabled={draftLocked || composingDraft === draftTarget} onClick={() => {
           // At composition start the live input may still appear empty.
           if (draftWritable() && compositionTarget.current !== draftTarget && ta.current) void c.restoreFailedSend(ta.current.value);
         }}>Restore to composer</Button>
-        <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
+        <Button size="sm" onClick={() => {
+          const current = c.state;
+          // The controller resolves the current entry, so an old row must not clear its replacement.
+          if (!convId || draftTargetNow.current !== draftTarget || current?.conv?.id !== convId ||
+            current.conv.bot || current.failedSend?.id !== failedCopy.id) return;
+          void c.discardFailedSend();
+        }}>Clear saved copy</Button>
       </div>}
       {kept && <div class="queue" role="status" aria-label="Unsent messages">
         <span>
