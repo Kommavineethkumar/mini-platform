@@ -22480,3 +22480,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish malformed onboarding data from a confirmed empty list. Keep known response formats, scope and explicit retry; never launch or grant anything on readback.
 
 **Verification:** Two intended offline failures; 18 focused tests and scoped TypeScript passed. No live accounts, writes or launches.
+
+## Prompt 2614: Browser shows progress when opening a held tab in Personal
+
+**Status:** Verified on main (f54397ac5e6fad471eef2ab0037c150601882b75). Not deployed.
+
+**Prompt:** Show a pending message only for the original held visit while Mini checks the replacement Personal tab. Preserve existing confirmation, duplicate-click guard and close ordering.
+
+**Verification:** Three intended failures and 57 focused tests plus Browser TypeScript passed after replaying against the updated Browser core. No native profile, navigation or address-bar verification.
