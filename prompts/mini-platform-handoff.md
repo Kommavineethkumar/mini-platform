@@ -25286,3 +25286,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep cached rows readable but do not open them when a failed refresh, reassignment, or project move makes them stale. Open only the unique current assignment in the displayed scope after a deliberate click.
 
 **Verification:** Three old renderer cases opened an obsolete project. 27 candidate tests and TypeScript passed; one opt-in skipped, with no new reads or writes.
+
+## Prompt 2964: Reader no longer reports cleanup failure after clearing a confirmed delivery check
+
+**Status:** Verified on main (9005c46bf35519dbe952b8d9fa3700db733cde52). Not deployed.
+
+**Prompt:** Use the exact successful local cleanup result to retire its delivery check. Keep Retry only on a real cleanup failure, do not resend, and leave unrelated private drafts untouched.
+
+**Verification:** A failed redundant read previously showed a false warning. 88 candidate tests and TypeScript passed, two opt-ins skipped; one synthetic POST only.
+
+## Prompt 2965: Retry a failed private Portal packet follow-up check in place
+
+**Status:** Verified on main (71c0992b7f68225542afe2f9af6ab98f371a4181). Not deployed.
+
+**Prompt:** Keep the correction sheet open and retry just the current workspace local follow-up record. If a pending attempt is found, keep it check-only. Coalesce repeated clicks and never resend or write during the check.
+
+**Verification:** Original renderer had no Retry. Three candidate tests and Portal TypeScript passed; no Portal requests, journal writes or native verification.
+
+## Prompt 2966: Keep keyboard focus in the Agent teammate offer review
+
+**Status:** Verified on main (4f5ee4cbc0f23338c6806d14db67b3f37bd3e5d8). Not deployed.
+
+**Prompt:** On deliberate review, move focus from the draft control to the selected recipient summary. Edit returns focus to the draft without losing typed fields; do not steal newer outside focus.
+
+**Verification:** Two original focus transitions fell through. 15 candidate tests passed, one opt-in skipped, and Agent TypeScript passed. No sends or native verification.
