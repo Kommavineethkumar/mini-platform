@@ -25238,3 +25238,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply Mark or Unmark to the latest completed labels without losing newer wording or acting during text composition. Leave saving a deliberate single action.
 
 **Verification:** Original lost text in mark, unmark and composing cases. 142 candidate tests and Team Board TypeScript passed; one opt-in skipped.
+
+## Prompt 2958: Keep Files on the requested folder when a listing reply does not match
+
+**Status:** Verified on main (9831b9e9193b00b295a979dc450ec6f41b607315). Not deployed.
+
+**Prompt:** Check the normalized requested folder against the response before showing its breadcrumb or rows. Preserve the prior view and offer a read-only Retry for the exact requested folder.
+
+**Verification:** Old renderer showed Archive for Plans. All 175 candidate tests and Files TypeScript passed; no native verification.
+
+## Prompt 2959: Retry an exact Portal run handoff attachment without leaving the review
+
+**Status:** Verified on main (1014749ad13a0da740fa53047c7e616ce905a0ad). Not deployed.
+
+**Prompt:** On a transient shared-evidence read failure, offer Retry in the current sheet for the exact attachment. Keep the answer draft, coalesce repeated clicks, and retire the retry on navigation.
+
+**Verification:** Original renderer had no Retry. 24 candidate tests and Portal TypeScript passed. One opt-in skipped, no mutation or live verification.
+
+## Prompt 2960: Restore Load more after Agent output search recovers a failed page
+
+**Status:** Verified on main (3208626fe5089913f944e7ff351fafef1c690ed3). Not deployed.
+
+**Prompt:** Clear the stale next-page failure only when a search jump has successfully appended the missing saved output. Leave it intact on failure and do not add more reads or change focus.
+
+**Verification:** Original renderer kept Retry after recovery. Eight candidate tests and Agent TypeScript passed; synthetic only.
