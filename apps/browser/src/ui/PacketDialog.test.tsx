@@ -221,6 +221,47 @@ it("does not send a Browser packet while its title or note is still composing", 
   expect(packet.entries[0]?.note).toBe("このページを確認");
 });
 
+it.each(["header Close", "Cancel", "Escape"] as const)("keeps exact packet text composition open on %s", async (action) => {
+  const onClose = vi.fn(() => { render(null, root); });
+  await act(() => { render(null, root); });
+  await act(() => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent === "Title"), "title label");
+  const title = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "title input");
+  const selected = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "packet page");
+  await act(() => { selected.click(); });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const input = action === "Escape" ? note : title;
+  const close = need([...root.querySelectorAll("button")].find(b => action === "Cancel" ? b.textContent === "Cancel" : b.getAttribute("aria-label") === "Close"), "close control");
+  const attemptClose = () => action === "Escape"
+    ? input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    : close.click();
+  const before = request.mock.calls.length;
+  input.focus();
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    attemptClose(); // Before repaint and, for Escape, without an event-level composing flag.
+    input.value = "調査";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(input.isConnected && document.activeElement === input).toBe(true);
+  expect(input.value).toBe("調査");
+  expect(selected.checked).toBe(true);
+  expect([...root.querySelectorAll('[role="status"]')].some(p => p.textContent === "Finish typing before closing the packet.")).toBe(true);
+  await act(() => {
+    input.value = "調査ノート";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(input.value).toBe("調査ノート");
+  expect(root.textContent).not.toContain("Finish typing before closing the packet.");
+  expect(onClose).not.toHaveBeenCalled();
+  await act(() => { attemptClose(); });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
+
 it("keeps the last checked state when a Browser packet page is toggled twice before repaint", async () => {
   await openDialog(false);
   const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
