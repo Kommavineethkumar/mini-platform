@@ -23716,3 +23716,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Switch the visible list immediately but save the choices in order. An older slow write must not replace the latest choice, and a queued write must still match its workspace context.
 
 **Verification:** Old code let a slow Bookmarks write land after Recent. All 150 focused cases and Browser TypeScript passed. Rendered synthetic storage only; not native or deployed.
+
+## Prompt 2768: Team Board: keep reviewed task edits until the submitted fields are confirmed
+
+**Status:** Verified on main (8e6f69561f1fe9b09a856fa1861b01ef97e87ec2). Not deployed.
+
+**Prompt:** Keep the draft if Portal returns an incomplete or stale task after reviewed Save. Confirm the exact task and only the fields submitted, use the existing deliberate refresh to recover, and never resend automatically.
+
+**Verification:** Three old cases closed on unconfirmed saves. 74 focused offline tests and strict TypeScript passed; one opt-in skipped. No live/native/deployed confirmation.
+
+## Prompt 2769: Agent: distinguish interrupted runs in Past Chats
+
+**Status:** Verified on main (f69fcfeeeb07618366bfaff742ba2ca81211f084). Not deployed.
+
+**Prompt:** Show an interruption separately from a deliberate Stop. Preserve any saved reply and show that it may be incomplete, or clearly say there was no written reply. Do not start recovery automatically.
+
+**Verification:** Two archived interruption cases said stopped before the fix. All 30 scoped tests and Agent TypeScript passed. Synthetic read-only archive, not native, deployed, or a provider test.
+
+## Prompt 2770: Canvas: ask before closing Workshop on an unfinished idea
+
+**Status:** Verified on main (b058cbcbe2699f2de573ace9f02e48d1b73760d3). Not deployed.
+
+**Prompt:** Apply the same exact-text close review while collecting ideas as after the vote opens. Keep the text if the user stays, and do not submit or share an idea when discarding.
+
+**Verification:** Old code closed the Collect editor without a warning. 69 focused offline Workshop tests and Canvas TypeScript passed; five skipped. No native or deployed confirmation.
