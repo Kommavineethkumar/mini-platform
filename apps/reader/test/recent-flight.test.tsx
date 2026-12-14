@@ -26,6 +26,8 @@ vi.mock("@mini/sdk", () => ({
 }));
 
 const root = document.createElement("div");
+const recentSection = () => root.querySelector('section[aria-label="Continue reading"]');
+const recentStatus = () => recentSection()?.querySelector('[role="status"]')?.textContent;
 const record = (title: string) => ({ documents: [{ title, path: "same.pdf", page: 1, pages: 2, progress: 0.5, updatedAt: 1 }] });
 const nextWorkspace = () => {
   fx.context.workspace = "fixture/b";
@@ -42,17 +44,31 @@ afterEach(async () => {
   root.remove();
 });
 
-it("loads the new workspace Library and ignores a late list from the old workspace", async () => {
-  let complete: (r: ReturnType<typeof record>) => void = () => { throw new Error("missing initial Library list"); };
-  const held = new Promise<ReturnType<typeof record>>(resolve => { complete = resolve; });
-  fx.library.mockImplementation((workspace: string) => workspace === "fixture/a" ? held : Promise.resolve(record("Workspace B PDF")));
-  await act(() => render(<App />, root));
-  expect(fx.library).toHaveBeenCalledExactlyOnceWith("fixture/a");
-  await act(nextWorkspace);
-  await act(async () => { complete(record("Workspace A PDF")); await held; });
-  expect(root.textContent).not.toContain("Workspace A PDF");
-  expect(root.textContent).toContain("Workspace B PDF");
-  expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/b"]]);
+it("keeps the current workspace’s recent-PDF check visible until its own result arrives", async () => {
+  let completeA!: (r: ReturnType<typeof record>) => void;
+  let completeB!: (r: ReturnType<typeof record>) => void;
+  const heldA = new Promise<ReturnType<typeof record>>(resolve => { completeA = resolve; });
+  const heldB = new Promise<ReturnType<typeof record>>(resolve => { completeB = resolve; });
+  const a = record("Workspace A PDF"), b = record("Workspace B PDF");
+  fx.library.mockImplementation((workspace: string) => workspace === "fixture/a" ? heldA : heldB);
+  try {
+    await act(() => render(<App />, root));
+    expect(fx.library).toHaveBeenCalledExactlyOnceWith("fixture/a");
+    expect(recentStatus()).toBe("Checking recent PDFs…");
+
+    await act(nextWorkspace);
+    await act(async () => { completeA(a); await heldA; });
+    expect(recentStatus()).toBe("Checking recent PDFs…");
+    expect(root.textContent).not.toContain("Workspace A PDF");
+    expect(root.querySelector(".recent")).toBeNull();
+    await act(async () => { completeB(b); await heldB; });
+    expect(recentStatus()).toBeUndefined();
+    expect(root.textContent).toContain("Workspace B PDF");
+    expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/b"]]);
+    expect(fx.stat).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { completeA(a); completeB(b); await Promise.all([heldA, heldB]); });
+  }
 });
 
 it("blocks opening an old Recent row before the new workspace repaint", async () => {
@@ -66,18 +82,41 @@ it("blocks opening an old Recent row before the new workspace repaint", async ()
   await vi.waitFor(() => expect(root.textContent).toContain("Workspace B PDF"));
 });
 
-it("offers one retry when the Reader recent list fails, without treating failure as empty", async () => {
-  fx.library.mockRejectedValueOnce(new Error("Library briefly unavailable"))
-    .mockResolvedValueOnce(record("Recovered PDF"));
-  await act(() => render(<App />, root));
-  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Could not load recent PDFs."));
-  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry recent PDFs");
-  if (!retry) throw new Error("Missing recent list retry");
-  await act(() => { retry.click(); retry.click(); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Recovered PDF"));
-  expect(root.querySelector('[role="alert"]')).toBeNull();
-  expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
-  expect(fx.stat).not.toHaveBeenCalled();
+it.each(["ready", "unavailable"] as const)("shows one pending Reader recent retry until it is %s", async outcome => {
+  let finish!: (r: ReturnType<typeof record>) => void;
+  let fail!: (reason: Error) => void;
+  const held = new Promise<ReturnType<typeof record>>((resolve, reject) => { finish = resolve; fail = reject; });
+  const result = record("Recovered PDF");
+  fx.library.mockRejectedValueOnce(new Error("Library briefly unavailable")).mockReturnValueOnce(held);
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Could not load recent PDFs."));
+    const retry = recentSection()?.querySelector("button");
+    if (!retry) throw new Error("Missing recent list retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
+    expect(recentStatus()).toBe("Checking recent PDFs…");
+    expect(recentSection()?.querySelector("button")).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+
+    await act(async () => {
+      if (outcome === "ready") finish(result);
+      else fail(new Error("Retry unavailable"));
+      await held.catch(() => {});
+    });
+    expect(recentStatus()).toBeUndefined();
+    if (outcome === "ready") {
+      expect(recentSection()?.textContent).toContain("Recovered PDF");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    } else {
+      expect(recentSection()?.querySelector('[role="alert"]')?.textContent).toBe("Could not load recent PDFs.");
+      expect(recentSection()?.querySelector("button")?.textContent).toBe("Retry recent PDFs");
+    }
+    expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
+    expect(fx.stat).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { finish(result); await held.catch(() => {}); });
+  }
 });
 
 it.each([{}, {documents:[{...record("Unreadable PDF").documents[0], page:"missing"}]}])(
@@ -90,6 +129,7 @@ it.each([{}, {documents:[{...record("Unreadable PDF").documents[0], page:"missin
     expect(retry).toBeDefined();
     await act(() => { retry?.click(); retry?.click(); });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+    expect(recentSection()).toBeNull();
     expect(fx.library.mock.calls).toEqual([["fixture/a"],["fixture/a"]]);
     expect(fx.stat).not.toHaveBeenCalled();
   },

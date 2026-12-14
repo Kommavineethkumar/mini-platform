@@ -113,13 +113,16 @@ export function App() {
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
-  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] | null }>();
-  const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  // Undefined documents mark a read still in progress; null is a settled unavailable read.
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents?: DocRecord[] | null }>();
+  const recentScopeCurrent = () => !!recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  const currentRecent = () => recentScopeCurrent() && recentRead?.documents !== undefined;
+  const recentLoading = recentScopeCurrent() && recentRead?.documents === undefined;
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
     const request = { context };
     recentRequest.current = request;
-    setRecent(undefined);
+    setRecent({ request });
     const finish = (documents: DocRecord[] | null) => {
       if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
     };
@@ -1050,7 +1053,7 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
+    if (s.status === "idle") return <Empty recent={recent} recentLoading={recentLoading} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
@@ -1223,7 +1226,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
+export function Empty({ recent, recentLoading, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; recentLoading?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
   const [path, setPath] = useState("");
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1249,10 +1252,12 @@ export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcut
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}
-      {onRetryRecent && <section aria-label="Continue reading">
+      {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
-        <p class="err-line" role="alert">Could not load recent PDFs.</p>
-        <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+        {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
+          <p class="err-line" role="alert">Could not load recent PDFs.</p>
+          <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+        </>}
       </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">
