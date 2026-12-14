@@ -1458,3 +1458,33 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     expect(field().value).toBe("");
   });
 });
+
+it("does not capture a dragged PDF passage or link as a file drop", async () => {
+  const pane = host.querySelector(".reader main");
+  if (!pane) throw new Error("Missing Reader page surface");
+  const reader = session();
+  const open = vi.spyOn(reader, "openFile").mockResolvedValue(reader.state);
+  const send = async (type: "dragover" | "drop", types: string[], files: File[] = []) => {
+    // Preact uses the prop's casing when the DOM fixture does not expose the native drag event handler.
+    const eventType = `on${type}` in pane ? type : type === "dragover" ? "DragOver" : "Drop";
+    const event = new Event(eventType, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { types, files } });
+    await act(() => { pane.dispatchEvent(event); });
+    return event;
+  };
+  try {
+    const overlay = () => host.querySelector(".drop");
+    for (const drag of [["text/plain", "text/html"], ["text/uri-list"]] as const) {
+      expect((await send("dragover", [...drag])).defaultPrevented).toBe(false);
+      expect(overlay()).toBeNull();
+      expect((await send("drop", [...drag])).defaultPrevented).toBe(false);
+    }
+    expect(open).not.toHaveBeenCalled();
+    const pdf = new File(["fixture not parsed"], "paper.pdf", { type: "application/pdf" });
+    expect((await send("dragover", ["Files"])).defaultPrevented).toBe(true);
+    expect(overlay()?.textContent).toBe("Drop a PDF to open it");
+    expect((await send("drop", ["Files"], [pdf])).defaultPrevented).toBe(true);
+    expect(overlay()).toBeNull();
+    expect(open).toHaveBeenCalledExactlyOnceWith(pdf);
+  } finally { open.mockRestore(); }
+});

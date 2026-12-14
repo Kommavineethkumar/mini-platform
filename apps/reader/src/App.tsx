@@ -1177,7 +1177,18 @@ export function App() {
   });
 
   // ---- drag a PDF in --------------------------------------------------------------------------------------
-  const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
+  const onDragOver = (e: DragEvent) => {
+    if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
+    e.preventDefault();
+    setDragging(true);
+  };
+  const onDrop = (e: DragEvent) => {
+    setDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    void openFromInput(file);
+  };
 
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
@@ -1240,7 +1251,7 @@ export function App() {
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+      onDragOver={onDragOver} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
       {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && !presenting && (
