@@ -196,7 +196,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                   {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}
                 </header>
                 {!records && <div class="hint">
-                  <span role="status">Could not read saved mail.</span>{" "}<Button size="sm" disabled={mail.loading} onClick={() => void c.loadMail().catch(() => undefined)}>Retry saved mail</Button>
+                  <span role="status">{mail.loading ? "Checking saved mail…" : "Could not read saved mail."}</span>{" "}<Button size="sm" disabled={mail.loading} onClick={() => void c.loadMail().catch(() => undefined)}>Retry saved mail</Button>
                 </div>}
                 {!b.address && b.reason ? <div class="hint" role="status">{MAIL_OFF_TEXT[b.reason]}</div>
                   : records?.length ? (

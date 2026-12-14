@@ -658,6 +658,45 @@ it.each([
   expect(fx.closed).not.toHaveBeenCalled();
 });
 
+it.each([
+  { update: "moves the deadline", nextDue: "2040-04-09" },
+  { update: "clears the deadline", nextDue: null },
+])("shows the accepted due date in a view-only shared task when a teammate $update", async ({ nextDue }) => {
+  const fx = await sharedTitleFixture(false);
+  const old = { ...fx.first, due: "2040-04-05" };
+  const due = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  await fx.show(old);
+  const input = due();
+  expect(input.disabled).toBe(true);
+  expect(input.value).toBe(old.due);
+
+  await fx.show({ ...old, due: nextDue, updatedAt: old.updatedAt + 1 });
+  expect(due()).toBe(input);
+  expect(input.disabled).toBe(true);
+  expect(input.value).toBe(nextDue ?? "");
+  expect(button("Clear")).toBeUndefined();
+  expect(button("Save")).toBeUndefined();
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+});
+
+it("keeps a writable due date draft when the same shared task gets a teammate deadline update", async () => {
+  const fx = await sharedTitleFixture();
+  const old = { ...fx.first, due: "2040-04-05" };
+  const due = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  await fx.show(old);
+  const input = due();
+  await act(() => editTaskText(input, "2040-04-08"));
+  await fx.show({ ...old, due: "2040-04-09", updatedAt: old.updatedAt + 1 });
+  expect(due()).toBe(input);
+  expect(input.disabled).toBe(false);
+  expect(input.value).toBe("2040-04-08");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+});
+
 it("shows the refreshed teammate title and blocker without resending them or losing unsaved notes", async () => {
   const fx = await sharedTitleFixture();
   await fx.show();

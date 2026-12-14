@@ -14,7 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   read: vi.fn(async (_path: string): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
   search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
-  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
+  diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
@@ -95,6 +95,42 @@ describe("Files view", () => {
     await vi.waitFor(() => expect(preview?.textContent).toContain("Welcome"));
     expect(apiMocks.read.mock.calls.slice(count)).toEqual([["README.md"], ["README.md"]]);
   });
+  it.each(["in the retry", "back in search"] as const)(
+    "keeps keyboard focus usable when Files finishes a held preview retry (%s)",
+    async focus => {
+      const failure = "Temporary preview read failure";
+      apiMocks.read.mockRejectedValueOnce(new Error(failure));
+      const calls = apiMocks.read.mock.calls.length;
+      await mount();
+      const pane = host.querySelector<HTMLElement>('section[aria-label="File preview"]')!;
+      const search = host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]')!;
+      await vi.waitFor(() => expect(pane.textContent).toContain(failure));
+      const retry = [...pane.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry preview");
+      if (!retry) throw new Error("Missing Files preview Retry button");
+      let finish!: (result: Awaited<ReturnType<typeof apiMocks.read>>) => void;
+      apiMocks.read.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const data = { preview: { kind: "text", content: "Recovered preview content", size: 25 }, revision: "fixture-revision" };
+      const before = [apiMocks.list.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length];
+      try {
+        retry.focus();
+        expect(document.activeElement).toBe(retry);
+        await act(() => retry.click());
+        expect(pane.textContent).toContain("Reading README.md");
+        expect(pane.contains(document.activeElement)).toBe(true);
+        if (focus === "back in search") search.focus();
+        await act(async () => { finish(data); });
+        expect(pane.textContent).toContain(data.preview.content);
+        expect(pane.textContent).not.toContain(failure);
+        expect(document.activeElement).toBe(focus === "in the retry" ? pane : search);
+        expect(pane.tabIndex).toBe(-1);
+        expect(apiMocks.read.mock.calls.slice(calls)).toEqual([["README.md"], ["README.md"]]);
+        expect([apiMocks.list.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length]).toEqual(before);
+      } finally {
+        await act(async () => { finish(data); });
+      }
+    },
+  );
+
   it("retries an actual worker read failure as text rather than classifying it as binary", async () => {
     const { ctx, calls } = fakeCtx({ "README.md": "Reading worked on the second attempt" });
     const cap = ctx.cap.bind(ctx);
@@ -194,6 +230,49 @@ describe("Files view", () => {
     expect(apiMocks.list).toHaveBeenCalledTimes(listings);
     expect(apiMocks.read).toHaveBeenCalledTimes(reads + 1);
     expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+  });
+
+  it.each([
+    { kind: "dir", path: "project-folder", filter: "Files", title: "No visible files in this folder" },
+    { kind: "file", path: "project-note.txt", filter: "Folders", title: "No visible folders in this folder" },
+  ] as const)("describes an empty $filter filter without losing the other items", async ({ kind, path, filter, title }) => {
+    sdkMocks.slot = "sidebar-panel";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path, name: path, kind, hidden: false, blocked: false, size: 0, mtime: 1 },
+    ] });
+    await mount();
+    const list = host.querySelector<HTMLElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const choose = (label: string) => {
+      const chip = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Quick filters"] button')].find(button => button.textContent === label);
+      if (!chip) throw new Error("Missing fixture filter: " + label);
+      return act(() => chip.click());
+    };
+    const calls = () => [apiMocks.list.mock.calls.length, apiMocks.read.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length];
+    const before = calls();
+    expect(list.querySelector('[role="option"]')?.textContent).toContain(path);
+    await choose(filter);
+    expect(list.querySelector('[role="option"]')).toBeNull();
+    expect(list.textContent).toContain(title);
+    expect(list.textContent).toContain("Choose All to see the other items.");
+    expect(list.textContent).not.toContain("Folder is empty");
+    await choose("All");
+    expect(list.querySelector('[role="option"]')?.textContent).toContain(path);
+    expect(list.textContent).not.toContain(title);
+    expect(calls()).toEqual(before);
+  });
+
+  it("still describes a confirmed empty Files folder when changing its kind filter", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [] });
+    await mount();
+    await vi.waitFor(() => expect(host.textContent).toContain("Folder is empty"));
+    const chips = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Quick filters"] button')];
+    for (const label of ["Files", "Folders", "All"]) {
+      const chip = chips.find(button => button.textContent === label);
+      if (!chip) throw new Error("Missing fixture filter: " + label);
+      await act(() => chip.click());
+      expect(host.textContent).toContain("Folder is empty");
+      expect(host.textContent).not.toContain("Choose All to see the other items.");
+    }
   });
 
   it("passes modified filter keys through without changing the Files selection", async () => {
@@ -1667,6 +1746,46 @@ it.each(["comparison text", "current revision"])("blocks Restore until the check
   expect(host.querySelector('[aria-label="Reviewed checkpoint comparison"]')?.textContent).toContain("+new");
   expect(host.textContent).not.toContain("Files could not verify this comparison");
   expect(apiMocks.restore).toHaveBeenCalledTimes(count);
+});
+
+it.each([false, true])("distinguishes an existing empty file from a missing file in Files checkpoint comparison (missing: %s)", async missing => {
+  sdkMocks.slot = "sidebar-panel";
+  const file = "README.md";
+  const { ctx, files, calls } = fakeCtx({ [file]: "" });
+  const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: file, label: "Saved empty fixture" }, ctx);
+  if (missing) files.delete(file);
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: missing ? [] : [
+    { path: file, name: file, kind: "file", size: 0, mtime: 1, hidden: false, blocked: false },
+  ] });
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: [checkpoint] });
+  apiMocks.diff.mockImplementationOnce(async id => worker["files.checkpoint.diff.v1"]({ id }, ctx));
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const savedCheckpoint = [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes("Saved empty fixture"));
+  if (!savedCheckpoint) throw new Error("Missing the saved empty checkpoint fixture");
+  const firstCall = calls.length, reads = apiMocks.diff.mock.calls.length, writes = apiMocks.write.mock.calls.length, restores = apiMocks.restore.mock.calls.length;
+
+  await act(async () => { savedCheckpoint.click(); await apiMocks.diff.mock.results.at(-1)?.value; });
+  const comparison = host.querySelector('[aria-label="Checkpoint difference"]');
+  const response = await apiMocks.diff.mock.results.at(-1)?.value;
+  expect(response?.currentExists).toBe(!missing);
+  expect(response?.review.currentHash).toBe(missing ? null : contentHash(""));
+  // The worker's diff is identical for these two cases. Only the confirmed existence is different.
+  expect(comparison?.querySelector("pre")?.textContent).toBe("--- checkpoint\n+++ current\n ");
+  const message = "The current file was missing when Files checked.";
+  expect(comparison?.querySelector('[role="status"]')?.textContent ?? "").toBe(missing ? message : "");
+  expect(apiMocks.diff.mock.calls.slice(reads)).toEqual([[checkpoint.id]]);
+  expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+  expect(apiMocks.restore).toHaveBeenCalledTimes(restores);
+  expect(calls.slice(firstCall).filter(call => call.capability === "host.fs").map(call => call.op))
+    .toEqual(missing ? ["stat"] : ["stat", "read"]);
+
+  const slider = host.querySelector<HTMLElement>('.mk-rewind [role="slider"]');
+  if (!slider) throw new Error("Missing checkpoint timeline");
+  await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')).toBeNull();
+  expect(host.textContent).not.toContain(message);
+  expect(apiMocks.diff.mock.calls.slice(reads)).toEqual([[checkpoint.id]]);
 });
 
 it("does not replace the selected checkpoint comparison with a slower one", async () => {

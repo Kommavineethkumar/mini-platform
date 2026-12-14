@@ -392,6 +392,17 @@ pub struct AppMenuItem {
     pub enabled: bool,
 }
 
+/// Which half of a native page placement to update during a sidebar toggle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PagePlacement {
+    /// Resize the renderer before moving its visible layer.
+    Prepare,
+    /// Move the layer without reflowing the page.
+    Slide,
+    /// Synchronize both, also used for ordinary placements.
+    Commit,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellIpc {
     Window(WindowOp),
@@ -472,7 +483,7 @@ pub enum ShellIpc {
     EnvironmentSwitch { id: String },
     /// `{type:"webview.bounds", id, viewInstance, bounds:{x,y,w,h}, radius?}`: direct native placement fast-path
     /// during 60-120fps sidebar/split transitions (validated against viewInstance + window ownership).
-    WebviewBounds { id: String, view_instance: String, bounds: crate::ops::Bounds, radius: Option<f64> },
+    WebviewBounds { phase: PagePlacement, id: String, view_instance: String, bounds: crate::ops::Bounds, radius: Option<f64> },
     /// `{type:"webview.slide", fromX, toX, durationMs, hold}`: run a single GPU CoreAnimation horizontal slide on
     /// this window's native pages during a sidebar toggle without resizing the WKWebViews mid-animation.
     WebviewSlide { from_x: f64, to_x: f64, duration_ms: f64, hold: bool },
@@ -1052,7 +1063,13 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 None | Some(Value::Null) => None,
                 Some(r) => Some(r.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n <= 256.0).ok_or_else(|| MiniError::invalid("radius must be between 0 and 256."))?),
             };
-            Ok(ShellIpc::WebviewBounds { id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, radius })
+            let phase = match v.get("phase") {
+                None => PagePlacement::Commit,
+                Some(Value::String(s)) if s == "prepare" => PagePlacement::Prepare,
+                Some(Value::String(s)) if s == "slide" => PagePlacement::Slide,
+                _ => return Err(MiniError::invalid("Invalid webview placement phase.")),
+            };
+            Ok(ShellIpc::WebviewBounds { phase, id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, radius })
         }
         Some("webview.slide") => {
             let from_x = v.get("fromX").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && x.abs() <= MAX_COORD).ok_or_else(|| MiniError::invalid("fromX must be a finite number."))?;
@@ -2001,7 +2018,7 @@ mod tests {
             ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },
-            ShellIpc::WebviewBounds { id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, radius: Some(14.0) },
+            ShellIpc::WebviewBounds { phase: PagePlacement::Commit, id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, radius: Some(14.0) },
             ShellIpc::WebviewSlide { from_x: 252.0, to_x: 0.0, duration_ms: 190.0, hold: false },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
@@ -2229,12 +2246,17 @@ mod tests {
         assert_eq!(
             ok,
             ShellIpc::WebviewBounds {
+                phase: PagePlacement::Commit,
                 id: "wv_1".into(),
                 view_instance: "v_abc".into(),
                 bounds: crate::ops::Bounds { x: 12.0, y: 48.0, w: 900.0, h: 700.0 },
                 radius: Some(14.0),
             }
         );
+        for (name, expected) in [("slide", PagePlacement::Slide), ("prepare", PagePlacement::Prepare)] {
+            let input = r#"{"type":"webview.bounds","id":"cef_1","viewInstance":"v_abc","phase":"PHASE","bounds":{"x":12,"y":48,"w":900,"h":700}}"#.replace("PHASE", name);
+            assert!(matches!(parse(&input), Ok(ShellIpc::WebviewBounds { phase, .. }) if phase == expected));
+        }
         // Reject zero/negative size or out-of-range radius
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":0,"h":100}}"#).is_err());
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":100,"h":100},"radius":999}"#).is_err());

@@ -31,6 +31,13 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [summaryRefresh, setSummaryRefresh] = useState<{ snapshot: PortfolioData; phase: "checking" | "unavailable" }>();
   const body = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  type DetailRetry = { api: typeof api; id: string; checking: boolean };
+  const detailRetryRef = useRef<DetailRetry>();
+  const [detailRetry, paintDetailRetry] = useState<DetailRetry>();
+  const setDetailRetry = useCallback((next?: DetailRetry) => {
+    detailRetryRef.current = next;
+    paintDetailRetry(next);
+  }, []);
   const reviewing = useMemo(() => new Set<string>(), [api]);
   const [, updateReviewStatus] = useState(0);
   const busy = reviewing.has(id);
@@ -59,11 +66,14 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
     const snapshot = acceptedDetail.current;
     const lastSummary = snapshot?.portfolio.id === portfolio && snapshot.view === "lead" ? snapshot : undefined;
+    const retry = detailRetryRef.current;
+    if (isCurrent() && retry?.api === api && retry.id === portfolio) setDetailRetry({ ...retry, checking: true });
     if (lastSummary && isCurrent()) setSummaryRefresh({ snapshot: lastSummary, phase: "checking" });
     try {
       const fresh = await api.read(portfolio);
       if (isCurrent()) {
         acceptedDetail.current = fresh;
+        setDetailRetry();
         setSummaryRefresh(undefined);
         denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false);
       }
@@ -73,16 +83,18 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       if (accessUnavailable(e)) {
         denied.add(portfolio);
         acceptedDetail.current = null;
+        setDetailRetry();
         setData(null);
         setGoalFor(undefined);
         setSelected(null);
         setSummaryRefresh(undefined);
-      } else if (lastSummary && acceptedDetail.current === lastSummary) {
-        setSummaryRefresh({ snapshot: lastSummary, phase: "unavailable" });
+      } else {
+        if (lastSummary && acceptedDetail.current === lastSummary) setSummaryRefresh({ snapshot: lastSummary, phase: "unavailable" });
+        if (snapshot?.portfolio.id !== portfolio && !denied.has(portfolio)) setDetailRetry({ api, id: portfolio, checking: false });
       }
       setError(explain(e));
     }
-  }, [api, denied]);
+  }, [api, denied, setDetailRetry]);
 
   const loadListing = useCallback(async () => {
     if (!listScope.active || listScope.reading) return;
@@ -191,6 +203,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       <div class="pf-body" ref={body}>
         <ErrorNote error={error} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
+        {detailRetry?.api === api && detailRetry.id === id && <Button disabled={detailRetry.checking} onClick={() => {
+          if (detailRetryRef.current === detailRetry && !detailRetry.checking && current.current.api === api && current.current.id === id) void load(id);
+        }}>{detailRetry.checking ? "Checking portfolio details…" : "Retry portfolio details"}</Button>}
         {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onReveal={revealCommitment} />}

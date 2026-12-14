@@ -185,6 +185,99 @@ it.each(["current", "exit", "replacement"] as const)(
   },
 );
 
+it.each(["cancel", "escape", "replacement", "failure then replacement", "current"] as const)(
+  "keeps the PDF usable if Reader Print options cannot load (%s)",
+  async outcome => {
+    const reader = session(), originalDoc = reader.doc, original = reader.state;
+    const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("Unexpected PDF read"));
+    const openFile = vi.spyOn(reader, "openFile").mockRejectedValue(new Error("Unexpected PDF read"));
+    const readBytes = vi.spyOn(reader, "bytes").mockRejectedValue(new Error("Unexpected PDF byte read"));
+    const systemPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+    let fail!: (reason: Error) => void;
+    const held = new Promise<never>((_resolve, reject) => { fail = reject; });
+    const load = vi.fn(() => held);
+    vi.doMock("../src/view/PrintDialog", load);
+    const failure = new Error("Private fixture print chunk details");
+    const failureText = "Couldn’t open print options. Your PDF is still open.";
+    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
+    const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
+    const notice = () => host.querySelector('.notice[role="alert"]')?.textContent ?? "";
+    const replace = () => act(() => {
+      reader.doc = {} as PdfDocument;
+      reader.state = { ...original, title: "New fixture", generation: original.generation + 1 };
+      reader.goto(83);
+    });
+
+    try {
+      stage().focus();
+      await act(() => { key("p", { ctrlKey: true }); });
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      const loading = dialog()?.querySelector('[role="status"]')?.textContent;
+      const cancel = [...(dialog()?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Cancel");
+      expect(dialog()?.querySelector('[role="radiogroup"]') ?? null).toBeNull();
+      expect(stage().querySelector(".pages")).not.toBeNull();
+      expect(reader.state.page).toBe(original.page);
+
+      if (outcome === "cancel") {
+        await act(() => { cancel?.click(); });
+        expect(dialog()).toBeNull();
+      } else if (outcome === "escape") {
+        await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+        expect(dialog()).toBeNull();
+      } else if (outcome === "replacement") {
+        await replace();
+        expect(dialog()).toBeNull();
+      }
+
+      await act(async () => { fail(failure); await vi.dynamicImportSettled(); });
+      expect(dialog()).toBeNull();
+      expect(stage().querySelector(".pages")).not.toBeNull();
+      expect(notice()).not.toContain(failure.message);
+      if (outcome === "current" || outcome === "failure then replacement") {
+        expect(notice()).toContain(failureText);
+      } else {
+        expect(notice()).not.toContain(failureText);
+      }
+      expect(loading).toBe("Opening print options…");
+      expect(cancel).toBeDefined();
+      if (outcome === "failure then replacement") {
+        await replace();
+        expect(notice()).not.toContain(failureText);
+      }
+      const replaced = outcome === "replacement" || outcome === "failure then replacement";
+      expect(stage().getAttribute("aria-label")).toBe(replaced ? "New fixture, pages" : "Long, pages");
+      expect(reader.doc === originalDoc).toBe(!replaced);
+      expect(reader.state.page).toBe(replaced ? 83 : original.page);
+      if (!replaced) expect(document.activeElement).toBe(stage());
+      if (outcome === "current") {
+        vi.doUnmock("../src/view/PrintDialog");
+        await act(() => { key("p", { ctrlKey: true }); });
+        await vi.waitFor(() => expect(dialog()?.querySelector('[role="radiogroup"]') ?? null).not.toBeNull());
+        expect(notice()).not.toContain(failureText);
+        const close = [...dialog()!.querySelectorAll("button")].find(button => button.textContent === "Cancel");
+        if (!close) throw new Error("Missing Cancel in regular Print options");
+        await act(() => close.click());
+        expect(dialog()).toBeNull();
+      }
+      expect(openPath).not.toHaveBeenCalled();
+      expect(openFile).not.toHaveBeenCalled();
+      expect(readBytes).not.toHaveBeenCalled();
+      expect(systemPrint).not.toHaveBeenCalled();
+      expect(h.download).not.toHaveBeenCalled();
+    } finally {
+      fail(failure);
+      await vi.dynamicImportSettled();
+      vi.doUnmock("../src/view/PrintDialog");
+      reader.doc = originalDoc;
+      reader.state = original;
+      openPath.mockRestore();
+      openFile.mockRestore();
+      readBytes.mockRestore();
+      systemPrint.mockRestore();
+    }
+  },
+);
+
 it("distinguishes unreadable PDF metadata from empty fields and keeps the page facts", async () => {
   const reader = session(), original = reader.doc;
   const getMetadata = vi.fn()

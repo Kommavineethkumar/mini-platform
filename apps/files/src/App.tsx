@@ -184,7 +184,8 @@ export function App() {
   const [checkpointList, setCheckpointList] = useState<"loading" | "ready" | {
     error: string; file?: string; workspace?: string; request: number; preview: number;
   }>("loading");
-  const [diffText, setDiffText] = useState("");
+  const [checkpointComparison, setCheckpointComparison] = useState<{ diff: string; currentMissing: boolean }>();
+  const diffText = checkpointComparison?.diff ?? "";
   const [comparisonPending, setComparisonPending] = useState<CheckpointScope & { request: number }>();
   const [comparisonError, setComparisonError] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
@@ -226,6 +227,8 @@ export function App() {
   useEffect(() => { if (nameDialog) { nameRef.current?.focus(); nameRef.current?.select(); } }, [nameDialog]);
   const filterRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const previewPane = useRef<HTMLElement>(null);
+  const previewBody = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const folderRequest = useRef(0);
   type FolderFailure = { folder: string; workspace?: string; message: string };
@@ -283,12 +286,15 @@ export function App() {
   }
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
   const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
-  // `quiet`: a re-read because something else changed the folder. It neither flashes the busy state nor clears (or adds) an error banner.
+  // `quiet`: a re-read after an outside change. Keep unrelated errors and avoid flashing busy or adding a new error.
   const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
     const workspace = mini.context?.workspace;
     const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
+    const failure = folderFailureNow.current;
+    const recovering = quiet && workspace !== undefined && failure &&
+      failure.workspace === workspace && failure.folder === folder ? failure : undefined;
     folderListing.current = true;
     if (!quiet) { setBusy(true); setError(""); setFolderFailure(); }
     try {
@@ -297,6 +303,7 @@ export function App() {
       if (typeof result?.path !== "string" || !Array.isArray(result.entries)) {
         throw new Error("Files could not read this folder listing.");
       }
+      if (recovering && folderFailureNow.current === recovering && result.path === folder) setFolderFailure();
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
@@ -309,8 +316,8 @@ export function App() {
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
-  const openFile = useCallback(async (file: string, force = false) => {
-    if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
+  const openFile = useCallback(async (file: string, force = false, focusAfterRetry = false) => {
+    if (!force && dirtyRef.current) { guard(() => void openFile(file, true, focusAfterRetry)); return; }
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     unconfirmedPreview.current = { request, workspace };
@@ -324,6 +331,9 @@ export function App() {
       unconfirmedPreview.current = undefined;
       openedWorkspace.current = workspace;
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
+      // Keep focus in the preview when its focused recovery panel unmounts.
+      const pane = previewPane.current;
+      if (focusAfterRetry && pane && previewBody.current?.contains(pane.ownerDocument.activeElement)) pane.focus({ preventScroll: true });
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
@@ -459,7 +469,7 @@ export function App() {
     setComparisonPending(undefined);
     restoreComparison.current = null;
     setCheckpointRows([]);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setInspectId(CURRENT_ID);
     try {
@@ -481,7 +491,7 @@ export function App() {
     setComparisonPending(undefined);
     restoreComparison.current = null;
     setRestoreTarget(null);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setInspectId(CURRENT_ID);
     setCheckpointOpen(false);
@@ -607,6 +617,8 @@ export function App() {
       default: return source;
     }
   }, [entries, filter, recentSet, searching, result]);
+  const emptyKindInNonemptyFolder = !searching && !shown.length && (filter === "files" || filter === "folders") &&
+    entries.some(e => !e.hidden || e.blocked);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
   const focusFilesOnReturn = useRef<"list" | "filter">();
@@ -740,7 +752,7 @@ export function App() {
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
       if (dirtyRef.current || fileTextComposing()) {
         restoreComparison.current = null;
-        setDiffText("");
+        setCheckpointComparison(undefined);
         setSaveError("The checkpoint was restored on disk. Your newer draft is still open.");
         return;
       }
@@ -750,7 +762,7 @@ export function App() {
       if (current(view + 1, list + 1)) mini.ui.toast("Checkpoint restored");
     } catch (e) {
       closeSpentConfirmation();
-      if (current(view, list)) { restoreComparison.current = null; setDiffText(""); setError(explain(e)); }
+      if (current(view, list)) { restoreComparison.current = null; setCheckpointComparison(undefined); setError(explain(e)); }
     } finally {
       restoreFlight.current = false;
       if (mounted.current) setRestoring(false);
@@ -768,7 +780,7 @@ export function App() {
     if (!currentCheckpointScope(target)) {
       restoreComparison.current = null;
       setRestoreTarget(null);
-      setDiffText("");
+      setCheckpointComparison(undefined);
       setError("The file changed. Reopen checkpoints and review the file again.");
       return;
     }
@@ -982,7 +994,7 @@ export function App() {
     const current = () => request === diffRequest.current && currentCheckpointScope(scope);
     restoreComparison.current = null;
     setInspectId(id);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setComparisonPending(id === CURRENT_ID ? undefined : { ...scope, request });
     if (id === CURRENT_ID) return;
@@ -996,7 +1008,7 @@ export function App() {
         setComparisonError("Files could not verify this comparison. Choose the checkpoint again before restoring.");
         return;
       }
-      setDiffText(result.diff);
+      setCheckpointComparison({ diff: result.diff, currentMissing: result.currentExists === false && review.currentHash === null });
       const choice = { ...scope, checkpoint, review, diff: result.diff };
       restoreComparison.current = choice;
       if (forRestore) setRestoreTarget(choice);
@@ -1145,7 +1157,7 @@ export function App() {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
         action={{ label: "Retry preview", icon: "refresh", onClick: () => {
-          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file);
+          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file, false, true);
         } }} />;
     }
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
@@ -1237,7 +1249,13 @@ export function App() {
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
           {showingRecent && recentRead.kind === "loading" && <p class="muted" role="status">Checking saved recent files…</p>}
-          {!shown.length && (!unreadableFolder || searching) && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+          {!shown.length && (!unreadableFolder || searching) && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) &&
+            <EmptyPanel size="compact" fill icon="folder"
+              title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches")
+                : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder"
+                : emptyKindInNonemptyFolder ? `No visible ${filter} in this folder` : "Folder is empty"}
+              body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.")
+                : emptyKindInNonemptyFolder ? "Choose All to see the other items." : "Files in this workspace directory will appear here."} />}
         </div>}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
@@ -1249,7 +1267,7 @@ export function App() {
           }}>Retry search</Button>
         </div>}
       </section>
-      <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
+      <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
@@ -1261,7 +1279,7 @@ export function App() {
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
-        <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
+        <div ref={previewBody} class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
         {selection && <footer class="preview-footer" data-mini-region="preview/footer" data-mini-region-label="Preview footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
     </div>
@@ -1284,7 +1302,11 @@ export function App() {
       </div>}
       {comparisonPending?.request === diffRequest.current && currentCheckpointScope(comparisonPending) && <p role="status">Reading checkpoint comparison…</p>}
       {comparisonError && <p class="error-note" role="alert">{comparisonError}</p>}
-      {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
+      {diffText && <section class="diff-panel" aria-label="Checkpoint difference">
+        <strong>Checkpoint comparison</strong>
+        {checkpointComparison?.currentMissing && <p role="status">The current file was missing when Files checked.</p>}
+        <pre>{diffText}</pre>
+      </section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}

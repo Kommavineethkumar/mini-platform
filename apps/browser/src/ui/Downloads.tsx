@@ -118,7 +118,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
-      {history === "loading" && list.length === 0 && <EmptyPanel size="compact" kind="loading" title="Loading downloads…" />}
+      {history === "loading" && <EmptyPanel size={list.length ? "inline" : "compact"} kind="loading"
+        title={list.length ? "Loading saved downloads…" : "Loading downloads…"} />}
       {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
         action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory() }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}

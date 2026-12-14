@@ -37,6 +37,28 @@ describe("Notes handoff", () => {
     await act(async () => { button("Open board")!.click(); });
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main" });
   });
+  it("waits for composed checklist text before opening the unsent Agent prompt", async () => {
+    await act(() => { render(<App />, host); });
+    await tick();
+    const field = host.querySelector("textarea")!;
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      field.value = "Meeting\n- [ ] unfinished";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { button("Hand off items")!.click(); });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await act(() => {
+      field.value = "Meeting\n- [ ] 完成した項目";
+      field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await act(() => { button("Hand off items")!.click(); });
+    expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel",
+      params: { prompt: expect.stringContaining("- 完成した項目"), send: false, source: "notes" } });
+  });
+
   it("shows the board for an organisation even without unchecked items", async () => {
     mocks.context.account = "account";
     mocks.list.mockResolvedValue([{ id: "n_1", text: "Meeting\n- [x] Done", title: "Meeting", pinned: false, createdAt: 1, updatedAt: 1 }]);

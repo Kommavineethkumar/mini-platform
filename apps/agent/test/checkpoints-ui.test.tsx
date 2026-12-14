@@ -593,6 +593,34 @@ describe("checkpoints: Undo rewind after a reload", () => {
   });
 });
 
+describe("checkpoint naming keyboard focus", () => {
+  it.each(["Escape", "Cancel", "outside focus"] as const)("keeps focus in the correct place after %s dismisses the form", async (method) => {
+    const { c } = await setup();
+    const save = vi.spyOn(c, "addCheckpoint");
+    await openPicker();
+    const add = () => must(within(picker(), "Add a checkpoint"), "Add a checkpoint button") as HTMLButtonElement;
+    add().focus();
+    await click(add());
+    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "checkpoint name");
+    expect(document.activeElement).toBe(input);
+    const outside = must(within(picker(), "Close"), "Close picker") as HTMLButtonElement;
+    await act(() => {
+      if (method === "Cancel") {
+        const cancel = must(within(picker(), "Cancel"), "Cancel naming") as HTMLButtonElement;
+        cancel.focus();
+        cancel.click();
+      } else {
+        const target = method === "outside focus" ? outside : input;
+        target.focus();
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      }
+    });
+    expect(picker()?.querySelector('input[aria-label="Checkpoint name"]')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(document.activeElement === (method === "outside focus" ? outside : add())).toBe(true);
+  });
+});
+
 describe("checkpoints: Add a checkpoint", () => {
   it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
     const { c, files } = await setup();

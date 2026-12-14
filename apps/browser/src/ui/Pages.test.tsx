@@ -1902,6 +1902,37 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
 const HISTORY_VISIT = { id: "known-host-visit", url: "https://history.fixture.invalid/known", title: "Known Host-only visit", visitedAt: 1234, actor: { kind: "person" } };
 const readHistoryRoute = "/api/v1/history?limit=400";
 
+it.each(["Retry button", "Search history"] as const)("keeps a useful History focus during Retry from %s", async (from) => {
+  S.history.value = [];
+  S.hostHistory.value = [];
+  let finish!: (value: { entries: [] }) => void;
+  const held = new Promise<{ entries: [] }>(resolve => { finish = resolve; });
+  let reads = 0;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method !== "GET" || route !== readHistoryRoute) throw new Error("Unexpected History operation");
+    if (++reads === 1) throw new Error("Synthetic History read unavailable");
+    return await held as T;
+  });
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await vi.waitFor(() => expect(btn("Retry history")).toBeDefined());
+    const retry = must(btn("Retry history"), "Retry history");
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'), "Search history");
+    const heading = must(q("h1"), "History heading");
+    (from === "Retry button" ? retry : search).focus();
+    await act(() => { retry.click(); });
+    expect(btn("Retry history")).toBeUndefined();
+    expect(root.textContent).toContain("Loading saved history");
+    expect(from === "Retry button" ? heading.contains(document.activeElement) : document.activeElement === search).toBe(true);
+    search.focus();
+    await act(async () => { finish({ entries: [] }); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No history yet"));
+    expect(document.activeElement).toBe(search);
+    expect(request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally { finish({ entries: [] }); request.mockRestore(); }
+});
+
 it.each([
   { label: "missing entries", invalid: {} },
   { label: "partial row", invalid: { entries: [{ ...HISTORY_VISIT, title: "Do not present a partial reply" }, { id: "partial-visit" }] } },

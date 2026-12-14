@@ -381,6 +381,65 @@ it("recovers from the first portfolio list failing without closing the view or w
   }
 });
 
+it.each(["stays selected", "switches during retry"] as const)("can retry the first exact portfolio detail after a transient failure when a viewer %s", async scenario => {
+  const data = (id: string, title: string): PortfolioData => ({
+    portfolio: { id, name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
+    projects: [{ id: "p", name: "Delivery", workspaceName: "Fixture" }],
+    items: [{ shareId: id + "-share", projectId: "p", kind: "task", itemId: id + "-item", title,
+      due: null, done: false, late: false }], dependencies: [],
+  });
+  const first = data("first", "First teammate commitment");
+  const second = data("second", "Second teammate commitment");
+  let finish!: (value: PortfolioData) => void;
+  const held = new Promise<PortfolioData>(resolve => { finish = resolve; });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("Detail recovery should only read");
+    if (path === "orgs/org/portfolios") return { portfolios: [first, second].map(({ portfolio }) => ({
+      id: portfolio.id, name: portfolio.name, role: "viewer",
+    })) };
+    if (path === "portfolios/first") {
+      if (fx.request.mock.calls.filter(call => call[2] === path).length === 1) throw new Error("Fixture detail unavailable");
+      return held;
+    }
+    if (path === "portfolios/second") return second;
+    throw new Error(`Unexpected fixture route: ${path}`);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const calls = () => fx.request.mock.calls.map(call => call.slice(1, 3));
+  const initial = [["GET", "orgs/org/portfolios"], ["GET", "portfolios/first"]];
+  const retry = ["GET", "portfolios/first"];
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture detail unavailable"));
+    expect(calls()).toEqual(initial);
+    expect(button("Retry portfolio list")).toBeUndefined();
+    expect(button("Retry portfolio access")).toBeUndefined();
+    const control = button("Retry portfolio details");
+    expect(control).toBeDefined();
+    await act(() => { control?.click(); control?.click(); });
+    expect(button("Checking portfolio details…")?.disabled).toBe(true);
+    expect(calls()).toEqual([...initial, retry]);
+
+    if (scenario === "switches during retry") {
+      const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]')!;
+      await act(() => { picker.value = "second"; picker.dispatchEvent(new Event("change", { bubbles: true })); control?.click(); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Second teammate commitment"));
+      expect(calls()).toEqual([...initial, retry, ["GET", "portfolios/second"]]);
+    }
+    await act(async () => { finish(first); await held; });
+    expect(root.textContent).toContain(scenario === "stays selected" ? "First teammate commitment" : "Second teammate commitment");
+    expect(root.textContent).not.toContain(scenario === "stays selected" ? "Second teammate commitment" : "First teammate commitment");
+    expect(root.textContent).not.toContain("Fixture detail unavailable");
+    expect(button("Retry portfolio details")).toBeUndefined();
+    expect(button("Mark reviewed")).toBeUndefined();
+  } finally {
+    finish(first);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("clears only an unused proposal reservation when the view is left before Portal submit", async () => {
   const recipient = { id: "peer", name: "Peer team" };
   const orders = [{ workOrderId: "one", label: "First order", status: "queued", recipient }];

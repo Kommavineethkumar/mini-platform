@@ -63,6 +63,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
+  const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
   useEffect(
     () =>
@@ -75,7 +76,13 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
             ...current,
           ].slice(0, 20),
         );
-        const peer = e.peers.find((p) => p.session === currentFollow.current);
+        const session = currentFollow.current;
+        const peer = e.peers.find((p) => p.session === session);
+        if (session && !peer && e.left.some(p => p.session === session)) {
+          currentFollow.current = "";
+          follow("");
+          setFollowEnded(true);
+        }
         const id = peer?.selection?.[0];
         if (id) onOpen(id);
       }),
@@ -139,6 +146,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
           const id = e.currentTarget.value;
           currentFollow.current = id;
           follow(id);
+          setFollowEnded(false);
           const peer = state.peers.find((p) => p.session === id);
           if (peer?.selection?.[0]) onOpen(peer.selection[0]);
         }}
@@ -151,6 +159,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
           </option>
         ))}
       </select>
+      {followEnded && <span class="muted" role="status">Following stopped. Choose the teammate again to resume following.</span>}
       <details class="collab-disclosure">
         <summary>Activity stream</summary>
         {activity.length ? (

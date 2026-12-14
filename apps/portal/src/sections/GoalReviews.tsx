@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, TextArea } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { getAccount } from "../portal";
@@ -30,6 +30,8 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
 }) {
   const [page, setPage] = useState<Page>();
   const [open, setOpen] = useState<{ entry: Summary; detail: Details }>();
+  const list = useRef<HTMLUListElement>(null);
+  const returnFocus = useRef<Summary>();
   const [review, paintReview] = useState<{ choice: Choice; binding: string }>();
   const activeReview = useRef<typeof review>();
   const composingReason = useRef(false);
@@ -56,6 +58,16 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const lock = useRef(false);
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const current = () => active.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  useLayoutEffect(() => {
+    const target = returnFocus.current;
+    if (open || !target) return;
+    returnFocus.current = undefined;
+    if (!current()) return;
+    const rows = page?.reviews ?? [];
+    const matches = rows.flatMap((row, index) => row.shareId === target.shareId && row.proposalRevision === target.proposalRevision ? [index] : []);
+    const button = matches.length === 1 ? list.current?.children.item(matches[0])?.querySelector<HTMLButtonElement>("button") : undefined;
+    (button ?? list.current)?.focus();
+  }, [open, page]);
   const path = `/workspaces/${encodeURIComponent(workspace)}/goal-reviews`;
   const perform = async (work: () => Promise<void>, response?: Summary) => {
     if (lock.current || !current() || pendingResponse.current !== response) return;
@@ -196,7 +208,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     {page && !open && <>
       {refreshFailed && <p role="status">Showing the last loaded reviews.</p>}
       {page.reviews.length === 0 && <p>No goal reviews are shared with this workspace.</p>}
-      <ul class="portal-list gap" aria-label="Received goal reviews">{page.reviews.map(entry => <li key={entry.shareId}>
+      <ul ref={list} tabIndex={-1} class="portal-list gap" aria-label="Received goal reviews">{page.reviews.map(entry => <li key={entry.shareId}>
         <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · revision {entry.proposalRevision} · {entry.requesterName}</Button>
         <span>{entry.decision ? words[entry.decision] : entry.currentProposal ? " Awaiting review" : " Older proposal"}</span>
       </li>)}</ul>
@@ -207,7 +219,12 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       : "Portal has not confirmed the team response. Checking does not send it again."}</p>}
     {!responseCheck && open && recheck === "refused" && <p role="status">This goal review is not available. No team response was sent by this check.</p>}
     {!responseCheck && open && recheck !== "refused" && <section aria-label="Exact team goal review">
-      <Button size="sm" disabled={busy} onClick={() => { if (!pendingResponse.current) { setOpen(undefined); setReview(undefined); } }}>Back to reviews</Button>
+      <Button size="sm" disabled={busy} onClick={event => {
+        if (pendingResponse.current) return;
+        if (event.detail === 0 && document.activeElement === event.currentTarget) returnFocus.current = open.entry;
+        setOpen(undefined);
+        setReview(undefined);
+      }}>Back to reviews</Button>
       <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
       <p>{open.detail.proposal.proposedGoal}</p>
       <ul>{open.detail.proposal.impact.map(item => {

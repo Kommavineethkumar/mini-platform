@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals";
 import { closedEntry, closedIds, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
-import type { TabAction } from "./core/tabs";
+import { findTab, type TabAction } from "./core/tabs";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
 import { KV, type Tab } from "./core/types";
@@ -11,7 +11,7 @@ import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { canPlace } from "./core/ownership";
-import { closePage, hidePageNow, navigate, owners, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
+import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
@@ -24,7 +24,8 @@ import { newTabIdentity } from "./profileState";
  */
 export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null; privateZoom?: number; openedBy?: OpenedBy } = {}) {
   const id = uid("t");
-  const beside = opts.after ? tabs.value.tabs.find((t) => t.id === opts.after) : undefined;
+  if (!opts.private && opts.activate !== false) preconnectUrl(url);
+  const beside = opts.after ? findTab(tabs.value.tabs, opts.after) : undefined;
   const profile = opts.private ? undefined
     : opts.profile !== undefined ? opts.profile ?? undefined
     : beside && !beside.private && !beside.agent ? beside.profile
@@ -42,13 +43,15 @@ export const newTab = (opts: { private?: boolean } = {}) => openTab(INTERNAL_SCH
 export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
+  const t = findTab(tabs.peek().tabs, id);
+  if (t && t.sleeping && !t.private) preconnectUrl(t.url);
   await dispatch({ type: "activate", id, now: Date.now() });
 }
 
 /** Keyboard navigation stays in this pane and privacy mode. Sleeping tabs wake on activation. */
 export function switchableTabs() {
   const { tabs: list, activeId } = tabs.peek();
-  const current = list.find(t => t.id === activeId);
+  const current = findTab(list, activeId);
   const held = owners.peek(), me = viewInstance(), now = Date.now();
   return list.filter(t => !t.snoozedUntil && !t.agent && !pagesClosing.has(t.id) && (!t.peek || t.id === activeId)
     && t.private === !!current?.private && canPlace(held, t.id, me, now));

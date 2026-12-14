@@ -733,6 +733,10 @@ impl Engines {
             let progress = downloads.get(CEF_ENGINE_ID).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
             let root = self.profile.join("engines").join("cef");
             let st = self.cef.stats();
+            let res = {
+                let s = self.cef.last_resource_sample();
+                if s.total_mem_bytes > 0 { s } else { cef::sample_system_resources_cached() }
+            };
             out.push(json!({
                 "id": CEF_ENGINE_ID,
                 "family": "chromium",
@@ -752,6 +756,11 @@ impl Engines {
                 "offscreen": false,
                 "memoryTier": st.tier.as_str(),
                 "maxLiveTabs": st.max_live_tabs,
+                "effectiveMaxLiveTabs": st.max_live_tabs,
+                "targetFps": st.target_fps,
+                "availableMemoryBytes": res.available_mem_bytes,
+                "memoryUsedPct": res.mem_used_pct,
+                "cpuUsedPct": res.cpu_used_pct,
                 "running": if self.cef.is_running() || st.total_tabs > 0 { json!([{ "store": "personal", "pages": st.live_tabs, "hibernated": st.hibernated_tabs }]) } else { json!([]) },
                 "platform": platform(),
                 "features": {
@@ -793,7 +802,7 @@ impl Engines {
                 return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "ready", "received": 0, "total": 0 }));
             }
             let cancel = Arc::new(AtomicBool::new(false));
-            let p = Progress { phase: "downloading", received: 0, total: 140_000_000, error: None };
+            let p = Progress { phase: "downloading", received: 0, total: 0, error: None };
             {
                 let mut d = self.downloads.lock().unwrap();
                 if let Some((cur, _)) = d.get(CEF_ENGINE_ID) {
@@ -803,27 +812,37 @@ impl Engines {
                 }
                 d.insert(CEF_ENGINE_ID.into(), (p.clone(), cancel.clone()));
             }
-            state.emit(Event::new("engine.progress", json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 140_000_000 })));
+            state.emit(Event::new("engine.progress", json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 0 })));
             let me = self.clone();
             let profile = self.profile.clone();
             tokio::spawn(async move {
-                let res = tokio::task::spawn_blocking(move || cef::ensure_installed_blocking(&profile)).await;
-                match res {
-                    Ok(Ok(_)) => {
-                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "ready", received: 140_000_000, total: 140_000_000, error: None });
-                        if let Ok(s) = me.state() {
-                            s.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
-                        }
+                let worker = me.clone();
+                let flag = cancel.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    cef::install_with_progress(&profile, |phase, received, total| {
+                        worker.set_progress(CEF_ENGINE_ID, &flag, Progress { phase, received, total, error: None });
+                    })
+                }).await;
+                let error = match res {
+                    Ok(Ok(_)) => None,
+                    Ok(Err(e)) => Some(e.message),
+                    Err(e) => Some(e.to_string()),
+                };
+                let ready = error.is_none();
+                {
+                    let mut downloads = me.downloads.lock().unwrap();
+                    if let Some((cur, _)) = downloads.get_mut(CEF_ENGINE_ID).filter(|(_, flag)| Arc::ptr_eq(flag, &cancel) && !cancel.load(Ordering::Relaxed)) {
+                        let p = Progress { phase: if ready { "ready" } else { "error" }, error, ..cur.clone() };
+                        me.record_progress(CEF_ENGINE_ID, cur, p);
                     }
-                    Ok(Err(e)) => {
-                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "error", received: 0, total: 140_000_000, error: Some(e.message) });
-                    }
-                    Err(e) => {
-                        me.set_progress(CEF_ENGINE_ID, &cancel, Progress { phase: "error", received: 0, total: 140_000_000, error: Some(e.to_string()) });
+                }
+                if ready {
+                    if let Ok(s) = me.state() {
+                        s.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
                     }
                 }
             });
-            return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 140_000_000 }));
+            return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "downloading", "received": 0, "total": 0 }));
         }
         let (app, spec) = find_pack(state, id)?;
         let art = spec

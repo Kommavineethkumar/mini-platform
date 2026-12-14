@@ -218,7 +218,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
 
   // The last line of each channel and DM, fetched again only when its head moves.
-  const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
+  const [previews, setPreviews] = useState<Record<string, Message | undefined>>({});
   const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
   const fetched = previewScope.fetched;
   useLayoutEffect(() => {
@@ -249,8 +249,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           if (!reply) continue;
           const { c, latest } = reply;
           if (fetched.get(c.id) !== c.head) continue;
-          if (previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); continue; }
-          if (latest?.seq === c.head) batch[c.id] = latest;
+          if (previewScope.heads.get(c.id) !== c.head || latest?.seq !== c.head) { fetched.delete(c.id); continue; }
+          batch[c.id] = latest;
         }
         if (Object.keys(batch).length) setPreviews((p) => ({ ...p, ...batch }));
       }
@@ -388,7 +388,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);
-            const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}` : lastLine(previews[c.id], names, me);
+            const preview = previews[c.id];
+            const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}`
+              : lastLine(c.kind === "mail" || preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>

@@ -269,7 +269,7 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
   const attempted = useRef<{ text: string; against: string; accepted: boolean }>();
   const field = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const conflictId = useId();
+  const statusId = useId();
   const live = useRef(true);
   const boardNow = useRef(p.value);
   boardNow.current = p.value;
@@ -306,7 +306,7 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
   };
   return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" aria-describedby={conflict ? conflictId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
+      <textarea rows={3} aria-label="Text" aria-describedby={conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
         onInput={(e) => update(e.currentTarget.value)}
         onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
         onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}
@@ -318,7 +318,7 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
         onBlur={(e) => commit(e.currentTarget.value)} />
     </label>
     {conflict ? <div>
-      <p class="review-hint" id={conflictId} role="status">Board text changed. Your edit was kept.</p>
+      <p class="review-hint" id={statusId} role="status">Board text changed. Your edit was kept.</p>
       <p class="chat-body">{p.value || "The board text is empty."}</p>
       <Button size="sm" kind="ghost" onClick={() => {
         if (live.current && boardNow.current === p.value && draft === draftNow.current) reset();
@@ -326,9 +326,12 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
       <Button size="sm" disabled={p.disabled} onClick={() => {
         if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);
       }}>Apply my text</Button>
-    </div> : refused !== undefined && <Button size="sm" disabled={p.disabled} onClick={() => {
-      if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);
-    }}>Retry text edit</Button>}
+    </div> : refused !== undefined && <div>
+      <p class="review-hint" id={statusId} role="status">Could not save this text edit. Your edit was kept.</p>
+      <Button size="sm" disabled={p.disabled} onClick={() => {
+        if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);
+      }}>Retry text edit</Button>
+    </div>}
   </>);
 }
 

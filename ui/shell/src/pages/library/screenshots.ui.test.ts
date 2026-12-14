@@ -72,3 +72,56 @@ it("keeps Library thumbnails as named buttons inside the screenshot list", async
     root.remove();
   }
 });
+
+it.each([false, true])("explains that the current screenshot could not load without closing its lightbox (more images: %s)", async more => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { file: "first.png", url: "https://fixture.invalid/first.png", alt: "List view" };
+  const second = { file: "next.png", url: "https://fixture.invalid/next.png", alt: "Editor view" };
+  const message = () => root.querySelector('[role="dialog"] [role="status"]')?.textContent ?? "";
+  const image = () => root.querySelector<HTMLImageElement>('[role="dialog"] img');
+  const send = (target: EventTarget, key: string) => act(() => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  try {
+    await act(() => render(h(Screenshots, { shots: more ? [first, second] : [first] }), root));
+    const opener = root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: List view"]')!;
+    opener.focus();
+    await act(() => opener.click());
+    const dialog = root.querySelector('[role="dialog"]')!;
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    const broken = image();
+    if (!broken) throw new Error("The selected screenshot never opened");
+    expect(broken.getAttribute("src")).toBe(first.url);
+    expect(message()).toBe("");
+    expect(document.activeElement).toBe(close);
+    await act(() => { broken.dispatchEvent(new Event("error")); });
+    expect(message()).toBe(more
+      ? "Couldn’t load this screenshot. You can view another screenshot."
+      : "Couldn’t load this screenshot.");
+    expect(image()).toBeNull();
+    expect(dialog.querySelector("figcaption")?.textContent).toContain(first.alt);
+    expect(document.activeElement).toBe(close);
+
+    if (more) {
+      expect(dialog.querySelector('[aria-label="Next screenshot"]')).not.toBeNull();
+      await send(close, "ArrowRight");
+      expect(dialog.getAttribute("aria-label")).toBe("Screenshot 2 of 2");
+      expect(image()?.getAttribute("src")).toBe(second.url);
+      expect(message()).toBe("");
+      await send(close, "ArrowLeft");
+      expect(image()?.getAttribute("src")).toBe(first.url);
+      expect(image()).not.toBe(broken);
+      await act(() => { broken.dispatchEvent(new Event("error")); });
+      expect(message()).toBe("");
+    } else {
+      expect(dialog.querySelector('[aria-label="Next screenshot"]')).toBeNull();
+    }
+
+    await send(close, "Escape");
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

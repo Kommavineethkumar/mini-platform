@@ -13,7 +13,7 @@ import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScri
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
-import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
+import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -252,7 +252,7 @@ export function onShellRect() {
         if (b && b.w >= 2 && b.h >= 2) {
           const next = toSent(b);
           if (sameSent(sentBounds.get(active), next)) return;
-          if (miniEnv.fastSetBounds(active, b, b.radius)) {
+          if (miniEnv.fastSetBounds(active, b, b.radius, fillsPaneWidth())) {
             sentBounds.set(active, next);
             return;
           }
@@ -283,20 +283,25 @@ export function pageRadius(page: Bounds, frame: Bounds & { radius?: number }): n
   return flush ? Math.max(0, Math.min(r, page.w / 2, page.h / 2)) : 0;
 }
 
+// A normal Browser card stretches across its pane. During iframe reflow
+// innerWidth and the card box can reflect different layouts for one paint.
+const fillsPaneWidth = () => container?.hasAttribute("data-fill-width") === true;
+
 function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   if (!container) return null;
   const box = container.getBoundingClientRect();
-  const left = Math.max(0, box.left), top = Math.max(0, box.top);
+  const fillWidth = fillsPaneWidth();
+  const left = fillWidth ? 0 : Math.max(0, box.left), top = Math.max(0, box.top);
   const boxRight = box.left + box.width;
   const boxBottom = box.top + box.height;
-  // When the shell widens the frame (sidebar collapse or window maximize) before the iframe has
-  // reflowed, a container that was flush with the iframe's old viewport (`innerWidth`/`innerHeight`)
-  // should immediately fill `r.w`/`r.h` instead of clamping to stale `box.width` (white strip on right).
+  // The iframe can reflow before OR after the shell sends its rect. For a
+  // flush edge, always take position and extent from the same shell layout.
+  // Mixing the old x with the new narrower width exposes the difference on the right.
   const vw = typeof window !== "undefined" ? window.innerWidth : 0;
   const vh = typeof window !== "undefined" ? window.innerHeight : 0;
-  const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2 && r.w > vw + 1;
-  const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2 && r.h > vh + 1;
-  const rightEdge = flushRight ? r.w : Math.min(r.w, boxRight);
+  const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2;
+  const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2;
+  const rightEdge = fillWidth || flushRight ? r.w : Math.min(r.w, boxRight);
   const bottomEdge = flushBottom ? r.h : Math.min(r.h, boxBottom);
   const page = {
     x: r.x + left, y: r.y + top,
@@ -319,10 +324,13 @@ async function measure(): Promise<Placed | null> {
 
 async function place(id: string, b: Placed, scale?: number) {
   const next = toSent(b, scale);
-  if (sameSent(sentBounds.get(id), next)) return;
+  // Creation and a previous show may already have identical host bounds.
+  // The shell still needs the active CEF page id after webview.bounds.clear.
+  const register = id.startsWith("cef_") && sentVis.get(id) !== true;
+  if (!register && sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
   if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
-    if (miniEnv.fastSetBounds(id, b, b.radius)) return;
+    if (miniEnv.fastSetBounds(id, b, b.radius, fillsPaneWidth())) return;
   }
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);
@@ -1436,7 +1444,7 @@ function hideView(id: string, info: PageInfo): Promise<boolean> {
   sentVis.set(id, false);
   const native = !isOff(info);
   if (native && "clearFastBounds" in miniEnv && typeof miniEnv.clearFastBounds === "function") {
-    miniEnv.clearFastBounds();
+    miniEnv.clearFastBounds(id);
   }
   const hide = async () => {
     // Retry a native hide once. Leave any further recovery to a later visibility change.
@@ -1729,6 +1737,7 @@ export function startPageEffects() {
     view: lifeView,
     settings: () => settings.value,
     totalMemoryBytes: () => ("hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined),
+    resources: () => ("hostResources" in miniEnv && typeof miniEnv.hostResources === "function" ? miniEnv.hostResources() : undefined),
     paneBudget: (max) => {
       const local = new Set<string>();
       for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
@@ -1738,10 +1747,14 @@ export function startPageEffects() {
     formDirty: (id) => evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
-      // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
-      // it to apps (or a test double without an event stream) simply never calls back.
+      // The host broadcasts `memoryPressure` ({ level, availableMemoryBytes, memoryUsedPct, cpuUsedPct, effectiveMaxLiveTabs })
+      // from the closed-loop RAM/CPU governor. Update live resource signals on every broadcast (including recovery to "normal").
       try {
         return mini.on("memoryPressure", (e: unknown) => {
+          const sig = resourceSignalsOf(e);
+          if (sig && "updateHostResources" in miniEnv && typeof miniEnv.updateHostResources === "function") {
+            miniEnv.updateHostResources(sig);
+          }
           const l = pressureLevelOf(e);
           if (l) {
             if (l === "critical") trimThumbs(0);

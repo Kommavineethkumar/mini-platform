@@ -53,19 +53,29 @@ try {
       const { frameById } = await import("/src/frame/bridge.ts");
       const frame = frameById("b1");
       window.__MINI__.desktop = true;
-      let native;
+      let native, rendered, prepared;
       window.ipc = { postMessage(raw) {
         const msg = JSON.parse(raw);
-        if (msg.type === "webview.bounds" && msg.id === "cef_test") native = msg.bounds;
+        if (msg.type !== "webview.bounds" || msg.id !== "cef_test") return;
+        if (msg.phase === "prepare") { prepared = msg.bounds; return; }
+        native = msg.bounds;
+        if (msg.phase !== "slide") rendered = native;
       } };
       const { x, y, width: w, height: h } = box(".fl-host");
       await frame.handler({ type: "webview.bounds.clear" });
       await frame.handler({ type: "requestRect" });
       await frame.handler({ type: "webview.bounds", pageId: "cef_test", bounds: { x, y, w, h } });
+      // A late child measurement can arrive after both prediction guard windows.
+      // Its width belongs to a different layout and must never become a right inset.
+      await new Promise(resolve => setTimeout(resolve, 150));
+      await frame.handler({ type: "webview.bounds", pageId: "cef_test", fillWidth: true,
+        bounds: { x, y, w: w - 276, h } });
+      if (native.x !== x || native.x + native.w !== right) throw Error("late child width displaced the native right edge");
       let frames = 0;
       const failures = [];
       for (const step of ["close", "changeWidth", "reverse", "close", "open", "reverse"]) {
         let previous = { left: box(".main").left, nav: box(".bb-left").left };
+        const startWidth = rendered.w;
         window.toggle();
         for (let i = 0; i < 90; i++) {
           await new Promise(requestAnimationFrame);
@@ -81,6 +91,14 @@ try {
           // the previous layout. Compare edges at presentation, in both directions.
           if (!native || native.x !== previous.left || native.x + native.w !== right || native.y !== top || native.y + native.h !== bottom)
             failures.push({ step, i, left, previous, native });
+          if (shell.classList.contains("sb-sliding") && left !== previous.left) {
+            if (rendered.w !== startWidth) failures.push({ step, i, startWidth, rendered });
+            await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
+            // A resize observer can report the new width with the previous origin.
+            await frame.handler({ type: "webview.bounds", pageId: "cef_test",
+              bounds: { x: previous.left, y: top, w: right - left, h: bottom - top } });
+            if (native.x + native.w !== right) failures.push({ step, i, native, right });
+          }
           const band = box(".topband");
           const plate = parseFloat(getComputedStyle(shell, "::before").left);
           const nav = box(".bb-left").left;
@@ -109,8 +127,26 @@ try {
         }
         await new Promise(requestAnimationFrame);
         const expected = store.sidebarMode.value === "hidden" ? 3 : store.sidebarWidth.value;
-        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected || native?.x !== expected) failures.push({ step, expected, native });
+        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected || native?.x !== expected || rendered?.x !== expected) failures.push({ step, expected, native });
       }
+      store.sidebarToggleStyle.value = "instant";
+      for (let i = 0; i < 12; i++) {
+        const before = box(".main").left;
+        window.toggle();
+        for (let tick = 0; tick < 3; tick++) {
+          await new Promise(requestAnimationFrame);
+          frames++;
+          const pane = box(".main");
+          if (!tick) await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
+          const expected = tick < 2 ? before : pane.left;
+          if (prepared?.x !== pane.left || prepared.x + prepared.w !== right)
+            failures.push({ step: "prepare", i, tick, prepared, left: pane.left });
+          if (pane.left === before || pane.right !== right || box(".fl-host").left !== pane.left ||
+              native?.x !== expected || native.x + native.w !== right || shell.classList.contains("sb-sliding"))
+            failures.push({ step: "instant", i, tick, before, expected, native, actual: pane.toJSON() });
+        }
+      }
+      store.sidebarToggleStyle.value = "slide";
       window.__MINI__.desktop = false;
       return { frames, failures };
     });

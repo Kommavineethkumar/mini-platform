@@ -52,6 +52,39 @@ afterEach(() => {
   pages.value = {};
 });
 
+it.each(["Next match", "Previous match"] as const)("keeps the focused %s button when its Browser Find result arrives", async (label) => {
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const input = field();
+  const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!input || !button) throw new Error("Missing the rendered Find input or match button");
+  findIn.mockResolvedValueOnce({ count: 3 });
+  await act(async () => {
+    input.value = "fixture";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 3");
+  expect(button.disabled).toBe(false);
+  expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "fixture", false);
+
+  let finish!: (value: { count: number }) => void;
+  const pending = new Promise<{ count: number }>(resolve => { finish = resolve; });
+  findIn.mockReturnValueOnce(pending);
+  try {
+    button.focus();
+    await act(() => button.click());
+    expect(findIn).toHaveBeenCalledTimes(2);
+    expect(findIn).toHaveBeenLastCalledWith(source.id, "fixture", label === "Previous match");
+    expect(document.activeElement).toBe(button);
+  } finally {
+    await act(async () => { finish({ count: 3 }); await pending; });
+  }
+  expect(root.querySelector(".find-count")?.textContent).toBe(label === "Previous match" ? "3 of 3" : "2 of 3");
+  expect(document.activeElement).toBe(button);
+  expect(input.value).toBe("fixture");
+  expect(findIn).toHaveBeenCalledTimes(2);
+});
+
 it.each(["ordinary close", "newer toolbar focus", "same-tab replacement"] as const)("restores focus only to the reviewed Find surface (%s)", async (mode) => {
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
   const input = field();
@@ -71,4 +104,44 @@ it.each(["ordinary close", "newer toolbar focus", "same-tab replacement"] as con
   expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "");
   const expected = mode === "ordinary close" ? pageInput : mode === "newer toolbar focus" ? more : document.body;
   expect(document.activeElement === expected).toBe(true);
+});
+
+it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
+  // Keep the loaded document fixed: first page attachment changes document identity, which correctly closes Find.
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const input = field();
+  if (!input) throw new Error("Missing the rendered Find input");
+  const count = () => root.querySelector(".find-count")?.textContent;
+  findIn.mockResolvedValueOnce({ count: 2 });
+  const key = async (init: KeyboardEventInit, keyCode?: number) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+    await act(() => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await act(() => {
+    input.value = "composing";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "確認";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(await key({ key: "Enter", isComposing: true })).toBe(false);
+  expect(await key({ key: "Escape" }, 229)).toBe(false);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn).not.toHaveBeenCalled();
+  expect(field()).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("確認");
+  expect(count()).toBe("");
+
+  await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" })); });
+  expect(await key({ key: "Enter", repeat: true })).toBe(true);
+  expect(findIn).not.toHaveBeenCalled();
+  expect(await key({ key: "Enter" })).toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "確認", false);
+  expect(count()).toBe("1 of 2");
 });

@@ -237,10 +237,16 @@ describe("the Agents list", () => {
       expect(steps().textContent).toContain("Couldn’t read this sub-agent’s steps.");
       expect(steps().textContent).not.toContain("Loading its steps");
       const retry = must(all("button", steps()).find(b => b.textContent === "Retry steps"));
+      const heading = the(".cap", steps());
+      const elsewhere = must(byLabel("Open trace of Researcher", the(".ag-agent-detail")));
+      const usingKeyboard = issue === "read failed";
+      (usingKeyboard ? retry : elsewhere).focus();
       const previouslyRead = read.mock.calls.map(([id]) => id);
       await act(() => { retry.click(); retry.click(); });
       expect(steps().textContent).toContain("Loading its steps");
       expect(read.mock.calls.slice(previouslyRead.length)).toEqual([["sub_res"]]);
+      expect(retry.isConnected).toBe(false);
+      expect(document.activeElement === (usingKeyboard ? heading : elsewhere)).toBe(true);
       await click(all("button").find(b => b.textContent === "Back to all agents"));
       await click(row("Relay"));
       await act(async () => { finish(); await pending; });
@@ -361,6 +367,34 @@ describe("ids, helpers and waiting", () => {
 });
 
 describe("the inspector's Agents tab", () => {
+  it("labels the selected earlier sub-agent roster while the latest run details are unavailable", async () => {
+    const { c, scout, opened } = await setup();
+    const latest = "known-latest";
+    const Host = () => { const s = useCtl(c); return <Inspector c={c} s={s} sheet />; };
+    await act(() => {
+      c.set({ conv: { ...must(c.state.conv), lastRunId: latest }, agentFocus: { runId: "r1" } });
+      c.toggleInspector(true, "agents");
+    });
+    const load = vi.spyOn(c, "loadRun");
+    await act(() => render(<Host />, root));
+    const note = () => one('.ag-agents-earlier[role="note"]');
+    const showLatest = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Show the latest run");
+    expect(row("Relay")).toBeDefined();
+    expect(showLatest()).toBeUndefined();
+    expect(load.mock.calls.some(([id]) => id === latest)).toBe(false);
+    expect(opened).toEqual([]);
+    expect(note()?.textContent ?? "").toContain("Sub-agents of an earlier run.");
+    expect(note()?.textContent).toContain("The latest run’s details aren’t available.");
+
+    await act(() => { c.set({ runs: { ...c.state.runs, [latest]: run(latest, scout) } }); });
+    expect(note()?.textContent ?? "").toContain("Sub-agents of an earlier run.");
+    expect(note()?.textContent).not.toContain("aren’t available");
+    expect(showLatest()).toBeDefined();
+    expect(row("Relay")).toBeDefined();
+    expect(load.mock.calls.some(([id]) => id === latest)).toBe(false);
+  });
+
+
   it("comes after Run, counts the sub-agents the list holds, and shows the list", async () => {
     const { c } = await setup();
     const Host = () => { const s = useCtl(c); return <Inspector c={c} s={s} sheet />; };

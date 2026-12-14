@@ -22520,3 +22520,355 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Respect the teammate’s explicit Explore choice even if no page has arrived. Rejoin restores waiting; a first page arriving while paused does not open it.
 
 **Verification:** One intended offline regression; 111 tests and Browser TypeScript passed. Installed-Host opt-in skipped; no actual walkthrough or native behavior claimed.
+
+## Prompt 2619: Portal Org Chart applies the current search immediately
+
+**Status:** Verified on main (b824335759339ecd918d270307d7b0211ef8fd74). Not deployed.
+
+**Prompt:** Filter the already-loaded chart on each edit without waiting for the list’s server search. Preserve manager-staff context and restore the previous fold state when cleared.
+
+**Verification:** One intended red; twelve focused offline tests and TypeScript passed. No extra directory reads, staffing changes or live accounts.
+
+## Prompt 2620: Canvas Inspect tells the user when a text edit was not saved
+
+**Status:** Verified on main (f52476b463cb5cce4933e737c5818c9bfd35dc5b). Not deployed.
+
+**Prompt:** Associate the unsaved status with the active text field and say that the draft was kept. Preserve exact Retry, Escape, and remote conflict behavior.
+
+**Verification:** One intended missing-status failure; 76 offline tests and Canvas TypeScript passed. No extra writes or native screen-reader check.
+
+## Prompt 2621: Agent Timeline labels a reviewed step’s recorded error accurately
+
+**Status:** Verified on main (e6113b67c9bc9869f0a954ee1df60d4c7d372387). Not deployed.
+
+**Prompt:** Show Error recorded rather than Allowed when the step record is an error; do not infer what was approved or whether an external action completed.
+
+**Verification:** One intended rendered failure; nine focused tests and Agent TypeScript passed. Other labels, navigation, and permissions unchanged.
+
+## Prompt 2622: Team Board distinguishes failed refresh from confirmed empty
+
+**Status:** Verified on main (14478de2d783aec1ed9fdb690a93d3526fa69a5a). Not deployed.
+
+**Prompt:** Do not say No tasks yet when the shared board was last seen empty and its refresh failed. Point to the existing refresh and keep the normal new-task action.
+
+**Verification:** One intended rendered failure; 55 offline tests and TypeScript passed. Two opt-ins and one unrelated baseline fixture excluded. No live board writes.
+
+## Prompt 2623: Files distinguishes an empty filter from an empty folder
+
+**Status:** Verified on main (95410ca4f28b2ab740462d583f903f2df3b5dfa6). Not deployed.
+
+**Prompt:** When Files or Folders hides the other kind in a nonempty directory, say what is hidden and point to All. Keep confirmed empty, search, availability and file operations unchanged.
+
+**Verification:** Two false-empty cases reproduced; 140 offline tests and Files TypeScript passed. No real file access or native testing.
+
+## Prompt 2624: Browser Find keeps focus on Next and Previous match
+
+**Status:** Verified on main (207ba4621033b17b820173c475a3fb6c63aaf4df). Not deployed.
+
+**Prompt:** Do not move keyboard focus back to the Find input after the selected match button receives a result. Keep existing restoration from the page or body.
+
+**Verification:** Two intended test failures; 16 targeted offline tests and Browser TypeScript passed. One pre-existing IME failure reproduced unchanged and remains open. No native address-bar or keyboard verification.
+
+## Prompt 2625: Portal Team Skills keeps an active search visible after refresh
+
+**Status:** Verified on main (5e663d4f439397bbe8d44233d812e6a12d2009c9). Not deployed.
+
+**Prompt:** Do not hide an occupied search field when the refreshed team list gets shorter. Preserve clearing, reveal remaining items, and keep short-list defaults when there is no query.
+
+**Verification:** One intended failure; four focused tests and Portal TypeScript passed. No additional reads, writes or navigation.
+
+## Prompt 2626: Browser Find composition regression uses a settled test page
+
+**Status:** Verified on main (de8abb618ebe6bf2611e84b0d4be745f7a89ea40). Not deployed.
+
+**Prompt:** Keep the existing IME assertions independent of the separate page-change focus behavior. Test that composition does not run a search or close Find on a stable fake document.
+
+**Verification:** Test-only. The old fixture retired Find when its document initialized. A changed guard failed the new test as intended; 79 related offline tests and Browser TypeScript passed. Native IME remains unverified.
+
+## Prompt 2627: Team Board Inbox recovers the exact current message preview
+
+**Status:** Verified on main (e12e4081bde1495bb18569178212745a4c25c59b). Not deployed.
+
+**Prompt:** Hide an older excerpt when the latest message is known but not yet readable. Let the next ordinary refresh try again without opening the thread, marking it read or sending anything.
+
+**Verification:** Two intended failures before the change, 43 Inbox tests and Team Board TypeScript passed. No live Portal or native test.
+
+## Prompt 2628: Canvas labels comment counts as cached when offline
+
+**Status:** Verified on main (e570baa1500fa46828cc721f72f3ce31931a78f0). Not deployed.
+
+**Prompt:** Keep last-seen open, resolved and unconfirmed counts clearly separate from the current live state. Preserve existing warning, visible cached rows and live behavior.
+
+**Verification:** One intended offline status failure; 131 focused tests across two suites and Canvas TypeScript passed. No extra writes or real room use.
+
+## Prompt 2629: Agent checkpoint naming returns focus after Escape or Cancel
+
+**Status:** Verified on main (1e63c4a8828317b5c9a65ca82afd4eb9b1907e4c). Not deployed.
+
+**Prompt:** Return focus to the current Add a checkpoint button if canceling removed the focused inline form. Leave focus alone if it already moved, and preserve composition and save behavior.
+
+**Verification:** Two intended offline failures reproduced; 37 focused tests and Agent TypeScript passed. No actual checkpoint or native keyboard use.
+
+## Prompt 2630: Reader Print options offer Cancel and explain a failed opening
+
+**Status:** Verified on main (a390f3f08d8ed7f445186ef311635d6e7a5079ed). Not deployed.
+
+**Prompt:** Show loading and let users cancel with the button or Escape. On a current load failure, leave the same PDF open and explain it. Ignore results after cancellation or replacement.
+
+**Verification:** Five intended regressions before the fix; 174 mock-driven tests and Reader TypeScript passed. No actual print, native shortcut or PDF I/O.
+
+## Prompt 2631: Browser Walkthrough keeps keyboard focus on Explore and Rejoin
+
+**Status:** Verified on main (520cb8808f63b98526095d87cec1f3eb1290dda0). Not deployed.
+
+**Prompt:** Preserve the control as its mode changes, and ignore held Enter so it cannot immediately reverse the choice. Leave unrelated focus and navigation unchanged.
+
+**Verification:** Two intended offline failures; 114 related tests and Browser TypeScript passed, one installed opt-in skipped. No native or assistive-technology test.
+
+## Prompt 2632: Portal Agent Services preserves an unsent request on directory refresh
+
+**Status:** Verified on main (90261f92191c9740e2fd7f9c7a961046f3a03f9f). Not deployed.
+
+**Prompt:** Keep the current objective and criteria unless the user chooses Discard draft and refresh. Retire the choice after text changes; clean refresh and saved-request handling are unchanged.
+
+**Verification:** One intended old draft-loss failure; 17 focused offline tests and TypeScript passed. No service request or live provider.
+
+## Prompt 2633: Schedule explains when a teammate’s newer time overrides a stale drag
+
+**Status:** Verified on main (59e0fb718221093639970cf7178fc4370fd020d0). Not deployed.
+
+**Prompt:** Show a notice for the same shared event when a teammate’s confirmed timing change prevents a stale move or resize. Do not write, rebase or retry automatically; let a fresh gesture use the current time.
+
+**Verification:** Two intended failures, 88 affected offline tests and Schedule TypeScript passed. Verified two synthetic SDK clients only, not installed or native.
+
+## Prompt 2634: Canvas Workshop keeps focus while retrying Earlier Drafts
+
+**Status:** Verified on main (8197c3690d5c2932f3ff00826df747498f1df86f). Not deployed.
+
+**Prompt:** When focused Retry disappears, move focus to the open Earlier Drafts heading before loading. Leave focus outside the section alone and do not change what is read.
+
+**Verification:** One intended focus loss, 94 active offline tests and Canvas TypeScript passed. Five existing skips; no native keyboard or real service.
+
+## Prompt 2635: Agent Inspector distinguishes an earlier roster from unavailable latest details
+
+**Status:** Verified on main (d92e562bd3289a2eacc136e17989a681c608bec0). Not deployed.
+
+**Prompt:** Label the explicitly selected older run and do not imply it is the latest. Only show the existing latest switch when those exact details are available.
+
+**Verification:** One intended failure, 27 rendered tests and Agent TypeScript passed. No extra fetch, navigation or run.
+
+## Prompt 2636: Files clears stale retry warnings after the same folder recovers
+
+**Status:** Verified on main (6816b4adad3e14f7463f8ace2633e70020ffc454). Not deployed.
+
+**Prompt:** Clear an old Retry folder warning only when an existing background refresh confirms the same folder in the same workspace. Keep unrelated errors and incomplete replies unchanged.
+
+**Verification:** Two intended offline failures; 142 focused tests and Files TypeScript passed. No extra reads or actual file-system use.
+
+## Prompt 2637: Portal Home announces access-notice retry progress
+
+**Status:** Verified on main (d5db8a3c59b23b5268ede34b793d284ef1cce6da). Not deployed.
+
+**Prompt:** Show a polite pending status, keep previously confirmed notices during an explicit retry and block duplicate clicks. Clear notices on a confirmed empty result.
+
+**Verification:** Two intended failures; four focused offline tests and TypeScript passed. No new request or authority beyond the existing explicit retry.
+
+## Prompt 2638: Browser History preserves focus when retry starts
+
+**Status:** Verified on main (0e9ebc5aa30a4956a6b7d11fe6cd03e3fedc180a). Not deployed.
+
+**Prompt:** If Retry history had focus when it disappears, move focus to the History heading. Leave Search or other existing focus in place.
+
+**Verification:** One intended failure, 173 offline tests and Browser TypeScript passed after reproof on changed Browser dependencies. No native screen-reader or keyboard test.
+
+## Prompt 2639: Team Board keeps unsent custom-field changes on incidental close
+
+**Status:** Verified on main (0954e4c8d751218df72b7a75108a4487fa161529). Not deployed.
+
+**Prompt:** Keep typed names and option edits on Escape, backdrop or header Close. Let Done or Add field keep the edit locally and explicit Cancel discard it, without changing outer save or permissions.
+
+**Verification:** Four intended failures; 69 offline tests and Team Board TypeScript passed. No real settings changed or native IME tested.
+
+## Prompt 2640: Notes waits for checklist text composition before opening a handoff draft
+
+**Status:** Verified on main (fa18853f4e56f96a6045d9d7c345903660564231). Not deployed.
+
+**Prompt:** Keep active composition in Notes. A fresh click after finishing opens precisely the completed text as an unsent draft; no automatic open, send or run.
+
+**Verification:** One intended early-open failure; 94 offline tests and Notes TypeScript passed. No live provider or native IME testing.
+
+## Prompt 2641: Agent Mail labels an in-progress saved-mail retry
+
+**Status:** Verified on main (4fdf8b3bcf741db4f83826cc53dd5d8fd5fc5bca). Not deployed.
+
+**Prompt:** While the existing read-only retry is pending, show Checking saved mail on the exact row instead of the previous error. Leave healthy rows, sends and read actions alone.
+
+**Verification:** Two intended pending-label failures; five focused offline tests and Agent TypeScript passed. No live mailbox, provider or new reads.
+
+## Prompt 2642: Library explains when a selected screenshot cannot load
+
+**Status:** Verified on main (44167e5d0341e3ba729a3a3280f40a0b8968b157). Not deployed.
+
+**Prompt:** Keep the preview open, show a status for the exact failed image, and retain the current caption, Close and available image navigation. Do not add fetches or retries.
+
+**Verification:** Two intended failures; 26 related tests and full Shell TypeScript passed on the updated Shell. Image failure was simulated, not native or live.
+
+## Prompt 2643: Browser research packet shows progress while retrying an exact saved revision
+
+**Status:** Verified on main (13c694557d1dc01a681ad2dfda133086000f0715). Not deployed.
+
+**Prompt:** Replace the settled error with a pending check during the existing retry. Keep the same button focused, ignore duplicate activation, and retain exact source review without sending.
+
+**Verification:** Two intended failures; 60 related offline tests and Browser TypeScript passed. No live packet, Portal send or native testing.
+
+## Prompt 2644: Portal Project Home does not describe stale empty pinned evidence as current
+
+**Status:** Verified on main (cdddd3b01df2fa9eff08e9a590fbec554b33f4dc). Not deployed.
+
+**Prompt:** Show a checking status during refresh and the existing recovery if it fails. Keep confirmed pins and permissions unchanged; say nothing is pinned only after confirmation.
+
+**Verification:** Two intended failures; 22 focused offline tests and TypeScript passed. No extra reads, real data or writes.
+
+## Prompt 2645: Team Board viewers can retry a portfolio detail in place
+
+**Status:** Verified on main (ae2336e677be4de142617ecb0b11d5f2f4ad5003). Not deployed.
+
+**Prompt:** Offer a retry for the exact selected portfolio after a temporary detail error; keep one in-flight read and ignore late responses from previous selections.
+
+**Verification:** Two intended failures; 35 focused offline tests and Team Board TypeScript passed. Permissions and writes unchanged.
+
+## Prompt 2646: Canvas Workshop distinguishes unconfirmed sharing from unshared local ideas
+
+**Status:** Verified on main (a7739a1879e4c2d27213a09548c98104a292c888). Not deployed.
+
+**Prompt:** Describe a retained local copy without declaring it was never shared when confirmation is missing. Keep the original labels for definitely unshared ideas and preserve recovery and discard.
+
+**Verification:** One intended offline failure; 95 active tests and Canvas TypeScript passed, five opt-ins skipped. No live room, policy or storage change.
+
+## Prompt 2647: Agent Inspector keeps focus when retrying sub-agent steps
+
+**Status:** Verified on main (eeee90f826b6f9d0f13d4bfc17c04e37c08d7a03). Not deployed.
+
+**Prompt:** When a focused Retry steps button disappears during the existing read, keep keyboard focus on the Steps heading. Do not move focus from another control or change selection and reads.
+
+**Verification:** One intended lost-focus failure; 27 offline tests and Agent TypeScript passed. No real actions or native keyboard test.
+
+## Prompt 2648: Files keeps keyboard focus after a successful preview retry
+
+**Status:** Verified on main (f86360972970c57b7db49597b052dc14c38c52b3). Not deployed.
+
+**Prompt:** Keep focus on the labeled File preview if its focused loading panel is being replaced. Leave focus alone if it already moved to search or another control.
+
+**Verification:** One intended keyboard regression; 135 focused offline tests and Files TypeScript passed. No actual files or native keyboard testing.
+
+## Prompt 2649: Browser Downloads shows saved history loading alongside active transfers
+
+**Status:** Verified on main (9a3372bd7125e57d2f473318ef9afe7b9d0cefa9). Not deployed.
+
+**Prompt:** Keep active rows and controls visible while saved history loads on open or Retry. Announce pending history without adding requests or interrupting transfers.
+
+**Verification:** Two intended rendered failures; 74 related tests and Browser TypeScript passed, one installed opt-in skipped. No real downloads tested.
+
+## Prompt 2650: Portal Goal Reviews keyboard Back restores the exact review row
+
+**Status:** Verified on main (1cabae671262b980f09855b865bea3d3364ee829). Not deployed.
+
+**Prompt:** Restore keyboard focus to the same share and revision even with duplicate titles. Use the list if the row is missing or ambiguous; preserve pointer behavior and all reads.
+
+**Verification:** One intended keyboard failure; 19 focused offline tests and Portal TypeScript passed. No real reviews, decisions or native keyboard testing.
+
+## Prompt 2651: Team Board Timeline shows confirmed milestones before the first task
+
+**Status:** Verified on main (c963bd22859dc39ecb7068402568adfc02182b91). Not deployed.
+
+**Prompt:** Render dated milestones for a valid project even with zero tasks. Keep Board/Table ordinary empty states and the exact milestone reader unchanged.
+
+**Verification:** One intended failure; 91 offline tests and Team Board TypeScript passed. Two live opt-ins and known unrelated resync excluded. No shared writes.
+
+## Prompt 2652: Shared Notes distinguishes offline cache from an empty Project Brief
+
+**Status:** Verified on main (3f9b42d794f0dddc1dd2bddfe9a3424a93a790ef). Not deployed.
+
+**Prompt:** Say that no sections are available offline rather than saying nobody wrote a brief. Keep confirmed empty and cached nonempty states; show the latest readable sections on reconnect.
+
+**Verification:** One intended offline false-empty failure; 81 active tests and Notes TypeScript passed. Four existing skips; no real provider or shared writes.
+
+## Prompt 2653: Agent Inspector separates unavailable plan details from no plan
+
+**Status:** Verified on main (1d00b3550216e820b0f9366e919e63a94b42d9d5). Not deployed.
+
+**Prompt:** If the current chat references a saved plan but details can’t be shown, say so instead of offering to start a new plan. Keep truly empty and failed-read retry behavior.
+
+**Verification:** One intended wrong empty status; 19 offline tests and Agent TypeScript passed. No run or mode change.
+
+## Prompt 2654: Files Rewind distinguishes a missing current file from an empty one
+
+**Status:** Verified on main (be64275312c92b30b0fd9f2ce0778e9342f1e36a). Not deployed.
+
+**Prompt:** Label only a positively confirmed missing current file in the accepted comparison. Keep the text diff and Restore behavior unchanged, and clear the notice when returning to Current.
+
+**Verification:** One intended old missing-label failure; 141 offline tests and Files TypeScript passed. Both states used the real worker with an in-memory fake filesystem. No actual restore.
+
+## Prompt 2655: Compact Browser tabs render the scrolled viewport independently of selection
+
+**Status:** Verified on main (b69bd704176a54495e9d69495dfd6d808c89664b). Not deployed.
+
+**Prompt:** In large sessions, keep the scrolled window visible while retaining the selected and focused chips. Arrow keys reach the next logical tab without activating it.
+
+**Verification:** Two intended failures with 80 synthetic tabs; 78 related offline tests and Browser TypeScript passed. No native scrolling, layout performance or benchmark claim.
+
+## Prompt 2656: Portal Edit Project keeps unsaved edits on incidental dismissal
+
+**Status:** Verified on main (410daf9506ec0c77842d2a1294b77f75edd8d891). Not deployed.
+
+**Prompt:** Preserve metadata and any description still being composed when using Escape, backdrop click or header Close. Keep explicit Cancel, clean close and Save semantics.
+
+**Verification:** Two intended regressions; 23 offline tests and TypeScript passed with one existing skip. No actual metadata write or native IME test.
+
+## Prompt 2657: Team Board view-only task sheets show teammates’ latest due dates
+
+**Status:** Verified on main (294b0617da00813ee69ecad2a0f5e0d156478e75). Not deployed.
+
+**Prompt:** Update the disabled Due field after an accepted teammate change or removal. Keep the sheet open and preserve writable local drafts, saves and access.
+
+**Verification:** Two intended failures; 73 offline tests and full Team Board TypeScript passed. Two live opt-ins skipped. No native or live tasks changed.
+
+## Prompt 2658: Shared Notes preserves deliberate focus during a delayed Brief save
+
+**Status:** Verified on main (7cf6f6bd51da2b71ca58f7fc2cd08fbf38505a25). Not deployed.
+
+**Prompt:** Return focus to the saved section only if the person is still in that editor. Leave newer focus or another editor alone; saving and queue behavior stay unchanged.
+
+**Verification:** One intended lost-focus failure; 83 active offline tests and Notes TypeScript passed, four opt-ins skipped. Verified two synthetic peers, not a real shared Brief.
+
+## Prompt 2659: Agent Run Details announces a pending retry
+
+**Status:** Verified on main (0edda24456dd8c738258b581322d8ce30970787b). Not deployed.
+
+**Prompt:** When checking an unavailable saved Agent run again, announce the pending read and prevent duplicate retries; restore details or let the user retry again without restarting the run.
+
+**Verification:** Two targeted failures before the fix; 43 offline Run Details and Activity tests passed, Agent TypeScript passed. Exactly one retry; no run, tool, or model activation. No native or live-provider claim.
+
+## Prompt 2660: Browser Rewrite restores focus after Change
+
+**Status:** Verified on main (8f58d83d81297f9ec30419f2c0b727e346093f08). Not deployed.
+
+**Prompt:** When reopening Shorter or Plainer settings from a focused Change button, put focus on the selected mode without overriding focus already moved elsewhere.
+
+**Verification:** Two intended failures reproduced; 83 offline Browser tests and TypeScript passed. Goal and provider behavior unchanged. Not native or assistive-technology verification.
+
+## Prompt 2661: Portal keeps a stale snapshot hidden during Retry
+
+**Status:** Verified on main (e9987712f8b436b10e009098af9b0acdf8564f22). Not deployed.
+
+**Prompt:** Keep shared snapshot contents and Copy hidden while an explicit retry verifies the exact failed snapshot; ignore duplicate clicks and late replies after changing sheets.
+
+**Verification:** Two intended failures before the fix; 32 offline tests passed, six existing opt-ins skipped, and Portal TypeScript passed. Synthetic author and reader; no live access or mutation.
+
+## Prompt 2662: Team Board stops following a departed teammate
+
+**Status:** Verified on main (13f1717e79bdbc0c7e8317a92ae84c4c4917d1ff). Not deployed.
+
+**Prompt:** Clear Follow when the exact selected session leaves. Do not navigate when that session reconnects until the viewer chooses to follow it again; unrelated sessions must not end Follow.
+
+**Verification:** One intended rendered failure before the fix; 57 offline tests and Team Board TypeScript passed. Three excluded tests, synthetic presence only; no Portal writes or native claim.

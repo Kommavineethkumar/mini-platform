@@ -840,6 +840,60 @@ it.each(["room replacement", "role change", "offline", "lost access"] as const)(
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
+it.each(["move", "resize", "cancel"] as const)("explains a teammate’s timing change only on a stale grid %s release", async gesture => {
+  const start = local(9, 10, 0), end = local(9, 10, 30);
+  const { net, peer, source, original, saved } = await setup({ start, end });
+  await act(() => button("Cancel").click());
+  const decoy = peer.get("decoy");
+  const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
+  const eventAt = ({ start, end }: Span) => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(rangeLabel(start, end, hour12)));
+  const event = eventAt(original)!;
+  const cols = root.querySelector(".cols")!;
+  const columns = [...cols.querySelectorAll(".col")];
+  const col = columns.indexOf(event.closest(".col")!);
+  expect(col).toBeGreaterThanOrEqual(0);
+  cols.getBoundingClientRect = () => new DOMRect(0, 0, columns.length * 100, 24 * HOUR_PX);
+  const fire = (target: EventTarget, type: string, y: number) => {
+    target.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 51, clientX: col * 100 + 50, clientY: y, bubbles: true }));
+  };
+  const grip = gesture === "resize" ? event.parentElement!.querySelector<HTMLElement>(".ev-grip")! : event;
+  const from = (gesture === "resize" ? 10.5 : 10) * HOUR_PX;
+  const to = from + HOUR_PX / 2;
+  await act(() => fire(grip, "pointerdown", from));
+  await act(() => fire(window, "pointermove", to));
+  expect(root.querySelector(".ev.dragging")).not.toBeNull();
+
+  const moved = { ...original, start: local(9, 12, 0), end: local(9, 12, 30), notes: "Timing from teammate B" };
+  await act(async () => { await peer.update("first", moved, { ifSeq: saved.seq }); });
+  await vi.waitFor(() => expect(source().get("first")?.value).toEqual(moved));
+  const message = "The event’s time changed while you were dragging. Your change wasn’t applied.";
+  expect(root.textContent).not.toContain(message);
+  const requests = fx.request.mock.calls.length;
+  if (gesture === "cancel") await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  await act(() => fire(window, "pointerup", to));
+
+  expect(root.querySelector(".ev.dragging")).toBeNull();
+  expect(eventAt(moved)).toBeTruthy();
+  expect(peer.get("first")?.value).toEqual(moved);
+  expect(peer.get("decoy")).toEqual(decoy);
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+  if (gesture === "cancel") expect(root.textContent).not.toContain(message);
+  else await vi.waitFor(() => expect(root.querySelector('.notice [aria-live="assertive"] .mini-banner-body')?.textContent ?? "").toContain(message));
+
+  if (gesture === "move") {
+    await act(() => {
+      eventAt(moved)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+    });
+    const nudged = { ...moved, start: local(9, 12, 15), end: local(9, 12, 45) };
+    await vi.waitFor(() => expect(peer.get("first")?.value).toEqual(nudged));
+    expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id: "first", value: nudged })]);
+    expect(root.textContent).not.toContain(message);
+    expect(peer.get("decoy")).toEqual(decoy);
+  }
+});
+
 it.each([
   { label: "queued one-off", daily: false, queues: true },
   { label: "queued daily across days", daily: true, queues: true },

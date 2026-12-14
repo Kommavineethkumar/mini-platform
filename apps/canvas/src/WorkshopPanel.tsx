@@ -514,16 +514,16 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   // Use the frozen results to distinguish an included idea from a private copy after voting.
   return (<>
     {unfinished}
-    <section class="wk-section" aria-label="Your unshared ideas">
+    <section class="wk-section" aria-label={hasPending ? "Your ideas kept on this device" : "Your unshared ideas"}>
       <p class="chat-note" role="note">
         {hasPending ? "Some draft ideas were not included when voting closed. Mini could not confirm whether they reached the workshop."
           : `${plural(mine.length, "draft")} of yours ${mine.length === 1 ? "was" : "were"} not shared before voting closed.`}
         {" "}You can copy the text below from this device.
       </p>
-      <ul class="wk-list" aria-label="Ideas saved only on this device">
+      <ul class="wk-list" aria-label={hasPending ? "Ideas with copies on this device" : "Ideas saved only on this device"}>
         {mine.map((d, i) => <li key={d.id} class="wk-item">
           <label class="wk-field">
-            <span>Unshared idea {i + 1}</span>
+            <span>{d.waiting ? `Idea ${i + 1} (sharing unconfirmed)` : `Unshared idea ${i + 1}`}</span>
             <textarea class="inp" rows={2} value={d.text} readOnly />
           </label>
         </li>)}
@@ -534,6 +534,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
 }
 
 function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -576,12 +577,14 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
   if (page === null) return <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
   const titles = p.entries.map(ownSession).filter((s): s is Session => s !== null);
   return <section class="wk-section" aria-label="Earlier workshop drafts">
-    <h3>Earlier workshop drafts</h3>
+    <h3 ref={heading} tabIndex={-1}>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
     {readFailed ? <>
       <ErrorNote error="Mini could not read your earlier drafts on this device." />
-      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => {
+      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={event => {
+        const title = heading.current;
+        if (p.isOpen() && title && title.ownerDocument.activeElement === event.currentTarget) title.focus({ preventScroll: true });
         setReadFailed(false);
         setRefresh(v => v + 1);
       }}>Retry earlier drafts</Button>

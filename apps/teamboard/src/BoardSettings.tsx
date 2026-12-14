@@ -281,7 +281,25 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
 function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; isNew: boolean; others: FieldDef[]; onCancel: () => void; onDone: (d: FieldDef) => void }) {
   const [d, setD] = useState<FieldDef>(def);
-  const set = (p: Partial<FieldDef>) => setD((cur) => ({ ...cur, ...p }));
+  const latest = useRef(def);
+  const [dismissHint, setDismissHint] = useState(false);
+  const composing = useRef(false);
+  const set = (p: Partial<FieldDef>) => {
+    latest.current = { ...latest.current, ...p };
+    setD(latest.current);
+  };
+  const textEvents = (edit: (value: string) => void) => ({
+    onInput: (e: { currentTarget: HTMLInputElement }) => edit(e.currentTarget.value),
+    onCompositionStart: () => { composing.current = true; },
+    onCompositionEnd: (e: { currentTarget: HTMLInputElement }) => { composing.current = false; edit(e.currentTarget.value); },
+  });
+  const dismiss = () => {
+    if (composing.current) return;
+    const values = (field: FieldDef) => JSON.stringify([field.name, field.type, field.description ?? "",
+      !!field.required, !!field.hidden, field.options ?? [], field.min, field.max]);
+    if (values(latest.current) !== values(def)) setDismissHint(true);
+    else onCancel();
+  };
   const hasOptions = d.type === "select" || d.type === "multiselect";
   const options = d.options ?? [];
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
@@ -295,11 +313,11 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const bad = d.min !== undefined && d.max !== undefined && d.min > d.max;
 
   return (
-    <Dialog title={isNew ? "Add a field" : `Edit ${def.name || "field"}`} width={500} onClose={onCancel}
+    <Dialog title={isNew ? "Add a field" : `Edit ${def.name || "field"}`} width={500} onClose={dismiss}
       footer={<><Button onClick={onCancel}>Cancel</Button><Button kind="primary" disabled={!ok || bad} onClick={() => onDone({ ...d, name })}>{isNew ? "Add field" : "Done"}</Button></>}>
       <div>
         <label class="lbl" for="fe-name">Name</label>
-        <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} onInput={(e) => set({ name: (e.target as HTMLInputElement).value })} />
+        <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} {...textEvents(name => set({ name }))} />
         {nameError && <div class="hint err">{nameError}</div>}
       </div>
       <div>
@@ -338,7 +356,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
                   {OPTION_COLORS.map((c) => <option value={c.id}>{c.label}</option>)}
                 </select>
                 <input class="inp" value={o.label} maxLength={40} aria-label={`Option ${i + 1} label`} placeholder="Option label" ref={!o.label && i === options.length - 1 && options.length > 1 ? focusOnMount : undefined}
-                  onInput={(e) => setOption(i, { label: (e.target as HTMLInputElement).value })} />
+                  {...textEvents(label => setOption(i, { label }))} />
                 <IconButton icon="up" size={12} label="Move up" disabled={i === 0} onClick={() => set({ options: moveEntry(options, i, -1) })} />
                 <IconButton icon="down" size={12} label="Move down" disabled={i === options.length - 1} onClick={() => set({ options: moveEntry(options, i, 1) })} />
                 <IconButton icon="x" size={12} label={`Remove option ${o.label || i + 1}`} onClick={() => set({ options: options.filter((_, k) => k !== i) })} />
@@ -358,11 +376,12 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       )}
       <div>
         <label class="lbl" for="fe-desc">Hint for people (optional)</label>
-        <input id="fe-desc" class="inp" value={d.description ?? ""} maxLength={200} placeholder="Shown when someone hovers the field name" onInput={(e) => set({ description: (e.target as HTMLInputElement).value || undefined })} />
+        <input id="fe-desc" class="inp" value={d.description ?? ""} maxLength={200} placeholder="Shown when someone hovers the field name" {...textEvents(value => set({ description: value || undefined }))} />
       </div>
       <Checkbox checked={!!d.required} onChange={(v) => set({ required: v })} label="Required when adding a task" sub="Existing tasks without a value can still be edited." />
       <Checkbox checked={!!d.hidden} onChange={(v) => set({ hidden: v })} label="Hidden" sub="Not shown on the board or in tasks. Values are kept." />
       {d.hidden && d.required && <Pill kind="warn" icon="warn">A hidden field is not asked for, even when required.</Pill>}
+      {dismissHint && <p class="muted" role="status">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
     </Dialog>
   );
 }

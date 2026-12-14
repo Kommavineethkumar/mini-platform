@@ -8,7 +8,7 @@ import { notifyPlaced } from "./layer/placed";
 import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
-import { sidebarHidden, sidebarSheet, layout, winW } from "../state/store";
+import { sidebarHidden, sidebarSheet, sidebarToggleStyle, layout, winW } from "../state/store";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { occlusionReasons } from "../state/occlusion";
 const appId = "dev.mini.browser";
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.spyOn(api, "started").mockResolvedValue({} as never);
   layout.value = { mode: 1, items: [item] }; winW.value = 1600;
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); setTabDrag(null); sidebarHidden.value = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); setTabDrag(null); sidebarHidden.value = false; sidebarToggleStyle.value = "overlay"; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("sends initial sidebar visibility and the latest params after an asynchronous handshake", async () => {
   let finish!: (s: Record<string, unknown>) => void;
   vi.mocked(api.settings).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
@@ -86,17 +86,24 @@ it("flushes the last predicted page rect once even if the slide rounded to its e
 });
 
 it.each([
-  ["macos", "cef_test", true],
-  ["macos", "system", false],
-  ["linux", "cef_test", false],
-] as const)("aligns slide IPC with presentation on %s for %s", async (platform, pageId, deferred) => {
+  ["macos", "cef_test", true, true],
+  ["macos", "cef_test", true, false],
+  ["macos", "system", false, true],
+  ["linux", "cef_test", false, true],
+] as const)("aligns IPC on %s for %s (defer %s, sliding %s)", async (platform, pageId, deferred, sliding) => {
   vi.stubGlobal("__MINI__", { desktop: true, platform });
   const edges: number[] = [];
+  const phases: string[] = [];
   vi.stubGlobal("ipc", { postMessage(raw: string) {
     const msg = JSON.parse(raw);
-    if (msg.type === "webview.bounds") edges.push(msg.bounds.x);
+    if (msg.type === "webview.bounds") {
+      expect(msg.bounds.x + msg.bounds.w).toBe(1200);
+      phases.push(msg.phase ?? "commit");
+      if (msg.phase !== "prepare") edges.push(msg.bounds.x);
+    }
   } });
-  root.className = "shell sb-sliding";
+  sidebarToggleStyle.value = sliding ? "slide" : "instant";
+  root.className = sliding ? "shell sb-sliding" : "shell";
   await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
   const frame = frameById(item.id)!;
   vi.spyOn(root.querySelector("iframe")!, "getBoundingClientRect").mockReturnValue(new DOMRect(3, 48, 1197, 650));
@@ -113,13 +120,48 @@ it.each([
   };
   const place = (left: number) => notifyPlaced(item.id, { left, top: 48, right: 1200, bottom: 698 });
   place(99);
+  await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
+  if (deferred) {
+    // The iframe still measures x=3 while the layer has already placed x=99.
+    await frame.handler({ type: "requestRect" });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
+    await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1101, h: 650 } });
+    clock.mockRestore();
+  }
   expect(edges).toEqual(deferred ? [3] : [3, 99]);
   tick();
+  if (!sliding) {
+    expect(edges).toEqual([3]);
+    expect(phases.at(-1)).toBe("prepare");
+    tick();
+  }
+  if (deferred) {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
+    await frame.handler({ type: "webview.bounds", pageId, fillWidth: true, bounds: { x: 3, y: 48, w: 1101, h: 650 }, radius: 0 });
+    clock.mockRestore();
+    expect(edges.at(-1)).toBe(99);
+  }
   place(118);
   tick();
+  if (!sliding) tick();
   place(99);
   tick();
+  if (!sliding) tick();
   expect(edges).toEqual([3, 99, 118, 99]);
+  if (deferred && sliding) {
+    expect(phases).toEqual(["commit", "slide", "slide", "slide"]);
+    window.dispatchEvent(new Event("mini:sidebar-settled"));
+    expect(phases.at(-1)).toBe("commit");
+    expect(edges.at(-1)).toBe(99);
+  }
+  if (!sliding) {
+    place(118);
+    tick();
+    place(99);
+    tick();
+    tick();
+    expect(edges.slice(4)).toEqual([99]);
+  }
   place(55);
   await frame.handler({ type: "webview.bounds.clear" });
   tick();

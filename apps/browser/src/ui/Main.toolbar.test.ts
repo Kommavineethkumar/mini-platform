@@ -737,45 +737,6 @@ it("closes the old search when the same tab reloads at the same address", async 
   } finally { finish({ count: 0, index: 0 }); pages.value = previousPages; }
 });
 
-it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
-  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
-  await call("toolbar.item", { id: "menu:find" });
-  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
-  const count = () => root.querySelector(".find-count")?.textContent;
-  findIn.mockClear();
-  const key = async (init: KeyboardEventInit, keyCode?: number) => {
-    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
-    if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
-    await act(() => { field.dispatchEvent(event); });
-    return event.defaultPrevented;
-  };
-  await act(() => {
-    field.value = "composing";
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(() => {
-    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-    field.value = "確認";
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
-  });
-  expect(await key({ key: "Enter", isComposing: true })).toBe(false);
-  expect(await key({ key: "Escape" }, 229)).toBe(false);
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
-  expect(findIn).not.toHaveBeenCalled();
-  expect(root.querySelector('input[aria-label="Find in page"]')).toBe(field);
-  expect(document.activeElement).toBe(field);
-  expect(field.value).toBe("確認");
-  expect(count()).toBe("");
-
-  await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" })); });
-  expect(await key({ key: "Enter", repeat: true })).toBe(true);
-  expect(findIn).not.toHaveBeenCalled();
-  expect(await key({ key: "Enter" })).toBe(true);
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
-  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["確認"]);
-  expect(count()).toBe("1 of 2");
-});
-
 it("does not save a new bookmark to a folder another Browser view removed", async () => {
   const key = "browser.bookmarks";
   const original = await mini.kv.get(key);

@@ -32,6 +32,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const st = rewriteFor(tabId, article);
   const srcEl = useRef<HTMLElement>(null);
   const headEl = useRef<HTMLHeadingElement>(null);
+  const askForm = useRef<HTMLFormElement>(null);
+  const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
   const prevStatus = useRef(st?.status);
   const composingGoal = useSignal(false);
@@ -58,6 +60,16 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
     prevStatus.current = status;
   }, [status]);
+  const askMode = st?.ask.mode;
+  useLayoutEffect(() => {
+    const focus = changeFocus.current;
+    changeFocus.current = undefined;
+    const active = document.activeElement;
+    if (!focus || focus.tabId !== tabId || focus.article !== article || status !== "asking" || askMode === "goal" ||
+        focus.from.isConnected || (active !== document.body && active !== focus.from)) return;
+    // Goal already focuses its text field. In the other modes, resume at the selected mode.
+    askForm.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [tabId, article, status, askMode]);
   useLayoutEffect(() => {
     const focus = dropFocus.current;
     dropFocus.current = undefined;
@@ -127,7 +139,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       </div>
 
       {st.status === "asking" && (
-        <form class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
+        <form ref={askForm} class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
           <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
             setAsk(tabId, { ...st.ask, mode });
@@ -187,7 +199,10 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
               <h1 class="rt" ref={headEl} tabIndex={-1}>{article.title}</h1>
               <div class="rm">
                 <span>{MODES.find((m) => m.value === rw.ask.mode)?.label}{rw.ask.mode === "goal" && rw.ask.goal ? `: ${clip(rw.ask.goal, 60)}` : ""}</span>
-                {!noText && <button type="button" class="zoom-link" onClick={() => askAgain(tabId)}>Change</button>}
+                {!noText && <button type="button" class="zoom-link" onClick={(e) => {
+                  if (e.currentTarget === document.activeElement) changeFocus.current = { from: e.currentTarget, tabId, article };
+                  askAgain(tabId);
+                }}>Change</button>}
               </div>
               {items.map((it) => it.kind === "restored"
                 ? restoredBlock(it.passage)

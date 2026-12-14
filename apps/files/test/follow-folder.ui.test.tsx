@@ -57,6 +57,59 @@ it("re-reads quietly: an error already on screen stays when something else chang
   }
 });
 
+it.each(["same folder", "now empty", "different failed folder", "incomplete reply"] as const)(
+  "retires a prior Files folder failure only after that folder is read successfully (%s)",
+  async outcome => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const initial = { path: "", entries: [{ path: "plans", name: "plans", kind: "dir", size: 0 }] };
+    const updated = { path: "", entries: [{ path: "recovered.txt", name: "recovered.txt", kind: "file", size: 1 }] };
+    const error = "Fixture folder read temporarily failed";
+    const retry = () => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry folder");
+    const watches = fs.paths.length;
+    api.list.mockResolvedValueOnce(initial);
+    let fulfill: ((value: Awaited<ReturnType<typeof api.list>>) => void) | undefined;
+
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(fs.paths.slice(watches)).toEqual([WORKSPACE]));
+      const existing = () => root.querySelector<HTMLButtonElement>('[role="option"][title="plans"]');
+      await vi.waitFor(() => expect(existing()).not.toBeNull());
+      const before = api.list.mock.calls.length, previews = api.read.mock.calls.length;
+      const failedFolder = outcome === "different failed folder" ? "plans" : "";
+      const readFolder = failedFolder ? existing() : root.querySelector<HTMLButtonElement>('nav[aria-label="Breadcrumbs"] button');
+      if (!readFolder) throw new Error("Missing folder navigation control");
+      api.list.mockRejectedValueOnce(new Error(error));
+      await act(() => readFolder.click());
+      await vi.waitFor(() => expect(retry()).toBeDefined());
+      expect(root.textContent).toContain(error);
+
+      api.list.mockReturnValueOnce(new Promise(resolve => { fulfill = resolve; }));
+      await act(() => { fs.cb?.([{ name: "recovered.txt", kind: "created" }]); });
+      await vi.waitFor(() => expect(api.list.mock.calls.slice(before)).toEqual([[failedFolder, true], ["", true]]));
+      expect(retry()).toBeDefined();
+      expect(root.textContent).not.toContain("recovered.txt");
+
+      const result = outcome === "incomplete reply" ? { path: "" } as typeof updated
+        : outcome === "now empty" ? { path: "", entries: [] } : updated;
+      await act(async () => { fulfill!(result); await api.list.mock.results.at(-1)?.value; });
+      if (outcome === "incomplete reply" || outcome === "different failed folder") {
+        expect(retry()).toBeDefined();
+        expect(root.textContent).toContain(error);
+      } else {
+        expect(retry()).toBeUndefined();
+        expect(root.textContent).not.toContain(error);
+      }
+      expect(root.textContent?.includes("recovered.txt")).toBe(outcome === "same folder" || outcome === "different failed folder");
+      expect(root.textContent?.includes("Folder is empty")).toBe(outcome === "now empty");
+      expect(api.read).toHaveBeenCalledTimes(previews);
+    } finally {
+      fulfill?.(initial);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("keeps the last folder listing during an incomplete quiet refresh", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const firstRow = () => root.querySelector('[role="option"][title="a.txt"]');

@@ -90,6 +90,7 @@ describe("status", () => {
     expect(Object.keys(m)).toEqual(["b"]);
     expect(progressFraction({ id: "a", phase: "downloading" })).toBeUndefined();
     expect(progressText({ id: "a", phase: "downloading" })).toBe("Downloading");
+    expect(progressText({ id: "a", phase: "downloading", received: 7 * MB, total: 0 })).toBe("Downloading 7.0 MB");
   });
 });
 

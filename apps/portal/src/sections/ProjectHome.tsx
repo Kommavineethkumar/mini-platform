@@ -54,7 +54,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={shared} rows={2}>
-          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
+          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)}
+            checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
         </Async>
       </Section>
     </div>
@@ -156,7 +157,7 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
   );
 }
 
-function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; onChanged: () => Promise<void> }) {
+function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; checking: boolean; unavailable: boolean; onChanged: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
@@ -185,7 +186,9 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       {pinned.length === 0
-        ? <div class="muted" style={{ fontSize: 12.5 }}>{list.length === 0
+        ? checking ? <p role="status" class="muted">Checking pinned evidence…</p>
+          : unavailable ? null
+          : <div class="muted" style={{ fontSize: 12.5 }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (

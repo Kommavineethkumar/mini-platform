@@ -9,7 +9,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
-import { activeContext, closeView, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, closeView, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -387,12 +387,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let lastPredictedAt = 0;
     let lastRectAt = 0;
     let skippedRect = false;
-    let lastPostedBounds: { id: string; x: number; y: number; w: number; h: number; radius?: number } | null = null;
-    const sendWebviewBounds = (id: string, b: { x: number; y: number; w: number; h: number }, radius?: number) => {
+    type Placement = "prepare" | "slide" | "commit";
+    let lastPostedBounds: { phase: Placement; id: string; x: number; y: number; w: number; h: number; radius?: number } | null = null;
+    const sendWebviewBounds = (id: string, b: { x: number; y: number; w: number; h: number }, radius?: number, phase: Placement = "commit") => {
       const prev = lastPostedBounds;
       if (
         prev &&
-        prev.id === id &&
+        prev.phase === phase && prev.id === id &&
         Math.abs(prev.x - b.x) < 0.5 &&
         Math.abs(prev.y - b.y) < 0.5 &&
         Math.abs(prev.w - b.w) < 0.5 &&
@@ -401,9 +402,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       ) {
         return;
       }
-      lastPostedBounds = { id, x: b.x, y: b.y, w: b.w, h: b.h, radius };
+      lastPostedBounds = { phase, id, x: b.x, y: b.y, w: b.w, h: b.h, radius };
       postDesktop({
         type: "webview.bounds",
+        ...(phase === "commit" ? {} : { phase }),
         id,
         viewInstance: live.current.item.id,
         bounds: { x: b.x, y: b.y, w: b.w, h: b.h },
@@ -420,17 +422,26 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       slideFrame = null;
     };
     const macOS = (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "macos";
-    const placePage = (id: string, bounds: Rect & { radius: number }, glide: boolean) => {
+    const placePage = (id: string, bounds: Rect & { radius: number }, glide: boolean, instant = false) => {
       cancelSlideBounds();
-      if (glide && macOS && id.startsWith("cef_")) {
-        slideFrame = requestAnimationFrame(() => {
-          slideFrame = null;
-          if (!gone && !live.current.hidden && activePageInset?.pageId === id) {
-            sendWebviewBounds(id, bounds, bounds.radius);
-          }
-        });
-      } else {
+      if (!(macOS && id.startsWith("cef_") && (glide || instant))) {
         sendWebviewBounds(id, bounds, bounds.radius);
+        return;
+      }
+      const present = () => {
+        slideFrame = null;
+        if (!gone && !live.current.hidden && activePageInset?.pageId === id) {
+          sendWebviewBounds(id, bounds, bounds.radius, skippedRect ? "slide" : "commit");
+        }
+      };
+      if (instant && !glide) {
+        // A keyboard toggle runs before the first rAF. Let WebKit submit that
+        // paint before moving its sibling. Chromium can render the target now.
+        sendWebviewBounds(id, bounds, bounds.radius, "prepare");
+        slideFrame = requestAnimationFrame(() => { slideFrame = requestAnimationFrame(present); });
+      } else {
+        // Slide is already inside rAF. Only move the compositor until settlement.
+        slideFrame = requestAnimationFrame(present);
       }
     };
     const pushRect = (placed?: PlacedInfo) => {
@@ -441,6 +452,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       const changed = !!(r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius));
       if (r && (changed || (skippedRect && !sliding))) {
         if (changed) {
+          // Instant moves the same edge in a single layout. Present the page
+          // with the sidebar even though there is no sb-sliding class.
+          const instant = !!lastRect && lastRect.x !== r.x && lastRect.x + lastRect.w === r.x + r.w
+            && sidebarToggleStyle.peek() === "instant" && !document.querySelector(".shell.sb-live, .shell.is-resizing, .shell.is-dragging");
           lastRect = r;
           const now = performance.now();
           lastRectAt = now;
@@ -451,7 +466,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (pred) {
               predicted = true;
               lastPredictedAt = now;
-              placePage(activePageInset.pageId, pred, sliding || skippedRect);
+              placePage(activePageInset.pageId, pred, sliding || skippedRect, instant);
             }
           }
           // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
@@ -463,8 +478,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "rect", ...r });
           }
         } else {
-          skippedRect = false;
-          post(reg.ctx, { type: "rect", ...r });
+          flushSlideRect();
         }
       }
       if (!layered && (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging"))) raf = requestAnimationFrame(() => pushRect());
@@ -667,7 +681,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "requestRect": {
           rectOn = true;
-          const r = measure();
+          // A child refresh must not overwrite the placement between Instant
+          // prepare and commit, or between two Slide ticks.
+          const r = (skippedRect || slideFrame !== null) && lastRect ? lastRect : measure();
           if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
@@ -676,16 +692,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // While 0-hop prediction is actively driving this page's bounds during a sidebar/pane/window resize,
           // ignore stale echoes from the iframe (whose internal container layout can lag 1 frame behind) so
           // the native WKWebView never flickers backwards or poisons `activePageInset.right` (white strip on expand).
-          if (activePageInset && activePageInset.pageId === msg.pageId && now - lastPredictedAt < 80) {
+          if (activePageInset && activePageInset.pageId === msg.pageId && (skippedRect || slideFrame !== null || now - lastPredictedAt < 80)) {
             break;
           }
+          // Full-width pages have no horizontal inset, even when the child
+          // reports a width from a previous layout after the echo guard expires.
+          // Use this pane's edges (also in split view), never the window width.
+          const bounds = msg.fillWidth && lastRect ? { ...msg.bounds, x: lastRect.x, w: lastRect.w } : msg.bounds;
           if (lastRect && now - lastRectAt >= 120) {
-            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            const candidate = computePageInset(msg.pageId, bounds, lastRect);
             if (candidate.left + candidate.right < lastRect.w * 0.5 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
               activePageInset = candidate;
             }
           } else if (lastRect && !activePageInset) {
-            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            const candidate = computePageInset(msg.pageId, bounds, lastRect);
             if (candidate.left <= 4 && candidate.right <= 4 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
               activePageInset = candidate;
             }
@@ -693,11 +713,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
             cancelSlideBounds();
-            sendWebviewBounds(msg.pageId, msg.bounds, msg.radius);
+            sendWebviewBounds(msg.pageId, bounds, msg.radius);
           }
           break;
         }
         case "webview.bounds.clear":
+          // Hiding an unrelated background tab must not cancel the active
+          // page's staged commit or return it to iframe-driven resizing.
+          if (msg.pageId && msg.pageId !== (activePageInset?.pageId ?? lastPostedBounds?.id)) break;
           cancelSlideBounds();
           activePageInset = null;
           lastPredictedAt = 0;
@@ -847,6 +870,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const flushSlideRect = () => {
       if (!skippedRect || !lastRect || !rectOn) return;
       skippedRect = false;
+      // Rounding can reach the endpoint before the final tick. A preview
+      // still needs a commit even when none of the four edges changed.
+      if (slideFrame === null && lastPostedBounds?.phase === "slide" && activePageInset?.pageId === lastPostedBounds.id) {
+        sendWebviewBounds(lastPostedBounds.id, lastPostedBounds, lastPostedBounds.radius);
+      }
       post(reg.ctx, { type: "rect", ...lastRect });
     };
     if (layered) window.addEventListener("mini:sidebar-settled", flushSlideRect);

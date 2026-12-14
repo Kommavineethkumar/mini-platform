@@ -44,6 +44,43 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
+it.each([0, 79])("renders the scrolled compact tab window independently of selection at %s", async (selected) => {
+  const rows = Array.from({ length: 80 }, (_, i) => tab(`tab-${i}`));
+  tabs.value = { tabs: rows, groups: [] };
+  activeTab.value = rows[selected];
+  await show();
+  const strip = root.querySelector<HTMLDivElement>('[role="tablist"]');
+  if (!strip) throw new Error("No compact tab strip");
+  const chipAt = (i: number) => strip.querySelector<HTMLElement>(`[data-tab-id="tab-${i}"]`);
+  const selectedChip = chipAt(selected);
+  if (!selectedChip) throw new Error("Selected tab is missing");
+  const focus = chipAt(selected === 0 ? 1 : 78);
+  if (!focus) throw new Error("Adjacent mounted tab is missing");
+  focus.focus();
+
+  await act(() => {
+    strip.scrollLeft = 40 * 160;
+    strip.dispatchEvent(new Event("scroll"));
+  });
+
+  const scrolled = chipAt(40);
+  expect(scrolled).not.toBeNull();
+  expect(chipAt(41)).not.toBeNull();
+  expect(chipAt(24)).toBeNull();
+  expect(strip.querySelectorAll('[role="tab"]').length).toBeLessThan(40);
+  expect(chipAt(selected) === selectedChip).toBe(true);
+  expect(selectedChip.getAttribute("aria-selected")).toBe("true");
+  expect(strip.querySelector('[role="tab"][tabindex="0"]') === focus).toBe(true);
+  expect(document.activeElement === focus).toBe(true);
+  const key = selected === 0 ? "ArrowRight" : "ArrowLeft";
+  await act(() => { focus.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  expect(chipAt(selected === 0 ? 2 : 77)).not.toBeNull();
+  expect(document.activeElement === chipAt(selected === 0 ? 2 : 77)).toBe(true);
+  expect(activate).not.toHaveBeenCalled();
+  await act(() => scrolled?.click());
+  expect(activate).toHaveBeenCalledExactlyOnceWith("tab-40");
+});
+
 it("moves focus through this pane's tabs without activating them, and leaves modified arrows alone", async () => {
   tabs.value = { tabs: [tab("a"), tab("elsewhere"), tab("b")], groups: [] };
   activeTab.value = tabs.value.tabs[0];

@@ -4185,6 +4185,27 @@ describe("Comments on frames", () => {
     expect(relay.log).toHaveLength(before);
   });
 
+  it("labels cached resolved Canvas comments rather than claiming all are resolved offline", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, { ...newThread("asha1:1", ASHA, "Review font size", 1), ...resolution(ASHA, 2) }, { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(host.textContent).toContain("Every thread is resolved"));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await act(() => relay.status("offline"));
+    expect(host.textContent).toContain("Cached comments: 0 open, 1 resolved.");
+    expect(host.textContent).not.toContain("Every thread is resolved");
+    expect(shownThreads()[0]?.textContent).toContain("Review font size");
+    await act(() => relay.status("live"));
+    expect(host.textContent).toContain("Every thread is resolved");
+    expect(host.textContent).not.toContain("Cached comments:");
+    expect(relay.log).toHaveLength(before);
+  });
+
   it("does not submit a new thread resolution while offline", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -4198,6 +4219,7 @@ describe("Comments on frames", () => {
     const before = relay.log.length;
     await act(() => relay.status("offline"));
     expect(host.textContent).toContain("You’re offline. Comments may be out of date.");
+    expect(host.textContent).toContain("Cached comments: 1 open, 0 resolved.");
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
     expect(button("Resolve")?.disabled).toBe(true);
     await click(button("Resolve"));

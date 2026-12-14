@@ -71,6 +71,40 @@ beforeEach(async () => {
 });
 
 describe("native webview placement", () => {
+  it("uses the shell width for a full-width Browser card even before innerWidth updates", async () => {
+    const el = document.createElement("div");
+    try {
+      vi.stubGlobal("innerWidth", 900);
+      el.dataset.fillWidth = "";
+      el.getBoundingClientRect = () => new DOMRect(0, 40, 624, 600);
+      P.setContainer(el);
+      wv.create.mockResolvedValueOnce({ id: "cef_full" });
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_full"));
+      expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ bounds: { x: 100, y: 90, w: 900, h: 600 } }));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("keeps a flush right edge when the iframe shrinks before the shell rect arrives", async () => {
+    const el = document.createElement("div");
+    try {
+      vi.stubGlobal("innerWidth", 624);
+      el.getBoundingClientRect = () => new DOMRect(0, 40, 624, 600);
+      P.setContainer(el);
+      wv.create.mockResolvedValueOnce({ id: "cef_test" });
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_test"));
+      const bounds = { x: 100, y: 90, w: 900, h: 600 };
+      expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ bounds }));
+      expect(wv.setBounds).toHaveBeenCalledWith("cef_test", bounds);
+      P.cover.value = true;
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("cef_test"));
+      wv.setBounds.mockClear();
+      P.cover.value = false;
+      await vi.waitFor(() => expect(wv.setBounds).toHaveBeenCalledWith("cef_test", bounds));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps a narrow split inside its frame and remeasures before first show", async () => {
     const el = document.createElement("div");
     el.getBoundingClientRect = () => new DOMRect(10, 40, 155, 125);

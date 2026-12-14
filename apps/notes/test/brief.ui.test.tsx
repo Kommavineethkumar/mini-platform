@@ -48,6 +48,59 @@ async function team(text = "# Goal\nShip the beta.\n\n# Risks\nNone yet.") {
 }
 
 describe("brief screen", () => {
+  it("does not claim the shared Brief is empty from a viewer's offline cache", async () => {
+    const portal = briefPortal();
+    const reader = portal.user("usr_reader", "Reader", "viewer");
+    const teammate = portal.user("usr_writer", "Writer", "member");
+    const a = await mount(reader);
+    const room = await teammate.open();
+    try {
+      expect(a.host.textContent).toContain("No brief yet");
+      const before = portal.log.length;
+      await act(() => reader.offline());
+      expect(a.host.textContent).toContain("No sections are available offline.");
+      expect(a.host.textContent).not.toContain("No brief yet");
+      expect(a.host.textContent).not.toContain("Nobody has written one yet.");
+      expect(portal.log).toHaveLength(before);
+      await shareAsBrief(room, "# First shared section\nWork from a teammate.");
+      const afterTeammate = portal.log.length;
+      expect(afterTeammate).toBeGreaterThan(before);
+      expect(a.host.textContent).not.toContain("Work from a teammate.");
+      expect(a.host.textContent).not.toContain("No brief yet");
+      await act(async () => { await reader.online(); });
+      await vi.waitFor(() => expect(a.host.textContent).toContain("First shared section"));
+      expect(a.host.textContent).not.toContain("No sections are available offline.");
+      expect(portal.log).toHaveLength(afterTeammate);
+    } finally { room.close(); }
+  });
+
+  it.each([false, true])("does not override newer focus after a held shared Brief save (outside: %s)", async outside => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const other = document.body.appendChild(document.createElement("button"));
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await act(() => button(a.host, "Edit Goal").click());
+      const editor = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+      await type(editor, "One exact saved edit.");
+      editor.focus();
+      ada.holdNextSend(held);
+      const before = portal.log.length;
+      await act(() => button(a.host, "Save").click());
+      expect(portal.log).toHaveLength(before);
+      if (outside) other.focus();
+      await act(async () => { release(); await held; });
+      const row = () => a.host.querySelector('.brief-read[aria-label="Goal"]');
+      await vi.waitFor(() => expect(row()).toBeTruthy());
+      await settle();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      expect(document.activeElement).toBe(outside ? other : row());
+      expect(orderedSections(b.room())[0]?.body).toBe("One exact saved edit.");
+      expect(portal.log).toHaveLength(before + 1);
+    } finally { release(); other.remove(); }
+  });
+
   it("edits the currently focused brief section after rapid arrow navigation", async () => {
     const { ada } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
     const { host } = await mount(ada);

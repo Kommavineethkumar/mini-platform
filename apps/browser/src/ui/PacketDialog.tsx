@@ -176,12 +176,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     const load = async () => {
       if (!live || reading || !isCurrent()) return;
       reading = true;
+      setBaseError(null);
       try {
         const packet = await loadPacketBase(mini.portal, revisionLink);
         if (!live || !isCurrent()) return;
         retryable = false;
         setBaseCanRetry(false);
-        setBaseError(null);
         setTitle(packet.title);
         setPicked(packet.entries.map((entry, i) => pinPage({ ...entry, id: `s:${i}`, source: "saved" })));
         setBase(packet);
@@ -749,11 +749,11 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Button size="sm" onClick={() => retryDestinations.current()}>Retry loading projects</Button>
       </div> : <p role="status">Loading Portal projects…</p>)}
       {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
-      {revisionLink && baseError && <div>
-        <p role="alert">{baseError}</p>
-        {baseCanRetry && <Button size="sm" onClick={() => retryBase.current()}>Retry loading this revision</Button>}
+      {revisionLink && !base && <div>
+        {baseError ? <p role="alert">{baseError}</p> : <p role="status">Checking the packet you opened in Portal…</p>}
+        {baseCanRetry && <button type="button" class="btn sm" aria-disabled={!baseError || undefined}
+          onClick={() => { if (baseError) retryBase.current(); }}>Retry loading this revision</button>}
       </div>}
-      {revisionLink && !base && !baseError && <div role="status">Checking the packet you opened in Portal…</div>}
       {revisionLink && base && !target?.versionedPackets && <div role="status">
         This destination cannot accept packet revisions right now. Your draft is still here.{" "}
         <Button disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>

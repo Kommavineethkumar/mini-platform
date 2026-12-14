@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { MiniApiError } from "@mini/sdk";
 import { coverageHostFixture } from "./coverage-host-fixture";
 import { act } from "preact/test-utils";
-import type { ReviewWorkflow, Task } from "../src/core";
+import type { Milestone, ReviewWorkflow, Task } from "../src/core";
+import { shortDay } from "../src/plan";
 const must = <T>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -338,6 +339,60 @@ describe("organisation board", () => {
       await act(() => choose(peer.session));
       await vi.waitFor(() => expect(title()).toBe("Write release notes"));
     } finally {
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
+  it("does not silently resume following a departed teammate on the same session’s return", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const other = { ...picked, session: "other-window", selection: ["t3"] };
+    let peers = [picked, other];
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+        workspaceId: "ws_1", projectId: "prj_1", role: "member",
+        label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    const presence = (current: typeof peers, joined: typeof peers, left: typeof peers) => {
+      peers = current;
+      for (const notify of [...listeners]) notify({ peers, joined, left });
+    };
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    try {
+      await mount();
+      const select = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const choose = (id: string) => { select().value = id; select().dispatchEvent(new Event("change", { bubbles: true })); };
+      const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+      await act(() => choose(picked.session));
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      await act(() => presence([picked], [], [other]));
+      expect(select().value).toBe(picked.session);
+
+      const returned = { ...picked, selection: ["t2"] };
+      await act(() => {
+        // Departure and reconnect can be delivered before the dropdown repaints.
+        presence([], [], [picked]);
+        presence([returned, other], [returned, other], []);
+      });
+      await flush();
+      expect(title()).toBe("Fix login redirect");
+      expect(select().value).toBe("");
+      expect(host.textContent).toContain("Choose the teammate again to resume following.");
+      await act(() => choose(returned.session));
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(host.textContent).not.toContain("Choose the teammate again to resume following.");
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
       Reflect.deleteProperty(sdk.mini, "collab");
     }
   });
@@ -2066,6 +2121,88 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
   await vi.waitFor(() => expect(host.textContent).not.toContain("Board temporarily unavailable"));
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+});
+
+it("does not call the last empty Team Board current after a failed refresh", async () => {
+  tasks = [];
+  await mount();
+  const refresh = () => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]'));
+  const empty = () => must(host.querySelector(".tb-empty"));
+  expect(empty().textContent).toContain("No tasks yet");
+  expect(empty().textContent).toContain("Add the first task for your team");
+
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  let available = false;
+  const reads = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/board")) {
+      reads();
+      if (!available) throw new Error("Board temporarily unavailable");
+    }
+    return original(account, method, path, body);
+  });
+  // A teammate adds work while our last confirmed board still has no tasks.
+  tasks = [mk("teammate-add", "Review the rollout", "todo", 0, { createdBy: { id: "u2", name: "Teammate" } })];
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Board temporarily unavailable"));
+  expect(empty().textContent).not.toContain("No tasks yet");
+  expect(empty().textContent).not.toContain("Add the first task for your team");
+  expect(empty().textContent).toContain("Current task list unavailable");
+  expect(empty().textContent).toContain("The last confirmed board was empty");
+  expect(empty().querySelector("button")).toBeNull();
+  expect(host.querySelector(".tb-head-row")?.textContent ?? host.querySelector(".tb-head")?.textContent).toContain("New task");
+  expect(titles()).toEqual([]);
+  expect(reads).toHaveBeenCalledTimes(1);
+
+  available = true;
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(titles()).toEqual(["Review the rollout"]));
+  expect(host.querySelector(".tb-empty")).toBeNull();
+  expect(host.textContent).not.toContain("Board temporarily unavailable");
+  expect(reads).toHaveBeenCalledTimes(2);
+
+  tasks = [];
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(empty().textContent).toContain("No tasks yet"));
+  expect(empty().textContent).toContain("Add the first task for your team");
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
+it("shows confirmed shared milestone dates in Timeline before the first task is added", async () => {
+  tasks = [];
+  const first: Milestone = { id: "first-release", title: "Release gate", description: "Review first partner handoff", dueDate: offset(3), status: "open" };
+  const second: Milestone = { ...first, id: "second-release", description: "Review second partner handoff", dueDate: offset(6) };
+  let milestones = [first, second];
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones };
+    const response = await original(account, method, path, body);
+    return path.endsWith("/board") ? { ...response, can: { write: false, delete: false, columns: false } } : response;
+  });
+  await mount();
+  expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet");
+
+  await key("v"); // Table still shows no tasks.
+  expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet");
+  await key("v"); // Timeline has confirmed milestone dates even though there are no cards.
+  expect(host.querySelector(".tb-empty")).toBeNull();
+  expect(host.querySelectorAll("button.tl-marker")).toHaveLength(2);
+  expect(titles()).toEqual([]);
+  const secondMarker = [...host.querySelectorAll<HTMLButtonElement>("button.tl-marker")]
+    .find(marker => marker.getAttribute("aria-label") === `Milestone ${second.title}, target ${shortDay(must(second.dueDate))}`);
+  await act(() => must(secondMarker).click());
+  const description = must(host.querySelector<HTMLTextAreaElement>("#ms-desc"));
+  expect(description.value).toBe(second.description);
+  expect(description.readOnly).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Target date"]')?.value).toBe(second.dueDate);
+
+  await act(() => must(description.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click());
+  milestones = [{ ...first, dueDate: null }, { ...second, dueDate: null }];
+  await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+  await vi.waitFor(() => expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet"));
+  expect(host.querySelectorAll("button.tl-marker")).toHaveLength(0);
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
 });
 
 it("distinguishes an unavailable milestone list from an empty list and retries only milestones", async () => {

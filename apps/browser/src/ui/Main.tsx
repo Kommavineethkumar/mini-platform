@@ -777,7 +777,7 @@ export function Main() {
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
       const focused = document.activeElement;
       if (focused !== findInput.current &&
-        (!focused || focused === document.body || focused.closest(".find-bar, .br-page iframe"))) {
+        (!focused || focused === document.body || focused.closest(".br-page iframe"))) {
         findInput.current?.focus({ preventScroll: true });
       }
       setFind((f) => {
@@ -1202,7 +1202,7 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        <div class="br-page" ref={setContainer}>
+        <div class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
             const t = src ? findTab(allTabs, id) : undefined;

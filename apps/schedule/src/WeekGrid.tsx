@@ -47,6 +47,7 @@ export interface WeekGridProps {
   onCreate: (span: { start: number; end: number }) => void;
   /** An event moved or resized. */
   onChange: (id: string, value: ScheduleEvent) => void;
+  onTimingConflict?: (current: Occurrence) => void;
 }
 
 const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -55,7 +56,7 @@ const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -147,8 +148,9 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
       } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
         // A collaborator may change the time or remove edit access while the pointer is held.
         const current = latestEntries.current.find(entry => entry.id === g.id);
-        if (current && !current.readOnly && current.value.start === g.base.start && current.value.end === g.base.end) {
-          onChange(g.id, g.value);
+        if (current && !current.readOnly) {
+          if (current.value.start === g.base.start && current.value.end === g.base.end) onChange(g.id, g.value);
+          else onTimingConflict?.(current);
         }
       }
     };

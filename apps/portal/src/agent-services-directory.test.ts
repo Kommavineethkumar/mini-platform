@@ -578,3 +578,49 @@ it("checks a newly recorded service order without reusing a cached unconfirmed r
   expect(reads).toHaveLength(2);
   expect(reads[1]).toEqual(reads[0]);
 });
+
+it("keeps the unsent work order on Refresh until its current draft is deliberately discarded", async () => {
+  setup(() => { throw new Error("No work order should be sent"); });
+  await show();
+  await draft();
+  const reads = () => fx.request.mock.calls.length;
+  const before = reads();
+  const journalReads = fx.kv.get.mock.calls.length;
+  const fields = () => [...root.querySelectorAll("textarea")].map(field => field.value);
+  await click("Refresh directory");
+  await vi.waitFor(() => expect(button("Keep editing")).toBeDefined());
+  expect(fields()).toEqual(["Review this release brief", "Return the checklist"]);
+  expect(reads()).toBe(before);
+  expect(fx.kv.get.mock.calls).toHaveLength(journalReads);
+  const retired = button("Discard draft and refresh");
+  await act(() => {
+    button("Keep editing")?.click();
+    retired?.click();
+  });
+  expect(reads()).toBe(before);
+  expect(fields()).toEqual(["Review this release brief", "Return the checklist"]);
+  await click("Refresh directory");
+  const oldDraft = button("Discard draft and refresh");
+  expect(oldDraft).toBeDefined();
+  const acceptance = root.querySelectorAll("textarea")[1];
+  if (!acceptance) throw new Error("Missing acceptance field");
+  await act(() => {
+    acceptance.value = "Return a new checklist";
+    acceptance.dispatchEvent(new Event("input", { bubbles: true }));
+    oldDraft?.click();
+  });
+  expect(reads()).toBe(before);
+  expect(fields()).toEqual(["Review this release brief", "Return a new checklist"]);
+  await click("Refresh directory");
+  await act(() => {
+    const discard = button("Discard draft and refresh");
+    discard?.click(); discard?.click();
+  });
+  await vi.waitFor(() => expect(button("Review Release review")?.disabled).toBe(false));
+  expect(fields()).toEqual([]);
+  expect(fx.request.mock.calls.slice(before).map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/workspaces/support/agent-services"],
+  ]);
+  expect(sent()).toHaveLength(0);
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+});
