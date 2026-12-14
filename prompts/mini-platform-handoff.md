@@ -23272,3 +23272,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Restore each saved overflow tab’s membership using validated group IDs from the root record, preserving exact order and active tab while clearing groups missing from the root.
 
 **Verification:** Two old-source failures reproduced with a synthetic 1,503-tab session and shard-only group evidence. A later save and reopen retained membership, including distinct same-name groups. 111 offline tests and Browser TypeScript passed; no native full quit or relaunch tested.
+
+## Prompt 2713: Portal: keep a check-in draft on incidental dismissal
+
+**Status:** Verified on main (5f609315050053fdaadce5e37a4128b90f790800). Not deployed.
+
+**Prompt:** Keep unsent project check-in text and changed health when Escape, backdrop or header Close is incidental; make intentional Cancel discard and keep clean closure unchanged.
+
+**Verification:** One old-source regression lost the draft on a same-turn outside click. 24 focused offline tests and Portal TypeScript passed; one opt-in skipped. Zero posts in this test, no live or native behavior verified.
