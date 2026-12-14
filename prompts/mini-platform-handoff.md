@@ -22088,3 +22088,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If text composition starts after a rename was confirmed but its folder refresh is still running, keep the exact editor and switch its path only. Preserve the final draft and leave the normal clean-file reopen, scope fences and write behavior unchanged.
 
 **Verification:** The old synthetic editor disappeared before composition completed. 126 related offline tests and Files TypeScript passed; the clean control still reads the moved file once. No native IME, actual rename or deployment tested.
+
+## Prompt 2565: Keep Agent Tasks totals honest before a confirmed read
+
+**Status:** Verified on main (fe65c86608c6701bdf742e5f13886b7709e8cf8b). Not deployed.
+
+**Prompt:** Say task totals are checking on the first pending read or unavailable after a failure. Keep previously loaded rows and usage readable but label the chart as last loaded. Preserve verified zero totals, the separately unavailable shared queue, and the existing retry.
+
+**Verification:** Three targeted baseline regressions; all seven selected mocked checks and full Agent TypeScript passed. Thirteen unrelated cases not selected. No additional reads, actual run, provider call, native test or deployment.
