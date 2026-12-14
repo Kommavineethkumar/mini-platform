@@ -79,6 +79,8 @@ export function inviteBatchJournal(kv: Storage, scope: InviteBatchScope) {
     /** Save suspicion BEFORE an explicit create, then only the winning view may send. A crash after
      * this write makes the entry check-only, even if the HTTP request had not actually left. */
     beforeCreate: (expected: InviteBatch, operation: string) => advance(expected, operation, "planned", "uncertain"),
+    /** Only the original sending view may use this, when it knows it never called create for this reservation. */
+    notDispatched: (expected: InviteBatch, operation: string) => advance(expected, operation, "uncertain", "planned"),
     /** Call only after the exact operation was confirmed by Portal. Does not expose the returned code. */
     confirmed: (expected: InviteBatch, operation: string) => advance(expected, operation, "uncertain", "confirmed"),
     async discard(expected: InviteBatch): Promise<boolean> {

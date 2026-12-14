@@ -342,6 +342,33 @@ it("names only unattempted recipients when a batch stops after the first confirm
   }
 });
 
+it("reopens a pre-dispatch verification failure as not attempted, without reissuing the batch", async () => {
+  let meReads = 0;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return { invite: invite("first", "one@acme.test"), token: "fixture-one-time-code" };
+    if (route === "/me" && ++meReads === 3) throw new PortalError("network_error", "Fixture failed before dispatch.");
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test two@acme.test three@acme.test");
+  await click("Create 3 invites");
+  await text("Fixture failed before dispatch.");
+  await vi.waitFor(() => expect(button("Done")?.disabled).toBe(false));
+  expect(posts()).toHaveLength(1);
+  await act(() => render(null, root));
+  await act(() => render(el(), root));
+  await click("Resume saved batch");
+  await text("Recipient 1: Creation confirmed");
+  expect(root.textContent, "only never-dispatched invite is reopened as not attempted").toContain("Recipient 2: Not attempted");
+  expect(root.textContent).toContain("Recipient 3: Not attempted");
+  expect(button("Check recipient 2")).toBeUndefined();
+  expect(codes()).toEqual([]);
+  expect(posts()).toEqual([[fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test" })]]);
+  const stored = JSON.stringify([...fx.saved.values()]);
+  expect(stored).not.toContain("@acme.test");
+  expect(stored).not.toContain("fixture-one-time-code");
+});
+
 it("stops the remaining batch and hides an old invite code on an account switch", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {

@@ -446,7 +446,17 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         if (!isCurrent()) return;
         if (!reserved) { setSendError("This batch changed in another view. No further invitations were sent."); break; }
         batch.current = reserved;
-        if (!await checkActor()) {
+        let actorVerified = false;
+        try {
+          actorVerified = await checkActor();
+        } finally {
+          // No create has been called yet. Only undo this exact reservation in the original scope.
+          if (!actorVerified && isCurrent()) {
+            const restored = await store.notDispatched(reserved, request.operationId).catch(() => undefined);
+            if (restored && isCurrent()) batch.current = restored;
+          }
+        }
+        if (!actorVerified) {
           if (isCurrent()) setSendError("The Portal account or permission changed. No further invitations were sent.");
           break;
         }
