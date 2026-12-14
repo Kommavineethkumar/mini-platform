@@ -565,6 +565,7 @@ export function App() {
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
     boardIdentity: diagramBoard, copyTarget: readableCopyTarget,
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.

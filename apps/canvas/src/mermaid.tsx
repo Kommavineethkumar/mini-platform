@@ -9,8 +9,9 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
+import type { EditConfirmation } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
-import { lossWords } from "./graphBoard";
+import { lossWords, type PlaceResult } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
 import { MermaidImport } from "./MermaidImport";
@@ -33,6 +34,8 @@ export interface MermaidHost {
   nextId: () => ShapeId;
   /** Writes the ops as one undo step. False when nothing was written. */
   commit: (ops: DocOp[]) => boolean;
+  /** Only the explicitly reviewed import waits for the board receipt. */
+  commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
   setSelection: (ids: ShapeId[]) => void;
   /** The font the canvas draws text in, or null before it has been read. */
   font: () => string | null;
@@ -56,13 +59,22 @@ type Diagram = Extract<MermaidRead, { ok: true }>;
 const inDialog = (t: HTMLElement | null): boolean => !!t?.closest?.('[role="dialog"], [role="alertdialog"]');
 
 export function useMermaid(host: MermaidHost): Mermaid {
-  const [reviewedBoard, setReviewedBoard] = useState<string | null>(null);
+  const [review, setReview] = useState<{ board: string } | null>(null);
+  const activeReview = useRef<typeof review>(null);
+  const close = (attempt: NonNullable<typeof review>) => {
+    if (activeReview.current === attempt) { activeReview.current = null; setReview(null); }
+  };
+  useEffect(() => () => { activeReview.current = null; }, []);
   const live = useRef(host);
   live.current = host;
   const open = useCallback(() => {
     const h = live.current;
     const board = h.ready && !h.readOnly ? h.boardIdentity() : null;
-    if (board) setReviewedBoard(board);
+    if (board && !activeReview.current) {
+      const next = { board };
+      activeReview.current = next;
+      setReview(next);
+    }
   }, []);
   /** Where the pointer last was, in the window. */
   const pointer = useRef<Pt | null>(null);
@@ -77,19 +89,27 @@ export function useMermaid(host: MermaidHost): Mermaid {
     return { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
   };
 
-  /** Puts a diagram on the board at a canvas point, selected, as one undo step. Says why when it cannot. */
-  const insert = useCallback((read: Diagram, at: Pt, from = " from Mermaid"): boolean => {
+  const prepare = (read: Diagram, at: Pt) => {
     const h = live.current;
-    if (!h.ready || h.readOnly) return false;
+    if (!h.ready || h.readOnly) return;
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
     const placed = placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
-    if (!placed.ok) { h.say(placed.message, false); return false; }
-    if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
-    h.setSelection(placed.top);
+    if (!placed.ok) { h.say(placed.message, false); return; }
+    return placed;
+  };
+  const tellAdded = (h: MermaidHost, read: Diagram, placed: Extract<PlaceResult, { ok: true }>, from = " from Mermaid") => {
     const lost = lossWords(placed.losses);
     h.say(`Added ${costWords(read.cost)}${from}.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
+  };
+  /** Direct paste and diagram placement keep their existing synchronous path. */
+  const insert = useCallback((read: Diagram, at: Pt, from = " from Mermaid"): boolean => {
+    const h = live.current, placed = prepare(read, at);
+    if (!placed) return false;
+    if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
+    h.setSelection(placed.top);
+    tellAdded(h, read, placed, from);
     return true;
   }, []);
 
@@ -141,18 +161,28 @@ export function useMermaid(host: MermaidHost): Mermaid {
   // Access taken away while the dialog is open: there is nothing left to insert into. A board that is only being opened
   // again (the host settled who the person is) is not that: the dialog stays, with the pasted text, and waits.
   const gone = host.ready && host.readOnly;
-  useEffect(() => { if (gone) setReviewedBoard(null); }, [gone]);
+  useEffect(() => { if (gone && activeReview.current) close(activeReview.current); }, [gone]);
 
   const board = host.boardIdentity();
-  const changed = !!board && board !== reviewedBoard;
-  const overlay = reviewedBoard && !gone
+  const changed = !!board && board !== review?.board;
+  const overlay = review && !gone
     ? <MermaidImport paused={!host.ready || !board || changed}
         pausedReason={changed ? "This diagram was prepared for another board. Return to it to insert the diagram." : undefined}
-        shapes={host.layout().doc.size} onClose={() => setReviewedBoard(null)} onInsert={(read) => {
-          if (live.current.boardIdentity() !== reviewedBoard) return false;
-          const added = insert(read, spot(false));
-          if (added) setReviewedBoard(null);
-          return added;
+        shapes={host.layout().doc.size} onClose={() => close(review)} onInsert={async (read) => {
+          const h = live.current, boardCurrent = h.copyTarget();
+          if (activeReview.current !== review || h.boardIdentity() !== review.board || !boardCurrent?.()) return "not-started";
+          const placed = prepare(read, spot(false));
+          if (!placed) return "not-started";
+          const receipt = await h.commitConfirmed(placed.ops);
+          if (activeReview.current !== review || !boardCurrent()) return "unconfirmed";
+          if (receipt === "confirmed") {
+            const now = live.current;
+            now.setSelection(placed.top.filter(id => now.layout().doc.has(id)));
+            tellAdded(now, read, placed);
+            close(review);
+          }
+          else if (receipt === "not-started") h.say("The diagram could not be added to this board.", false);
+          return receipt;
         }} />
     : null;
   return { overlay, copy, open, place: (read, from) => insert(read, spot(false), from) };

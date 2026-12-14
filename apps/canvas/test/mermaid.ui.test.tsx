@@ -215,6 +215,81 @@ describe("the import dialog", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it.each(["confirmed", "refused", "partial", "for a departed board"] as const)("keeps the Mermaid import source until the board receipt is %s", async outcome => {
+    const originalScope = scope, originalStorage = host.kv;
+    const collab = mocks.collab as MiniCollab, open = collab.room.bind(collab);
+    let writes = 0, release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    vi.spyOn(collab, "room").mockImplementation(async (name, options) => {
+      const target = await open(name, options);
+      if (name === "canvas") {
+        const batch = target.batch.bind(target);
+        target.batch = async (ops, options) => {
+          if (!ops.some(op => op.op === "set")) return batch(ops, options);
+          writes++;
+          if (outcome === "for a departed board") {
+            await batch(ops, options);
+            await held;
+            return;
+          }
+          await held;
+          if (outcome === "confirmed") return batch(ops, options);
+          if (outcome === "partial") await batch(ops.slice(0, 1), options);
+          throw new Error("The fixture could not confirm all Mermaid shapes");
+        };
+      }
+      return target;
+    });
+    const source = "\n" + FLOW + "\n";
+    const added = () => vi.mocked(mocks.toast).mock.calls.some(([message]) => typeof message === "string" && message.startsWith("Added "));
+    try {
+      await mount();
+      await openImport();
+      await typeInto(area(), source);
+      const insert = button("Insert", need(dialog(), "import dialog"));
+      await click(insert);
+      expect(writes).toBe(1);
+      expect(dialog(), "starting a write cannot close the import dialog").not.toBeNull();
+      expect(area().value).toBe(source);
+      expect(area().readOnly).toBe(true);
+      expect(added()).toBe(false);
+      expect(insert.disabled).toBe(true);
+      await act(() => { insert.click(); });
+      expect(writes).toBe(1);
+      if (outcome === "for a departed board") {
+        expect(await shapes()).toHaveLength(5);
+        scope = personalCollabScope("local:ws_import_other", { workspace: "Other board" });
+        host.kv = fakeKv() as unknown as CollabHost["kv"]; // Personal scope storage is guarded by the real Host. Keep the fixture workspaces separate too.
+        await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain("This diagram was prepared for another board."));
+      }
+      expect(await shapes()).toEqual([]);
+      await act(async () => { release(); await held; });
+      if (outcome === "confirmed") {
+        await vi.waitFor(() => expect(dialog()).toBeNull());
+        expect(await shapes()).toHaveLength(5);
+        expect(added()).toBe(true);
+      } else {
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain("Mini couldn’t confirm the whole diagram was added."));
+        expect(await shapes()).toHaveLength(outcome === "partial" ? 1 : 0);
+        expect(area().value).toBe(source);
+        expect(area().readOnly).toBe(true);
+        expect(added()).toBe(false);
+        await act(() => { insert.click(); });
+        expect(writes).toBe(1);
+        await click(button("Close and check board", need(dialog(), "source recovery dialog")));
+        expect(dialog()).toBeNull();
+      }
+    } finally {
+      release();
+      if (scope !== originalScope) {
+        scope = originalScope;
+        host.kv = originalStorage;
+        await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+      }
+    }
+  });
+
   it("inserts only the latest complete diagram and ignores a rapid second click", async () => {
     await mount();
     await openImport();
