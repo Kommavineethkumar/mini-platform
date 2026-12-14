@@ -862,6 +862,17 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
   const [title, setTitle] = useState("");
+  const latestTitle = useRef("");
+  const titleComposition = useRef(false);
+  const [composingTitle, paintTitleComposition] = useState(false);
+  const setTitleComposition = (active: boolean) => {
+    titleComposition.current = active;
+    paintTitleComposition(active);
+  };
+  const changeTitle = (value: string) => {
+    if (!titleComposition.current) latestTitle.current = value;
+    setTitle(value);
+  };
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
@@ -904,6 +915,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   };
   const submit = async (reopen?: SentMail) => {
     if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
+    if (!reopen && kind === "channel" && titleComposition.current) return;
     submitting.current = true;
     setError("");
     try {
@@ -921,9 +933,10 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
-        if (!title.trim()) { setError("Give the channel a title."); return; }
+        const finishedTitle = latestTitle.current.trim();
+        if (!finishedTitle) { setError("Give the channel a title."); return; }
         setBusy(true);
-        const conversation = await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) });
+        const conversation = await msgs.create({ kind: "channel", title: finishedTitle, ...(scope ? { scope } : {}), members: members.map((c) => c.address) });
         if (visible.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
@@ -952,14 +965,26 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
         {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
-        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+          if (k !== "channel" && titleComposition.current) {
+            setTitleComposition(false);
+            setTitle(latestTitle.current);
+          }
+          setKind(k); setError("");
+        }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
         {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
         {kind === "channel" && (
           <>
-            <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
+            <Field label="Title" value={title} onInput={changeTitle} placeholder="design-reviews" autoFocus
+              onCompositionStart={() => setTitleComposition(true)}
+              onCompositionEnd={value => {
+                if (!titleComposition.current) return;
+                setTitleComposition(false);
+                changeTitle(value);
+              }} />
             <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
           </>
         )}

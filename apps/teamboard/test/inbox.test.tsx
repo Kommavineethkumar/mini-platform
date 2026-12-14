@@ -399,6 +399,48 @@ describe("a missing grant", () => {
   });
 });
 
+it.each(["input method", "finished input before repaint"] as const)(
+  "creates a Team Board channel only under its latest finished title: %s", async mode => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab("Channel"));
+    const title = need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]'));
+    const member = need(host.querySelector<HTMLInputElement>("#tb-in-new-members"));
+    await type(title, "Earlier title");
+    await focus(member);
+    await type(member, "Pri");
+    await key(member, "Enter");
+    const submit = need(btn("Create channel"));
+
+    if (mode === "input method") {
+      await act(() => {
+        title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        title.value = "せっけ";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        submit.click();
+      });
+      expect(fake.created).toEqual([]);
+      expect(submit.disabled).toBe(true);
+      await act(() => {
+        title.value = "設計レビュー";
+        title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(title.value).toBe("設計レビュー");
+      await click(submit);
+    } else {
+      await act(async () => {
+        title.value = "設計レビュー";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        submit.click();
+      });
+      await flush();
+    }
+    expect(fake.created).toEqual([{ kind: "channel", title: "設計レビュー", scope: { kind: "workspace", id: "ws1" }, members: [PRIYA] }]);
+    expect(rows().find(row => row.getAttribute("aria-current") === "true")?.textContent).toContain("設計レビュー");
+  },
+);
+
 it("sends one channel create for rapid submit clicks and lets a refused create be retried", async () => {
   seedTeam();
   const createSpy = vi.spyOn(sdk.mini.messages, "create").mockRejectedValueOnce(new Error("Channel creation refused"));
