@@ -96,13 +96,16 @@ export function AppDetail(props: {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
-  // Once installed, the version that matters is the copy on this Mac: after the operator blocks it, the catalog falls back
-  // to an older listed version, which is not what is installed.
-  const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
+  // A saved catalogue row has no installed-version metadata. Use the already-read copy only for the same source,
+  // not the saved listing's version or another source's copy of the package.
+  const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
+  const installedVersion = e.installed
+    ? e.installedVersion || (installedCopy?.source === e.source ? installedCopy.version : undefined)
+    : undefined;
+  const ownVersion = e.installed ? installedVersion : e.version;
   const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
   // LIB-23 (labs.libblocked): the card's words. The operator's block of the installed copy is already said by the notice
   // above (from the versions list); the words fill in only before that list has loaded, or for the other two kinds.
-  const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const rel = worksWith(e, props.all ?? []);
@@ -143,7 +146,11 @@ export function AppDetail(props: {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {ownVersion}</span></div>
+          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}>
+            <Pill>{kindLabel(e)}</Pill>{" "}
+            <span>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : `Version ${e.version}`}</span>
+            {e.installed && e.version !== installedVersion && <span> · Listed version {e.version}</span>}
+          </div>
           {block ? <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill></div>
             : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>

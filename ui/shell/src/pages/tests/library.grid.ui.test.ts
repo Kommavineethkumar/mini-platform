@@ -13,6 +13,7 @@ import { apps, catalogVersion, refreshApps } from "../../state";
 import { contexts, loadContext } from "../../state/store";
 import { updateFailures, updateOffers } from "../../state/updates";
 import { entryByline, type RichEntry } from "../library/logic";
+import { contextKey, mergeSave, SAVED_KEY, writeSaved } from "../library/savedCatalog";
 
 const entry = (name: string, o: Partial<CatalogEntry> = {}): RichEntry => ({
   packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
@@ -606,6 +607,48 @@ const inventoryApp = (name: string): InstalledApp => {
       publisher: { id: "fixture", name: "Fixture" }, views: [], actions: [], capabilities: [] },
   };
 };
+
+
+it.each(["same source", "different source"] as const)("does not confuse a saved catalogue version with the installed copy (%s)", async mode => {
+  const originalTree = contexts.peek(), originalApps = apps.peek(), savedBefore = localStorage.getItem(SAVED_KEY);
+  const tree = inventoryTree("version-fixture");
+  const source = "portal:version-fixture";
+  const installed = { ...inventoryApp("Fixture Notes"), source: mode === "same source" ? source : "portal:another-fixture" };
+  const listed = entry("Fixture Notes", { packageId: installed.id, source, version: "2.0.0", scopeKind: "org", scopeId: tree.active!.org });
+  const catalog = vi.spyOn(api, "catalogWithStatus").mockRejectedValue(new Error("Fixture catalogue offline"));
+  const history = vi.spyOn(api, "portal").mockRejectedValue(new Error("Fixture history offline"));
+  const appRead = vi.spyOn(api, "shellApps").mockRejectedValue(new Error("Unexpected inventory read"));
+  const install = vi.spyOn(api, "install").mockRejectedValue(new Error("Unexpected install"));
+  const update = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Unexpected update"));
+  try {
+    writeSaved(contextKey(tree.active), mergeSave(undefined, [listed], 1720000000000), 1720000000000);
+    await act(async () => {
+      await loadContext(true, false, tree, { apps: [installed], reqs: Promise.resolve([]), sess: Promise.resolve([]) });
+      render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root);
+    });
+    await vi.waitFor(() => expect(open("Fixture Notes")).toBeDefined());
+    await act(async () => { open("Fixture Notes").click(); });
+    const dialog = [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.includes("Fixture Notes"));
+    expect(dialog?.textContent).toContain(mode === "same source" ? "Installed version 1.0.0" : "Installed version not confirmed");
+    expect(dialog?.textContent).toContain("Listed version 2.0.0");
+    expect(dialog?.textContent).not.toContain("Installed version 2.0.0");
+    if (mode === "different source") expect(dialog?.textContent).not.toContain("Installed version 1.0.0");
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])].map(button => button.textContent?.trim());
+    expect(buttons).toContain("Settings");
+    expect(buttons).not.toContain("Update to 2.0.0");
+    expect(buttons).not.toContain("Install");
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(history.mock.calls).toEqual([["version-fixture", "GET", `/packages/${installed.id}/versions`]]);
+    expect(appRead).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    contexts.value = originalTree;
+    apps.value = originalApps;
+    if (savedBefore === null) localStorage.removeItem(SAVED_KEY); else localStorage.setItem(SAVED_KEY, savedBefore);
+  }
+});
 
 it.each(["empty", "known rows"] as const)("recovers Installed from a failed Host inventory refresh (%s)", async mode => {
   const originalTree = contexts.peek(), originalApps = apps.peek();
