@@ -287,6 +287,46 @@ it.each(["cancel", "escape", "replacement", "failure then replacement", "current
   },
 );
 
+it("does not prepare print pages from a Reader dialog retired by a replacement PDF", async () => {
+  const reader = session(), originalDoc = reader.doc, originalState = reader.state;
+  const oldRead = vi.fn(async () => { throw new Error("Fixture stops before printing"); });
+  const newRead = vi.fn(async () => { throw new Error("Fixture stops before printing"); });
+  const systemPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+  const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
+  const button = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Print");
+  const open = async () => {
+    await act(() => { key("p", { ctrlKey: true }); });
+    return vi.waitFor(() => {
+      const target = button();
+      if (!target) throw new Error("Missing Print control");
+      return target;
+    });
+  };
+  try {
+    reader.doc = { ...originalDoc, getPage:oldRead } as unknown as PdfDocument;
+    const old = await open();
+    await act(() => {
+      reader.doc = { ...originalDoc, getPage:newRead } as unknown as PdfDocument;
+      reader.state = { ...originalState, generation:originalState.generation + 1, title:"Next PDF" };
+      reader.observe(83);
+      old.click();
+    });
+    expect(oldRead).not.toHaveBeenCalled();
+    expect(newRead).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("main")?.getAttribute("aria-label")).toBe("Next PDF, pages");
+
+    const current = await open();
+    await act(() => current.click());
+    await vi.waitFor(() => expect(newRead).toHaveBeenCalledExactlyOnceWith(1));
+    expect(oldRead).not.toHaveBeenCalled();
+    expect(systemPrint).not.toHaveBeenCalled();
+  } finally {
+    systemPrint.mockRestore();
+    await act(() => { reader.doc = originalDoc; reader.state = originalState; reader.observe(149); });
+  }
+});
+
 it.each(["cancel", "escape", "replacement", "current"] as const)(
   "keeps the PDF usable if Reader Properties cannot load (%s)",
   async outcome => {
