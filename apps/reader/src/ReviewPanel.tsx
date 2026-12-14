@@ -378,8 +378,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const removeReply = (note: Note) => run(async () => {
     const saved = savedReply(note);
     if (!saved || !savedReplyStorage || visibleKey.current !== key) return;
-    await savedReplyStorage.remove(saved);
-    if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
+    const rows = await savedReplyStorage.remove(saved);
+    if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
   });
 
   const clearSentDraft = async (draft: SavedReply | undefined, requireCleanup = false) => {

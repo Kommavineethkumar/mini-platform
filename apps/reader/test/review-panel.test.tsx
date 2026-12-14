@@ -102,6 +102,53 @@ describe("review panel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("retires only the confirmed removed private reply without a second device read", async () => {
+    const { c, request } = client();
+    const kv = draftDevice(), hash = "a".repeat(64), workspace = "fixture-workspace";
+    const anchor = { reviewId:"drv_1", revision:1, contentHash:hash, page:2 };
+    const storage = savedReplyStore(kv, "acct", workspace);
+    await storage.keep({ ...anchor, commentId:"note_1", body:"Old private reply to remove" });
+    await storage.keep({ ...anchor, commentId:"note_2", body:"Unrelated private reply to keep" });
+    const originalGet = kv.get.bind(kv);
+    const originalExchange = kv.compareExchange.bind(kv);
+    const storageKey = "reader.saved-reply-drafts.v1:acct";
+    let confirmed = false;
+    let readsAfterRemove = 0;
+    kv.get = async <T,>(key: string, scope?: string) => {
+      if (key === storageKey && confirmed && ++readsAfterRemove === 1) throw new Error("Temporary read failure");
+      return originalGet<T>(key, scope);
+    };
+    const write = vi.spyOn(kv, "compareExchange").mockImplementation(async (...args) => {
+      const result = await originalExchange(...args);
+      if (args[0] === storageKey && result) confirmed = true;
+      return result;
+    });
+    const comment = (id: string, name: string): Note => ({ id, revision:1, contentHash:hash, body:"Fixture question", author:{ id, name }, createdAt:1,
+      anchor:{kind:"page", page:2, quote:null, prefix:null, suffix:null}, outdated:false,
+      onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
+      reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] });
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[comment("note_1", "Rahul"), comment("note_2", "Saori")], replyReceipts:1}})} selection={() => ""} />, host));
+    const thread = (name: string) => {
+      const field = must(host.querySelector<HTMLInputElement>(`[aria-label="Reply to ${name}"]`));
+      const row = must(field.closest("li"));
+      const remove = () => [...row.querySelectorAll("button")].find(b => b.textContent?.trim() === "Remove saved reply");
+      return { field, remove };
+    };
+    const original = thread("Rahul");
+    await vi.waitFor(() => expect(original.remove()?.disabled).toBe(false));
+    await type(original.field, "New reply, still in the composer");
+    await press("Remove saved reply");
+    await vi.waitFor(() => expect(confirmed).toBe(true));
+    await vi.waitFor(() => expect(original.remove()).toBeUndefined());
+    expect(original.field.value).toBe("New reply, still in the composer");
+    expect(thread("Saori").remove()).toBeDefined();
+    expect(readsAfterRemove).toBe(0);
+    expect(await originalGet(storageKey, workspace)).toMatchObject([{ commentId:"note_2", body:"Unrelated private reply to keep" }]);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("recovers saved reply drafts after a failed device read without posting or autosaving", async () => {
     const { c, request } = client();
     const kv = draftDevice();

@@ -57,7 +57,10 @@ export function savedReplyStore(kv: DraftKv, account: string, workspace: string)
     async remove(draft: SavedReply) {
       const before = await read();
       const exact = before?.find(row => row.id === draft.id && matchesReplyDraft(row, draft) && row.body === draft.body);
-      if (before && exact) await replace(before, before.filter(row => row !== exact));
+      if (!before || !exact) return before ?? [];
+      const next = before.filter(row => row !== exact);
+      await replace(before, next);
+      return next;
     },
   };
 }
