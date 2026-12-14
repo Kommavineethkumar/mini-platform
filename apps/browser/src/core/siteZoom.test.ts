@@ -2,6 +2,16 @@
 import { describe, expect, it } from "vitest";
 import { SITE_ZOOM_MAX, cleanZoom, parseSiteZooms, tabKeepsSiteZoom, withSiteZoom, zoomForUrl } from "./siteZoom";
 
+it("round-trips zoom keys for ports explicit under the opposite scheme", () => {
+  const http443 = "http://docs.example:443/notes";
+  const https80 = "https://docs.example:80/notes";
+  const bare = "https://docs.example/notes";
+  const stored = withSiteZoom(withSiteZoom(withSiteZoom({}, http443, 1.25), https80, 1.4), bare, 1.1);
+  const restored = parseSiteZooms(JSON.parse(JSON.stringify(stored)));
+  expect(restored).toEqual({ "docs.example:443": 1.25, "docs.example:80": 1.4, "docs.example": 1.1 });
+  expect([zoomForUrl(restored, http443), zoomForUrl(restored, https80), zoomForUrl(restored, bare)]).toEqual([1.25, 1.4, 1.1]);
+});
+
 describe("site zoom store", () => {
   it("keys by host name, so every page of a site shares one zoom, and 100% is no entry", () => {
     let m = withSiteZoom({}, "https://Docs.Example.com/a/b?c=1", 1.25);
