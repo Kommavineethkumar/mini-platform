@@ -74,6 +74,33 @@ describe("brief screen", () => {
     } finally { room.close(); }
   });
 
+  it.each([false, true])("does not override newer focus after a held shared Brief save (outside: %s)", async outside => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const other = document.body.appendChild(document.createElement("button"));
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await act(() => button(a.host, "Edit Goal").click());
+      const editor = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+      await type(editor, "One exact saved edit.");
+      editor.focus();
+      ada.holdNextSend(held);
+      const before = portal.log.length;
+      await act(() => button(a.host, "Save").click());
+      expect(portal.log).toHaveLength(before);
+      if (outside) other.focus();
+      await act(async () => { release(); await held; });
+      const row = () => a.host.querySelector('.brief-read[aria-label="Goal"]');
+      await vi.waitFor(() => expect(row()).toBeTruthy());
+      await settle();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      expect(document.activeElement).toBe(outside ? other : row());
+      expect(orderedSections(b.room())[0]?.body).toBe("One exact saved edit.");
+      expect(portal.log).toHaveLength(before + 1);
+    } finally { release(); other.remove(); }
+  });
+
   it("edits the currently focused brief section after rapid arrow navigation", async () => {
     const { ada } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
     const { host } = await mount(ada);

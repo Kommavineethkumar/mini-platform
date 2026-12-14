@@ -195,14 +195,19 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     writeEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
     session.focus(s.id);
   };
-  const stopEdit = (focusId?: string) => {
+  const stopEdit = (focusId?: string, savedFrom?: HTMLElement | null) => {
     const previous = currentEdit.current;
     writeEdit(null);
     if (previous) onEditChange?.(previous, null);
     session?.focus(null);
     const id = focusId ?? sel;
+    if (savedFrom === null) return;
+    const listAtEdit = listRef.current;
     requestAnimationFrame(() => {
       const list = listRef.current;
+      const doc = list?.ownerDocument;
+      if (savedFrom && (!doc || list !== listAtEdit || closed.current || currentEdit.current ||
+          (doc.activeElement !== savedFrom && doc.activeElement !== doc.body))) return;
       (list?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id ?? "")}"]`)
         ?? list?.querySelector<HTMLElement>("[data-section]"))?.focus();
     });
@@ -225,7 +230,9 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
         else announce("Could not confirm the shared edit. Your text is kept on this device; compare it below.");
       }
-      stopEdit(edit.id);
+      const editor = listRef.current?.querySelector(".brief-editor");
+      const focused = editor?.ownerDocument.activeElement;
+      stopEdit(edit.id, focused instanceof HTMLElement && editor?.contains(focused) ? focused : null);
     } catch (e) {
       if (!deletedEdit) setError(msg(e));
       else if (!closed.current && currentEdit.current === edit) setLocalDraftError(msg(e));
