@@ -2515,3 +2515,55 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it.each(["same project", "replacement project"] as const)(
+  "retries only local saved Playbook publication discovery in the %s",
+  async scope => {
+    const kv = new MemoryKv();
+    const request = vi.fn(async (_account: string, _method: string, _path: string) => ({ playbooks: [] }));
+    const { c, started, switchProject } = host({ role: "member", kv,
+      portal: { projectId: PROJECT, author: "member_author", request } });
+    const target = need(c.playbooks.portalTarget(false), "exact target");
+    const key = `playbook-publication:v1:${schemaHash([null, target.key, target.account, target.projectId, target.author])}`;
+    const marker = { v: 1, attempt: "33333333-3333-4333-8333-333333333333", playbookId: "saved-method",
+      revision: 4, methodHash: "a".repeat(64) };
+    await kv.set(key, marker);
+    const native = kv.get.bind(kv);
+    let reads = 0;
+    let finish!: () => void;
+    vi.spyOn(kv, "get").mockImplementation(<T,>(k: string): Promise<T | undefined> => {
+      if (k !== key) return native(k);
+      if (++reads === 1) return Promise.reject(new Error("Saved check temporarily unreadable."));
+      return new Promise(resolve => { finish = () => resolve(marker as T); });
+    });
+    const writes = vi.spyOn(kv, "set"), deletes = vi.spyOn(kv, "delete"), exchange = vi.spyOn(kv, "compareExchange");
+    const r = await mount(<PlaybooksPage c={c} />);
+    expect(r.textContent).toContain("Saved check temporarily unreadable.");
+    expect(button(r, "Check publication")).toBeUndefined();
+    const retry = need(button(r, "Retry saved publication check"), "retry");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(reads).toBe(2);
+    expect(r.textContent).toContain("Looking for the saved publication check again…");
+    expect(r.textContent).not.toContain("Saved check temporarily unreadable.");
+    expect(button(r, "Check publication")).toBeUndefined();
+    if (scope === "replacement project") await act(() => switchProject("other-project"));
+    await act(async () => { finish(); });
+    await flush();
+    if (scope === "same project") {
+      expect(r.textContent).toContain("Saved publication check");
+      expect(r.textContent).toContain("Revision 4");
+      expect(button(r, "Check publication")).toBeDefined();
+    } else {
+      expect(r.textContent).not.toContain("Revision 4");
+      expect(button(r, "Check publication")).toBeUndefined();
+    }
+    expect(reads).toBe(2);
+    expect(request.mock.calls.every(([, method, path]) => method === "GET" && path.endsWith("/playbooks"))).toBe(true);
+    expect(kv.data.get(key)).toEqual(marker);
+    expect(writes).not.toHaveBeenCalled();
+    expect(deletes).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(started).toEqual([]);
+  },
+);

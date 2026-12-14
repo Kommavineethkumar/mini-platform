@@ -1081,17 +1081,34 @@ function PendingFixtureChecks({ c, showEmpty = false }: { c: Pick<PlaybookUi, "p
 function PendingPortalPublication({ c, checkOnly = false }: { c: Pick<PlaybookUi, "playbooks">; checkOnly?: boolean }) {
   const [pending, setPending] = useState<Awaited<ReturnType<PlaybookActions["pendingPortalShare"]>>>();
   const [problem, setProblem] = useState<string>();
-  const [loaded, setLoaded] = useState(false);
+  const [readState, setReadState] = useState<"loading" | "retrying" | "ready" | "failed">("loading");
+  const retryRead = useRef<() => void>();
   useEffect(() => {
-    let live = true;
-    c.playbooks.pendingPortalShare(!checkOnly).then(
-      value => { if (live) { setPending(value); setLoaded(true); } },
-      error => { if (live) setProblem(msg(error)); },
-    );
-    return () => { live = false; };
+    let live = true, reading = false, failed = false;
+    const read = async (retrying = false) => {
+      if (!live || reading || (retrying && !failed)) return;
+      reading = true; failed = false;
+      setPending(undefined); setProblem(undefined); setReadState(retrying ? "retrying" : "loading");
+      try {
+        const value = await c.playbooks.pendingPortalShare(!checkOnly);
+        if (live) { setPending(value); setReadState("ready"); }
+      } catch (error) {
+        if (live) {
+          failed = true;
+          setProblem(msg(error) || "Mini could not read the saved publication check.");
+          setReadState("failed");
+        }
+      } finally { reading = false; }
+    };
+    const retry = () => void read(true);
+    retryRead.current = retry;
+    void read();
+    return () => { live = false; if (retryRead.current === retry) retryRead.current = undefined; };
   }, [c, checkOnly]);
-  if (problem) return <ErrorNote error={problem} />;
-  if (!pending) return checkOnly ? <p class="muted">{loaded
+  if (readState === "failed") return <><ErrorNote error={problem} />
+    <Button size="sm" onClick={() => retryRead.current?.()}>Retry saved publication check</Button></>;
+  if (readState === "retrying") return <p class="muted" role="status">Looking for the saved publication check again…</p>;
+  if (!pending) return checkOnly ? <p class="muted">{readState === "ready"
     ? "No saved publication check found in this project." : "Looking for a saved publication check…"}</p> : null;
   return <Section title="Saved publication check" sub={pending.local
     ? `${pending.local.rev.title} · Revision ${pending.receipt.revision}` : `Revision ${pending.receipt.revision}`}>
