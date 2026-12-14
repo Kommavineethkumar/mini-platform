@@ -284,6 +284,53 @@ describe("Canvas in a team workspace", () => {
   });
 
 
+  it.each(["before a checkpoint", "after a checkpoint", "unrelated color", "unrelated color after a checkpoint"] as const)(
+    "preserves a teammate's edit when rectangle resize sees %s", async change => {
+      const checkpoint = change.includes("after a checkpoint"), color = change.startsWith("unrelated color");
+      const asha = await teammate(), id = "asha1:1";
+      await asha.update(id, rect({ x: 100, y: 100 }));
+      await mount(teamScope("member"));
+      await pointer("pointerdown", 150, 150);
+      await pointer("pointerup", 150, 150);
+      expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+      let clock = performance.now();
+      const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+      try {
+        const writes = net.log.length;
+        await pointer("pointerdown", 200, 150); // East handle, not a drag by the middle.
+        if (checkpoint) clock += 300;
+        await pointer("pointermove", 235, 150);
+        if (checkpoint) {
+          await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ w: 135 }));
+          expect(net.log).toHaveLength(writes + 1);
+          await pointer("pointermove", 245, 150);
+        } else {
+          expect(net.log).toHaveLength(writes);
+        }
+        const before = must(asha.get(id), "current teammate rectangle");
+        const theirs = { ...before.value, ...(color ? { stroke: "danger" as const } : { w: 155 }) };
+        const beforePeer = net.log.length;
+        await act(async () => { await asha.update(id, theirs, { ifSeq: before.seq }); });
+        await tick();
+        await pointer(checkpoint && !color ? "pointercancel" : "pointerup", 235, 150);
+        await tick(60);
+        if (color) {
+          expect(asha.get(id)?.value).toMatchObject({ w: checkpoint ? 145 : 135, stroke: "danger" });
+          expect(net.log).toHaveLength(beforePeer + 2);
+          return;
+        }
+        expect(asha.get(id)?.value, "an old gesture must not replace the teammate's current geometry").toEqual(theirs);
+        expect(net.log).toHaveLength(beforePeer + 1);
+        expect(host.textContent).toContain("This shape changed while resizing.");
+        await drag([255, 150], [275, 150]);
+        await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ w: 175 }));
+        expect(net.log).toHaveLength(beforePeer + 2);
+        await key("z", { ctrlKey: true });
+        await waitFor(() => expect(asha.get(id)?.value).toEqual(theirs));
+      } finally { now.mockRestore(); }
+    },
+  );
+
   it.each([true, false])("preserves a teammate connector edit received during a tip drag (same tip: %s)", async sameTip => {
     const asha = await teammate();
     const [a, b, c] = ["asha1:1", "asha1:2", "asha1:3"] as const;

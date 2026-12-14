@@ -448,6 +448,10 @@ export function App() {
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
+    resizeInterrupted: () => {
+      gesture.current = false;
+      setToast("This shape changed while resizing. Drag its handle again from its current position.");
+    },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
       if (original) rememberLabel(original, boardEpoch.current, text, reason);

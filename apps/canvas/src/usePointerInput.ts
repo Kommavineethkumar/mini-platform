@@ -17,6 +17,14 @@ import type { ViewportApi } from "./useViewport";
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
 
+// A resize is absolute in the frame it started in. Colour, text and stacking aren't part of its geometry.
+function resizeGeometry(layout: Layout, id: ShapeId): string | undefined {
+  const shape = layout.doc.get(id);
+  if (!isBox(shape)) return;
+  const parent = layout.tree.parents.get(id) ?? "root";
+  return JSON.stringify([shape.kind, shape.parent.id, parent, shape.x, shape.y, shape.w, shape.h, shape.rot ?? 0, layout.space(parent)]);
+}
+
 export interface PointerHost {
   roomRef: { current: CanvasRoom | null };
   store: { current: Layout };
@@ -49,6 +57,7 @@ export interface PointerHost {
   resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
   connect(e: Extract<Effect, { type: "connect" }>): void;
   connectorChanged?(): void;
+  resizeInterrupted?(): void;
   mind: ReturnType<typeof useMindMap>;
 }
 
@@ -140,10 +149,25 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
   };
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
+  const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
     const layout = store.current;
+    if (before.kind === "resizing") {
+      const reviewed = resizeStart.current;
+      const geometry = resizeGeometry(layout, before.id);
+      if (!reviewed || reviewed.room !== roomRef.current || !geometry || geometry !== reviewed.geometry) {
+        // Never finish or roll back the old coordinates over a new teammate edit.
+        resizeStart.current = null;
+        mode.current = { kind: "idle" };
+        activePointer.current = null;
+        snapper.end();
+        hostRef.current.resizeInterrupted?.();
+        invalidate();
+        return;
+      }
+    }
     const r = step(before, input, {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
       rectOf: (id) => layout.turned(id),
@@ -152,6 +176,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     });
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    if (before.kind !== "resizing" && r.mode.kind === "resizing") {
+      resizeStart.current = { room: roomRef.current, geometry: resizeGeometry(layout, r.mode.id) };
+    } else if (r.mode.kind !== "resizing") resizeStart.current = null;
     const reviewedEnd = connectorStart.current;
     if (before.kind !== "connecting" && r.mode.kind === "connecting") {
       const { id, end } = r.mode, line = id === null ? undefined : layout.doc.get(id);
@@ -180,6 +207,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
         }
       }
       apply(e);
+      // The SDK applies our own checkpoint optimistically, synchronously. Review that new geometry for the next move.
+      if (e.type === "resize" && resizeStart.current) resizeStart.current.geometry = resizeGeometry(store.current, e.id);
     }
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
     if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
