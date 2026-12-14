@@ -25848,3 +25848,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire old recipient options and prior empty claims while the exact project roster is being checked. Failed reads must not expose stale options. Fresh confirmed options may be reviewed deliberately; never send from a reload.
 
 **Verification:** Two old stale roster states reproduced. Six focused tests and Agent TypeScript passed with three filtered cases. No additional requests or real sends.
+
+## Prompt 3034: Browser Region Lasso keeps one action pending per selection
+
+**Status:** Verified on main (e1dd85d5bec86f2adc66082ce07c3c31ff8c4e78). Not deployed.
+
+**Prompt:** Keep a single pending action while Copy or a Notes read owns the selected region. Block competing controls and handlers; a failed Copy keeps the selection ready for deliberate retry.
+
+**Verification:** Two old regressions ran competing actions. All 35 focused offline tests and Browser TypeScript passed. No actual capture, clipboard, Agent or native test.
+
+## Prompt 3035: Canvas does not send a positive Next Version receipt after the destination is removed
+
+**Status:** Verified on main (38298882675ed9ce2c9f6078b2df8609e13f3b94). Not deployed.
+
+**Prompt:** Before each not-yet-issued reply, verify the exact numbered destination still exists. If it disappeared, keep the historic record, do not focus it, and explain that it is unavailable. Preserve valid linked and retained-source-orphan receipts; no retry or replacement.
+
+**Verification:** Old two-editor fixture emitted an extra false positive reply. All 70 offline tests and Canvas TypeScript passed. No actual board or provider work.
+
+## Prompt 3036: Team Board requires a fresh impact preview after the goal draft changes
+
+**Status:** Verified on main (150b987cf4d56252c8793e922f422b73e817f673). Not deployed.
+
+**Prompt:** If finished goal wording or selected work orders change after Preview was dispatched, do not offer Record from that old result. Keep the current draft and enable a deliberate fresh Preview without recording or sharing.
+
+**Verification:** Both old rendered cases offered Record for an obsolete impact preview. All 57 focused offline tests and Team Board TypeScript passed.
