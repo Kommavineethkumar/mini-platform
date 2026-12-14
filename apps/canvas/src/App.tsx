@@ -452,6 +452,10 @@ export function App() {
       gesture.current = false;
       setToast("This shape changed while resizing. Drag its handle again from its current position.");
     },
+    dragInterrupted: () => {
+      gesture.current = false;
+      setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
+    },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
       if (original) rememberLabel(original, boardEpoch.current, text, reason);

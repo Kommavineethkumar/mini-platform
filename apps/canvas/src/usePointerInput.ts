@@ -25,6 +25,17 @@ function resizeGeometry(layout: Layout, id: ShapeId): string | undefined {
   return JSON.stringify([shape.kind, shape.parent.id, parent, shape.x, shape.y, shape.w, shape.h, shape.rot ?? 0, layout.space(parent)]);
 }
 
+// A relative move may merge same-frame edits, but a drop must not reinterpret a gesture in a new frame.
+function dragFrames(layout: Layout, ids: ShapeId[]): string {
+  return JSON.stringify(topLevel(layout.tree, ids).map(id => {
+    const chain: ParentId[] = [];
+    for (let parent = layout.tree.parents.get(id); parent; parent = parent === "root" ? undefined : layout.tree.parents.get(parent)) {
+      chain.push(parent);
+    }
+    return [id, layout.doc.get(id)?.parent.id, chain];
+  }));
+}
+
 export interface PointerHost {
   roomRef: { current: CanvasRoom | null };
   store: { current: Layout };
@@ -58,6 +69,7 @@ export interface PointerHost {
   connect(e: Extract<Effect, { type: "connect" }>): void;
   connectorChanged?(): void;
   resizeInterrupted?(): void;
+  dragInterrupted?(): void;
   mind: ReturnType<typeof useMindMap>;
 }
 
@@ -149,11 +161,30 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
   };
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
+  const dragStart = useRef<{ room: CanvasRoom | null; frames: string; doc: Layout["doc"] } | null>(null);
   const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
     const layout = store.current;
+    if (before.kind === "dragging") {
+      const reviewed = dragStart.current;
+      if (!reviewed || reviewed.room !== roomRef.current ||
+          (reviewed.doc !== layout.doc && dragFrames(layout, before.ids) !== reviewed.frames)) {
+        // Do not finish or roll back a drag inside a frame assigned by someone else.
+        dragStart.current = null;
+        mode.current = { kind: "idle" };
+        activePointer.current = null;
+        snapper.end();
+        if (reviewed?.room === roomRef.current) {
+          apply({ type: "live", live: null });
+          hostRef.current.dragInterrupted?.();
+        }
+        invalidate();
+        return;
+      }
+      reviewed.doc = layout.doc;
+    }
     if (before.kind === "resizing") {
       const reviewed = resizeStart.current;
       const geometry = resizeGeometry(layout, before.id);
@@ -176,6 +207,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     });
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    if (mode.current.kind === "dragging" && before.kind !== "dragging") {
+      dragStart.current = { room: roomRef.current, frames: dragFrames(layout, mode.current.ids), doc: layout.doc };
+    } else if (mode.current.kind !== "dragging") dragStart.current = null;
     if (before.kind !== "resizing" && r.mode.kind === "resizing") {
       resizeStart.current = { room: roomRef.current, geometry: resizeGeometry(layout, r.mode.id) };
     } else if (r.mode.kind !== "resizing") resizeStart.current = null;

@@ -331,6 +331,70 @@ describe("Canvas in a team workspace", () => {
     },
   );
 
+  it.each(["short drop", "cancel after a checkpoint"] as const)("preserves a teammate's new frame when retiring a stale %s", async finish => {
+    const asha = await teammate(), id = "asha1:2", frame = "asha1:1";
+    const shape = rect({ x: 20, y: 30 });
+    await asha.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: frame, value: rect({ kind: "frame", x: 220, y: 100, w: 260, h: 230 }), ifSeq: 0 },
+      { op: "set", id, value: shape, ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+    let clock = performance.now();
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const checkpoint = finish === "cancel after a checkpoint";
+      await pointer("pointerdown", 70, 80);
+      if (checkpoint) {
+        clock += 300;
+        await pointer("pointermove", 100, 80);
+        await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 50 }));
+      }
+      clock += 65;
+      await pointer("pointermove", 130, 80);
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toMatchObject({ drag: { ids: [id] } }));
+      const prior = must(asha.get(id));
+      const theirs: Shape = { ...shape, parent: { id: frame, pos: "W" } };
+      await act(async () => { await asha.update(id, theirs, { ifSeq: prior.seq }); });
+      await tick(60);
+      const afterPeer = net.log.length;
+      await pointer(checkpoint ? "pointercancel" : "pointerup", 130, 80);
+      await tick(60);
+      expect(asha.get(id)?.value, "the old drag must not move the shape inside or out of the teammate's new frame").toEqual(theirs);
+      expect(net.log).toHaveLength(afterPeer);
+      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+      expect(host.textContent).toContain("The shapes or their frames changed while dragging.");
+
+      // A deliberate new gesture edits the current shape, and Undo keeps the teammate's reparent.
+      await drag([290, 180], [325, 180]);
+      await waitFor(() => expect(asha.get(id)?.value).not.toEqual(theirs));
+      expect(asha.get(id)?.value).toMatchObject({ parent: { id: frame } });
+      await click(button("Undo"));
+      await waitFor(() => expect(asha.get(id)?.value).toEqual(theirs));
+    } finally { now.mockRestore(); }
+  });
+
+  it("merges a teammate's same-frame color edit while finishing an ordinary drag", async () => {
+    const asha = await teammate(), id = "asha1:1";
+    await asha.update(id, rect());
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    let clock = performance.now();
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      await pointer("pointerdown", 50, 50);
+      clock += 70;
+      await pointer("pointermove", 80, 50);
+      const before = must(asha.get(id));
+      await act(async () => { await asha.update(id, { ...before.value, stroke: "danger" }, { ifSeq: before.seq }); });
+      await tick();
+      await pointer("pointerup", 80, 50);
+      await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 30, stroke: "danger" }));
+      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+    } finally { now.mockRestore(); }
+  });
+
   it.each([true, false])("preserves a teammate connector edit received during a tip drag (same tip: %s)", async sameTip => {
     const asha = await teammate();
     const [a, b, c] = ["asha1:1", "asha1:2", "asha1:3"] as const;
