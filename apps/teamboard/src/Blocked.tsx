@@ -97,6 +97,13 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
         setError("Team Board could not confirm this blocker. Check the task before trying again.");
         return;
       }
+      const current = latestTask.current;
+      if (current.id === task.id && current.boardId === task.boardId && current.updatedAt > t.updatedAt &&
+          !current.blockedBy?.some(blocker => blocker.id === other.id)) {
+        // A later teammate update can remove the confirmed blocker before its original reply arrives.
+        setError("The latest board does not show this blocker. Your search is still here.");
+        return;
+      }
       showConfirmation(t);
       if (queryRevision.current === reviewedSearch) changeQuery("");
     }

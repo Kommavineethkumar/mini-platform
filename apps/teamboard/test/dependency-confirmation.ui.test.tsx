@@ -82,6 +82,52 @@ it.each([false, true])("keeps the blocker search unless the intended blocker is 
   }
 });
 
+it.each(["removed", "retained"] as const)("keeps the latest blocker result when a newer teammate edit has %s it", async outcome => {
+  const task: Task = {
+    id: "task", title: "Ship the release", boardId: "board", workspaceId: "workspace", projectId: "project",
+    column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+    labels: [], fields: {}, createdBy: { id: "person", name: "Teammate" }, via: null,
+    createdAt: 1, updatedAt: 1, commentCount: 0, blockedBy: [],
+  };
+  const candidate = { ...task, id: "qa", title: "QA check" };
+  const blocker = { id: "qa", title: "QA check" };
+  const neighbour = { id: "qa-neighbour", title: blocker.title };
+  const reply = { ...task, updatedAt: 2, blockedBy: [blocker] };
+  const latest = { ...task, title: "Teammate’s release update", updatedAt: 3,
+    blockedBy: outcome === "removed" ? [neighbour] : [neighbour, blocker] };
+  let release: (value: Task) => void = () => {};
+  const held = new Promise<Task>(resolve => { release = resolve; });
+  const add = vi.fn<BoardApi["addDependency"]>().mockReturnValueOnce(held);
+  const api = { addDependency: add, removeDependency: vi.fn<BoardApi["removeDependency"]>() };
+  const onChanged = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (current: Task) => act(() => render(<DependencyPicker task={current} tasks={[current, candidate]}
+    api={api} canEdit onChanged={onChanged} />, root));
+  try {
+    await show(task);
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(() => { search.value = "QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => root.querySelector<HTMLButtonElement>(".dep-opt")!.click());
+    expect(add).toHaveBeenCalledExactlyOnceWith(task.id, candidate.id);
+    await show(latest);
+    await act(async () => { release(reply); await held; });
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledTimes(1);
+    if (outcome === "removed") {
+      expect(search.value).toBe("QA");
+      expect(root.textContent).toContain("The latest board does not show this blocker.");
+      expect(root.querySelector<HTMLButtonElement>(".dep-opt")?.disabled).toBe(false);
+    } else {
+      expect(search.value).toBe("");
+      expect(root.textContent).not.toContain("The latest board does not show this blocker.");
+    }
+  } finally {
+    release(reply);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each(["target still present", "missing list", "missing task", "exact remaining", "exact empty"] as const)(
   "requires an exact blocker removal acknowledgment (%s)", async outcome => {
     const first = { id: "first", title: "Release checklist" };
