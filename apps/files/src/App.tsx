@@ -265,7 +265,7 @@ export function App() {
     paintFolderFailure(failure);
   }, []);
   const folderListing = useRef<"foreground" | "quiet" | false>(false);
-  const settledListing = useRef<{ entries: FileEntry[]; workspace?: string; folder: string; cursorScope: symbol }>();
+  const settledListing = useRef<{ entries: FileEntry[]; workspace?: string; folder: string; cursorScope: symbol; partial?: true }>();
   const previewRequest = useRef(0);
   const unconfirmedPreview = useRef<{ request: number; workspace?: string }>();
   const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
@@ -970,34 +970,54 @@ export function App() {
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
         const folder = inside(path) ? moved(path) : path;
+        const showRenamedFolder = () => {
+          settledListing.current = undefined;
+          setEntries([]);
+          setPath(folder);
+        };
+        const updateRenameLists = () => {
+          // Keep recently opened siblings too: reopening the active file records only that one.
+          if (renamed.from !== renamed.path) {
+            setRecent((paths) => paths.some(inside) ? paths.map((p) => inside(p) ? moved(p) : p) : paths);
+            const read = recentReadNow.current;
+            if (read.kind === "loading" && read.workspace === workspace) void loadRecent();
+          }
+          void loadBookmarks(true);
+          if (renamed.trackingIncomplete) confirmedElsewhere();
+        };
+        const relocateDraft = (file: string) => {
+          editActionEpoch.current++; // Retire Save controls that still name the old path.
+          closeDiskReview();
+          setSelection(file);
+          if (checkpointOpen) void loadCheckpointList(file);
+        };
+        if (selection && selectionRef.current === selection && openedWorkspace.current === workspace && inside(selection) &&
+            (dirtyRef.current || fileTextComposing())) {
+          // The rename receipt moves this draft, not the optional folder listing. Allow a new Save on its new path.
+          const listing = settledListing.current;
+          if (folder === path && listing && listing.folder === folder && listing.workspace === workspace && listing.entries === entries) {
+            // Keep confirmed siblings usable, without displaying either rename path with stale listing metadata.
+            const siblings = listing.entries.filter(row => !inside(row.path) && row.path !== renamed.path);
+            settledListing.current = { ...listing, entries: siblings, partial: true };
+            setEntries(siblings);
+          } else showRenamedFolder();
+          relocateDraft(moved(selection));
+          void loadFolder(folder, true);
+          updateRenameLists();
+          return;
+        }
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
         if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
         const failed = folderFailureNow.current;
-        if (folder !== path && failed?.folder === folder && failed.workspace === workspace) {
-          // Rename confirmed the current directory's new path, even though its contents could not be read.
-          settledListing.current = undefined;
-          setEntries([]);
-          setPath(folder);
-        }
-        // Keep recently opened siblings too: reopening the active file records only that one.
-        if (renamed.from !== renamed.path) {
-          setRecent((paths) => paths.some(inside) ? paths.map((p) => inside(p) ? moved(p) : p) : paths);
-          // Supersede a pending snapshot that may still contain the old paths.
-          const read = recentReadNow.current;
-          if (read.kind === "loading" && read.workspace === workspace) void loadRecent();
-        }
+        if (folder !== path && failed?.folder === folder && failed.workspace === workspace) showRenamedFolder();
         if (selection && inside(selection)) {
-          // Keep the open editor if it has edits or began composing before its first input.
-          if (dirtyRef.current || (selectionRef.current === selection && fileTextComposing())) {
-            closeDiskReview();
-            setSelection(moved(selection));
-            if (checkpointOpen) void loadCheckpointList(moved(selection));
-          } else void openFile(moved(selection), true);
+          // Also preserve edits that started while the folder listing was in flight.
+          if (dirtyRef.current || (selectionRef.current === selection && fileTextComposing())) relocateDraft(moved(selection));
+          else void openFile(moved(selection), true);
         }
-        void loadBookmarks(true);
-        if (renamed.trackingIncomplete) confirmedElsewhere();
+        updateRenameLists();
       }
     } catch (e) { setNameError(explain(e)); }
     finally { renamingFile.current = false; submittingName.current = false; setNamePending(false); }
@@ -1161,7 +1181,7 @@ export function App() {
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
-  const canToggleFolderBookmark = !!renderedListing && renderedListing.workspace === folderActionWorkspace && !busy;
+  const canToggleFolderBookmark = !!renderedListing && !renderedListing.partial && renderedListing.workspace === folderActionWorkspace && !busy;
   const toggleBookmark = async () => {
     const current = bookmarkReadNow.current;
     if (!mounted.current || !canToggleFolderBookmark || folderListing.current || renderedListing !== settledListing.current
@@ -1347,7 +1367,7 @@ export function App() {
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
   const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />{selection && <IconButton icon="edit" label="Rename file" disabled={savingFile || renamingFile.current} onClick={renameFile} />}{path && <IconButton icon="folder" label="Rename folder" disabled={savingFile || renamingFile.current} onClick={() => openFolderName("rename")} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={!canToggleFolderBookmark || bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
-  const folderConfirmed = renderedListing?.entries === entries && renderedListing.workspace === mini.context?.workspace;
+  const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
   const countUnconfirmed = searching ? result?.rows === undefined : !folderConfirmed || (showingRecent && !recentReady);
   const count = countUnconfirmed ? null : <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>

@@ -1537,6 +1537,134 @@ describe("Checkpoints rewind", () => {
     }
   });
 
+  it.each(["listed", "refused"] as const)("saves a confirmed renamed Files draft while the destination listing is pending (%s)", async outcome => {
+    const from = "workshop", to = "planning";
+    const original = `${from}/notes.md`, relocated = `${to}/notes.md`;
+    const saved = "# Saved notes", draft = "# Private unsaved change";
+    const { ctx, files } = fakeCtx({ [original]: saved });
+    const list = async (path: string) => {
+      const result = await worker["files.list.v1"]({ path, includeHidden: true }, ctx);
+      return { ...result, entries: result.entries.map(entry => ({ ...entry, mtime: entry.mtime ?? 0 })) };
+    };
+    const row = (path: string) => host.querySelector(`[role="option"][title="${path}"]`);
+    apiMocks.list.mockImplementationOnce(() => list("")).mockImplementationOnce(() => list(from));
+    apiMocks.read.mockImplementationOnce(async path => worker["files.read.v1"]({ path }, ctx));
+    apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
+    await mount();
+    await click(row(from));
+    await vi.waitFor(() => expect(row(original)).not.toBeNull());
+    await click(row(original));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(saved));
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, draft);
+    const writes = apiMocks.write.mock.calls.length, reads = apiMocks.read.mock.calls.length, renames = apiMocks.rename.mock.calls.length;
+    const lists = apiMocks.list.mock.calls.length;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    apiMocks.list.mockImplementationOnce(async () => {
+      await gate;
+      if (outcome === "refused") throw new Error("Temporary refusal checking the moved folder");
+      return list(to);
+    });
+    try {
+      await click(host.querySelector('[aria-label="Rename folder"]'));
+      await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, to);
+      await click(byText("Rename"));
+      expect(apiMocks.rename.mock.calls.slice(renames)).toEqual([[from, to]]);
+      await vi.waitFor(() => expect(apiMocks.list.mock.calls.slice(lists)).toEqual([[to, true]]));
+      expect(files.has(original)).toBe(false);
+      expect(files.get(relocated)?.content).toBe(saved);
+      expect(host.querySelector(".preview-path")?.textContent).toBe(relocated);
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe(draft);
+      const save = byText("Save file") as HTMLButtonElement;
+      expect(save.disabled).toBe(false);
+      apiMocks.write.mockImplementationOnce(async (path, content, expectedRevision) =>
+        worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
+      await click(save);
+      expect(apiMocks.write.mock.calls.slice(writes)).toEqual([[relocated, draft, contentHash(saved)]]);
+      await vi.waitFor(() => expect(files.get(relocated)?.content).toBe(draft));
+      expect(files.has(original)).toBe(false);
+      await vi.waitFor(() => expect(host.querySelector("textarea")).toBeNull());
+    } finally { await act(async () => { release(); await gate; }); }
+    if (outcome === "refused") {
+      expect(host.textContent).toContain("Temporary refusal checking the moved folder");
+      apiMocks.list.mockImplementationOnce(() => list(to));
+      await click(byText("Retry folder"));
+    }
+    await vi.waitFor(() => expect(row(relocated)).not.toBeNull());
+    expect(host.querySelector(".preview-path")?.textContent).toBe(relocated);
+    expect(host.querySelector(".preview-content")?.textContent).toContain(draft);
+    expect(apiMocks.list.mock.calls.slice(lists)).toEqual(outcome === "refused" ? [[to, true], [to, true]] : [[to, true]]);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
+    expect(apiMocks.rename.mock.calls.slice(renames)).toEqual([[from, to]]);
+    expect(apiMocks.write.mock.calls.slice(writes)).toEqual([[relocated, draft, contentHash(saved)]]);
+  });
+
+  it("retains unrelated Files siblings during a confirmed file rename and pending refresh", async () => {
+    const original = "README.md", relocated = "proposal.md", sibling = "sibling.md";
+    const saved = "# Saved fixture", draft = "# Unsaved renamed draft";
+    const { ctx, files } = fakeCtx({ [original]: saved, [sibling]: "# Sibling" });
+    const list = async () => {
+      const result = await worker["files.list.v1"]({ path: "", includeHidden: true }, ctx);
+      return { ...result, entries: result.entries.map(entry => ({ ...entry, mtime: entry.mtime ?? 0 })) };
+    };
+    const row = (path: string) => host.querySelector(`[role="option"][title="${path}"]`);
+    apiMocks.list.mockImplementationOnce(list);
+    apiMocks.read.mockImplementationOnce(async path => worker["files.read.v1"]({ path }, ctx));
+    apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
+    await mount();
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(saved));
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, draft);
+    expect(row(sibling)).not.toBeNull();
+    const writes = apiMocks.write.mock.calls.length, reads = apiMocks.read.mock.calls.length, lists = apiMocks.list.mock.calls.length;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    apiMocks.list.mockImplementationOnce(async () => {
+      await gate;
+      throw new Error("Temporary refusal checking the same folder");
+    });
+    try {
+      await click(host.querySelector('[aria-label="Rename file"]'));
+      await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, relocated);
+      await click(byText("Rename"));
+      await vi.waitFor(() => expect(apiMocks.list.mock.calls.slice(lists)).toEqual([["", true]]));
+      expect(host.querySelector(".preview-path")?.textContent).toBe(relocated);
+      expect(row(sibling)).not.toBeNull();
+      expect(row(original)).toBeNull();
+      expect(row(relocated)).toBeNull(); // Wait for the listing's own metadata.
+      expect(host.querySelector(".location-count")).toBeNull();
+      await click(row(sibling));
+      expect(host.querySelector('[aria-label="Discard unsaved changes?"]')).not.toBeNull();
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
+      await click(byText("Keep editing"));
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe(draft);
+      apiMocks.write.mockImplementationOnce(async (path, content, expectedRevision) =>
+        worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
+      await click(byText("Save file"));
+      await vi.waitFor(() => expect(files.get(relocated)?.content).toBe(draft));
+      await vi.waitFor(() => expect(host.querySelector("textarea")).toBeNull());
+      expect(files.has(original)).toBe(false);
+    } finally { await act(async () => { release(); await gate; }); }
+
+    expect(row(sibling)).not.toBeNull();
+    expect(row(relocated)).toBeNull();
+    expect(host.querySelector(".location-count")).toBeNull();
+    apiMocks.list.mockImplementationOnce(list);
+    await click(byText("Retry folder"));
+    await vi.waitFor(() => expect(row(relocated)).not.toBeNull());
+    expect(row(sibling)).not.toBeNull();
+    expect(host.querySelector(".location-count")?.textContent).toBe("2 items");
+    expect(host.querySelector(".preview-path")?.textContent).toBe(relocated);
+    expect(apiMocks.list.mock.calls.slice(lists)).toEqual([["", true], ["", true]]);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
+    expect(apiMocks.write.mock.calls.slice(writes)).toEqual([[relocated, draft, contentHash(saved)]]);
+  });
+
   it("retries a confirmed rename’s failed destination listing without discarding its open draft", async () => {
     const from = "workshop", to = "planning";
     const original = `${from}/notes.md`, relocated = `${to}/notes.md`;
