@@ -858,8 +858,9 @@ export function App() {
     const d = nextVersion.draft;
     if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
     const { doc, tree } = store.current;
+    const epoch = boardEpoch.current, viewport = vpRef.current, selected = selRef.current;
     const r = await nextVersion.place(d, async () => {
-      const history = versions.room, comments = feedback.room, epoch = boardEpoch.current, scope = room.scope.key;
+      const history = versions.room, comments = feedback.room, scope = room.scope.key;
       let replaced = false;
       const retire = () => { replaced = true; };
       const endHistory = history?.subscribe("replaced", retire), endComments = comments?.subscribe("replaced", retire);
@@ -897,8 +898,10 @@ export function App() {
         });
       } finally { endHistory?.(); endComments?.(); }
     });
-    if (!r || roomRef.current !== room) return;
-    if ("frame" in r && store.current.doc.get(r.frame)?.kind === "frame") showFrame(r.frame);
+    if (!r || roomRef.current !== room || boardEpoch.current !== epoch) return;
+    // A confirmed placement need not take the person away from what they did while its receipts were pending.
+    if ("frame" in r && store.current.doc.get(r.frame)?.kind === "frame" &&
+        vpRef.current === viewport && selRef.current === selected && mode.current.kind === "idle") showFrame(r.frame);
     if (r.problem) setToast(r.problem);
   };
   const nextVersionPanel = (frame: ShapeId) => {

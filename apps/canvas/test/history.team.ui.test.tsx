@@ -94,6 +94,17 @@ function person(scope: CollabScope) {
     },
     close() { render(null, el); el.remove(); },
     button,
+    pinTransform(frame: string) {
+      return [...el.querySelectorAll<HTMLButtonElement>(".fb-pin")].find(pin => pin.dataset.frame === frame)?.style.transform;
+    },
+    async selectLayer(id: string) {
+      const row = () => [...el.querySelectorAll<HTMLButtonElement>("button[data-layer-id]")].find(button => button.dataset.layerId === id);
+      if (!row()) await me.click("Layers");
+      const target = row();
+      if (!target) throw new Error("missing layer");
+      await act(() => target.click());
+      await tick();
+    },
     onReplaced(fn: () => void) { if (!room) throw new Error("no room is open"); return room.subscribe("replaced", fn); },
     onHistoryReplaced(fn: () => void) { if (!historyRoom) throw new Error("no Canvas history room is open"); return historyRoom.subscribe("replaced", fn); },
     async pickHistoryShape(x: number, y: number, disabled = false) {
@@ -1011,7 +1022,7 @@ it("can discard a private unplaced draft for a removed frame without writing to 
   } finally { comments.close(); board.close(); }
 });
 
-it("keeps a newly resolved Canvas thread quiet while next-version placement completes", async () => {
+it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts exact and preserves a newer view (%s)", async change => {
   mocks.settings = { labsReviewRound: true };
   const call = vi.fn(async (action: string) => {
     if (action !== "agent.ask.v1") throw new Error("Unexpected fixture action: " + action);
@@ -1020,16 +1031,18 @@ it("keeps a newly resolved Canvas thread quiet while next-version placement comp
   });
   mocks.call = call;
   const peer = fakeCollab(teamScope("member", ME), net).collab;
-  const board = await peer.room("canvas"), comments = await peer.room<Note, never>(FEEDBACK_ROOM);
-  const frame = "seed:1" as ShapeId, closed = "t:aaaaaaaaaaaa", open = "t:bbbbbbbbbbbb";
+  const board = await peer.room<BoxShape, never>("canvas"), comments = await peer.room<Note, never>(FEEDBACK_ROOM);
+  const frame = "seed:1" as ShapeId, other = "seed:2" as ShapeId, closed = "t:aaaaaaaaaaaa", open = "t:bbbbbbbbbbbb";
   const versions = net.room(VERSIONS_ROOM);
   try {
     await board.update(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 300, h: 250,
       rot: 0, fill: "neutral", stroke: "none", text: "Sign up" }, { ifSeq: 0 });
+    await board.update(other, { kind: "frame", parent: { id: "root", pos: "a" }, x: 10, y: 420, w: 300, h: 165,
+      rot: 0, fill: "neutral", stroke: "none", text: "Another review" }, { ifSeq: 0 });
     await comments.update(closed, newThread(frame, ME, "Add a greeting", Date.now()), { ifSeq: 0 });
     await comments.update(open, newThread(frame, ME, "Review the spacing", Date.now() + 1), { ifSeq: 0 });
     const asha = await join(teamScope("member", ASHA)), mine = await join(teamScope("member", ME));
-    await asha.selectAll();
+    await asha.selectLayer(frame);
     await asha.click("Inspect");
     await vi.waitFor(() => expect(asha.button("Draft next version")?.disabled).toBe(false));
     await asha.click("Draft next version");
@@ -1039,7 +1052,20 @@ it("keeps a newly resolved Canvas thread quiet while next-version placement comp
     await asha.click("Place beside Sign up");
     await vi.waitFor(() => expect(versions.waiting).toBe(1));
     const placed = mine.ids();
-    expect(placed).toHaveLength(3);
+    expect(placed).toHaveLength(4);
+    const target = placed.find(id => id !== frame && id !== other && board.get(id)?.value.kind === "frame");
+    expect(target).toBeTruthy();
+    const ashaSelection = () => board.presence().find(p => p.id === ASHA.id)?.selection;
+    const beforeTransform = asha.pinTransform(frame);
+    expect(beforeTransform).toBeTruthy();
+    if (change === "selection") await asha.selectLayer(other);
+    if (change === "viewport") {
+      await asha.click("Zoom out");
+      await vi.waitFor(() => expect(asha.pinTransform(frame)).not.toBe(beforeTransform));
+    }
+    const latestTransform = asha.pinTransform(frame);
+    const selected = change === "selection" ? other : frame;
+    await vi.waitFor(() => expect(ashaSelection()).toEqual([selected]));
     const original = comments.get(closed);
     if (!original || original.value.kind !== "thread") throw new Error("Missing reviewed thread");
     const resolved = { ...original.value, ...resolution(ME, Date.now()) };
@@ -1061,6 +1087,12 @@ it("keeps a newly resolved Canvas thread quiet while next-version placement comp
     expect(call).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("The version is on this board.");
     expect(document.body.textContent).toContain("Skipped 1 comment receipt because the original thread was already resolved.");
+    if (change === "quiet") await vi.waitFor(() => expect(ashaSelection()).toEqual([target]));
+    else {
+      await tick();
+      expect(ashaSelection()).toEqual([selected]);
+      expect(asha.pinTransform(frame)).toBe(latestTransform);
+    }
   } finally { versions.resume(); comments.close(); board.close(); }
 });
 
