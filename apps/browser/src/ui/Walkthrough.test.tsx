@@ -2027,6 +2027,42 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["Explore on my own", "Rejoin presenter", "exploring"],
+    ["Rejoin presenter", "Explore on my own", "following"],
+  ] as const)("keeps focus on the Walkthrough mode control after %s", async (before, after, mode) => {
+    await join();
+    await act(() => follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }));
+    if (mode === "following") await act(() => follower.explore());
+    const control = need(button(before), before);
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    await act(() => control.click());
+    expect(follower.state().mode).toBe(mode);
+    const next = need(button(after), after);
+    expect(document.activeElement === next).toBe(true);
+    expect(next === control).toBe(true);
+    for (const [key, repeat, prevented] of [["Enter", true, true], ["Enter", false, false], [" ", true, false]] as const) {
+      const keydown = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+      await act(() => { next.dispatchEvent(keydown); });
+      expect(keydown.defaultPrevented).toBe(prevented);
+    }
+    expect(follower.state().mode).toBe(mode);
+    expect(openTab).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("does not take focus from Leave when the Walkthrough mode changes elsewhere", async () => {
+    await join();
+    await act(() => follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }));
+    const leave = need(button("Leave"), "Leave");
+    leave.focus();
+    await act(() => follower.explore());
+    expect(button("Rejoin presenter")).toBeDefined();
+    expect(document.activeElement).toBe(leave);
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
   it("shows Exploring when a teammate pauses before the presenter shares a first page", async () => {
     await join();
     await act(() => follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }));

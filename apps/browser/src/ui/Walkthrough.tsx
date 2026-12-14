@@ -1154,6 +1154,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const phase = followPhase(state);
   const over = phase === "ended" || phase === "revoked";
   const canFollow = state.access === "invited" && !state.ended;
+  const exploring = state.mode === "exploring";
   const [saving, setSaving] = useState(false);
   const remembering = useRef(false);
   const binding = walkthroughBinding(mini.context, s.room.scope);
@@ -1188,8 +1189,12 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
-        {canFollow && state.mode === "following" && <Button size="sm" icon="pause" onClick={() => { if (following(follower)) follower.explore(); }}>Explore on my own</Button>}
-        {canFollow && state.mode === "exploring" && <Button size="sm" kind="primary" icon="play" onClick={() => { if (following(follower)) follower.rejoin(); }}>Rejoin presenter</Button>}
+        {canFollow && <button type="button" class={exploring ? "btn primary sm" : "btn sm"}
+          onKeyDown={(e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}
+          onClick={() => { if (following(follower)) { if (exploring) follower.rejoin(); else follower.explore(); } }}>
+          <Icon name={exploring ? "play" : "pause"} size={14} />
+          {exploring ? "Rejoin presenter" : "Explore on my own"}
+        </button>}
         {canFollow && binding && <Button size="sm" disabled={saving} onClick={() => void remember()}>Remember walkthrough</Button>}
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
