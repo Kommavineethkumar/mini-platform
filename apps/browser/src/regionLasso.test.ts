@@ -3,11 +3,15 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 vi.mock("./mini", () => ({ mini: { intents: { send: vi.fn() }, ui: { toastError: vi.fn() }, kv: { get: vi.fn(), set: vi.fn() } }, standalone: false, viewInstance: () => "v1", viewParams: () => ({}), ready: async () => ({}) }));
-vi.mock("./pages", () => ({ capturePageRect: vi.fn(), pageContainerRect: vi.fn() }));
+vi.mock("./pages", async () => {
+  const { signal } = await import("@preact/signals");
+  return { capturePageRect: vi.fn(), pageContainerRect: vi.fn(), pages: signal({}) };
+});
 vi.mock("./live", () => ({ quietToast: vi.fn() }));
 vi.mock("./shell", () => ({ occlude: () => () => {} }));
 
 const S = await import("./state");
+const { pages } = await import("./pages");
 const R = await import("./regionLasso");
 const { mini } = await import("./mini");
 const { RegionLasso } = await import("./ui/RegionLasso");
@@ -28,7 +32,7 @@ describe("lasso a region, live (BRW-22)", () => {
     note: vi.fn(), fail: vi.fn(),
   };
   const setTab = (extra: Record<string, unknown> = {}) => { S.tabs.value = { tabs: [{ id: "t1", url: "https://harbourline.example/ferry", title: "Ferry", private: false, lastActive: 1, ...extra } as never], groups: [], activeId: "t1", rev: 0 }; };
-  beforeEach(() => { for (const f of Object.values(deps)) f.mockClear(); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); deps.readText.mockImplementation(async () => "Ferry times\nDeparts 09:40"); R.cancelRegionLasso(); setTab(); });
+  beforeEach(() => { for (const f of Object.values(deps)) f.mockClear(); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); deps.readText.mockImplementation(async () => "Ferry times\nDeparts 09:40"); R.cancelRegionLasso(); setTab(); pages.value = { t1: { wvId: "page-t1", loading: false, loadCompletion: 1 } }; });
 
   it("pictures the page first, then cuts out the dragged part and offers it", async () => {
     expect(await R.startRegionLasso("t1", deps)).toBe(true);
@@ -165,6 +169,38 @@ describe("lasso a region, live (BRW-22)", () => {
     deps.capture.mockResolvedValueOnce(null);
     expect(await R.startRegionLasso("t1", deps)).toBe(false);
     expect(deps.fail).toHaveBeenCalledWith(expect.stringContaining("Couldn't take a picture"));
+  });
+
+  const reloadSameAddress = () => { pages.value = { t1: { wvId: "page-t1", loading: false, loadCompletion: 2 } }; };
+
+  it("does not reopen an old Lasso screenshot after an observed same-address reload", async () => {
+    let captured!: (result: typeof page) => void;
+    deps.capture.mockImplementationOnce(() => new Promise(resolve => { captured = resolve; }));
+    const starting = R.startRegionLasso("t1", deps);
+    reloadSameAddress();
+    captured(page);
+    expect(await starting).toBe(false);
+    expect(R.regionLasso.peek()).toBeNull();
+
+    expect(await R.startRegionLasso("t1", deps)).toBe(true);
+    expect(R.regionLasso.peek()).toMatchObject({ phase: "picking", page });
+  });
+
+  it("dismisses a displayed Lasso card on an observed same-address reload", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    const root = document.createElement("div");
+    document.body.append(root);
+    const card = () => root.querySelector('[aria-label="Region selected"]');
+    try {
+      await act(() => render(h(RegionLasso, {}), root));
+      expect(card()).not.toBeNull();
+      await act(() => { pages.value = { t1: { ...pages.peek().t1, progress: 1 } }; });
+      expect(card()).not.toBeNull();
+      await act(reloadSameAddress);
+      expect(card()).toBeNull();
+      expect(R.regionLasso.peek()).toBeNull();
+    } finally { render(null, root); root.remove(); }
   });
 
   it("drops the pictures when the tab moves to another page", async () => {

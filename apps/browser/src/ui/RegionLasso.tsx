@@ -6,6 +6,7 @@ import { Button } from "@mini/kit";
 import { REGION_TIP, regionOf, type Point } from "../core/regionLasso";
 import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso, saveRegionText } from "../regionLasso";
 import { occlude } from "../shell";
+import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
 
 export function RegionLasso() {
@@ -18,6 +19,7 @@ export function RegionLasso() {
   // Another tab in front, or this one moved on: the pictures go.
   const front = activeTab.value?.id;
   void tabs.value;
+  if (st) void pages.value[st.tabId];
   useEffect(() => { if (st && front !== st.tabId) cancelRegionLasso(); else dropStaleRegion(); });
   useEffect(() => {
     if (!st) return;

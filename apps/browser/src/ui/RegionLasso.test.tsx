@@ -14,6 +14,7 @@ const dropStaleRegion = vi.fn();
 const occlude = vi.fn(() => () => {});
 const activeTab = signal<{ id: string } | null>({ id: "t1" });
 const tabs = signal({ tabs: [] });
+vi.mock("../pages", () => ({ pages: signal({}) }));
 vi.mock("../regionLasso", () => ({ regionLasso, finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, saveRegionText }));
 vi.mock("../shell", () => ({ occlude }));
 vi.mock("../state", () => ({ activeTab, tabs }));

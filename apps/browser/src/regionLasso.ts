@@ -12,10 +12,11 @@ import {
 } from "./core/regionLasso";
 import { quietToast } from "./live";
 import { mini } from "./mini";
-import { capturePageRect, evalIn, pageContainerRect } from "./pages";
+import { capturePageRect, evalIn, pageContainerRect, pages, type PageInfo } from "./pages";
 import { tabs } from "./state";
 
-interface Base { tabId: string; url: string; bounds: Rect }
+type PageVisit = Pick<PageInfo, "wvId" | "loadStart" | "loadCompletion">;
+interface Base { tabId: string; url: string; bounds: Rect; visit: PageVisit }
 export type RegionState =
   | ({ phase: "starting" } & Base)
   | ({ phase: "picking"; page: RegionPicture } & Base)
@@ -85,8 +86,18 @@ const live: RegionDeps = {
 };
 
 const tabOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id);
-/** The tab is still the page the picture was taken of. */
-const still = (s: { tabId: string; url: string }) => { const t = tabOf(s.tabId); return t && t.url === s.url && canLassoRegion(t) ? t : undefined; };
+const visitOf = (tabId: string): PageVisit => {
+  const page = pages.peek()[tabId];
+  return { wvId: page?.wvId, loadStart: page?.loadStart, loadCompletion: page?.loadCompletion };
+};
+/** A reload can replace what was pictured without changing the address or view. */
+const still = (s: Base) => {
+  const t = tabOf(s.tabId);
+  if (!t || t.url !== s.url || !canLassoRegion(t)) return;
+  const current = visitOf(s.tabId);
+  if (current.wvId === s.visit.wvId && current.loadStart === s.visit.loadStart &&
+      current.loadCompletion === s.visit.loadCompletion) return t;
+};
 
 /** Start Lasso on `tabId`'s page: picture the page area as it is now, then let the person drag. False when it cannot start. */
 export async function startRegionLasso(tabId: string, d: RegionDeps = live): Promise<boolean> {
@@ -94,7 +105,7 @@ export async function startRegionLasso(tabId: string, d: RegionDeps = live): Pro
   if (!t || !canLassoRegion(t)) { d.note("Lasso works on web pages in your own tabs, not in private or agent tabs."); return false; }
   const bounds = d.bounds();
   if (!bounds) return false;
-  const s = { tabId, url: t.url, bounds };
+  const s = { tabId, url: t.url, bounds, visit: visitOf(tabId) };
   const start: RegionState = { phase: "starting", ...s };
   regionLasso.value = start;
   const page = await d.capture(tabId, bounds).catch(() => null);
@@ -114,9 +125,10 @@ export function cancelRegionLasso(): void { regionLasso.value = null; }
 export async function finishRegion(rect: Rect, d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
   if (cur?.phase !== "picking") return;
-  if (!bigEnough(rect)) { regionLasso.value = null; return; }
+  if (!bigEnough(rect) || !still(cur)) { regionLasso.value = null; return; }
   const picture = await d.crop(cur.page, cur.bounds, rect, REGION_PICTURE_SIDE).catch(() => null);
   if (regionLasso.peek() !== cur) return;
+  if (!still(cur)) { regionLasso.value = null; return; }
   if (!picture) { regionLasso.value = null; d.fail("Couldn't cut out that part of the page."); return; }
   regionLasso.value = { ...cur, phase: "picked", rect, picture, share: regionShare(rect, cur.bounds) };
 }
