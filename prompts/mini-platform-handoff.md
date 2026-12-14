@@ -25872,3 +25872,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If finished goal wording or selected work orders change after Preview was dispatched, do not offer Record from that old result. Keep the current draft and enable a deliberate fresh Preview without recording or sharing.
 
 **Verification:** Both old rendered cases offered Record for an obsolete impact preview. All 57 focused offline tests and Team Board TypeScript passed.
+
+## Prompt 3037: Reader ignores stale locked-PDF actions after the document changes
+
+**Status:** Verified on main (8b6199bf65a710dc1f07c07fa2444a9b0d1105e6). Not deployed.
+
+**Prompt:** Tie Open and Cancel to the exact PDF that displayed the local password form. Start the replacement form empty and accept only its deliberate actions. Do not modify authentication or retain the text.
+
+**Verification:** Both old local form actions fired against a replacement. All 106 offline tests and Reader TypeScript passed. No real passwords or documents used.
+
+## Prompt 3038: Portal replies wait for the finished body or mail subject
+
+**Status:** Verified on main (952eb839aa3cdb870dc3eb63ab55a52b3f6666c5). Not deployed.
+
+**Prompt:** Block existing-thread Send while the body or mail subject is still being composed, including same-turn submit. Commit the finished text before a new deliberate Send. Keep mentions and new-conversation behavior unchanged.
+
+**Verification:** Two old rendered cases sent incomplete synthetic input. 47 focused offline tests and Portal TypeScript passed; one opt-in skipped. No real messages sent.
+
+## Prompt 3039: Agent split resizing follows only the pointer that began the drag
+
+**Status:** Verified on main (a67afa7fb698e8acdac34fb9f0fd3624dfcbf741). Not deployed.
+
+**Prompt:** Ignore another touch moving, lifting, or canceling while a chat list or Inspector resize is active. Let the original release save one intended width, and preserve keyboard and ordinary cancel handling.
+
+**Verification:** Two synthetic old pointer cases failed. All ten focused tests and Agent TypeScript passed. No native touch or provider check.
