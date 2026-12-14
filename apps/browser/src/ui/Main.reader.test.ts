@@ -286,6 +286,36 @@ it("keeps successful Reader extraction available when returning to its backgroun
   expect(fetchArticle).toHaveBeenCalledExactlyOnceWith(tabId);
 });
 
+it("retains the Reader position when switching tabs, but not across a same-address reload", async () => {
+  const scroller = () => {
+    const reader = root.querySelector<HTMLElement>("article.reader");
+    if (!reader) throw new Error("Expected the Reader scroller");
+    return reader;
+  };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader visit with a saved position"));
+  await click("Reader mode");
+  await articleVisible("Reader visit with a saved position");
+  const previous = scroller();
+  await act(() => { previous.scrollTop = 420; previous.dispatchEvent(new Event("scroll")); });
+  await act(async () => {
+    await dispatch({ type: "open", id: `${tabId}-second-reader`, url: B, private: false, agent: false, activate: true, now: Date.now() });
+  });
+  expect(previous.isConnected).toBe(false);
+  await act(async () => { await dispatch({ type: "activate", id: tabId, now: Date.now() }); });
+  await articleVisible("Reader visit with a saved position");
+  expect(scroller()).not.toBe(previous);
+  expect(scroller().scrollTop).toBe(420);
+  expect(fetchArticle).toHaveBeenCalledExactlyOnceWith(tabId);
+
+  await setLoading(true, 20);
+  await setLoading(false, 20);
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Same address, new Reader visit"));
+  await click("Reader mode");
+  await articleVisible("Same address, new Reader visit");
+  expect(scroller().scrollTop).toBe(0);
+  expect(fetchArticle).toHaveBeenCalledTimes(2);
+});
+
 it("shares current text but not an excerpt from a background tab's previous visit", async () => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "handled", results: [] } as never);
   const share = async () => {

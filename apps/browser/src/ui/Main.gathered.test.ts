@@ -82,6 +82,32 @@ it("uses the tab that already shows that page", async () => {
   await vi.waitFor(() => expect(root.querySelector('mark[data-hl="k1"]')?.classList.contains("hl-flash")).toBe(true));
 });
 
+it("takes an explicit link to a highlight over the restored Reader position", async () => {
+  const scroller = () => must(root.querySelector<HTMLElement>("article.reader"), "Reader scroller");
+  const move = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.hl === "k1") must(this.closest<HTMLElement>("article.reader"), "The highlighted article").scrollTop = 222;
+  });
+  await press(button(`Open “${kept}” in Durable queues`), "The first jump");
+  await vi.waitFor(() => expect(activeTab.value?.url).toBe(B));
+  const keptTab = must(activeTab.value, "The kept tab").id;
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article(B, "Durable queues", ["Queues hold work.", kept]));
+  await loaded(keptTab);
+  await vi.waitFor(() => expect(scroller().scrollTop).toBe(222));
+  const first = scroller();
+  await act(() => { first.scrollTop = 420; first.dispatchEvent(new Event("scroll")); });
+  await act(async () => { await dispatch({ type: "activate", id: tabId, now: Date.now() }); });
+  expect(first.isConnected).toBe(false);
+  await vi.waitFor(() => expect(tabButton("All reading")).toBeDefined());
+  await press(tabButton("All reading"), "All reading");
+  move.mockClear();
+
+  await press(button(`Open “${kept}” in Durable queues`), "The deliberate new jump");
+  await vi.waitFor(() => expect(activeTab.value?.id).toBe(keptTab));
+  await vi.waitFor(() => expect(scroller().scrollTop).toBe(222));
+  expect(root.querySelector('mark[data-hl="k1"]')?.classList.contains("hl-flash")).toBe(true);
+  expect(vi.mocked(fetchArticle).mock.calls.filter(([id]) => id === keptTab)).toHaveLength(1);
+});
+
 it("does not open Reader on a page the person left before it loaded", async () => {
   await press(button(`Open “${kept}” in Durable queues`), "The kept passage");
   await vi.waitFor(() => expect(activeTab.value?.url).toBe(B));

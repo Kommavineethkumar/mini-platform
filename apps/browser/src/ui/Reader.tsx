@@ -33,9 +33,13 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
  * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, position }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab; position?: { top: number } }) {
   const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
+  // Restore this visit before the explicit passage jump runs. A newly extracted visit starts at zero.
+  useLayoutEffect(() => {
+    if (position && scrollEl.current) scrollEl.current.scrollTop = position.top;
+  }, [position]);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
   const store = highlightStore.value;
   const items = useMemo(() => (gather ? highlightsFor(store, article.url) : []), [store, article.url, !!gather]);
@@ -89,7 +93,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
     }
   }), [article.blocks, marks]);
   return (
-    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}>
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
+      onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>

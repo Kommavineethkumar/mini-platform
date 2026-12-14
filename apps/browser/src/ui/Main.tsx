@@ -124,7 +124,7 @@ import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
-type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string } });
+type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
 const readers = signal<Record<string, ReaderState>>({});
 const setReader = (id: string, r: ReaderState | null) => {
   const { [id]: _o, ...rest } = readers.value;
@@ -769,7 +769,7 @@ export function Main() {
         if (activeTab.peek()?.id === t.id) setNote("This page doesn't look like an article, so there's nothing to simplify.");
         return;
       }
-      setReader(t.id, { state: "ready", article, source: request.source });
+      setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1276,7 +1276,7 @@ export function Main() {
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
-          {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs}
+          {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs} position={rd.position}
             gather={readerGatherProp}
             onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
             zoom={readerZoomProp} />}
