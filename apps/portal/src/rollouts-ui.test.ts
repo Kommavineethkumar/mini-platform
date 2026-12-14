@@ -1164,6 +1164,46 @@ it("retries the private promotion check without promoting or enabling a new revi
   expect(fx.request.mock.calls).toHaveLength(portalCalls);
 });
 
+it("retries unreadable modern promotion attempts locally without enabling another promotion", async () => {
+  fx.workspace = "acct/eng";
+  const marker = { rolloutId: "fixture", attemptId: "00000000-0000-4000-8000-000000000001",
+    expectedReview: "a".repeat(64), toVersion: "2.0.0" };
+  let release!: (rows: typeof marker[]) => void;
+  const delayed = new Promise<(typeof marker)[]>(resolve => { release = resolve; });
+  let failed = false;
+  fx.readKv.mockImplementation(key => {
+    if (!key.startsWith("rollout-promotion:v2:")) return undefined;
+    if (!failed) { failed = true; throw new Error("Fixture local read failed"); }
+    return delayed;
+  });
+  fx.request.mockImplementation(async (_account, method, target) => {
+    expect(method).toBe("GET");
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: "pilot", promotionReceiptSupported: true, promotionAttemptClosureSupported: true,
+      readyToPromote: true, promotionReview: marker.expectedReview, pilots: [] }] };
+  });
+  try {
+    await mount();
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not open the private promotion attempts."));
+    expect(button("Review promotion…").disabled).toBe(true);
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry saved promotion attempts");
+    expect(retry, "Modern promotion attempts can be rechecked in place").toBeDefined();
+    const reads = () => fx.readKv.mock.calls.filter(([key]) => key.startsWith("rollout-promotion:v2:"));
+    const before = fx.request.mock.calls.length;
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(reads()).toHaveLength(2));
+    expect(button("Review promotion…").disabled).toBe(true);
+    await act(async () => { release([marker]); await delayed; });
+    await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+    expect(button("Review promotion…").disabled).toBe(true);
+    expect(reads()[1]).toEqual(reads()[0]);
+    expect(root.textContent).not.toContain("Mini could not open the private promotion attempts.");
+    expect(fx.request.mock.calls).toHaveLength(before);
+    expect(fx.kv.size).toBe(0);
+  } finally { release([marker]); }
+});
+
 it("shows a confirmed promotion attempt even if clearing its local check fails", async () => {
   fx.workspace = "acct/eng";
   const marker = { rolloutId: "fixture", attemptId: "00000000-0000-4000-8000-000000000001",

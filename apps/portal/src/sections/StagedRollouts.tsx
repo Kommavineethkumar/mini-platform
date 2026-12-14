@@ -87,6 +87,9 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const retriedJournalRead = useRef<number>();
   const [attempts, setAttempts] = useState<PromotionAttempt[]>([]);
   const [attemptsReady, setAttemptsReady] = useState(false);
+  const [attemptRead, setAttemptRead] = useState(0);
+  const [failedAttemptRead, setFailedAttemptRead] = useState<number>();
+  const retriedAttemptRead = useRef<number>();
   const [unknown, setUnknown] = useState<PromotionAttempt>();
   const [closeReview, setCloseReview] = useState<PromotionAttempt>();
   const key = async (v = 1) => {
@@ -131,13 +134,15 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   useEffect(() => {
     if (!modern || !active()) return;
     let stopped = false;
+    setFailedAttemptRead(undefined);
+    setAttemptsReady(false);
     readAttempts().then(saved => {
       if (!stopped && active()) { setAttempts(saved ?? []); setAttemptsReady(true); }
     }).catch(() => {
-      if (!stopped && active()) setError("Mini could not open the private promotion attempts. Reopen Staged rollouts.");
+      if (!stopped && active()) setFailedAttemptRead(attemptRead);
     });
     return () => { stopped = true; };
-  }, [modern]);
+  }, [modern, attemptRead]);
   const resolveAttempt = async (marker: PromotionAttempt, close: boolean) => {
     if (!active() || sending.current || !res.data?.some(r => r.id === marker.rolloutId && supportsAttempt(r)) ||
       (close && (!unknown || !sameAttempt(marker, unknown) || !closeReview || !sameAttempt(marker, closeReview)))) return;
@@ -321,6 +326,14 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           retriedJournalRead.current = journalRead;
           setJournalRead(journalRead + 1);
         }}>Retry saved promotion check</Button>
+      </>}
+      {active() && modern && failedAttemptRead !== undefined && <>
+        <ErrorNote error="Mini could not open the private promotion attempts." />
+        <Button size="sm" disabled={busy} onClick={() => {
+          if (!active() || sending.current || failedAttemptRead !== attemptRead || retriedAttemptRead.current === attemptRead) return;
+          retriedAttemptRead.current = attemptRead;
+          setAttemptRead(attemptRead + 1);
+        }}>Retry saved promotion attempts</Button>
       </>}
       {active() && notice && <p role="status">{notice}</p>}
       {active() && supported && pending && <>
