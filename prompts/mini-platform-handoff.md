@@ -26438,3 +26438,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On an existing disposable Host, verify the exact signed or served Browser and Dashboard archives against their catalog hashes, inner manifest versions, and provider action. Keep the Host version and build fingerprint fixed. Start with the candidate Browser and old Dashboard: a normal new tab must remain usable without a widget. Upgrade Dashboard alone through the normal trusted Library path. Open it on the same workspace, render and save one named fixture widget, and prove that exact widget appears in a normal Browser new tab after the cached empty lookup expires. Verify the fixture is absent in a Private tab and a separate synthetic workspace with no saved widget. Record the installed versions, hashes, workspace, action outcome, and unchanged Host fingerprint. If exact archives or a disposable installed Host are unavailable, record the blocker without a production install, rebuilt Host, or availability claim.
 
 **Acceptance:** One mixed-version negative control, one exact post-upgrade positive control, two scope controls, and a receipt identifying the installed archives and unchanged Host. Do not count this as verified until those installed checks run.
+
+## Prompt 3107: Show a current Network check rather than stale empty results in Portal
+
+**Status:** Verified on main (82c34b536ad290e8e4d2ea660b2177dbf108dd2a). Not deployed.
+
+**Prompt:** For cached empty or unsupported People Network data, show loading and failed-check Retry when the latest update is unresolved. Keep confirmed empty and older-server states distinct. Preserve the behavior of a cached non-empty network.
+
+**Verification:** Two intended old cases surfaced stale verdicts. 16 focused offline tests and independent Portal TypeScript passed; no live Portal.
