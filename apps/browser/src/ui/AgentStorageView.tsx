@@ -1,5 +1,6 @@
 // "Agent storage": the view of what agents have saved for the site the current tab is on (agentStorage.ts). It is opened from the
-// page menu, the toolbar menu, the shortcut and the command bar, right beside Developer Tools. Each entry shows its key, whether
+// page menu, the toolbar menu and the Browser's More menu (all directly below Inspect), through the `browser.agentStorage`
+// command, and from Site information. Each entry shows its key, whether
 // it is for the whole site or one page, its size, when it was saved and the start of its value; the figure says how much of the
 // site's room is used. One entry can be removed, and everything for the site can be cleared after a confirmation. It reads again
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
@@ -27,6 +28,12 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const [problem, setProblem] = useState<string | undefined>();
   // Another site is another question: an answer given to the last one never carries over.
   useEffect(() => { setConfirming(false); setProblem(undefined); }, [origin]);
+  // "Saved 5 minutes ago" is worked out when the list is drawn, so draw it again every minute while the dialog stays open.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setMinute((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const count = store ? entryCount(store) : 0;
   const change = async (work: () => Promise<unknown>, done: string) => {
     if (busy) return;

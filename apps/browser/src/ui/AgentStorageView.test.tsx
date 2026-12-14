@@ -42,6 +42,8 @@ vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab:
 vi.mock("../integrations", () => ({ isCurrentPageActionSource: vi.fn(() => true), pageActionChanged: "changed" }));
 vi.mock("../pagePlaceRun", () => ({ pagePlace: vi.fn() }));
 const { PageContextMenu } = await import("./PageContextMenu");
+type PageMenu = import("./PageContextMenu").PageMenu;
+type PageActionSource = import("../integrations").PageActionSource;
 const { AgentStorageView } = await import("./AgentStorageView");
 
 const KEY = "browser.agentStorage.https://shop.example";
@@ -59,7 +61,8 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("the page's menu", () => {
-  const menu = { tabId: "a", source: {} as never, x: 0, y: 0, pageX: 1, pageY: 2, hit: {} as never };
+  const source: PageActionSource = { tabId: "a", url: "https://shop.example/cart", private: false, wvId: "wv_a", loading: false, loadStart: 0, loadCompletion: 1, account: undefined, workspace: "ws_1", project: undefined };
+  const menu: PageMenu = { tabId: "a", source, x: 0, y: 0, pageX: 1, pageY: 2, hit: {} };
   const show = async (url: string, priv: boolean, onAgentStorage: (() => void) | null = vi.fn()) => {
     tabs.value = { activeId: "a", tabs: [{ id: "a", url, title: "T", pinned: false, private: priv, agent: false, group: null, lastActive: 1 }] };
     await act(async () => render(h(PageContextMenu, { menu, onClose: vi.fn(), onAgentStorage: onAgentStorage ?? undefined }), root));
@@ -164,5 +167,49 @@ describe("the Agent storage view", () => {
     expect(text()).toContain("fresh");
     expect(text()).toContain("1 entry");
     expect(text()).not.toContain("SAVE5");
+  });
+
+  it("never shows one site's entries under another site's name, even when the tab moves on while a removal is still being written", async () => {
+    const A = "browser.agentStorage.https://a.example";
+    data.set(A, { site: { secretA: { value: "A-ONLY", at: Date.now() }, other: { value: "x", at: Date.now() } }, pages: {} });
+    await show({ url: "https://a.example/" });
+    expect(text()).toContain("A-ONLY");
+    // Hold the write open, as a slow host would, then press Remove on site A.
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    const write = kv.compareExchange.getMockImplementation();
+    if (!write) throw new Error("the host's compareExchange stand-in is missing");
+    kv.compareExchange.mockImplementationOnce(async (...args: [string, unknown, unknown]) => { await held; return write(...args); });
+    await act(async () => { button("Remove other")?.click(); });
+    // The tab moves to site B before the write ends. Site B has nothing saved.
+    await show({ url: "https://b.example/" });
+    expect(text()).toContain("Notes agents saved for b.example");
+    expect(text()).toContain("Nothing is saved for this site yet.");
+    expect(text()).not.toContain("A-ONLY");
+    release();
+    await flush();
+    await flush();
+    expect(text()).toContain("Notes agents saved for b.example");
+    expect(text()).toContain("Nothing is saved for this site yet.");
+    expect(text()).not.toContain("A-ONLY");
+    expect(text()).not.toContain("secretA");
+    expect(button("Clear all for b.example…")).toBeUndefined();
+    // The write itself still happened for site A.
+    expect(data.get(A)).toMatchObject({ site: { secretA: { value: "A-ONLY" } } });
+    expect((data.get(A) as { site: Record<string, unknown> }).site).not.toHaveProperty("other");
+  });
+
+  it("draws 'saved … ago' again every minute while it stays open", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      data.set(KEY, saved(Date.now()));
+      await show({ url: "https://shop.example/cart" });
+      expect(text()).toContain("saved 5 minutes ago");
+      await act(async () => { vi.advanceTimersByTime(MINUTE); });
+      expect(text()).toContain("saved 6 minutes ago");
+      expect(text()).not.toContain("saved 5 minutes ago");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

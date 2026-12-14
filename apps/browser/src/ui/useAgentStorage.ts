@@ -15,26 +15,31 @@ export interface AgentStorageRead {
   reload: (stillCurrent?: () => boolean) => Promise<void>;
 }
 
+/** What the last answer was and which site it was about, so an answer is never shown under another site's name. */
+interface Answer { origin: string; store: AgentSiteStore | null; failed: boolean }
+
 /** `origin` is the site's origin, or undefined when there is no site to read (a private tab, a page that is not on the web). */
 export function useAgentStorage(origin: string | undefined): AgentStorageRead {
-  const [store, setStore] = useState<AgentSiteStore | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   // Only the newest read may answer, so a slow read of a site left behind never replaces the one now shown.
   const latest = useRef(0);
+  // The site the screen is on right now. A `reload` held by an older render (a button pressed on the last site, whose write
+  // finishes after the tab has moved on) must not read or answer for a site that is no longer shown.
+  const originRef = useRef(origin);
+  originRef.current = origin;
   const reload = useCallback(async (stillCurrent: () => boolean = () => true) => {
-    if (!origin || !stillCurrent()) return;
+    if (!origin || originRef.current !== origin || !stillCurrent()) return;
     const n = ++latest.current;
     try {
       const next = await readSiteStorage(origin);
-      if (latest.current === n && stillCurrent()) { setStore(next); setFailed(false); }
+      if (latest.current === n && stillCurrent()) setAnswer({ origin, store: next, failed: false });
     } catch {
-      if (latest.current === n && stillCurrent()) setFailed(true);
+      if (latest.current === n && stillCurrent()) setAnswer((was) => ({ origin, store: was?.origin === origin ? was.store : null, failed: true }));
     }
   }, [origin]);
   useEffect(() => {
     latest.current++;
-    setStore(null);
-    setFailed(false);
+    setAnswer(null);
     if (!origin) return;
     void reload();
     if (typeof mini.on !== "function") return;
@@ -52,5 +57,7 @@ export function useAgentStorage(origin: string | undefined): AgentStorageRead {
     const offLagged = mini.on("events.lagged", again);
     return () => { latest.current++; offChanged?.(); offHello?.(); offLagged?.(); };
   }, [origin, reload]);
-  return { store, failed, reload };
+  // Answers about another site are not shown, even for the one render before the effect above clears them.
+  const current = origin && answer?.origin === origin ? answer : null;
+  return { store: current?.store ?? null, failed: current?.failed ?? false, reload };
 }
