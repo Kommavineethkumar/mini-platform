@@ -188,7 +188,8 @@ describe("saved mail reads", () => {
 
     await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
     await act(() => heldTab()?.click());
-    expect(section("Scout")?.textContent).toContain("Could not read saved mail");
+    // The mount can queue an additional read, so assert the settled failure.
+    await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Could not read saved mail"));
     expect(section("Scout")?.textContent).not.toContain("Nothing held for you.");
     expect(section("Builder")?.textContent).toContain("Check the build");
     expect(heldTab()?.textContent).toContain("count unavailable");
@@ -207,6 +208,64 @@ describe("saved mail reads", () => {
     expect(model).toEqual([]);
     check.mockRestore();
     failed.mockRestore();
+  });
+
+  it.each([true, false])("announces the in-flight saved mailbox retry before a settled outcome (recovered: %s)", async recovered => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, mini, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "Held review draft");
+    seed(data, sibling, "Keep the other inbox visible");
+    const original = structuredClone(data.get(journal(id)));
+    const read = mini.kv.get.bind(mini.kv);
+    let retrying = false, retryReads = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const lookup = vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (key === journal(id)) {
+        if (!retrying) throw new Error("Fixture saved mail is initially unavailable");
+        retryReads++;
+        await held;
+        if (!recovered) throw new Error("Fixture saved mail is still unavailable");
+      }
+      return read(key);
+    });
+    const check = vi.spyOn(c, "checkMail");
+    const status = () => section("Scout")?.querySelector(".hint [role=status]")?.textContent;
+    try {
+      await act(() => render(<Mail c={c} />, root));
+      await vi.waitFor(() => expect(status()).toBe("Could not read saved mail."));
+      await act(() => heldTab()?.click());
+      retrying = true;
+      await act(() => retry("Scout")?.click());
+      await vi.waitFor(() => expect(retryReads).toBe(1));
+      expect(retry("Scout")?.disabled).toBe(true);
+      expect(section("Builder")?.textContent).toContain("Keep the other inbox visible");
+      expect(heldTab()?.textContent).toContain("count unavailable");
+      expect(status()).toBe("Checking saved mail…");
+      expect(section("Scout")?.textContent).not.toContain("Nothing held for you.");
+
+      await act(async () => { release(); await held; });
+      if (recovered) {
+        await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Held review draft"));
+        expect(status()).toBeUndefined();
+      } else {
+        await vi.waitFor(() => expect(status()).toBe("Could not read saved mail."));
+        expect(retry("Scout")?.disabled).toBe(false);
+      }
+      expect(retryReads).toBe(1);
+      expect(data.get(journal(id))).toEqual(original);
+      expect(check).not.toHaveBeenCalled();
+      expect(log.reads).toEqual([]);
+      expect(log.replies).toEqual([]);
+      expect(log.mail).toEqual([]);
+      expect(model).toEqual([]);
+    } finally {
+      await act(async () => { release(); await held; });
+      check.mockRestore();
+      lookup.mockRestore();
+    }
   });
 
   it("undoes one saved-mail deletion once while an independent Undo remains available", async () => {
