@@ -402,6 +402,49 @@ describe("Thumbnails", () => {
     expect(item(1).tabIndex).toBe(0);
   });
 
+  it.each(["inside Pages", "elsewhere"] as const)("keeps the exact keyboard thumbnail visible when delayed page sizing arrives: %s", async focus => {
+    const { doc } = fakeDoc([{ w: 120, h: 210 }, ...Array(5).fill(LETTER)]);
+    const read = doc.getPage.bind(doc);
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const getPage = vi.spyOn(doc, "getPage").mockImplementationOnce(async n => { await held; return read(n); });
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      await show({ doc, current: 2 });
+      const list = host.querySelector<HTMLElement>("[role=listbox]")!;
+      const height = () => parseFloat(item(1).querySelector<HTMLElement>(".thumb-box")!.style.height);
+      const rect = (top: number, h: number) => new DOMRect(0, top, 120, h);
+      Object.defineProperty(list, "clientHeight", { value: 260 });
+      vi.spyOn(list, "getBoundingClientRect").mockImplementation(() => rect(0, 260));
+      for (let n = 1; n <= 6; n++) {
+        const el = item(n);
+        Object.defineProperty(el, "offsetHeight", { get: height });
+        vi.spyOn(el, "getBoundingClientRect").mockImplementation(() => rect((n - 1) * height() - list.scrollTop, height()));
+      }
+      expect(height()).toBe(CELL_DEFAULT);
+      await act(() => item(2).focus());
+      await act(() => { item(2).dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(item(6));
+      expect(item(6).getBoundingClientRect().bottom).toBeLessThanOrEqual(list.clientHeight);
+      if (focus === "elsewhere") await act(() => outside.focus());
+
+      await act(async () => { finish(); await held; });
+      await vi.waitFor(() => expect(height()).toBe(210));
+      expect(document.activeElement).toBe(focus === "inside Pages" ? item(6) : outside);
+      expect(item(2).getAttribute("aria-selected")).toBe("true");
+      if (focus === "inside Pages") {
+        expect(item(6).getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+        expect(item(6).getBoundingClientRect().bottom).toBeLessThanOrEqual(list.clientHeight);
+      } else expect(list.scrollTop).toBe(185); // current page still centres while focus is outside
+      expect(getPage).toHaveBeenCalledExactlyOnceWith(1);
+      expect(onPick).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      outside.remove();
+    }
+  });
+
   it("returns the tab stop to the selected page when focus leaves without choosing another page", async () => {
     const { doc } = fakeDoc(Array(6).fill(LETTER));
     await show({ doc, current: 2 });
