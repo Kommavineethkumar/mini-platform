@@ -1991,6 +1991,40 @@ describe("teammate", () => {
     expect(walkthroughOn()).toBe(true);
   });
 
+  it.each(["Enter after paste", "Join after paste", "Join during composition"] as const)(
+    "uses only the finished walkthrough invite when using %s", async action => {
+      await open();
+      await type("Join with an invite code", "walkthrough:walkthrough-prior/u-asha");
+      const label = need([...root.querySelectorAll("label")].find(el => el.textContent === "Join with an invite code"), "invite label");
+      const field = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "invite field");
+      const code = "walkthrough:walkthrough-final/u-bea";
+      if (action === "Join during composition") {
+        await act(() => {
+          field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          field.value = "unfinished";
+          press("Join");
+        });
+        expect(openRoom).not.toHaveBeenCalled();
+        expect(follow).not.toHaveBeenCalled();
+        await act(() => {
+          field.value = code;
+          field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: code }));
+          press("Join");
+        });
+      } else {
+        await act(() => {
+          field.value = code;
+          field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+          if (action === "Enter after paste") field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+          else press("Join");
+        });
+      }
+      await flush();
+      expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, "walkthrough-final");
+      expect(follow).toHaveBeenCalledExactlyOnceWith(room, "u-bea");
+    },
+  );
+
   it("refuses something that is not an invite code", async () => {
     await join("https://docs.example/guide");
     expect(need(root.querySelector('[role="alert"]'), "root.querySelector('[role='alert']')").textContent).toContain("not a walkthrough invite code");

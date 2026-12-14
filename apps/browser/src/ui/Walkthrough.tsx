@@ -230,7 +230,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const latestTitle = useRef(title);
   const composingTitle = useRef(false);
   const setTitle = (value: string) => { latestTitle.current = value; paintTitle(value); };
-  const [code, setCode] = useState("");
+  const [code, paintCode] = useState("");
+  const latestCode = useRef(code);
+  const composingCode = useRef(false);
+  const setCode = (value: string) => { latestCode.current = value; paintCode(value); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dismissed = useRef(false);
@@ -827,8 +830,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function join() {
-    if (!canConnect() || busy || savedAction.current) return;
-    const invite = parseInviteCode(code);
+    if (!canConnect() || busy || savedAction.current || composingCode.current) return;
+    const invite = parseInviteCode(latestCode.current);
     if (!invite) { setError("That is not a walkthrough invite code."); return; }
     savedAction.current = true;
     clearPresence();
@@ -864,7 +867,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <Button kind="primary" disabled={busy || savedBusy} onClick={() => void start()}>Start</Button>
         </section>
         <section aria-label="Join a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode} placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
+          <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode}
+            onCompositionStart={() => { composingCode.current = true; }}
+            onCompositionEnd={(value) => { setCode(value); composingCode.current = false; }}
+            placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
         {busy && canConnect() && <p role="status">Connecting to the walkthrough…</p>}
