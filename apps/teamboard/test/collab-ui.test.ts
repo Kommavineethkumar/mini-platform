@@ -2068,6 +2068,52 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
 });
 
+it("does not call the last empty Team Board current after a failed refresh", async () => {
+  tasks = [];
+  await mount();
+  const refresh = () => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]'));
+  const empty = () => must(host.querySelector(".tb-empty"));
+  expect(empty().textContent).toContain("No tasks yet");
+  expect(empty().textContent).toContain("Add the first task for your team");
+
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  let available = false;
+  const reads = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/board")) {
+      reads();
+      if (!available) throw new Error("Board temporarily unavailable");
+    }
+    return original(account, method, path, body);
+  });
+  // A teammate adds work while our last confirmed board still has no tasks.
+  tasks = [mk("teammate-add", "Review the rollout", "todo", 0, { createdBy: { id: "u2", name: "Teammate" } })];
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Board temporarily unavailable"));
+  expect(empty().textContent).not.toContain("No tasks yet");
+  expect(empty().textContent).not.toContain("Add the first task for your team");
+  expect(empty().textContent).toContain("Current task list unavailable");
+  expect(empty().textContent).toContain("The last confirmed board was empty");
+  expect(empty().querySelector("button")).toBeNull();
+  expect(host.querySelector(".tb-head-row")?.textContent ?? host.querySelector(".tb-head")?.textContent).toContain("New task");
+  expect(titles()).toEqual([]);
+  expect(reads).toHaveBeenCalledTimes(1);
+
+  available = true;
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(titles()).toEqual(["Review the rollout"]));
+  expect(host.querySelector(".tb-empty")).toBeNull();
+  expect(host.textContent).not.toContain("Board temporarily unavailable");
+  expect(reads).toHaveBeenCalledTimes(2);
+
+  tasks = [];
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(empty().textContent).toContain("No tasks yet"));
+  expect(empty().textContent).toContain("Add the first task for your team");
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
 it("distinguishes an unavailable milestone list from an empty list and retries only milestones", async () => {
   const original = must(sdk.mini.portal.request.getMockImplementation());
   let unavailable = true;
