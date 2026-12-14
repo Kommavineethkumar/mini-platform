@@ -17,16 +17,20 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
   return <ScopedRunHandoffs key={scope} account={account} org={org} />;
 }
 
+type ResponseDraft = { choice: string; step: string };
+
 function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
   const [direction, setDirection] = useState<"received" | "sent">("received");
   const [open, setOpen] = useState<{ id: string; selection: number } | null>(null);
   const active = useRef<typeof open>(null);
   const sequence = useRef(0);
+  const responseDraft = useRef<{ key: string; draft: ResponseDraft }>();
   const reviewOffer = (id: string | null) => {
     if (id === active.current?.id) return;
     const next = id === null ? null : { id, selection: ++sequence.current };
     active.current = next;
+    responseDraft.current = undefined;
     setOpen(next);
   };
   const receipts = useRef(new Map<string, RunHandoff>());
@@ -83,6 +87,21 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     !refreshPending.current && !res.loading && !res.error && !behind;
   const [lastChecked, setLastChecked] = useState(0);
   const now = Math.max(useNow(15_000), lastChecked);
+  const draftKey = current && open && current.status === "offered" && current.expiresAt > now &&
+    bare(current.to.id) === bare(s.me.user.id) ? JSON.stringify([open.selection, current.id, current.version, current.projectId,
+      current.from.id, current.to.id, mini.context?.workspace, current.decision, current.nextSteps.map(step => step.id)]) : undefined;
+  useLayoutEffect(() => {
+    const failure = res.error;
+    const refused = failure && ([401, 403, 404].includes(failure.status) ||
+      ["unauthenticated", "forbidden", "not_found"].includes(failure.code));
+    if (refused || (!res.loading && !failure && responseDraft.current?.key !== draftKey)) responseDraft.current = undefined;
+  }, [draftKey, res.loading, res.error]);
+  const keptDraft = draftKey && responseDraft.current?.key === draftKey ? responseDraft.current.draft : undefined;
+  const rememberDraft = (edit: Partial<ResponseDraft>) => {
+    if (!draftKey || !currentReview()) return;
+    const old = responseDraft.current;
+    responseDraft.current = { key: draftKey, draft: { ...(old?.key === draftKey ? old.draft : { choice: "", step: "" }), ...edit } };
+  };
 
   return (
     <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
@@ -111,6 +130,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       </Async>
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
+        keptDraft={keptDraft} rememberDraft={rememberDraft}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
         decisionUnconfirmed={unconfirmed.current.get(current.id) === current.version} onUnconfirmed={markUnconfirmed}
         onReceipt={(receipt) => {
@@ -129,19 +149,29 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed }: {
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
   account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onReceipt: (offer: RunHandoff) => void;
   decisionPending: boolean; decisionUnconfirmed: boolean; onUnconfirmed: (offer: RunHandoff) => void; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
+  keptDraft?: ResponseDraft | undefined;
+  rememberDraft: (edit: Partial<ResponseDraft>) => void;
 }) {
   const s = useSession();
-  const [choice, paintChoice] = useState("");
-  const [step, paintStep] = useState("");
-  const draft = useRef({ choice: "", step: "" });
+  const [choice, paintChoice] = useState(keptDraft?.choice ?? "");
+  const [step, paintStep] = useState(keptDraft?.step ?? "");
+  const draft = useRef({ choice, step });
   const composing = useRef(false);
   const [answerUnfinished, setAnswerUnfinished] = useState(false);
-  const setChoice = (value: string) => { if (!deciding.current) { draft.current.choice = value; paintChoice(value); } };
-  const setStep = (value: string) => { if (!deciding.current) { draft.current.step = value; paintStep(value); } };
+  const setChoice = (value: string) => {
+    if (deciding.current) return;
+    draft.current.choice = value; paintChoice(value);
+    if (!composing.current) rememberDraft({ choice: value });
+  };
+  const setStep = (value: string) => {
+    if (deciding.current) return;
+    draft.current.step = value; paintStep(value);
+    rememberDraft({ step: value });
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
@@ -262,8 +292,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
             options={[{ value: "", label: "Leave undecided" }, ...offer.decision.options.map((x) => ({ value: x, label: x }))]} />
             : <div onCompositionStart={() => { composing.current = true; setAnswerUnfinished(true); }}
               onCompositionEnd={e => {
-                if (e.target instanceof HTMLTextAreaElement) setChoice(e.target.value);
                 composing.current = false; setAnswerUnfinished(false);
+                if (e.target instanceof HTMLTextAreaElement) setChoice(e.target.value);
               }}>
               <TextArea label="Answer to share (optional)" value={choice} disabled={disabled} maxLength={1000} onInput={setChoice}
                 hint="Your answer is visible to the sender. Leave it blank to decide later." />
