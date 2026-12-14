@@ -2276,7 +2276,8 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
 
 /**
  * False when this tab's engine runs a script but cannot send back what it computed (the host says so in
- * `features.page.evalReturnsValues`; the CEF engine until its result channel lands). A script that only reads the page
+ * `features.page.evalReturnsValues`; every engine says true since the CEF result channel landed, so this is the
+ * fail-safe for an engine or host that says otherwise). A script that only reads the page
  * is then not sent: it would answer nothing, so the caller takes the same fail-safe it takes when a page gives no answer.
  * Scripts that act on the page still run. An engine the host does not describe counts as answering.
  */

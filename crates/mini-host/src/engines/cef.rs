@@ -733,7 +733,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "14";
+const HELPER_BUILD_REV: &str = "15";
 
 #[cfg(any(test, target_os = "macos"))]
 fn copy_archive(
@@ -1278,6 +1278,60 @@ fn ack_error(status: &str) -> MiniError {
     }
 }
 
+/// How long the host waits for a script's answer. The helper gives up on a script at 15 s (`MINI_EVAL_DEADLINE_MS`)
+/// and says so by name, so this longer wait only matters when the helper is too stuck to answer at all.
+const EVAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The most a script's answer may weigh as JSON (1 MiB). The helper applies the same limit to the raw DevTools text
+/// before it sends anything, so a hostile page cannot flood the control socket.
+const EVAL_RESULT_MAX_BYTES: usize = 1024 * 1024;
+
+/// The most of a script's exception text that goes into an error.
+const EVAL_ERROR_TEXT_MAX_CHARS: usize = 300;
+
+/// The error for an answer that is over [`EVAL_RESULT_MAX_BYTES`].
+fn result_too_large_error() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "The page's answer is too large to send back.")
+        .with_detail(json!({ "reason": "result_too_large" }))
+}
+
+/// Turns the `error` of an `evalResult` with `ok: false` into the narrowest error. The statuses are the ones
+/// `cef_helper_mac.m` sends: `exception` (the script threw, or CEF refused to run it, with the text in `message`),
+/// `result_too_large`, `timeout` and `tab_closed`. Anything else is a status an `ack` can carry ([`ack_error`]).
+fn eval_error(status: &str, message: &str) -> MiniError {
+    match status {
+        // Same wording as the built-in engine, which also keeps only the first line of the page's own text.
+        "exception" => {
+            let line = message.lines().next().unwrap_or("").trim();
+            if line.is_empty() {
+                MiniError::invalid("The script failed.")
+            } else {
+                MiniError::invalid(format!("The script failed: {}", line.chars().take(EVAL_ERROR_TEXT_MAX_CHARS).collect::<String>()))
+            }
+        }
+        "result_too_large" => result_too_large_error(),
+        "timeout" => request_timeout_error("eval"),
+        "tab_closed" => MiniError::new(ErrorCode::Conflict, "The page closed before the script finished.")
+            .with_detail(json!({ "reason": "tab_closed" })),
+        other => ack_error(other),
+    }
+}
+
+/// Turns the helper's `evalResult` into what `eval` answers with: the page's value (`null` for `undefined`, as the
+/// built-in engine does), or the error that says why there is none.
+fn eval_outcome(mut reply: Value) -> MiniResult<Value> {
+    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
+        let status = reply.get("error").and_then(Value::as_str).unwrap_or("");
+        let message = reply.get("message").and_then(Value::as_str).unwrap_or("");
+        return Err(eval_error(status, message));
+    }
+    let value = reply.get_mut("value").map(Value::take).unwrap_or(Value::Null);
+    if serde_json::to_vec(&value).is_ok_and(|bytes| bytes.len() > EVAL_RESULT_MAX_BYTES) {
+        return Err(result_too_large_error());
+    }
+    Ok(value)
+}
+
 /// Removes a request from the pending map when its caller stops waiting for any reason (reply, timeout, or the caller
 /// dropping the future), so a late reply finds nothing and is dropped.
 struct PendingGuard<'a> {
@@ -1544,6 +1598,12 @@ impl CefRuntime {
         true
     }
 
+    /// Whether the tab `id` is open and was opened by `app`. A page's tab id is easy to guess (`cef_1`, `cef_2`), so
+    /// every command that reaches a page, and above all one that reads its answer back, must check this first.
+    pub fn owns(&self, id: &str, app: &str) -> bool {
+        self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|t| t.app_id == app)
+    }
+
     /// Sends one JSON command to the helper and waits for its reply: the `ack` for a plain op, or the `evalResult`
     /// for an op that answers later. Returns the whole reply event on success.
     ///
@@ -1551,8 +1611,6 @@ impl CefRuntime {
     /// `detail.reason = "helper_gone"` when the helper is missing or disconnects; or the narrowest error for an `ack`
     /// with `ok: false` (see [`ack_error`]). The pending entry is removed on every exit, including when the caller
     /// drops the future, so a late reply is ignored.
-    // C1 adds the channel; the first callers (C2 onward) land in later phases, and the tests below exercise it.
-    #[allow(dead_code)]
     pub(crate) async fn request(&self, op: &str, mut cmd: Value, timeout: Duration) -> MiniResult<Value> {
         let helper = self
             .helper
@@ -2439,14 +2497,30 @@ impl CefRuntime {
         Ok(())
     }
 
-    pub fn eval_fire(&self, id: &str, script: &str) -> MiniResult<()> {
-        let live = self.pool.lock().unwrap_or_else(|e| e.into_inner()).live_ids.contains(id);
-        if live {
-            if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-                h.send_json(&json!({ "op": "eval", "id": id, "script": script }));
+    /// Runs `script` in the page and returns what it computed: the value (`null` for `undefined`), or an error when the
+    /// script throws (`InvalidInput`), takes over 15 s (`Timeout`), answers with over 1 MiB (`Conflict`,
+    /// `detail.reason: "result_too_large"`), or the page closes first (`Conflict`, `"tab_closed"`). A tab that is
+    /// hibernated has no page to ask, so that is `Conflict` with `"hibernated"` and nothing is revived. A tab that another
+    /// app opened is `Forbidden`, and nothing is sent to the helper.
+    ///
+    /// The script runs in the page's main world, as a script of the page itself would, so it can read the page's own
+    /// variables. That is why the engine's `isolatedWorld` flag stays false.
+    pub(crate) async fn eval(&self, id: &str, app: &str, script: &str) -> MiniResult<Value> {
+        let state = {
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.tabs.get(id).map(|t| (pool.resolve(t.app_id) == app, t.lifecycle == TabLifecycle::Live))
+        };
+        match state {
+            None => return Err(MiniError::not_found("That page is not open.")),
+            // The page's answer is its own data, so it goes only to the app that opened the page.
+            Some((false, _)) => return Err(MiniError::forbidden("That page belongs to another app.")),
+            Some((true, false)) => {
+                return Err(MiniError::new(ErrorCode::Conflict, "That page is asleep, so it cannot run a script.")
+                    .with_detail(json!({ "reason": "hibernated" })));
             }
+            Some((true, true)) => {}
         }
-        Ok(())
+        eval_outcome(self.request("eval", json!({ "id": id, "script": script }), EVAL_REQUEST_TIMEOUT).await?)
     }
 
     pub fn close(&self, id: &str) -> MiniResult<()> {
@@ -2700,6 +2774,143 @@ mod tests {
         rt.on_helper_event(json!({ "event": "evalResult", "reqId": req_id, "value": 42 }));
         let reply = waiter.await.unwrap().expect("evalResult resolves the request");
         assert_eq!(reply["value"], 42);
+    }
+
+    /// Puts a tab in the runtime's map without a browser behind it, so `eval` can be tried against the fake helper.
+    fn put_tab(rt: &CefRuntime, id: &str, lifecycle: TabLifecycle) {
+        rt.tabs.lock().unwrap().insert(
+            id.to_owned(),
+            CefTab {
+                app_id: "app".into(),
+                view_instance: String::new(),
+                pack: String::new(),
+                url: "https://example.com/".into(),
+                title: String::new(),
+                loading: false,
+                visible: true,
+                lifecycle,
+                page_key: 1,
+                window: String::new(),
+                bounds: (0.0, 0.0, 100.0, 100.0),
+                scale: 1.0,
+                zoom: 1.0,
+                muted: false,
+                inspected: false,
+                last_active_seq: 0,
+            },
+        );
+    }
+
+    /// Runs `eval` on a live tab, lets the fake helper answer with `reply`, and returns what `eval` gave back.
+    async fn eval_answered_with(reply: Value) -> MiniResult<Value> {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        put_tab(&rt, "cef_1", TabLifecycle::Live);
+        let waiter = {
+            let rt = rt.clone();
+            tokio::spawn(async move { rt.eval("cef_1", "app", "document.title").await })
+        };
+        let cmd = next_cmd(&rx).await;
+        assert_eq!((cmd["op"].as_str(), cmd["id"].as_str(), cmd["script"].as_str()), (Some("eval"), Some("cef_1"), Some("document.title")));
+        let mut reply = reply;
+        reply["event"] = json!("evalResult");
+        reply["reqId"] = cmd["reqId"].clone();
+        rt.on_helper_event(reply);
+        let out = waiter.await.unwrap();
+        assert!(rt.pending.lock().unwrap().is_empty());
+        out
+    }
+
+    fn detail_reason(e: &MiniError) -> Option<&str> {
+        e.detail.as_ref().and_then(|d| d["reason"].as_str())
+    }
+
+    #[tokio::test]
+    async fn eval_returns_what_the_page_computed() {
+        for value in [json!("Example"), json!(7), json!(true), json!(null), json!({ "a": [1, 2] })] {
+            let got = eval_answered_with(json!({ "ok": true, "value": value.clone() })).await.expect("a value");
+            assert_eq!(got, value);
+        }
+        // `undefined` comes back without a value; it is `null`, as in the built-in engine.
+        assert_eq!(eval_answered_with(json!({ "ok": true })).await.unwrap(), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn eval_reports_a_script_that_throws_with_its_first_line() {
+        let err = eval_answered_with(json!({ "ok": false, "error": "exception", "message": "ReferenceError: x is not defined\n    at <anonymous>:1:1" }))
+            .await
+            .expect_err("a throwing script is an error");
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        assert!(err.message.contains("ReferenceError: x is not defined"), "{}", err.message);
+        assert!(!err.message.contains("<anonymous>"), "only the first line is shown: {}", err.message);
+        let err = eval_answered_with(json!({ "ok": false, "error": "exception" })).await.expect_err("no text still fails");
+        assert_eq!((err.code, err.message.as_str()), (ErrorCode::InvalidInput, "The script failed."));
+    }
+
+    #[tokio::test]
+    async fn eval_caps_the_exception_text() {
+        let long = "e".repeat(EVAL_ERROR_TEXT_MAX_CHARS * 3);
+        let err = eval_answered_with(json!({ "ok": false, "error": "exception", "message": long })).await.expect_err("fails");
+        assert!(err.message.chars().count() <= "The script failed: ".len() + EVAL_ERROR_TEXT_MAX_CHARS);
+    }
+
+    #[tokio::test]
+    async fn eval_refuses_an_answer_over_the_cap() {
+        let big = "x".repeat(EVAL_RESULT_MAX_BYTES + 1);
+        let err = eval_answered_with(json!({ "ok": true, "value": big })).await.expect_err("too large");
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(detail_reason(&err), Some("result_too_large"));
+        // The helper itself may already have refused it.
+        let err = eval_answered_with(json!({ "ok": false, "error": "result_too_large" })).await.expect_err("too large");
+        assert_eq!(detail_reason(&err), Some("result_too_large"));
+    }
+
+    #[tokio::test]
+    async fn eval_names_a_page_that_closed_and_a_script_that_ran_too_long() {
+        let err = eval_answered_with(json!({ "ok": false, "error": "tab_closed" })).await.expect_err("closed");
+        assert_eq!((err.code, detail_reason(&err)), (ErrorCode::Conflict, Some("tab_closed")));
+        let err = eval_answered_with(json!({ "ok": false, "error": "timeout" })).await.expect_err("timeout");
+        assert_eq!(err.code, ErrorCode::Timeout);
+        let err = eval_answered_with(json!({ "ok": false, "error": "no_tab" })).await.expect_err("gone");
+        assert_eq!(err.code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn eval_does_not_wake_a_hibernated_tab_or_ask_about_a_missing_one() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        put_tab(&rt, "cef_1", TabLifecycle::Hibernated);
+        let err = rt.eval("cef_1", "app", "1").await.expect_err("asleep");
+        assert_eq!((err.code, detail_reason(&err)), (ErrorCode::Conflict, Some("hibernated")));
+        let err = rt.eval("cef_9", "app", "1").await.expect_err("not open");
+        assert_eq!(err.code, ErrorCode::NotFound);
+        assert!(rx.try_recv().is_err(), "nothing was sent to the helper");
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn eval_refuses_a_page_another_app_opened_and_sends_nothing() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        put_tab(&rt, "cef_1", TabLifecycle::Live);
+        assert!(rt.owns("cef_1", "app"));
+        assert!(!rt.owns("cef_1", "other.app"));
+        assert!(!rt.owns("cef_2", "app"));
+        let err = rt.eval("cef_1", "other.app", "document.documentElement.outerHTML").await.expect_err("not theirs");
+        assert_eq!(err.code, ErrorCode::Forbidden);
+        assert!(rx.try_recv().is_err(), "nothing was sent to the helper");
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn eval_fails_when_the_helper_goes_away_before_it_answers() {
+        let (rt, helper, rx) = runtime_with_fake_helper();
+        put_tab(&rt, "cef_1", TabLifecycle::Live);
+        let waiter = {
+            let rt = rt.clone();
+            tokio::spawn(async move { rt.eval("cef_1", "app", "1").await })
+        };
+        let _ = next_cmd(&rx).await;
+        rt.on_helper_disconnected(&helper);
+        let err = waiter.await.unwrap().expect_err("helper gone");
+        assert_eq!(detail_reason(&err), Some("helper_gone"));
     }
 
     #[tokio::test]

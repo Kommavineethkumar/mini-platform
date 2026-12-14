@@ -215,11 +215,11 @@ pub fn platform() -> &'static str {
 }
 
 /// The `features.page` block of an engine row: what the Browser can expect from a script it runs in a page.
-/// `evalReturnsValues` is false while the engine runs a script and cannot send back what it computed (the CEF
-/// engine today, until its result channel lands), so the Browser does not send it scripts that only read the page.
-/// Every other engine answers with the script's value.
-fn page_features(engine_id: &str) -> Value {
-    json!({ "evalReturnsValues": engine_id != CEF_ENGINE_ID })
+/// `evalReturnsValues` says whether the engine sends back what a script computed. Every engine does: the built-in
+/// one and the Chromium ones always did, and the CEF engine since its result channel landed (C5). The flag stays so
+/// that the Browser keeps its fail-safe for an engine that cannot, and for a host older than this field.
+fn page_features() -> Value {
+    json!({ "evalReturnsValues": true })
 }
 
 fn system_label() -> (&'static str, &'static str) {
@@ -650,7 +650,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "page": page_features(SYSTEM), "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": page_features(), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -734,7 +734,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
-            e["features"]["page"] = page_features(&app.id);
+            e["features"]["page"] = page_features();
             out.push(e);
         }
         if self.cef.enabled() {
@@ -774,7 +774,7 @@ impl Engines {
                 "platform": platform(),
                 "features": {
                     "drm": [],
-                    "page": page_features(CEF_ENGINE_ID),
+                    "page": page_features(),
                     "automation": {
                         "snapshot": false, "trustedInput": true, "frames": false, "console": false,
                         "network": false, "dialogs": false, "permissions": false, "auth": false,
@@ -1680,6 +1680,15 @@ fn arg_str<'a>(a: &'a Value, k: &str) -> MiniResult<&'a str> {
     a.get(k).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{k} is required.")))
 }
 
+/// The `script` of an `eval`: what every engine accepts, so a script that one engine refuses is refused by all.
+fn eval_script(a: &Value) -> MiniResult<&str> {
+    let script = arg_str(a, "script")?;
+    if script.trim().is_empty() || script.len() > 256 * 1024 {
+        return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
+    }
+    Ok(script)
+}
+
 /// The caller's view (`viewInstance`, which the API takes from the request's instance header) for a view-scoped op.
 fn view_of(a: &Value) -> Option<&str> {
     a.get("viewInstance").and_then(Value::as_str)
@@ -2089,6 +2098,11 @@ impl WebviewRouter {
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
                 if eng.cef.has_page(&id) {
+                    // Same rule as the Chromium path: a page answers only to the app that opened it. Without this an
+                    // app could read another app's page by guessing its id and asking for `document.documentElement`.
+                    if !eng.cef.owns(&id, &app) {
+                        return Err(MiniError::forbidden("That page belongs to another app."));
+                    }
                     let out = match op.as_str() {
                         "navigate" => {
                             eng.cef.navigate(&id, &validate_nav_url(arg_str(&args, "url")?)?)?;
@@ -2129,9 +2143,8 @@ impl WebviewRouter {
                             json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
                         }
                         "eval" => {
-                            let script = arg_str(&args, "script")?;
-                            eng.cef.eval_fire(&id, script)?;
-                            json!({ "result": Value::Null })
+                            // The page's answer, or the error that says why there is none (see `CefRuntime::eval`).
+                            json!({ "result": eng.cef.eval(&id, &app, eval_script(&args)?).await? })
                         }
                         "adopt" => json!({ "id": id, "adopted": true, "kind": "native" }),
                         "setBlocked" => json!({ "ok": true, "blocked": 0 }),
@@ -2202,10 +2215,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "eval" => {
-                        let script = arg_str(&args, "script")?;
-                        if script.trim().is_empty() || script.len() > 256 * 1024 {
-                            return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
-                        }
+                        let script = eval_script(&args)?;
                         let result = cr.eval(&id, &app, script).await;
                         // The script may have changed the page's title (also one that then threw): the inspector and the app show it.
                         cr.script_may_have_retitled(&id);
@@ -2563,10 +2573,8 @@ mod tests {
     }
 
     #[test]
-    fn only_the_cef_engine_says_its_scripts_return_no_values() {
-        assert_eq!(page_features(CEF_ENGINE_ID), json!({ "evalReturnsValues": false }));
-        assert_eq!(page_features(SYSTEM), json!({ "evalReturnsValues": true }));
-        assert_eq!(page_features("dev.mini.engine.chromium"), json!({ "evalReturnsValues": true }));
+    fn every_engine_says_its_scripts_return_values() {
+        assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
     }
 
     #[test]

@@ -14,6 +14,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <IOSurface/IOSurface.h>
 #import <dlfcn.h>
+#import <limits.h>
 #import <mach/mach.h>
 #import <math.h>
 #import <os/signpost.h>
@@ -343,6 +344,9 @@ typedef struct {
   char page_id[64];
   cef_browser_t *browser;
   MiniClient *owner; // non-owning back-pointer cleared on close
+  // C5: CEF delivers DevTools results to the observer only while this registration is held. Added in on_after_created,
+  // released in on_before_close, never earlier: dropping it would silence every script result of the tab.
+  cef_registration_t *devtools_reg;
 } MiniLifeSpanHandler;
 
 struct MiniClient_s {
@@ -922,6 +926,201 @@ static int CEF_CALLBACK ls_on_before_popup(
 }
 #endif
 
+// ---- Script results from the page (the `eval` and `cdp` ops) ----
+//
+// A script or a DevTools method is sent to the page with send_dev_tools_message. CEF answers later, on the UI thread,
+// through the observer below, matched by the message id we chose. This is the only place that turns such an answer into
+// the one `evalResult` event the host is waiting for:
+//   {"event":"evalResult","reqId":N,"ok":true,"value":<json>}
+//   {"event":"evalResult","reqId":N,"ok":false,"error":"<status>","message":"<text>"}
+// where <status> is one of: exception (the script threw, or CEF refused the method), result_too_large, timeout,
+// tab_closed. A request that cannot even start is answered by an `ack` with `ok:false` instead (bad_args, no_tab,
+// not_ready), so every request gets exactly one reply.
+//
+// "Exactly one" holds because an answer is only ever sent by whoever removes the entry from g_dt_pending (dt_take): the
+// observer, the deadline task, or the tab closing. Whoever comes second finds nothing and stays silent. All of it runs
+// on the UI thread, so the map needs no lock.
+
+// How long a request may wait for the page. A guess to be tuned from the E2 figure in 02a-baseline.md. The host waits a
+// little longer (EVAL_REQUEST_TIMEOUT in cef.rs) so that this answer, which names the cause, arrives first.
+#define MINI_EVAL_DEADLINE_MS 15000
+// The most a result may weigh as the raw DevTools JSON. The host applies the same 1 MiB limit to the value it gets.
+#define MINI_EVAL_RESULT_MAX_BYTES (1024 * 1024)
+// The most of an exception text that is sent back.
+#define MINI_EVAL_MESSAGE_MAX_CHARS 1024
+
+// Message id -> {reqId, id (tab), kind ("eval" or "cdp")}. Message ids come from one counter for the whole helper, so a
+// tab that is closed and revived under the same page id can never receive an old tab's late answer.
+static NSMutableDictionary<NSNumber *, NSDictionary *> *g_dt_pending = nil;
+static int g_dt_next_id = 0;
+
+static NSDictionary *dt_take(NSNumber *msg_id) {
+  NSDictionary *entry = g_dt_pending[msg_id];
+  if (entry) [g_dt_pending removeObjectForKey:msg_id];
+  return entry;
+}
+
+static void eval_reply_ok(NSNumber *req_id, id value) {
+  send_event_json(@{@"event": @"evalResult", @"reqId": req_id, @"ok": @YES, @"value": value ?: [NSNull null]});
+}
+
+static void eval_reply_error(NSNumber *req_id, NSString *error, NSString *message) {
+  NSMutableDictionary *event = [@{@"event": @"evalResult", @"reqId": req_id, @"ok": @NO, @"error": error} mutableCopy];
+  if (message.length > 0) {
+    event[@"message"] = message.length > MINI_EVAL_MESSAGE_MAX_CHARS ? [message substringToIndex:MINI_EVAL_MESSAGE_MAX_CHARS] : message;
+  }
+  send_event_json(event);
+}
+
+// Answers every request still waiting for this tab with `error`. Called when the tab closes (also on hibernation and on
+// quit), because its browser will never answer them.
+static void dt_fail_tab(NSString *page_id, NSString *error) {
+  if (!g_dt_pending || g_dt_pending.count == 0) return;
+  for (NSNumber *msg_id in [g_dt_pending allKeys]) {
+    NSDictionary *entry = g_dt_pending[msg_id];
+    if (![entry[@"id"] isEqual:page_id]) continue;
+    [g_dt_pending removeObjectForKey:msg_id];
+    eval_reply_error(entry[@"reqId"], error, nil);
+  }
+}
+
+static NSString *dt_string(id value) { return [value isKindOfClass:[NSString class]] ? value : nil; }
+static NSDictionary *dt_dict(id value) { return [value isKindOfClass:[NSDictionary class]] ? value : nil; }
+
+typedef struct {
+  cef_dev_tools_message_observer_t observer;
+  _Atomic int ref_count;
+} MiniDevToolsObserver;
+
+DEFINE_REFCOUNT(dto, MiniDevToolsObserver)
+static int CEF_CALLBACK dto_release(cef_base_ref_counted_t *base) {
+  MiniDevToolsObserver *self = (MiniDevToolsObserver *)base;
+  if (__c11_atomic_fetch_sub(&self->ref_count, 1, __ATOMIC_RELEASE) == 1) {
+    __c11_atomic_thread_fence(__ATOMIC_ACQUIRE);
+    free(self);
+    return 1;
+  }
+  return 0;
+}
+
+// Not ours to consume: returning 0 lets CEF pass the message on to on_dev_tools_method_result.
+static int CEF_CALLBACK dto_on_message(cef_dev_tools_message_observer_t *self, cef_browser_t *browser, const void *message,
+                                       size_t message_size) {
+  (void)self; (void)browser; (void)message; (void)message_size;
+  return 0;
+}
+
+static void CEF_CALLBACK dto_on_method_result(cef_dev_tools_message_observer_t *self, cef_browser_t *browser, int message_id,
+                                              int success, const void *result, size_t result_size) {
+  (void)self; (void)browser;
+  NSDictionary *entry = dt_take(@(message_id));
+  if (!entry) return;  // late (its deadline passed or its tab closed), or not a message this helper sent
+  NSNumber *req_id = entry[@"reqId"];
+  if (result_size > MINI_EVAL_RESULT_MAX_BYTES) {
+    eval_reply_error(req_id, @"result_too_large", nil);
+    return;
+  }
+  id parsed = nil;
+  if (result && result_size > 0) {
+    NSData *data = [NSData dataWithBytesNoCopy:(void *)result length:result_size freeWhenDone:NO];
+    parsed = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:nil];
+  }
+  NSDictionary *body = dt_dict(parsed);
+  if (!success) {
+    // CEF refused the method (for example the page is between two documents): its own words are in "message".
+    eval_reply_error(req_id, @"exception", dt_string(body[@"message"]) ?: @"The browser engine could not run that.");
+    return;
+  }
+  if (![entry[@"kind"] isEqual:@"eval"]) {
+    eval_reply_ok(req_id, body);  // a `cdp` method answers with its whole result object
+    return;
+  }
+  // Runtime.evaluate: a script that threw answers with exceptionDetails; otherwise the value is result.value, which is
+  // absent for `undefined` (that is null to the host, like the built-in engine).
+  NSDictionary *details = dt_dict(body[@"exceptionDetails"]);
+  if (details) {
+    NSString *text = dt_string(dt_dict(details[@"exception"])[@"description"]) ?: dt_string(details[@"text"]);
+    eval_reply_error(req_id, @"exception", text ?: @"The script failed.");
+    return;
+  }
+  eval_reply_ok(req_id, dt_dict(body[@"result"])[@"value"]);
+}
+
+static void CEF_CALLBACK dto_on_event(cef_dev_tools_message_observer_t *self, cef_browser_t *browser, const cef_string_t *method,
+                                      const void *params, size_t params_size) {
+  (void)self; (void)browser; (void)method; (void)params; (void)params_size;
+}
+static void CEF_CALLBACK dto_on_agent_attached(cef_dev_tools_message_observer_t *self, cef_browser_t *browser) {
+  (void)self; (void)browser;
+}
+static void CEF_CALLBACK dto_on_agent_detached(cef_dev_tools_message_observer_t *self, cef_browser_t *browser) {
+  (void)self; (void)browser;
+}
+
+// Starts watching a browser's DevTools answers. Returns the registration the caller must hold for as long as the browser
+// lives (NULL when CEF refused, in which case the tab cannot answer scripts and `eval` says not_ready).
+static cef_registration_t *dto_register(cef_browser_host_t *host) {
+  if (!host || !host->add_dev_tools_message_observer) return NULL;
+  MiniDevToolsObserver *obs = calloc(1, sizeof(MiniDevToolsObserver));
+  if (!obs) return NULL;
+  obs->observer.base.size = sizeof(cef_dev_tools_message_observer_t);
+  obs->observer.base.add_ref = dto_add_ref;
+  obs->observer.base.release = dto_release;
+  obs->observer.base.has_one_ref = dto_has_one_ref;
+  obs->observer.base.has_at_least_one_ref = dto_has_at_least_one_ref;
+  obs->observer.on_dev_tools_message = dto_on_message;
+  obs->observer.on_dev_tools_method_result = dto_on_method_result;
+  obs->observer.on_dev_tools_event = dto_on_event;
+  obs->observer.on_dev_tools_agent_attached = dto_on_agent_attached;
+  obs->observer.on_dev_tools_agent_detached = dto_on_agent_detached;
+  obs->ref_count = 1;
+  cef_registration_t *reg = host->add_dev_tools_message_observer(host, &obs->observer);
+  dto_release(&obs->observer.base);  // the registration keeps its own reference for as long as it lives
+  return reg;
+}
+
+// The deadline of one request: a delayed UI-thread task that answers `timeout` if nothing else has answered by then.
+typedef struct {
+  cef_task_t task;
+  _Atomic int ref_count;
+  int msg_id;
+} MiniEvalDeadlineTask;
+
+DEFINE_REFCOUNT(edt, MiniEvalDeadlineTask)
+static int CEF_CALLBACK edt_release(cef_base_ref_counted_t *base) {
+  MiniEvalDeadlineTask *self = (MiniEvalDeadlineTask *)base;
+  if (__c11_atomic_fetch_sub(&self->ref_count, 1, __ATOMIC_RELEASE) == 1) {
+    __c11_atomic_thread_fence(__ATOMIC_ACQUIRE);
+    free(self);
+    return 1;
+  }
+  return 0;
+}
+
+static void CEF_CALLBACK edt_execute(cef_task_t *base) {
+  @autoreleasepool {
+    NSDictionary *entry = dt_take(@(((MiniEvalDeadlineTask *)base)->msg_id));
+    if (entry) eval_reply_error(entry[@"reqId"], @"timeout", nil);
+  }
+}
+
+// Returns whether the deadline is armed. Without one a page that never settles a promise would hold its entry forever.
+static BOOL dt_arm_deadline(int msg_id) {
+  MiniEvalDeadlineTask *t = calloc(1, sizeof(MiniEvalDeadlineTask));
+  if (!t) return NO;
+  t->task.base.size = sizeof(cef_task_t);
+  t->task.base.add_ref = edt_add_ref;
+  t->task.base.release = edt_release;
+  t->task.base.has_one_ref = edt_has_one_ref;
+  t->task.base.has_at_least_one_ref = edt_has_at_least_one_ref;
+  t->task.execute = edt_execute;
+  t->ref_count = 1;
+  t->msg_id = msg_id;
+  BOOL posted = p_cef_post_delayed_task(TID_UI, &t->task, MINI_EVAL_DEADLINE_MS) != 0;
+  edt_release(&t->task.base);  // a posted task holds its own reference
+  return posted;
+}
+
 static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base, cef_browser_t *browser) {
   MiniLifeSpanHandler *self = (MiniLifeSpanHandler *)self_base;
   if (!browser) return;
@@ -940,6 +1139,9 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
       return;
     }
     if (host) {
+      // Before anything can ask this tab to run a script (a request finds `devtools_reg` NULL until here: not_ready).
+      self->devtools_reg = dto_register(host);
+      if (!self->devtools_reg) fprintf(stderr, "mini-cef-helper: no DevTools observer for id=%s\n", self->page_id);
       if (cl->pending_hidden == 1) {
         __c11_atomic_store(&cl->render->hidden, 1, __ATOMIC_RELAXED);
         host->set_windowless_frame_rate(host, 1);
@@ -985,13 +1187,24 @@ static void CEF_CALLBACK ls_on_before_close(cef_life_span_handler_t *self_base, 
   (void)browser;
   MiniLifeSpanHandler *self = (MiniLifeSpanHandler *)self_base;
   int requested = self->owner && self->owner->pending_close;
+  if (self->devtools_reg) {
+    // The browser is going away, so no answer can come any more. Requests still waiting were already answered
+    // `tab_closed` by close_client_on_ui.
+    self->devtools_reg->base.release(&self->devtools_reg->base);
+    self->devtools_reg = NULL;
+  }
   if (self->browser) {
     self->browser->base.release(&self->browser->base);
     self->browser = NULL;
   }
   // Host-initiated hibernation closes the renderer, but the logical tab
   // survives and may already have been revived with the same page id.
-  if (!requested) send_simple_closed_event(self->page_id);
+  if (!requested) {
+    // The browser ended on its own, so nothing will answer what is still waiting. (A requested close answered those in
+    // close_client_on_ui; doing it here too could fail the requests of a revived tab that reuses this page id.)
+    @autoreleasepool { dt_fail_tab([NSString stringWithUTF8String:self->page_id], @"tab_closed"); }
+    send_simple_closed_event(self->page_id);
+  }
   if (g_open_browsers > 0) g_open_browsers--;
   shutdown_advance();
 }
@@ -1126,10 +1339,10 @@ static void close_client_on_ui(MiniClient *client, NSString *pageIdOpt) {
     host->base.release(&host->base);
   }
   key_tab_remove(client->page_key);
-  if (g_tabs) {
-    NSString *key = pageIdOpt ?: [NSString stringWithUTF8String:client->page_id];
-    [g_tabs removeObjectForKey:key];
-  }
+  NSString *key = pageIdOpt ?: [NSString stringWithUTF8String:client->page_id];
+  // The tab leaves the host's list now, so a script still waiting on it gets its answer now (not after the deadline).
+  dt_fail_tab(key, @"tab_closed");
+  if (g_tabs) [g_tabs removeObjectForKey:key];
   cl_release(&client->client.base);
 }
 
@@ -1225,7 +1438,9 @@ static int CEF_CALLBACK tk_release(cef_base_ref_counted_t *base) {
 //   {"event":"ack","reqId":N,"ok":true}
 //   {"event":"ack","reqId":N,"ok":false,"error":"<status>"}
 // where <status> is one of: unknown_op, no_tab, not_ready, bad_args.
-// A command without a "reqId" behaves exactly as it did before this channel existed and is never answered.
+// A command without a "reqId" behaves exactly as it did before this channel existed and is never answered. The
+// exceptions are `eval` and `cdp`, which exist only to be answered: without a "reqId" they are refused (bad_args).
+// They answer with an `evalResult` event instead of the ack (see "Script results from the page").
 //
 // "reqId" belongs to the host-to-helper pair only. It is not the "requestId" the app sees on a dialog or permission
 // event, and not the "cbId" this helper will use for a held CEF callback.
@@ -1251,15 +1466,15 @@ static const char *op_status_name(OpStatus status) {
   return "bad_args";
 }
 
-// Ops that must not get the automatic ack because they answer later with their own event (`evalResult`). The set is
-// empty until `eval` and `cdp` become asynchronous. The rule for a member: it returns OP_PENDING only after it has
-// arranged for exactly one later reply on every path, and it returns an error status (so an ack carries the failure)
-// when it cannot start.
+// Ops that must not get the automatic ack because they answer later with their own event (`evalResult`): `eval` and
+// `cdp`. The rule for a member: it returns OP_PENDING only after it has arranged for exactly one later reply on every
+// path (see "Script results from the page"), and it returns an error status (so an ack carries the failure) when it
+// cannot start.
 static BOOL op_is_async(NSString *op) {
   static NSSet<NSString *> *async_ops;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    async_ops = [NSSet set];
+    async_ops = [NSSet setWithObjects:@"eval", @"cdp", nil];
   });
   return [async_ops containsObject:op];
 }
@@ -1333,6 +1548,46 @@ static void send_ack(NSNumber *req_id, OpStatus status, NSDictionary *extra) {
   } else {
     send_event_json(@{@"event": @"ack", @"reqId": req_id, @"ok": @NO, @"error": @(op_status_name(status))});
   }
+}
+
+// The DevTools methods the `cdp` op may call. A page's own script cannot reach this op, but the host can be asked by an
+// app, so the list is deliberately short: a later phase adds the one method it needs, with its own review. The names are
+// the ones the plan gives for capture (C41) and history (C49); Browser.getVersion is the harmless one a check can call.
+static BOOL cdp_method_allowed(NSString *method) {
+  static NSSet<NSString *> *allowed;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    allowed = [NSSet setWithObjects:@"Browser.getVersion", @"Page.getNavigationHistory", @"Page.navigateToHistoryEntry",
+                                    @"Page.captureScreenshot", @"Page.getLayoutMetrics", nil];
+  });
+  return [allowed containsObject:method];
+}
+
+// Sends one DevTools method to a tab and arranges its single later reply. Returns OP_PENDING when the request is on its
+// way (the observer, the deadline or the tab closing will answer it), or the status that tells why it could not start
+// (then nothing is left behind and the ack answers). Runs on the UI thread.
+static OpStatus dt_start(cef_browser_host_t *host, NSString *page_id, NSNumber *req_id, NSString *kind, NSString *method,
+                         NSDictionary *params) {
+  if (!host || !host->send_dev_tools_message) return OP_NOT_READY;
+  if (!g_dt_pending) g_dt_pending = [NSMutableDictionary new];
+  if (g_dt_next_id >= INT_MAX) g_dt_next_id = 0;  // after two billion requests; an entry never outlives its deadline
+  int msg_id = ++g_dt_next_id;
+  NSDictionary *message = @{@"id": @(msg_id), @"method": method, @"params": params ?: @{}};
+  // The script text comes from the page's owner, so refuse what cannot be written as JSON instead of letting it throw.
+  if (![NSJSONSerialization isValidJSONObject:message]) return OP_BAD_ARGS;
+  NSData *data = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
+  if (!data) return OP_BAD_ARGS;
+  g_dt_pending[@(msg_id)] = @{@"reqId": req_id, @"id": page_id, @"kind": kind};
+  // Arm the deadline before sending: if it cannot be armed, nothing has been sent and nothing can leak.
+  if (!dt_arm_deadline(msg_id)) {
+    [g_dt_pending removeObjectForKey:@(msg_id)];
+    return OP_NOT_READY;
+  }
+  if (!host->send_dev_tools_message(host, data.bytes, data.length)) {
+    [g_dt_pending removeObjectForKey:@(msg_id)];  // the deadline task will find nothing and stay silent
+    return OP_NOT_READY;
+  }
+  return OP_PENDING;
 }
 
 // Runs one JSON command on the CEF UI thread and says how it went. It never sends an ack itself: tk_execute does that
@@ -1569,26 +1824,32 @@ static OpStatus run_op(NSDictionary *cmd) {
         }
       }
     } else if ([op isEqualToString:@"eval"]) {
-      // Fire and forget today: the script's value is not sent back. Becomes an async op (OP_PENDING) when C5 lands.
+      // Runs the script in the page's main world (not an isolated one) and answers with what it computed, through
+      // `evalResult`. awaitPromise lets a script return a promise; returnByValue sends a plain JSON value, not a handle.
+      // A script that never settles is answered `timeout` by its deadline. Needs a "reqId": with none there is nobody to
+      // answer, so it is refused rather than run (the host always sends one).
       NSString *script = [cmd[@"script"] isKindOfClass:[NSString class]] ? cmd[@"script"] : nil;
-      if (!script) {
+      NSNumber *req_id = cmd_req_id(cmd);
+      if (!script || !req_id) {
         status = OP_BAD_ARGS;
-      } else if (!browser) {
+      } else if (!host || !client->life->devtools_reg) {
         status = OP_NOT_READY;
       } else {
-        cef_frame_t *frame = browser->get_main_frame(browser);
-        if (frame) {
-          cef_string_t js, url;
-          cef_str_set_ns(&js, script);
-          cef_str_set_ns(&url, @"about:blank");
-          frame->execute_java_script(frame, &js, &url, 0);
-          stats_count_eval(client);
-          p_cef_string_utf16_clear(&js);
-          p_cef_string_utf16_clear(&url);
-          frame->base.release(&frame->base);
-        } else {
-          status = OP_NOT_READY;
-        }
+        status = dt_start(host, pageId, req_id, @"eval", @"Runtime.evaluate",
+                          @{@"expression": script, @"returnByValue": @YES, @"awaitPromise": @YES});
+        if (status == OP_PENDING) stats_count_eval(client);
+      }
+    } else if ([op isEqualToString:@"cdp"]) {
+      // One allow-listed DevTools method; answers with the method's whole result object through `evalResult`.
+      NSString *method = [cmd[@"method"] isKindOfClass:[NSString class]] ? cmd[@"method"] : nil;
+      id params = cmd[@"params"];
+      NSNumber *req_id = cmd_req_id(cmd);
+      if (!method || !req_id || !cdp_method_allowed(method) || (params && ![params isKindOfClass:[NSDictionary class]])) {
+        status = OP_BAD_ARGS;
+      } else if (!host || !client->life->devtools_reg) {
+        status = OP_NOT_READY;
+      } else {
+        status = dt_start(host, pageId, req_id, @"cdp", method, params);
       }
     } else if ([op isEqualToString:@"close"]) {
       if (host) {
