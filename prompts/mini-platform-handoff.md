@@ -23288,3 +23288,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm a personal Notes History restore only when the same note returns the exact reviewed revision text; keep editor and preview intact for a mismatched result.
 
 **Verification:** The old same-note response replaced the preview despite incorrect text. All 48 focused offline tests and Notes TypeScript passed. Exact correct and prior wrong-ID behavior retained; no native session or live restoration exercised.
+
+## Prompt 2715: Prove a mapped teammate can resume work after a cross-Portal project move
+
+**Status:** Proposed acceptance test; not run.
+
+**Why:** The move rehearsal checks the import receipt, mapped assignment and inherited access, but verifies task placement with the importer. The source-rendered Team Board My Tasks test uses mocked assignments. Neither proves that the ordinary destination teammate can pick up the imported work.
+
+**Prompt:** Extend the opt-in two-disposable-Portal project-move rehearsal. Import a synthetic project with an explicit assignee mapping to an already-authorized destination workspace member. Using that member’s ordinary fixture credentials and source-rendered Team Board, start in another accessible project, select the imported assignment in My Tasks by the actual destination project label, open the exact imported task and deliberately post one destination-only comment. A separate authorized destination teammate reopens that exact task and sees exactly one comment from the mapped member; a same-title task in another destination project and the source task stay untouched, and the excluded source comment does not travel. Never use the importer’s credentials for the member’s path, add a role grant to get the test to pass, or change the product to auto-post.
+
+**Dependencies and acceptance:** Reuse `tools/e2e/project-move.e2e.mjs` for the explicit map and import receipt, and the ordinary My Tasks → Task Sheet route in `apps/teamboard/src/MyTasks.tsx`. Record exact workspace/project/task IDs, identities, source revisions and one deliberate destination write. If the existing normal destination role cannot post, record that blocker instead of granting access. This loopback, synthetic acceptance would not establish native launch, installed-client navigation or a deployed Portal result.
