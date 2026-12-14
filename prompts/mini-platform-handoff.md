@@ -22192,3 +22192,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last confirmed conversations visible. When a refresh fails, show its error and an explicit same-list retry; hold the empty and no-match claims until success. A double click should make only one existing list read pair. Leave thread actions and automatic reads alone.
 
 **Verification:** Three intended baseline cases; 42 offline tests and scoped TypeScript passed, with one network opt-in skipped. New fixtures opened, marked and sent no messages. No live/native/deployment.
+
+## Prompt 2578: Keep the personal note when Move to Trash is unconfirmed
+
+**Status:** Verified on main (3088da69e1bee5a73cf2314ceba8f934e44ec77c). Not deployed.
+
+**Prompt:** Only show a successful personal Move to Trash after its exact confirmation. If the existing reply is false or missing, keep the note and its editor, say the move couldn’t be confirmed, and neither fabricate Undo nor retry automatically. Leave team behavior untouched.
+
+**Verification:** Both old-code reply cases removed the note from the editor. All 56 focused offline tests and Notes TypeScript passed, including the existing successful Move and Undo. No real deletion, native test or deployment.
