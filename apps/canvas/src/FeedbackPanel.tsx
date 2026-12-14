@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -50,6 +50,7 @@ export interface FeedbackProps {
   focusFromComment?(field: HTMLTextAreaElement): void;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
+  closeRequest?: { current?: (() => void) | undefined };
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
@@ -242,6 +243,37 @@ export function FeedbackPanel(p: FeedbackProps) {
     request.current++;
     p.onClose();
   };
+  // The no-KV composers keep text in this mounted panel, including drafts on another frame.
+  const unsent = () => [
+    ...[...localFeedback.frameDrafts].flatMap(([id, draft]) =>
+      draft.text.trim() && !localFeedback.sendingFrame.has(id) ? [draft] : []),
+    ...[...localFeedback.drafts].flatMap(([id, draft]) =>
+      draft.text.trim() && !localFeedback.sending.has(id) ? [draft] : []),
+  ];
+  type CloseReview = { epoch: number; drafts: ReturnType<typeof unsent> };
+  const closeIntent = useRef<CloseReview>();
+  const [closeReview, setCloseReview] = useState<CloseReview>();
+  const cancelClose = () => { closeIntent.current = undefined; setCloseReview(undefined); };
+  const reviewedClose = (review: CloseReview) => {
+    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || !currentLocalFeedback()) return false;
+    const found = unsent();
+    return found.length === review.drafts.length && found.every((draft, index) => draft === review.drafts[index]);
+  };
+  const requestClose = () => {
+    if (closed.current || closeIntent.current) return;
+    const drafts = roomVisible && currentLocalFeedback() ? unsent() : [];
+    if (!drafts.length) { close(); return; }
+    const review = { epoch: localFeedback.epoch, drafts };
+    closeIntent.current = review;
+    setCloseReview(review);
+  };
+  useLayoutEffect(() => {
+    if (closeReview && !reviewedClose(closeReview)) cancelClose();
+    const ref = p.closeRequest;
+    if (!ref) return;
+    ref.current = requestClose;
+    return () => { if (ref.current === requestClose) ref.current = undefined; };
+  });
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
     if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
@@ -284,9 +316,21 @@ export function FeedbackPanel(p: FeedbackProps) {
         <span class="chat-title" role="heading" aria-level={2} tabIndex={-1} ref={heading}>{title}</span>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={e => showComments(null, e.currentTarget)}>All comments</Button>}
-          <IconButton icon="x" label="Close comments" onClick={close} />
+          <IconButton icon="x" label="Close comments" onClick={requestClose} />
         </span>
       </header>
+      {closeReview && <Dialog alert title="Close without keeping your comment drafts?"
+        onClose={() => { if (closeIntent.current === closeReview) cancelClose(); }}
+        footer={<>
+          <Button onClick={() => { if (closeIntent.current === closeReview) cancelClose(); }}>Keep comments open</Button>
+          <Button kind="danger" onClick={() => {
+            if (!reviewedClose(closeReview)) return;
+            cancelClose();
+            close();
+          }}>Discard drafts and close</Button>
+        </>}>
+        <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>
+      </Dialog>}
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
       {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
       {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}

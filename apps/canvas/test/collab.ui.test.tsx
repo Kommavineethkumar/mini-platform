@@ -4548,6 +4548,63 @@ describe("Comments on frames", () => {
   });
 
 
+  it.each(["toolbar", "header"] as const)("reviews unsent fallback Canvas comments before the %s closes the panel", async surface => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "A frame one thread", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "A frame two thread", 2));
+    await mount(teamScope("member"));
+    const toggle = () => host.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]');
+    await click(toggle());
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const hide = () => click(surface === "toolbar" ? toggle() : button("Close comments"));
+    const before = [net.log.length, relay.log.length];
+    await frame(1);
+    const raw = "  Unsent private comment\nfrom the original frame  ";
+    await act(() => {
+      const editor = must(field("Comment on Frame 1"));
+      editor.value = raw;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("All comments"));
+    await frame(2);
+    await hide();
+    expect(host.querySelector(".feedback"), "an unsent fallback draft must not be dropped by panel close").not.toBeNull();
+    expect(host.textContent).toContain("Close without keeping your comment drafts?");
+    const oldDiscard = must(button("Discard drafts and close"));
+    await click(button("Keep comments open"));
+    await act(() => oldDiscard.click());
+    expect(host.querySelector(".feedback")).not.toBeNull();
+    await click(button("All comments"));
+    await frame(1);
+    expect(field("Comment on Frame 1")?.value).toBe(raw);
+
+    await hide();
+    if (surface === "toolbar") {
+      await click(button("Discard drafts and close"));
+      expect(host.querySelector(".feedback")).toBeNull();
+      await click(toggle());
+      await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
+    } else {
+      const expired = must(button("Discard drafts and close"));
+      await act(() => {
+        if (!("replace" in relay) || typeof relay.replace !== "function") throw new Error("Missing test room replacement");
+        relay.replace();
+      });
+      await waitFor(() => expect(button("Discard drafts and close")).toBeNull());
+      await act(() => expired.click());
+      expect(host.querySelector(".feedback")).not.toBeNull();
+    }
+    await hide(); // The clean pane closes normally.
+    expect(host.querySelector(".feedback")).toBeNull();
+    expect([net.log.length, relay.log.length]).toEqual(before);
+  });
+
   it.each(["confirmed", "refused", "still queued", "lost reply"] as const)("keeps an SDK-queued fallback frame comment until its exact receipt (%s)", async outcome => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -4612,6 +4669,11 @@ describe("Comments on frames", () => {
       expect(fieldAt()?.value).toBe(text);
       expect(send()?.disabled).toBe(outcome !== "refused");
       expect(relay.log).toHaveLength(before + 1);
+    }
+    if (outcome === "still queued") {
+      await click(button("Close comments"));
+      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(button("Discard drafts and close")).toBeNull();
     }
     expect(calls).toBe(1);
   });
