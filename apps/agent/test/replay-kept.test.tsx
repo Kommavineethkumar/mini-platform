@@ -393,7 +393,10 @@ describe("Replay: What this chat keeps, in the world view", () => {
       source.checkpoints = [{ ...cp, files: [must(cp.files[0])] }];
     }
     const { c, data, calls, mini } = await setup(undefined, source);
+    const readInventory = c.replayKept.bind(c);
     const inventory = vi.spyOn(c, "replayKept");
+    let releaseRetry!: () => void;
+    const heldRetry = new Promise<void>(resolve => { releaseRetry = resolve; });
     await act(() => render(<Chat c={c} />, root));
     await click(btn("Replay"));
     await settleUntil(() => !!btn("Show what this chat keeps"));
@@ -420,7 +423,16 @@ describe("Replay: What this chat keeps, in the world view", () => {
       expect(kept()?.querySelector(".ag-replay-kept-run")).toBeNull();
 
       unavailable = false;
-      await click(btn("Retry reading copies"));
+      inventory.mockImplementationOnce(async conv => { await heldRetry; return readInventory(conv); });
+      const retry = must(btn("Retry reading copies"), "retry copies");
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(kept()?.getAttribute("aria-busy")).toBe("true"));
+      expect(keptText()).toContain("Checking what this chat keeps…");
+      expect(kept()?.querySelector('[role="alert"]')).toBeNull();
+      expect(keptText()).not.toContain("No copies are kept");
+      expect(kept()?.querySelector(".ag-replay-kept-run")).toBeNull();
+      expect(inventory).toHaveBeenCalledTimes(2);
+      await act(async () => { releaseRetry(); await heldRetry; });
       await vi.waitFor(() => expect(keptText()).toContain(total));
       expect(inventory).toHaveBeenCalledTimes(2);
       expect(kept()?.querySelector('[role="alert"]')).toBeNull();
@@ -430,6 +442,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
       expect(del).not.toHaveBeenCalled();
       expect(calls).toEqual([]);
     } finally {
+      releaseRetry();
       readSpy.mockRestore(); inventory.mockRestore(); set.mockRestore(); del.mockRestore();
     }
   });

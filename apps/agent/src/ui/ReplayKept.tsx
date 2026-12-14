@@ -303,9 +303,10 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
       </div>
       <span class="muted">Copies of each file from before and after a run's changes, so a rewind can put them back.</span>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+      {open && busy && <span class="muted" role="status">Checking what this chat keeps…</span>}
       {open && readFailed && (
         <div style={row}>
-          <span role="alert" style={{ color: "var(--danger-ink)" }}>Mini could not read what this chat keeps.</span>
+          {!busy && <span role="alert" style={{ color: "var(--danger-ink)" }}>Mini could not read what this chat keeps.</span>}
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setReadAttempt((n) => n + 1)}>Retry reading copies</Button>
         </div>
       )}
