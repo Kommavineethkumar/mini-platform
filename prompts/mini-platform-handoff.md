@@ -28342,3 +28342,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After deliberate Bring back, check the exact saved public tab in the current scope. If the original wake cannot be confirmed, tell the user to check Snoozed tabs without retrying the write, restoring the session, or touching sibling/private tabs. Preserve existing scope guards and successful wake.
 
 **Verification:** Two old-source storage refusal/readback cases lacked the warning. Candidate passed 57 focused offline tests and Browser TypeScript. One fake wake per case; no native/live test or deployment.
+
+## Prompt 3345: Canvas keeps pinned-comment drafts until the exact send is confirmed
+
+**Status:** Verified on main (dba61de9033c73f7bf9579c42ced315a70142a58). Not deployed.
+
+**Prompt:** Clear a submitted pinned-comment draft only on a complete, exact positive receipt from the immediate result or an existing matching readback/event. Incomplete or mismatched acknowledgments keep the exact text and pending attempt without resending. Keep explicit refusal and existing scope rules unchanged.
+
+**Verification:** Four old-source incomplete/mismatched receipt cases reproduced. Candidate passed 46 offline review UI/model tests, one adjacent synthetic collab retry, and Canvas TypeScript. No native or live test or deployment.
