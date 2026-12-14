@@ -327,13 +327,14 @@ it("does not save an earlier assignee when a teammate is selected immediately be
   const task = { ...must(base.tasks[0]), assignee: null, assigneeLabel: null };
   const teammate = { id: "fixture-member", name: "Fixture teammate", email: "teammate@fixture.test", role: "member" };
   const data = { ...base, board: { ...base.board, personal: false }, tasks: [task], people: [teammate] };
-  const updateTask = vi.fn(async () => ({ ...task, assignee: "user:fixture-member" as const }));
+  const nextTitle = "New title and teammate";
+  const updateTask = vi.fn(async () => ({ ...task, title: nextTitle, assignee: "user:fixture-member" as const }));
   const onClose = vi.fn();
   document.body.append(root);
   await act(() => render(<TaskSheet task={task} data={data} api={{ ...baseApi, updateTask }} today="2026-12-12" meId="me" agents={[]}
     onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
   const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
-  await act(() => { title.value = "New title and teammate"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { title.value = nextTitle; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const save = must(button("Save"));
   expect(save.disabled).toBe(false);
   await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Assignee: Unassigned"]')).click());
@@ -344,7 +345,7 @@ it("does not save an earlier assignee when a teammate is selected immediately be
   expect(root.querySelector('button[aria-label="Assignee: Fixture teammate"]')).not.toBeNull();
   await act(async () => { must(button("Save")).click(); });
   expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({
-    title: "New title and teammate", assignee: "user:fixture-member", base: expect.objectContaining({ id: task.id }),
+    title: nextTitle, assignee: "user:fixture-member", base: expect.objectContaining({ id: task.id }),
   }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
@@ -876,6 +877,34 @@ it.each([
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
+
+it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"] as const)(
+  "keeps or closes the ordinary shared title draft after a %s receipt", async receipt => {
+    const fx = await sharedTitleFixture();
+    const wanted = "Review teammate release notes";
+    // Portal's trim accepts NEXT LINE at a boundary even though JavaScript trim leaves it.
+    const raw = receipt === "Portal-trimmed" ? "\u0085" + wanted : wanted;
+    const returned = { ...fx.first, title: receipt === "stale title" ? fx.first.title : wanted,
+      id: receipt === "same title on another task" ? "same-title-neighbour" : fx.first.id,
+      notes: "A teammate updated the release checklist", updatedAt: 11 };
+    fx.updateTask.mockResolvedValueOnce(returned);
+    await fx.show();
+    const field = fx.title();
+    await act(() => editTaskText(field, raw));
+    await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { title: raw, base: fx.first });
+    if (receipt === "exact" || receipt === "Portal-trimmed") {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+      expect(fx.closed).toHaveBeenCalledOnce();
+    } else {
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(field.value).toBe(raw);
+      expect(root.textContent).toContain("Team Board could not confirm this title change.");
+      expect(must(button("Save")).disabled).toBe(false);
+    }
+  },
+);
 
 it.each(["A teammate added acceptance criteria", ""])(
   "follows teammate Notes in a writable Task Sheet without resending them: %j", async notes => {
