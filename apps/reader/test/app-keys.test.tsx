@@ -1215,6 +1215,62 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
   }
 });
 
+it.each(["current page", "previous page", "outside stage", "moved outside while open"] as const)(
+  "uses only current-page Reader selection for the Notes handoff (%s)", async route => {
+    const reader = session(), original = reader.state;
+    const selection = window.getSelection()!;
+    const path = "docs/fixture.pdf", currentText = "Current page text", quote = "Exact current quotation";
+    const model = buildModel(["Previous page text", currentText].map((str, index) => ({
+      pageNumber:index + 1, width:612, height:792, items:[{ str, width:90, transform:[12, 0, 0, 12, 20, 700] }],
+    })));
+    const page = (number: number, text: string) => {
+      const pane = document.createElement("div");
+      pane.className = "page";
+      pane.dataset.page = String(number);
+      pane.textContent = text;
+      return pane;
+    };
+    const prior = page(1, "Previous page quotation");
+    const current = page(2, quote);
+    // Even a similarly marked fragment outside the stage is not the open PDF.
+    const outside = page(2, "Text outside the PDF");
+    const select = (node: HTMLElement) => {
+      const range = document.createRange();
+      const text = node.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, text.textContent!.length);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    h.send = vi.fn(async () => ({ ok:true }));
+    try {
+      await act(() => { reader.state = { ...original, title:"Long", path, model, pages:2 }; reader.goto(1); });
+      host.querySelector("main .pages")!.append(prior, current);
+      host.append(outside);
+      if (route === "previous page") await act(() => select(prior));
+      await act(() => { reader.goto(2); });
+      if (route !== "previous page") await act(() => select(route === "outside stage" ? outside : current));
+      await act(() => more().click());
+      if (route === "moved outside while open") {
+        expect(saveToNotes().textContent).toContain("Save selection to Notes");
+        await act(() => select(outside));
+      }
+      const wanted = route === "current page" ? quote : currentText;
+      const label = route === "current page" ? "Save selection to Notes" : "Save page to Notes";
+      await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
+      await act(() => saveToNotes().click());
+      expect(h.send).toHaveBeenCalledExactlyOnceWith({
+        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+      });
+    } finally {
+      selection.removeAllRanges();
+      prior.remove(); current.remove(); outside.remove();
+      await act(() => { reader.state = original; reader.observe(149); });
+    }
+  },
+);
+
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
   let finish!: (value: { ok: boolean }) => void;
