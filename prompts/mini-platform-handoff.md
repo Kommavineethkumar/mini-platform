@@ -23444,3 +23444,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep each River task's own due date. Add Planned only for an exact current confirmed task/event receipt, not a matching title. Leave older calendar blocks visible without guessing which task they came from.
 
 **Verification:** Three old-source failures reproduced. 347 Schedule tests and TypeScript passed; one Portal opt-in was skipped. Same-title tasks kept exact due and Open routes. No added requests, saved fields, native or live verification.
+
+## Prompt 2734: Notes: keep a newer saved title after a delayed pin response
+
+**Status:** Verified on main (208ab8cb6ac57824c4bb29e86b6a2a4f56c9fd9f). Not deployed.
+
+**Prompt:** When a pin or unpin response arrives after a newer note save, keep the newer saved title and existing list state. Reuse the same newer-record check as other Notes editing actions.
+
+**Verification:** The old response visibly reverted the title after a confirmed save. All 56 focused offline tests and Notes TypeScript passed. Existing exact synthetic write count unchanged; no live account touched.
+
+## Prompt 2735: Browser: toggle Reader once per shortcut press
+
+**Status:** Verified on main (53395cea9bbd46db5319fc8eaf2a20e44c45dddc). Not deployed.
+
+**Prompt:** Ignore repeated keyboard events for in-pane Reader shortcuts while preserving the default-prevention behavior. Holding the key must not cancel extraction or close an open article; a second intentional key press can still close it.
+
+**Verification:** Three old-source failures reproduced. All 35 offline Reader and shortcut tests and Browser TypeScript passed. Fixture only, no native input or live page.
+
+## Prompt 2736: Portal: keep one replacement-assignee check in flight
+
+**Status:** Verified on main (aecfbffcc25be450aebb73d0c472d3622fc5c446). Not deployed.
+
+**Prompt:** Ignore second Check or Lookup activation before repaint while the first is in flight, keeping the first valid result. Preserve existing input and selection invalidation.
+
+**Verification:** The old fixture sent two checks, and the second failure could discard the first review. All four focused offline tests and Portal TypeScript passed. No live lookup, assignment or native test.
