@@ -1145,12 +1145,21 @@ export function Main() {
   }, (mini as unknown as { bar?: FillBarLike }).bar);
 
   const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
+  const recoveringPages = useRef(new Set<{ source: PageActionSource; failure: string; engine?: string }>());
   const failedSource = info?.failed && tab ? capturePageActionSource(tab.id) : undefined;
   const recoverFailedPage = (run: (id: string) => Promise<unknown>) => {
     if (!failedSource || activeTab.peek()?.id !== failedSource.tabId || !isCurrentPageActionSource(failedSource)) return;
     const latest = pages.peek()[failedSource.tabId];
     if (!latest?.failed || latest.failed !== info?.failed || latest.failedEngine !== info.failedEngine) return;
-    void run(failedSource.tabId).catch(toastErr);
+    const pending = recoveringPages.current;
+    // Built-in recovery may leave the old failure painted while its replacement starts.
+    for (const attempt of pending) {
+      if (attempt.source.tabId === failedSource.tabId && attempt.failure === latest.failed &&
+          attempt.engine === latest.failedEngine && isCurrentPageActionSource(attempt.source)) return;
+    }
+    const attempt = { source: failedSource, failure: latest.failed, engine: latest.failedEngine };
+    pending.add(attempt);
+    void run(failedSource.tabId).catch(toastErr).finally(() => { pending.delete(attempt); });
   };
   const engineQuestion = info?.askEngine;
   const questionSource = engineQuestion && tab ? capturePageActionSource(tab.id) : undefined;

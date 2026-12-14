@@ -757,6 +757,40 @@ it.each([
   } finally { pages.value = savedPages; }
 });
 
+it.each(["repeat Built-in", "competing Retry"] as const)(
+  "does not queue a second recovery from the same failed Browser page (%s)", async action => {
+    const { openTab } = await import("../tabActions");
+    const { pages } = await import("../pages");
+    let id = "";
+    await act(async () => { id = await openTab("https://failed-page.fixture.invalid/recover-once"); });
+    const original = pages.peek();
+    const failed = { failed: "Synthetic engine failure.", failedEngine: "chromium", loading: false, loadStart: 1 };
+    const button = (text: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text));
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    useBuiltIn.mockClear().mockReturnValueOnce(pending);
+    retryPage.mockClear();
+    try {
+      await act(() => { pages.value = { ...original, [id]: failed }; });
+      const builtin = button("Open in Built-in");
+      const retry = button("Try again");
+      await act(() => { builtin.click(); (action === "repeat Built-in" ? builtin : retry).click(); });
+      expect(useBuiltIn).toHaveBeenCalledExactlyOnceWith(id);
+      expect(retryPage).not.toHaveBeenCalled();
+
+      // A new failed document in this tab is independent, even while the previous operation waits.
+      await act(() => { pages.value = { ...pages.peek(), [id]: { ...failed, loadStart: 2 } }; });
+      await act(() => { button("Try again").click(); });
+      expect(retryPage).toHaveBeenCalledExactlyOnceWith(id);
+
+      await act(async () => { finish(); await pending; });
+      // Another deliberate attempt is possible after the same failure's operation really settled.
+      await act(() => { button("Open in Built-in").click(); });
+      expect(useBuiltIn).toHaveBeenCalledTimes(2);
+    } finally { finish(); pages.value = original; }
+  },
+);
+
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
