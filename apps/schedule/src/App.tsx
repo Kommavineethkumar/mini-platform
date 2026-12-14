@@ -40,7 +40,7 @@ const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" 
 /** With the River lab on, a fourth view shows one day as a river. */
 const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "River" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
-type Planned = { id: string; day: number; private: boolean; seq: number; title: string; when: string };
+type Planned = { id: string; taskId: string | undefined; day: number; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
@@ -742,6 +742,10 @@ export function App() {
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;
   const visiblePlan = planned?.day === riverDay ? planned : null;
+  // The current receipt is the only exact link between a Board task and a planned block.
+  const confirmedTaskId = visiblePlan && ownsOverlayRoom() &&
+    (visiblePlan.private ? ps : rs).entries.some(entry => entry.id === visiblePlan.id && entry.seq === visiblePlan.seq)
+    ? visiblePlan.taskId : undefined;
   const planAttempt = useRef(0);
   const cannotPlan = nowOnDay(riverDay, now) === 1440
     ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
@@ -772,7 +776,7 @@ export function App() {
     try {
       const entry = await target.update(id, value);
       if (attempt !== planAttempt.current || !riverRef.current || roomFor(planWhere === "private") !== target) return;
-      setPlanned({ id, day: riverDay, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
+      setPlanned({ id, taskId: entry.pending ? undefined : task.id, day: riverDay, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     } catch (e) {
       if (riverRef.current && attempt === planAttempt.current && riverDay === currentRiverDay.current && roomFor(planWhere === "private") === target) setNotice(explain(e));
     } finally {
@@ -928,7 +932,7 @@ export function App() {
           hour12={hour12}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
-          planned={visiblePlan ? { title: visiblePlan.title, when: visiblePlan.when } : null}
+          planned={visiblePlan ? { title: visiblePlan.title, when: visiblePlan.when, taskId: confirmedTaskId } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}

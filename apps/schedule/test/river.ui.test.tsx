@@ -559,6 +559,77 @@ describe("the River in Schedule", () => {
     expect(mineUpdate).not.toHaveBeenCalled();
   });
 
+  const sameTitleTasks = [
+    { id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" },
+    { id: "t2", title: "Write the release notes", due: "2024-02-07", columnId: "todo" },
+  ];
+  const showSameTitleTasks = async () => {
+    mock.call.mockResolvedValue({ tasks: sameTitleTasks });
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(root.querySelectorAll(".river-task")).toHaveLength(2));
+  };
+  const sameTitleRow = (when: "due" | "soon") =>
+    need(root.querySelector<HTMLElement>(`.river-task.${when}`), when + " task row");
+
+  it.each(["mine", "shared"] as const)("does not attach an older %s event to same-title tasks", async (room) => {
+    mock[room].push({ id: "unlinked", seq: 4, value: ev({ title: sameTitleTasks[0].title, kind: "build", notes: PLANNED_NOTE }) });
+    await showSameTitleTasks();
+
+    // Calendar blocks still appear; neither task should lose its own due date or claim this block.
+    expect([...root.querySelectorAll(".river-stone")].some(el => el.textContent?.includes(sameTitleTasks[0].title))).toBe(true);
+    expect(sameTitleRow("due").textContent).toContain("Due this day");
+    expect(sameTitleRow("soon").textContent).toContain("Due");
+    expect(root.querySelector(".river-tasks")?.textContent).not.toContain("Planned");
+    await act(() => need(sameTitleRow("soon").querySelector<HTMLButtonElement>(".river-task-open"), "second task opener").click());
+    expect(mock.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t2" } });
+    expect(mineUpdate).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("labels only the exact task with a current confirmed Plan here receipt", async () => {
+    await showSameTitleTasks();
+    const readsBefore = mock.call.mock.calls.length;
+    await act(() => need(sameTitleRow("due").querySelector<HTMLButtonElement>(".river-task-pick"), "due task picker").click());
+    await act(async () => need(buttonStarting("Plan here"), "plan here").click());
+
+    expect(sameTitleRow("due").textContent).toContain("Planned");
+    expect(sameTitleRow("due").textContent).toContain("Due this day");
+    expect(sameTitleRow("soon").textContent).not.toContain("Planned");
+    expect(sameTitleRow("soon").textContent).toContain("Due");
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    const [, value] = need(mineUpdate.mock.calls[0], "confirmed update");
+    expect(value).toEqual({ title: sameTitleTasks[0].title, kind: "build", host, attendees: [], notes: PLANNED_NOTE,
+      start: expect.any(Number), end: expect.any(Number) });
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    expect(mock.call).toHaveBeenCalledTimes(readsBefore);
+
+    // A newer event revision must not leave its old time on the task row.
+    const entry = need(mock.mine[0], "saved block");
+    mock.mine = [{ ...entry, seq: 8, value: { ...(entry.value as ScheduleEvent), end: at(11) } }];
+    await act(() => need(button("Week"), "Week").click());
+    await act(() => need(button("River"), "River").click());
+    expect(sameTitleRow("due").textContent).not.toContain("Planned");
+    expect(sameTitleRow("due").textContent).toContain("Due this day");
+  });
+
+  it("keeps the due labels while a Plan here write is only pending", async () => {
+    mineUpdate.mockImplementationOnce(async (id, value) => {
+      const queued = { id, value, seq: 0.5, pending: true as const };
+      mock.mine = [...mock.mine, queued];
+      return queued;
+    });
+    await showSameTitleTasks();
+    await act(() => need(sameTitleRow("due").querySelector<HTMLButtonElement>(".river-task-pick"), "due task picker").click());
+    await act(async () => need(buttonStarting("Plan here"), "plan here").click());
+
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sameTitleRow("due").textContent).toContain("Due this day");
+    expect(sameTitleRow("soon").textContent).toContain("Due");
+    expect(root.querySelector(".river-tasks")?.textContent).not.toContain("Planned");
+  });
+
   it("labels free time, shows the overlap, and plans a task as an Only me block that can be undone", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());
