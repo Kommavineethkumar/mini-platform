@@ -22912,3 +22912,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** During Goal Reviews refresh, show checking or the failure rather than a stale empty result. Keep known nonempty rows and show fetched teammate proposals when the list is available again.
 
 **Verification:** One intended failure before the fix; 20 offline tests and Portal TypeScript passed. Existing scoped reads only, no native or live service.
+
+## Prompt 2668: Team Board keeps unfinished Quick Add drafts in their column
+
+**Status:** Verified on main (04a0838f3d5f09084efcee6f7a0aacc145233dc6). Not deployed.
+
+**Prompt:** Do not replace a Quick Add draft with an unfinished title, required field, or active composition when another column opens. Let people finish or choose Done; keep navigation between empty forms unchanged.
+
+**Verification:** Three intended failures before the fix; 10 focused offline tests and Team Board TypeScript passed. Broader planning suite was not green due to the established Timeline date expectation and an unrelated transport mock gap.
