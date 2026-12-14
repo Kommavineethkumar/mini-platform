@@ -526,6 +526,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
   const exactDraft = useRef(draft);
+  const composingInstructions = useRef(false);
   const openedDraft = useRef(draft).current;
   const [dismissBlocked, setDismissBlocked] = useState(false);
   const dismiss = () => {
@@ -549,7 +550,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const where = skillScopeLabel(scope, s.org);
 
   const publish = async () => {
-    if (!currentReview() || review.sending) return;
+    if (!currentReview() || review.sending || composingInstructions.current) return;
     const latest = exactDraft.current;
     const reviewed = { ...latest, name: latest.name.trim() };
     if (reviewed.name !== draft.name || skillUnchanged(reviewed, current)) return;
@@ -576,7 +577,14 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
       <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
-      <div>
+      <div onCompositionStart={event => {
+        if (event.target instanceof HTMLTextAreaElement && currentReview() && !review.sending) composingInstructions.current = true;
+      }} onCompositionEnd={event => {
+        if (event.target instanceof HTMLTextAreaElement && composingInstructions.current) {
+          editDraft("body", event.target.value, setBody);
+          composingInstructions.current = false;
+        }
+      }}>
         <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}

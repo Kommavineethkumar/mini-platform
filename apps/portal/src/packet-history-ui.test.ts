@@ -128,6 +128,46 @@ it("does not publish an organization skill from its canceled editor", async () =
   expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
 });
 
+it("publishes only finished team skill instructions, including before the final input event", async () => {
+  fx.role = "admin";
+  fx.navParams = { tab: "skills" };
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET") return { skills: [] };
+    expect([method, path]).toEqual(["POST", "/orgs/org/skills"]);
+    return { skill: { ...body, version: 1, publishedAt: 1 } };
+  });
+  await act(() => render(h(Shared, null), root));
+  await vi.waitFor(() => expect(button("New skill")?.disabled).toBe(false));
+  await click("New skill");
+  const editor = need(root.querySelector('[role="dialog"][aria-label="New team skill"]'), "skill editor");
+  const name = need(editor.querySelector("input"), "skill name");
+  const body = need(editor.querySelector("textarea"), "skill instructions");
+  const publish = need([...editor.querySelectorAll("button")].find(b => b.textContent?.trim() === "Publish v1"), "Publish");
+  await act(() => {
+    name.value = "fixture-meeting-notes";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    body.value = "Original fixture text.";
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const posts = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(() => {
+    body.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    body.value = "ka";
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+    publish.click();
+  });
+  expect(posts(), "Do not publish team skill text while it is being composed").toEqual([]);
+  const complete = "会議の要点をまとめる。";
+  await act(() => {
+    body.value = complete;
+    body.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(posts()).toEqual([]);
+    publish.click(); publish.click();
+  });
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-meeting-notes", body: complete });
+});
+
 it("records an access removal only with the finished reason and never after Cancel", async () => {
   const member = { userId: "member-a", name: "Fixture member", email: "member@example.test", role: "member" };
   const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [member] };
