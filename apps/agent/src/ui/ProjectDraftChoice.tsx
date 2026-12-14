@@ -14,6 +14,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
   const [error, setError] = useState<ReviewFailure>();
   const [busy, setBusy] = useState(false);
   const viewer = useRef<ReviewView>();
+  const details = useRef<HTMLDivElement>(null);
   const confirming = useRef(false);
   useLayoutEffect(() => () => { viewer.current = undefined; }, []);
   const close = () => {
@@ -21,8 +22,9 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
     viewer.current = undefined;
     setOpen(false); setReview(undefined); setError(undefined);
   };
-  const preview = async (previous?: ReviewView) => {
+  const preview = async (previous?: ReviewView, from?: EventTarget | null) => {
     if (viewer.current !== previous || confirming.current) return;
+    if (from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) details.current?.focus({ preventScroll: true });
     const view: ReviewView = {};
     viewer.current = view;
     setOpen(true); setError(undefined);
@@ -56,15 +58,17 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
     <Button size="sm" kind="ghost" icon="folder" onClick={() => void preview()}>Use current project…</Button>
     {open && <Dialog title="Use this project for the chat?" width={440} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button>
-        {error?.retry && <Button onClick={() => void preview(error.retry)}>Check project again</Button>}
+        {error?.retry && <Button onClick={(event) => void preview(error.retry, event.currentTarget)}>Check project again</Button>}
         {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
-      {!review && !error && <p role="status">Checking the current project…</p>}
-      {review && <>
-        <p>Project: <strong>{review.destination.organisation} / {review.destination.project}</strong></p>
-        <p>Portal account: <strong>{review.destination.account}</strong></p>
-        <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
-      </>}
-      {error && <p role="alert">{error.message}</p>}
+      <div ref={details} tabIndex={-1} role="group" aria-label="Project draft review">
+        {!review && !error && <p role="status">Checking the current project…</p>}
+        {review && <>
+          <p>Project: <strong>{review.destination.organisation} / {review.destination.project}</strong></p>
+          <p>Portal account: <strong>{review.destination.account}</strong></p>
+          <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
+        </>}
+        {error && <p role="alert">{error.message}</p>}
+      </div>
     </Dialog>}
   </>;
 }

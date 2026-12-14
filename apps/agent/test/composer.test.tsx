@@ -66,6 +66,34 @@ it.each(["no longer current", "refused"] as const)("recovers the project review 
   expect(prepare.mock.calls).toEqual([[original], [updated]]);
 });
 
+it.each(["stay on review", "move to Cancel"] as const)("keeps project Retry keyboard focus in the dialog (%s)", async (visit) => {
+  const destination = { account: "Fixture account", organisation: "Team", project: "Recovered project", author: "Sam" };
+  let complete!: (value: typeof destination) => void;
+  const pending = new Promise<typeof destination>(resolve => { complete = resolve; });
+  const read = vi.fn().mockRejectedValueOnce(new Error("Fixture project read unavailable")).mockReturnValueOnce(pending);
+  const prepare = vi.fn();
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  try {
+    await act(() => render(<ProjectDraftChoice c={{ reviewCurrentProjectDraft: read, prepareCurrentProjectDraft: prepare }} />, root));
+    await act(() => button("Use current project…").click());
+    await vi.waitFor(() => expect(button("Check project again")).toBeDefined());
+    const retry = button("Check project again");
+    await act(() => { retry.focus(); retry.click(); retry.click(); });
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    const review = root.querySelector('[aria-label="Project draft review"]');
+    expect(review?.textContent).toContain("Checking the current project…");
+    expect(document.activeElement).toBe(review);
+    expect(read).toHaveBeenCalledTimes(2);
+    const cancel = button("Cancel");
+    if (visit === "move to Cancel") cancel.focus();
+    await act(async () => { complete(destination); await pending; });
+    await vi.waitFor(() => expect(review?.textContent).toContain("Recovered project"));
+    expect(document.activeElement).toBe(visit === "move to Cancel" ? cancel : review);
+    expect(button("Use this project")).toBeDefined();
+    expect(prepare).not.toHaveBeenCalled();
+  } finally { complete(destination); }
+});
+
 describe("composer drafts", () => {
   it("appends a hand-off to the current draft and saves both", async () => {
     let draft = "";
