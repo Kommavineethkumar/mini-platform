@@ -580,27 +580,72 @@ describe("decisions on ordinary work", () => {
       await click(btn("Record review"));
       expect(history).toHaveBeenCalledTimes(2);
       expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
-      expect.soft(text()).toContain("Review recorded under decision version 2.");
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
       expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
 
       await act(async () => { refuse(); await held.catch(() => {}); });
       expect(text()).toContain("Fixture decision refresh failed");
-      expect.soft(text()).toContain("Review recorded under decision version 2.");
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
       expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
       await click(btn("Retry review history"));
       expect(history.mock.calls).toEqual([[workA.id], [workA.id], [workA.id]]);
       expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
       expect(text()).toContain("Reviewed under version 2; superseded by version 3");
-      expect.soft(text()).toContain("Review recorded under decision version 2.");
-      expect(text()).not.toContain("Review recorded under decision version 3.");
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+      expect(text()).not.toContain("Review recorded under decision “Storage engine”, version 3.");
       expect(text()).toContain("Teammate’s updated storage decision");
       expect(text()).toContain("Applies now:");
       expect(text()).not.toContain("Last confirmed");
     } finally {
       refuse();
       await held.catch(() => {});
+    }
+  });
+
+  it("names the selected teammate decision in the confirmed receipt while history is unavailable", async () => {
+    const release = mkTask("release-decision", "Release checklist", ["Decision"]);
+    const initial: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
+    let refuse!: (error: Error) => void;
+    const refresh = new Promise<WorkDecision[]>((_, reject) => { refuse = reject; });
+    const history = vi.fn<(id: string) => Promise<WorkDecision[]>>()
+      .mockResolvedValueOnce([initial])
+      .mockReturnValueOnce(refresh);
+    const action = held<{ review: { kind: string; id: string; version: number; added: boolean } }>();
+    const confirm = vi.fn(() => action.result);
+    const a = api({ taskDecisions: history, recordDecisionReview: confirm });
+    const show = (candidate: Task) => act(() => render(h(WorkDecisionsPanel, {
+      task: workA, api: a as never, tasks: [decision, candidate, workA], canEdit: true,
+    }), host));
+    const receipt = () => [...host.querySelectorAll('[role="status"]')]
+      .find(row => row.textContent?.startsWith("Review recorded"))?.textContent;
+    await show(release);
+    await flush();
+    try {
+      const picker = must(host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]'));
+      await act(() => { picker.value = release.id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+      const save = must(btn("Record review"));
+      await act(() => { save.click(); save.click(); });
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(release.id, "task", workA.id);
+      expect(receipt()).toBeUndefined();
+
+      // The same decision can be renamed while the exact action is pending.
+      await show({ ...release, title: "Renamed release checklist" });
+      await act(async () => { action.finish({ review: { kind: "task", id: workA.id, version: 2, added: true } }); await action.result; });
+      await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+      expect(text()).toContain("Checking review history");
+      expect.soft(receipt()).toBe("Review recorded under decision “Release checklist”, version 2.");
+
+      await act(async () => { refuse(new Error("Synthetic history unavailable")); await refresh.catch(() => {}); });
+      expect(text()).toContain("Synthetic history unavailable");
+      expect.soft(receipt()).toBe("Review recorded under decision “Release checklist”, version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
+      expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Fixture cleanup"));
+      await refresh.catch(() => {});
     }
   });
 
@@ -625,9 +670,9 @@ describe("decisions on ordinary work", () => {
     const recordReview = btn("Record review");
     await act(async () => { recordReview?.click(); recordReview?.click(); });
     expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
-    expect.soft(text()).toContain("Review recorded under decision version 2.");
+    expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
     await act(async () => { render(panel(workA), host); });
-    expect(text()).not.toContain("Review recorded under decision version");
+    expect(text()).not.toContain("Review recorded under decision");
     expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
   });
 
@@ -887,7 +932,7 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     await act(() => { btn("Record review")?.click(); btn("Record review")?.click(); });
     expect(action).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
     expect(select.value).toBe(decision.id);
-    expect(text()).not.toMatch(/Review (?:already )?recorded under decision version/);
+    expect(text()).not.toMatch(/Review (?:already )?recorded under decision/);
     await act(async () => { settle(); await held; });
     await flush();
     expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
@@ -895,13 +940,13 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     if (c) {
       expect(select.value).toBe("");
       expect(text()).toContain("Still applies (version 2)");
-      expect(text()).toContain(outcome === "added" ? "Review recorded under decision version 2."
-        : "Review already recorded under decision version 2.");
+      expect(text()).toContain(outcome === "added" ? "Review recorded under decision “Storage engine”, version 2."
+        : "Review already recorded under decision “Storage engine”, version 2.");
       expect(text()).not.toContain("Team Board could not confirm this review.");
     } else {
       expect(select.value).toBe(decision.id);
       expect(text()).toContain("Team Board could not confirm this review.");
-      expect(text()).not.toMatch(/Review (?:already )?recorded under decision version/);
+      expect(text()).not.toMatch(/Review (?:already )?recorded under decision/);
       expect(text()).not.toContain("Still applies");
     }
   } finally { settle(); }
