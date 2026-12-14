@@ -816,7 +816,7 @@ export function App() {
       if (!current.pinned) await place.keepSpot(current.id);
       if (!currentView()) return;
       const note = await source.update(current.id, { pinned: !current.pinned }, ws);
-      if (sameStore()) upsert(note);
+      if (sameStore()) upsert(note, true);
     } catch (e) { if (currentView()) setError(explain(e)); }
     finally { pinChanges.current.delete(key); }
   };

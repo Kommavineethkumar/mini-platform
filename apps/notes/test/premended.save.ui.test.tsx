@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 const PLAN = { id: "n_1", text: "Plan\nfirst line", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as (typeof PLAN)[]), search: vi.fn(async () => []), create: vi.fn(),
-  update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
+  update: vi.fn(async (id: string, patch: { text?: string; pinned?: boolean }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 const contexts = vi.hoisted(() => new Set<(ctx: { workspace: string }) => void>());
@@ -62,6 +62,35 @@ describe("a failed save in Notes with Pre-mended", () => {
     await tick();
   });
   afterEach(() => { render(null, host); stop(); setPremended(false); vi.useRealTimers(); });
+
+  it("keeps a newer saved title when an older unpin reply arrives", async () => {
+    apiMocks.list.mockResolvedValue([PLAN]);
+    let finishPin!: (n: typeof PLAN) => void;
+    apiMocks.update.mockImplementationOnce(() => new Promise(resolve => { finishPin = resolve; }));
+    const pin = (label: string) => must(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`));
+    const titles = () => [...host.querySelectorAll(".list .item .title")].map(el => el.textContent);
+    await act(() => pin("Pin note").click());
+    await tick();
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { pinned: true }, "local:ws_1");
+    await act(() => finishPin({ ...PLAN, pinned: true, updatedAt: 3_100 }));
+    await tick();
+
+    apiMocks.update.mockImplementationOnce(() => new Promise(resolve => { finishPin = resolve; }));
+    await act(() => pin("Unpin note").click());
+    await tick();
+    expect(apiMocks.update).toHaveBeenLastCalledWith(PLAN.id, { pinned: false }, "local:ws_1");
+    const newer = "New title\nEdited content";
+    apiMocks.update.mockResolvedValueOnce({ ...PLAN, text: newer, title: "New title", updatedAt: 5_000 });
+    await type(newer);
+    expect(titles()).toContain("New title");
+    await act(() => finishPin({ ...PLAN, updatedAt: 4_000 }));
+    await tick();
+    expect(titles()).toContain("New title");
+    expect(titles()).not.toContain("Plan");
+    expect(editor().value).toBe(newer);
+    expect(pin("Pin note")).toBeTruthy();
+    expect(apiMocks.update).toHaveBeenCalledTimes(3);
+  });
 
   it("with the lab off keeps today's line and no card", async () => {
     apiMocks.update.mockRejectedValueOnce(fail("internal", "storage error: database or disk is full"));
