@@ -1518,3 +1518,47 @@ it.each(["reading earlier messages", "following latest"] as const)(
     expect(fake.sent).toEqual([]);
   },
 );
+
+it.each(["newer Search focus", "newer message log focus", "Message focus retained", "focused Send button"] as const)(
+  "keeps keyboard focus predictable when an existing Team Board reply settles: %s", async mode => {
+    seedTeam();
+    let release = () => {};
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const sent = vi.fn();
+    const open = sdk.mini.messages.open;
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const handle = open(id);
+      return { ...handle, send: async message => { sent(id, message); await pending; return handle.send(message); } };
+    });
+    try {
+      await mount(TEAM);
+      await click(host.querySelector('[data-conversation="c1"]'));
+      const message = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      const original = "The updated review is ready";
+      await type(message, original);
+      if (mode === "focused Send button") {
+        const sendButton = need(btn("Send"));
+        await focus(sendButton);
+        await click(sendButton);
+        expect(document.activeElement).toBe(message);
+      } else {
+        await focus(message);
+        await key(message, "Enter");
+      }
+      expect(sent).toHaveBeenCalledExactlyOnceWith("c1", { body: original });
+      expect(message.value).toBe(original);
+      const intendedFocus = mode === "newer Search focus" ? need(host.querySelector<HTMLInputElement>('input[type="search"]'))
+        : mode === "newer message log focus" ? need(host.querySelector<HTMLElement>('[role="log"]')) : message;
+      await focus(intendedFocus);
+      expect(document.activeElement).toBe(intendedFocus);
+      await act(async () => { release(); await pending; });
+      await vi.waitFor(() => expect(message.value).toBe(""));
+      expect(document.activeElement).toBe(intendedFocus);
+      expect(fake.sent).toEqual([{ conversation: "c1", body: original }]);
+      expect(sent).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  },
+);

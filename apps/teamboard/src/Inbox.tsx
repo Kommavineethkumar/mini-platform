@@ -778,13 +778,16 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     const at = query.start + p.name.length + 2;
     setTimeout(() => { if (input.current === el) { el.focus(); el.setSelectionRange(at, at); } }, 0);
   };
-  const submit = async () => {
+  const submit = async (submitter?: HTMLElement | null) => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || !input.current || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    const message = input.current;
+    if (!body || !message || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    // Hand off a focused Send button before it disables, not when a delayed reply arrives.
+    if (submitter && message.ownerDocument.activeElement === submitter) message.focus();
     let ok = false;
     try {
       ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-      if (ok && drafts.get(cid) === reviewed && input.current) { setQuery(null); input.current.focus(); }
+      if (ok && drafts.get(cid) === reviewed && input.current === message) setQuery(null);
     } finally {
       drafts.finish(cid, reviewed, ok);
     }
@@ -800,7 +803,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
   };
   return (
-    <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
       {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
