@@ -24428,3 +24428,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain Retry while one read is pending. On recovery, move focus to the recovered trigger label only if the user left it on Retry. Do not start anything or change an outside focus target.
 
 **Verification:** Old renderer lost focused Retry; all 50 focused fixtures and scoped TypeScript passed. Verified read-only synthetic trigger lookup and no run start.
+
+## Prompt 2857: Canvas Workshop: check the counted ballot while a newer vote is pending
+
+**Status:** Verified on main (a283d3832e512e4a25a0570bc97f1c0fe167fee3). Not deployed.
+
+**Prompt:** Keep the exact counted-ballot receipt available in live, sealed Workshop Results even when a later vote awaits confirmation. Distinguish pending confirmation from being offline; never display pending choices as saved or change the frozen tally.
+
+**Verification:** Rendered Workshop test holds a later ballot, closes voting in another editor, then checks the sealed counted-ballot receipt with one read-only request. The tally stays frozen; pending choices remain hidden until confirmed. 71 focused tests passed, five existing opt-in skips; Canvas TypeScript passed. Simulated relay and response, not deployed Portal or native Mini.
+
+## Prompt 2858: My Tasks: keep Quick Add draft until Portal confirms a new assignment
+
+**Status:** Verified on main (6b5659ebf4068a4b8c103624bce72d777daaa30c). Not deployed.
+
+**Prompt:** For My Tasks Quick Add, clear the draft only after Portal returns a previously unlisted ID with the exact normalized title, assignee, workspace, and project. If the reply cannot confirm creation, keep the draft editable, show a Refresh hint and never post or re-read automatically.
+
+**Verification:** Rendered Quick Add regression fails for missing and already-listed receipts on the original. Candidate passed 25 focused tests and TypeScript (one existing opt-in Portal test skipped); the confirmed exact positive control clears the draft and announces success. No deployed or native verification.
+
+## Prompt 2859: Browser Walkthrough: join with the latest completed invite
+
+**Status:** Verified on main (46139caf7fa5d90688f422f328d539ad6e539006). Not deployed.
+
+**Prompt:** Use the latest finished invite text even when Join is triggered before repaint. Do not start a room connection while invite text composition is in progress.
+
+**Verification:** Rendered tests reproduced stale room/presenter on same-turn paste then Enter or Join, and on Join during composition. Fixed path opens only the exact finished room and follows its presenter once; 117 focused tests and Browser TypeScript passed, one host test skipped. No native or deployed result.
