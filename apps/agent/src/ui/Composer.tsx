@@ -11,6 +11,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
+import { bringable } from "../core/chatBring";
+import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
@@ -23,7 +25,7 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { IMAGE_ERRORS, PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -413,7 +415,8 @@ export interface MentionItem { kind: MentionKind; id: string; label: string; sub
 /**
  * What an `@` mention can become: a bot to hand the message to, a skill, a memory note, a file to attach, or one of the
  * person's open tabs (`tabs`, already safe to show) to attach as a page. Tabs take the room the other rows leave in the
- * eight, and at least three; a tab already attached is not offered again.
+ * eight, and at least three; a tab already attached is not offered again. An earlier chat (two letters of its title, or
+ * `@chat:`) comes last, in at most three of the rows left over, and is not offered again once it is a chip.
  */
 export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
@@ -437,7 +440,16 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
     ? tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" }))
     : [];
   const shown = open.slice(0, Math.max(3, 8 - out.length));
-  return [...out.slice(0, 8 - shown.length), ...shown];
+  const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));
+  const chats: MentionItem[] = want("chat") && (explicit || q.length >= 2)
+    ? (s.convs ?? [])
+      .filter((x) => !x.archived && !chips.has(x.id) && bringable(x, s.conv?.id, s.runs?.[x.lastRunId ?? ""]) && (x.title ?? "").toLowerCase().includes(q))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .map((x) => ({ kind: "chat", id: x.id, label: x.title || "Untitled chat", sub: x.updatedAt ? `Earlier chat · ${dayLabel(x.updatedAt)}` : "Earlier chat", icon: "history" }))
+    : [];
+  const others = out.slice(0, 8 - shown.length);
+  const room = explicit ? 8 : Math.min(3, 8 - others.length - shown.length);
+  return [...others, ...shown, ...chats.slice(0, Math.max(0, room))];
 }
 
 export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
@@ -555,7 +567,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
               <>
                 {fileSrc && row("file", "Attach files…", "A file by its name or path, PDFs too", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
-                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
+                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
@@ -587,7 +599,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
             {view === "image" && (
               <>
                 {back}
-                {row("upload", "Image or screenshot…", "PNG, JPEG, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
+                {row("upload", "Image or screenshot…", "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
                 {shots.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
               </>
             )}
@@ -850,6 +862,9 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
+  /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
+  const textNow = useRef(text);
+  textNow.current = text;
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
   const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
@@ -1236,6 +1251,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     let next = rest.replace(/^\s+/, "");
     if (it.kind === "bot") c.attachBotMention(it.id);
     else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
+    // A chat that cannot be brought keeps what was typed: the "@…" comes back unless the person has already typed on.
+    else if (it.kind === "chat") {
+      const typed = text;
+      void c.attachChat(it.id).catch((e) => {
+        c.set({ error: e instanceof Error ? e.message : String(e) });
+        if (!draftWritable()) return;
+        if (textNow.current !== next) return;
+        setText(typed);
+        c.saveDraft(convId, typed);
+      });
+    }
     else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
     // A tab is read only now, by its id, as a page.
     else if (it.kind === "tab") {
@@ -1245,6 +1271,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
+    textNow.current = next;
     setText(next);
     c.saveDraft(convId, next);
     ta.current?.focus();
@@ -1586,7 +1613,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               }
             }}
           />
-          <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
+          <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}

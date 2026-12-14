@@ -156,7 +156,7 @@ const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session:
 function stub(o: { tabs?: () => Promise<OpenTab[]>; attach?: () => Promise<void>; plain?: boolean; sources?: typeof sources } = {}) {
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
-    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, consumePrefill: () => {},
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
     attach: vi.fn(o.attach ?? (async () => {})), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
   };
   if (!o.plain) c.openTabs = vi.fn(o.tabs ?? (async () => [tab("t1", "Morning news", "news.example"), tab("t2", "Birch quotes", "birch.example")]));
@@ -578,5 +578,107 @@ describe("PDF chip: Controller.attach with a path", () => {
     await c.attach(fileSrc, "docs/a.pdf");
     await c.attach(fileSrc, "other/a.pdf");
     expect(chips(c).map((x) => x.label)).toEqual(["a.pdf"]);
+  });
+});
+
+// ---------------------------------------------------------------- @chat
+
+const chats = (n: number, title = (i: number) => `Trip ${i}`) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, title: title(i), updatedAt: 1000 + i }));
+const attachedChat = (refId: string): ContextAttachment => ({ kind: "chat", label: "Earlier chat", text: "", refId, untrusted: true });
+
+describe("@chat: past chats in the list", () => {
+  it("lists a plain chat by its title with a short line and the history icon", () => {
+    const rows = mentionItems(st({ convs: [{ id: "c1", title: "Trip planning", updatedAt: Date.now() }] }), "@trip", at("@trip"));
+    expect(names(rows)).toEqual(["chat:Trip planning"]);
+    expect(rows[0]).toMatchObject({ id: "c1", icon: "history", sub: "Earlier chat · Today" });
+    expect(names(mentionItems(st({ convs: [{ id: "c1", title: "Trip planning", updatedAt: 1 }] }), "@TRIP", at("@TRIP")))).toEqual(["chat:Trip planning"]);
+    expect(mentionItems(st({ convs: [{ id: "c2", title: "", updatedAt: 1 }] }), "@chat:", at("@chat:"))[0].label).toBe("Untitled chat");
+  });
+
+  it("needs two letters on a plain @, and lists the newest chats for @chat:", () => {
+    const s = st({ convs: chats(3) });
+    expect(mentionItems(s, "@", at("@"))).toEqual([]);
+    expect(mentionItems(s, "@t", at("@t"))).toEqual([]);
+    expect(names(mentionItems(s, "@tr", at("@tr")))).toEqual(["chat:Trip 2", "chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(s, "@chat:", at("@chat:")))).toEqual(["chat:Trip 2", "chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(s, "@chat:1", at("@chat:1")))).toEqual(["chat:Trip 1"]);
+  });
+
+  it("never lists a bot, a mail chat, a task chat, the open chat or an archived chat", () => {
+    const s = st({ conv: { id: "open" }, convs: [
+      { id: "b", title: "Trip bot", bot: true, updatedAt: 1 }, { id: "m", title: "Trip mail", mailOf: { account: "a" }, updatedAt: 1 }, { id: "w", title: "Trip task", workOf: { id: "t" }, updatedAt: 1 },
+      { id: "open", title: "Trip open", updatedAt: 1 }, { id: "old", title: "Trip old", archived: true, updatedAt: 1 }, { id: "ok", title: "Trip ok", updatedAt: 1 },
+    ] });
+    expect(names(mentionItems(s, "@trip", at("@trip")))).toEqual(["bot:Trip bot", "chat:Trip ok"]);
+    expect(names(mentionItems(s, "@chat:trip", at("@chat:trip")))).toEqual(["chat:Trip ok"]);
+  });
+
+  it("leaves out a chat whose last run may not be shared, and keeps one whose run is not loaded", () => {
+    const convs = [{ id: "p", title: "Trip private", lastRunId: "r1", updatedAt: 2 }, { id: "q", title: "Trip quiet", lastRunId: "r2", updatedAt: 1 }, { id: "n", title: "Trip new", lastRunId: "r3", updatedAt: 0 }];
+    const runs = { r1: { context: { incognito: true }, steps: [] }, r2: { steps: [] } };
+    expect(names(mentionItems(st({ convs, runs }), "@trip", at("@trip")))).toEqual(["chat:Trip quiet", "chat:Trip new"]);
+  });
+
+  it("puts chats last, in at most 3 of the room the others leave, never over 8", () => {
+    const skills = [{ id: "p:trip", name: "trip-notes", description: "Notes.", source: "profile" }];
+    const tabs = [tab("t1", "Trip tab one"), tab("t2", "Trip tab two")];
+    const s = st({ convs: [...bots(2).map((b) => ({ ...b, title: `Trip ${b.title}` })), ...chats(5)], skills });
+    const rows = mentionItems(s, "@trip", at("@trip"), [], tabs);
+    expect(names(rows)).toEqual(["bot:Trip Bot 0", "bot:Trip Bot 1", "skill:trip-notes", "tab:Trip tab one", "tab:Trip tab two", "chat:Trip 4", "chat:Trip 3", "chat:Trip 2"]);
+    const crowded = mentionItems(st({ convs: [...bots(12).map((b) => ({ ...b, title: `Trip ${b.title}` })), ...chats(5)] }), "@trip", at("@trip"), [], tabs);
+    expect(crowded).toHaveLength(8);
+    expect(crowded.filter((x) => x.kind === "chat")).toHaveLength(0);
+    expect(mentionItems(st({ convs: chats(5) }), "@trip", at("@trip"))).toHaveLength(3);
+    expect(mentionItems(st({ convs: chats(10) }), "@chat:trip", at("@chat:trip"))).toHaveLength(8);
+  });
+
+  it("does not offer a chat that is already a chip, and offers it again once the chip is removed", () => {
+    const convs = chats(2);
+    expect(names(mentionItems(st({ convs, attachments: [attachedChat("c1")] }), "@trip", at("@trip")))).toEqual(["chat:Trip 0"]);
+    expect(names(mentionItems(st({ convs, attachments: [{ ...attachedChat("c1"), kind: "page" }] }), "@trip", at("@trip")))).toEqual(["chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(st({ convs, attachments: [] }), "@trip", at("@trip")))).toEqual(["chat:Trip 1", "chat:Trip 0"]);
+  });
+});
+
+describe("@chat: the composer", () => {
+  const withChats = () => base({ convs: [{ id: "c1", title: "Trip planning", updatedAt: Date.now() }] });
+
+  it("picks a chat, brings it in and takes the @ text out", async () => {
+    const c = stub({ plain: true });
+    await show(c, withChats());
+    await type("continue @trip");
+    expect(rows()).toEqual(["@Trip planningEarlier chat · Today"]);
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.attachChat).toHaveBeenCalledTimes(1);
+    expect(c.attachChat).toHaveBeenCalledWith("c1");
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+    expect(c.saveDraft).toHaveBeenLastCalledWith("a", "continue ");
+    expect(c.set).not.toHaveBeenCalled();
+  });
+
+  it("says why in plain words when the chat cannot be brought, and puts the @ text back", async () => {
+    const c = stub({ plain: true });
+    c.attachChat.mockRejectedValueOnce(new Error("That chat is private and stays there."));
+    await show(c, withChats());
+    await type("continue @trip");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.set).toHaveBeenCalledWith({ error: "That chat is private and stays there." });
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue @trip");
+    expect(c.saveDraft).toHaveBeenLastCalledWith("a", "continue @trip");
+  });
+
+  it("does not overwrite what the person typed while the chat was being brought", async () => {
+    const c = stub({ plain: true });
+    let fail: (e: Error) => void = () => {};
+    c.attachChat.mockImplementationOnce(() => new Promise<void>((_, no) => { fail = no; }));
+    await show(c, withChats());
+    await type("continue @trip");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    await type("continue and more");
+    c.saveDraft.mockClear();
+    await act(async () => { fail(new Error("That chat is private and stays there.")); });
+    expect(c.set).toHaveBeenCalledWith({ error: "That chat is private and stays there." });
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue and more");
+    expect(c.saveDraft).not.toHaveBeenCalled();
   });
 });

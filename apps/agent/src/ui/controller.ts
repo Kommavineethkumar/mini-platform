@@ -72,6 +72,7 @@ import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, re
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
+import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, subRunIds } from "../core/chatBring";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -7859,6 +7860,36 @@ export class Controller {
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "memory" && a.refId === itemId)), { kind: "memory", label, refId: itemId, text }] });
+  }
+
+  /**
+   * Bring an earlier chat into the next message: one `chat` chip holding its newest words (`bringChat`). The chat is read fresh
+   * from storage with its runs and the sub-agent runs under them, and a chat that may not be shared (a bot, mail or task chat,
+   * the open chat, a Room, a private tab, Incognito) or cannot be checked throws a plain sentence and leaves the chips alone.
+   * Untrusted, like any page: the model reads it as data.
+   */
+  async attachChat(chatId: string): Promise<void> {
+    const conv = await this.store.getConversation(chatId);
+    if (!conv) throw new Error(BRING_WORDS.gone);
+    const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
+    const children = new Map<string, Run>();
+    let level: Run[] = [...runs.values()];
+    for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
+      const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
+      const found = await this.store.getRuns(want);
+      level = [];
+      for (const [id, r] of found) {
+        children.set(id, r);
+        level.push(r);
+      }
+    }
+    // The open chat can change while the reads above wait, so it is read only now.
+    if (this.disposed) return;
+    const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
+    if (!brought.ok) throw new Error(brought.message);
+    const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
+    if (brought.cut) this.cutAttachments.set(chip, brought.length);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */

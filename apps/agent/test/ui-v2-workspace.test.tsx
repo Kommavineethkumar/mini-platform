@@ -260,7 +260,7 @@ describe("3 · Composer: @ mentions", () => {
   it("offers what fits the mention: bots and skills by name, a file only when a source can read one", async () => {
     const s = { convs: [{ id: "b1", title: "Orion", bot: true, updatedAt: 1 }, { id: "b2", title: "Old bot", bot: true, archived: true, updatedAt: 1 }, { id: "c1", title: "Orchard", updatedAt: 1 }], skills: [{ id: "p:or", name: "organize", description: "", source: "profile" }], memory: { items: [{ id: "m1", text: "Prefers Orkney oats" }] }, conv: undefined } as never;
     const at = (text: string) => ({ kind: text.includes("memory:") ? "memory" : text.includes("/") ? "file" : "bot", query: text.replace(/^@(memory:)?/, ""), start: 0, end: text.length }) as never;
-    expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize"]);
+    expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize", "chat:Orchard"]);
     expect(mentionItems(s, "@memory:ork", at("@memory:ork")).map((x) => x.kind)).toEqual(["memory"]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"))).toEqual([]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }]).map((x) => x.kind)).toEqual(["file"]);
