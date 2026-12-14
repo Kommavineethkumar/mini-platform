@@ -26106,3 +26106,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the exact draft in the editor on a duplicate folder name and explain the conflict inline. Let the user correct that same field, without focus theft or retrying the unchanged name merely on blur.
 
 **Verification:** Old rendered regression lost the field. 169 offline tests across two suites and independent Browser TypeScript passed. No native or live bookmarks.
+
+## Prompt 3066: Canvas copied-board links wait behind newer draft dialogs
+
+**Status:** Verified on main (c2259c697b7a5d4b559b1cc9d80d49cc48a88169). Not deployed.
+
+**Prompt:** Retain the validated copy lookup while a newer draft dialog is active, then open the exact still-current copy once after dismissal. No repeat lookup, draft loss or changes to the board.
+
+**Verification:** Old rendered case opened the copy behind a Mermaid draft. 63 offline Navigation and Mermaid tests passed, plus independent Canvas TypeScript.
+
+## Prompt 3067: Team Board Quick Add retains the finished task title
+
+**Status:** Verified on main (d3436df9377a88799a687a63c6da6120fea74681). Not deployed.
+
+**Prompt:** Capture the final value of text composition in My Tasks Quick Add before creating. Keep the finished wording while pending, clear it on confirmation, and preserve it on refusal. Rapid Enter must not create duplicates.
+
+**Verification:** Both old intended failures reproduced. 99 focused offline tests passed (3 opt-ins skipped) and independent TypeScript passed. No real task was created.
+
+## Prompt 3068: Files verifies disk revision before comparing text
+
+**Status:** Verified on main (2072c39f1041d2869c4d98a5dc3eb7eb0e3a701e). Not deployed.
+
+**Prompt:** After a failed save, compare only confirmed text for the exact file and matching content hash. Missing or mismatched text revision gets a read-only Retry. Preserve the draft, confirmed binary behavior and prior save state.
+
+**Verification:** Old missing/mismatched text checks failed; binary passed. 178 focused offline tests and independent Files TypeScript passed. Synthetic only.
