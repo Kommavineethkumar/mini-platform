@@ -634,6 +634,68 @@ it.each(["updates commitments", "confirms the portfolio is unavailable"] as cons
   },
 );
 
+it.each(["stays empty", "gets a first commitment"] as const)(
+  "does not claim a selected portfolio is empty while a viewer checks whether it %s", async outcome => {
+    const empty: PortfolioData = {
+      portfolio: { id: "shared", name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
+      projects: [{ id: "delivery", name: "Delivery", workspaceName: "Fixture" }], items: [], dependencies: [],
+    };
+    const updated: PortfolioData = { ...empty, items: outcome === "stays empty" ? [] : [
+      { shareId: "first", kind: "task", projectId: "delivery", itemId: "card", title: "First shared commitment", due: null, done: false, late: false },
+    ] };
+    let reject!: (error: Error) => void;
+    const pending = new Promise<PortfolioData>((_, refuse) => { reject = refuse; });
+    let reads = 0;
+    const list = "orgs/org/portfolios", detail = "portfolios/shared";
+    fx.request.mockReset().mockImplementation(async (account, method, path) => {
+      if (account !== "fixture" || method !== "GET") throw new Error("Portfolio check must be read-only");
+      if (path === list) return { portfolios: [{ id: "shared", name: empty.portfolio.name, role: "viewer" }] };
+      if (path === detail) return ++reads === 1 ? empty : reads === 2 ? pending : updated;
+      throw new Error("Unexpected fixture route");
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    const text = () => root.textContent ?? "";
+    const title = () => root.querySelector(".pf-body .mini-empty-panel-title")?.textContent;
+    const emptyTitle = "Nothing is shared into this portfolio yet.";
+    const checking = "Checking shared commitments…";
+    const unavailable = "Could not confirm current shared commitments.";
+    try {
+      await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+      await vi.waitFor(() => expect(title()).toBe(emptyTitle));
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      expect(reads).toBe(2);
+      expect.soft(title()).toBe(checking);
+      expect.soft(text()).not.toContain(emptyTitle);
+
+      await act(async () => { reject(new Error("Fixture commitments unavailable")); await pending.catch(() => {}); });
+      expect(text()).toContain("Fixture commitments unavailable");
+      expect.soft(title()).toBe(unavailable);
+      expect.soft(text()).not.toContain(emptyTitle);
+      const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry portfolio details"), "portfolio details retry");
+      await act(() => { retry.click(); retry.click(); });
+      expect(reads).toBe(3);
+      await vi.waitFor(() => expect(text()).not.toContain("Fixture commitments unavailable"));
+      if (outcome === "stays empty") {
+        expect(title()).toBe(emptyTitle);
+      } else {
+        expect(root.querySelector('button[data-share="first"]')?.textContent).toBe("First shared commitment");
+        expect(text()).not.toContain(emptyTitle);
+      }
+      expect(text()).not.toContain(checking);
+      expect(text()).not.toContain(unavailable);
+      expect(fx.request.mock.calls).toEqual([
+        ["fixture", "GET", list, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+      ]);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("removes previously confirmed portfolio details when Portal confirms access is gone", async () => {
   const data: PortfolioData = { portfolio: { id: "first", name: "Private release review", leadUserId: "lead" },
     view: "lead", projects: [{ id: "p", name: "Release", workspaceName: "Workspace" }],
