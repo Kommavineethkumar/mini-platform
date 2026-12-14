@@ -2,12 +2,18 @@
 // ("3 kB of 512 kB used"). "Show" lists each entry (its key, where it applies, size, when, and the start of its value), each with
 // Remove, and "Clear all" empties the site. A site nothing is saved for shows nothing at all, and a private tab or a page that is
 // not on the web shows nothing either: agents keep nothing there. Values are the agent's own, shown only here, on the person's press.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { AGENT_STORAGE_SITE_MAX, clearSiteStorage, removeSiteEntry } from "../agentStorage";
 import { agentSiteOf, entryCount, rowsOf, savedWords, storeBytesOf, usageWords } from "../core/agentStorageRows";
 import { quietToast } from "../live";
 import { useAgentStorage } from "./useAgentStorage";
+import { mini } from "../mini";
+
+const storageScope = () => {
+  const { account, org, workspace, project } = mini.context ?? {};
+  return JSON.stringify([account, org, workspace, project]);
+};
 
 export function AgentStorageSection({ tab }: { tab: { url: string; private?: boolean } }) {
   const site = agentSiteOf(tab);
@@ -16,9 +22,28 @@ export function AgentStorageSection({ tab }: { tab: { url: string; private?: boo
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
+  const scope = storageScope();
+  const readRetry = useMemo(() => ({ current: true, pending: false }), [origin, scope]);
+  const [checkingRead, setCheckingRead] = useState<typeof readRetry>();
+  useLayoutEffect(() => () => { readRetry.current = false; }, [readRetry]);
+  const retryCurrent = () => readRetry.current && storageScope() === scope;
+  const retryRead = async () => {
+    if (!origin || !retryCurrent() || readRetry.pending) return;
+    readRetry.pending = true;
+    setCheckingRead(readRetry);
+    try { await reload(retryCurrent); }
+    finally {
+      readRetry.pending = false;
+      if (readRetry.current) setCheckingRead(undefined);
+    }
+  };
   if (site.kind !== "site") return null;
   if (!store) {
-    return failed ? <div class="muted" style={{ padding: "var(--sp-15) var(--sp-2)", fontSize: "var(--fs-sm)" }}>Couldn't read what agents saved for this site.</div> : null;
+    const checking = checkingRead === readRetry;
+    return failed ? <div class="muted" style={{ padding: "var(--sp-15) var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+      {checking ? <span role="status">Checking saved storage…</span> : <span>Couldn't read what agents saved for this site.</span>}
+      {" "}<Button size="sm" kind="ghost" disabled={checking} onClick={() => void retryRead()}>Retry storage</Button>
+    </div> : null;
   }
   const count = entryCount(store);
   if (!count) return null;
