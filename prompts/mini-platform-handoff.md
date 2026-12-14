@@ -22528,3 +22528,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Filter the already-loaded chart on each edit without waiting for the list’s server search. Preserve manager-staff context and restore the previous fold state when cleared.
 
 **Verification:** One intended red; twelve focused offline tests and TypeScript passed. No extra directory reads, staffing changes or live accounts.
+
+## Prompt 2620: Canvas Inspect tells the user when a text edit was not saved
+
+**Status:** Verified on main (f52476b463cb5cce4933e737c5818c9bfd35dc5b). Not deployed.
+
+**Prompt:** Associate the unsaved status with the active text field and say that the draft was kept. Preserve exact Retry, Escape, and remote conflict behavior.
+
+**Verification:** One intended missing-status failure; 76 offline tests and Canvas TypeScript passed. No extra writes or native screen-reader check.
