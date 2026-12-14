@@ -457,7 +457,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : undefined} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}
           </div>
         </section>
       )}

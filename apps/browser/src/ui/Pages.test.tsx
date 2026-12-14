@@ -654,6 +654,35 @@ describe("StartPage", () => {
     expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
   });
 
+  it("does not retarget a Start recent tile when a newer visit reorders the list", async () => {
+    const a = { url: "https://a.fixture.invalid/notes", title: "Fixture A", visitedAt: 2, by: "you" as const };
+    const b = { url: "https://b.fixture.invalid/docs", title: "Fixture B", visitedAt: 1, by: "you" as const };
+    S.history.value = [b, a];
+    P.startersHidden.value = false;
+    P.startPick.value = "recent";
+    const read = vi.spyOn(mini.kv, "get");
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await mount();
+      const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Recently visited"] .start-tile')];
+      const titles = () => tiles().map(tile => tile.querySelector(".n")?.textContent);
+      expect(titles()).toEqual([a.title, b.title]);
+      const originalA = must(tiles()[0], "original recent tile");
+      originalA.focus();
+      const reads = read.mock.calls.slice();
+
+      await act(() => { S.history.value = [b, a, { ...b, visitedAt: 3 }]; });
+      expect(titles()).toEqual([b.title, a.title]);
+      expect(tiles()[1], "the DOM button still identifies A at its new position").toBe(originalA);
+      expect(onOpen).not.toHaveBeenCalled();
+
+      await act(() => originalA.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(a.url);
+      expect(read.mock.calls).toEqual(reads);
+      expect(write).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); write.mockRestore(); }
+  });
+
   it.each(["old preference", "read failure"])("keeps the selected new-tab list after a delayed %s", async (outcome) => {
     P.startPick.value = null;
     P.startersHidden.value = false;
