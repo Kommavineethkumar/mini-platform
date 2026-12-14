@@ -4732,6 +4732,49 @@ describe("Comments on frames", () => {
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
   });
 
+  it("keeps a reply draft copyable without attempting to send after a teammate fills the comments room", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t");
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review the heading", 1));
+    const local = fakeKv();
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await waitFor(() => expect(pins()[0]).toBeTruthy());
+    await click(must(pins()[0]));
+    await openReply();
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const draft = "  Keep these private review words\nexactly  ";
+    const reply = must(field("Reply to Asha"));
+    await act(() => { reply.value = draft; reply.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitFor(() => expect([...local.store.values()]).toContainEqual({ text: draft }));
+    const oldSend = must(reply.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]'));
+    const filler = Array.from({ length: COLLAB_LIMITS.roomEntries - 1 }, () => noteId("t"));
+    await act(async () => {
+      for (const [i, id] of filler.entries()) await notes.update(id, newThread("asha1:2", ASHA, `Another frame’s feedback ${i}`, i + 2));
+    });
+    await waitFor(() => expect(host.textContent).toContain("nothing new can be added."));
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    expect(field("Reply to Asha")).toBeNull();
+    const recovery = () => [...host.querySelectorAll<HTMLTextAreaElement>(".feedback textarea")]
+      .find(box => box.labels?.[0]?.textContent === "Saved reply to Asha");
+    await waitFor(() => expect(recovery()?.value).toBe(draft));
+    expect(recovery()?.readOnly).toBe(true);
+    await act(() => oldSend.click());
+    expect([...local.store.values()]).toContainEqual({ text: draft });
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+
+    await act(async () => { await notes.remove(must(filler.at(-1))); });
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const resumed = must(field("Reply to Asha"));
+    expect(resumed.value).toBe(draft);
+    await click(must(resumed.closest("form")?.querySelector('button[type="submit"]')));
+    await waitFor(() => expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
+      .toEqual([expect.objectContaining({ thread, text: draft.trim() })]));
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes + 2);
+  });
+
   it("does not offer replies until a shared thread reopen is confirmed", async () => {
     const asha = await teammate();
     await twoFrames(asha);

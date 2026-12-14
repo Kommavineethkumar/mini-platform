@@ -164,7 +164,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   };
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const canReply = (thread: ThreadId) => {
-    if (!room || !canSend() || resolving.current.get(room)?.has(thread)) return false;
+    if (!room || !canAddThread() || resolving.current.get(room)?.has(thread)) return false;
     const current = room.get(thread);
     return !!current && !current.pending && Number.isSafeInteger(current.seq) && current.seq > 0 &&
       current.value.kind === "thread" && !current.value.resolved;
@@ -249,7 +249,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true} />}
           <ol aria-label="Threads">
             {ordered.map((v) => (
-              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}
+              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={resolutionPending(v)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
@@ -265,7 +265,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         </div>
       )}
       {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
-      {roomVisible && !readOnly && focus && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
+      {roomVisible && !readOnly && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
       {roomVisible && room && focus && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
@@ -412,7 +412,7 @@ function SavedFeedbackComposer(p: {
 }
 
 function ThreadItem(p: {
-  view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; replying: boolean;
+  view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; roomFull: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
@@ -440,8 +440,8 @@ function ThreadItem(p: {
   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
   const [checked, setChecked] = useState<{ room: FeedbackRoom; key: string }>();
   const checkingCopy = !!checked && checked.room === p.localReply?.room && checked.key === editorKey;
-  const offerCheck = !!editorKey && (checkingCopy || (!p.replying && (p.readOnly || !!v.value.resolved)));
-  const showReply = !checkingCopy && !p.readOnly && p.replying && !p.resolutionPending && !v.value.resolved;
+  const offerCheck = !!editorKey && (checkingCopy || (!p.replying && (p.readOnly || p.roomFull || !!v.value.resolved)));
+  const showReply = !checkingCopy && !p.readOnly && !p.roomFull && p.replying && !p.resolutionPending && !v.value.resolved;
   const showSavedReply = !!editorKey && (checkingCopy || (p.replying && !showReply));
   const [openedKey, setOpenedKey] = useState<string>();
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
@@ -474,7 +474,7 @@ function ThreadItem(p: {
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
-          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending} onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
           {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
@@ -488,12 +488,15 @@ function ThreadItem(p: {
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
-        : showReply && <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
+        : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
             setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
             onCancel={closeReply} onSubmit={async (t) => {
               const sentEdit = draftEdit.current;
               if (await p.onReply(t) && draftEdit.current === sentEdit) { setDraft(""); p.onReplying(false); }
-            }} />}
+            }} /> : p.replying && p.roomFull && draft && <div class="chat-compose">
+              <label class="chat-input">Unsent reply to {name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
+              <Button size="sm" kind="ghost" onClick={closeReply}>Close reply</Button>
+            </div>}
     </li>
   );
 }
