@@ -891,6 +891,51 @@ async function mountWithSlowFirst(openLatest = true) {
   return { resolve, reject };
 }
 
+it.each(["no PDF", "a workspace PDF"] as const)(
+  "leaves %s unchanged when a review link receives the wrong numbered revision", async initial => {
+    const status = () => host.querySelector(".reader")?.getAttribute("data-status");
+    let wrong = true;
+    fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+      if (method !== "GET") throw new Error("This review fixture only reads");
+      if (path === "/me") return { orgs: [] };
+      if (path === "/document-reviews/review") return { ...view, revisions: [olderReviewed.revision, second.revision] };
+      if (path === "/document-reviews/review/revisions/1?pdf=1") return wrong ? second : olderReviewed;
+      throw new Error("Unexpected fixture route " + path);
+    });
+    await act(async () => { render(<App />, host); });
+    if (initial === "a workspace PDF") {
+      fx.workspacePdf = fixture(1, 3).pdf!;
+      await act(() => {
+        fx.commands.get("command")?.({ name: "view.params", args: { path: "replacement.pdf", page: 3 } });
+      });
+      await vi.waitFor(() => expect(status()).toBe("ready"), { timeout: 8000 });
+      expect(pageNumber()).toBe("3");
+    } else if (status() !== "idle") {
+      // Reader's shared session can still hold the synthetic PDF from the preceding test.
+      await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+      const close = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Close PDF");
+      if (!close) throw new Error("Missing PDF close control");
+      await act(() => close.click());
+      expect(status()).toBe("idle");
+    }
+    await open(1, 2);
+    const retry = await vi.waitFor(() => {
+      expect(host.textContent).toContain("The Portal returned a different revision. Reader did not open it.");
+      return [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry opening review");
+    });
+    if (!retry) throw new Error("Missing exact review Retry");
+    expect(status()).toBe(initial === "a workspace PDF" ? "ready" : "idle");
+    expect(pageNumber()).toBe(initial === "a workspace PDF" ? "3" : undefined);
+    expect(calledReview()).toEqual(reviewReads(1));
+    wrong = false;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"), { timeout: 8000 });
+    expect(pageNumber()).toBe("2");
+    expect(calledReview()).toEqual([...reviewReads(1), ...reviewReads(1)]);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  },
+);
+
 it.each(["same workspace", "different workspace"] as const)("retries the exact review link after a temporary opening failure only in its %s", async scope => {
   const failed = "Review link temporarily unavailable";
   const attempt = await mountWithSlowFirst(false);

@@ -700,6 +700,7 @@ export function App() {
     try {
       const [rev, view] = prepared ? [prepared.rev, prepared.view] : await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
       if (!current()) return;
+      if (rev.meta.revision !== ref.revision) throw new Error("The Portal returned a different revision. Reader did not open it.");
       setPicked(null);
       const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
       generation = session.state.generation; // openBytes starts a new document synchronously.
