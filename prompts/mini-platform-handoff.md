@@ -23364,3 +23364,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a shared reply returns, keep the exact typed draft and parent if the response doesn’t confirm the submitted comment. Do not mark it posted or retry automatically.
 
 **Verification:** Three old response cases cleared the draft incorrectly. 75 focused offline tests and Team Board TypeScript passed; three opt-ins skipped. Exact confirmation still clears once; no additional read, write, real comment or deployed verification.
+
+## Prompt 2724: Browser: prevent partial saved-session rewrites
+
+**Status:** Verified on main (72272d02737d649eac86c380dc46bd2e12f86d82). Not deployed.
+
+**Prompt:** Before saving any tab edit, require complete advertised overflow data. Preserve the last saved order and active tab on failed, missing, or malformed reads, and allow a later deliberate save after recovery.
+
+**Verification:** Three old-source regressions attempted incomplete writes. All 123 offline tests and Browser TypeScript passed. A synthetic 1,503-tab save resumed normally after recovery; no native startup, timing across independent writers, or production state tested.
