@@ -1339,6 +1339,71 @@ it.each([{ cursor: 1, unread: 3 }, { cursor: 3, unread: 1 }])(
   },
 );
 
+it.each(["Escape", "header Close", "backdrop", "explicit Cancel", "clean header Close"] as const)(
+  "preserves an unsent New Mail draft on passive dismissal: %s", async gesture => {
+    seedTeam();
+    const send = sdk.mini.messages.mail.send;
+    send.mockReset();
+    try {
+      await mount(TEAM);
+      await click(btn("New"));
+      const dialog = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]');
+      const editor = need(dialog());
+      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
+      const label = need([...editor.querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject"));
+      const subj = need(document.getElementById(label.htmlFor)) as HTMLInputElement;
+      const body = need(editor.querySelector<HTMLTextAreaElement>("textarea"));
+      const subject = "Next week's release review", wording = "  Review these exact release notes.  ";
+      const staleSend = need(btn("Send mail"));
+      if (gesture !== "clean header Close") {
+        await type(recipient, PRIYA);
+        await act(() => { recipient.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+        await type(subj, subject);
+        body.value = wording;
+      }
+      const dismiss = () => {
+        if (gesture === "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        else if (gesture === "backdrop") (editor.previousElementSibling as HTMLElement | null)?.click();
+        else if (gesture === "explicit Cancel") need(btn("Cancel")).click();
+        else need(editor.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      };
+      await act(() => {
+        if (gesture !== "clean header Close") body.dispatchEvent(new Event("input", { bubbles: true }));
+        dismiss();
+        staleSend.click();
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(fake.created).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      if (gesture === "explicit Cancel" || gesture === "clean header Close") {
+        expect(dialog()).toBeNull();
+        return;
+      }
+      expect(dialog()).toBe(editor);
+      const review = () => host.querySelector('[role="alertdialog"][aria-label="Discard this mail draft?"]');
+      expect(review()).not.toBeNull();
+      const keep = need(btn("Keep editing")), oldDiscard = need(btn("Discard mail draft"));
+      await act(() => { keep.click(); oldDiscard.click(); });
+
+      expect(review()).toBeNull();
+      expect(dialog()).toBe(editor);
+      expect(subj.value).toBe(subject);
+      expect(body.value).toBe(wording);
+      expect(editor.querySelector(`[title="${PRIYA}"]`)?.textContent).toContain("Priya");
+      expect(send).not.toHaveBeenCalled();
+
+      await act(dismiss);
+      expect(review()).not.toBeNull();
+      await click(btn("Discard mail draft"));
+      expect(dialog()).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+      expect(fake.created).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { send.mockReset(); }
+  },
+);
+
 it("locks new Mail wording until the exact first send settles, then restores editing after refusal", async () => {
   seedTeam();
   const send = sdk.mini.messages.mail.send;
