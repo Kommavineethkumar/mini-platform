@@ -188,7 +188,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const approvalScope = useMemo(() => ({ unconfirmed: false }), [sheet]);
   const [unconfirmedApproval, setUnconfirmedApproval] = useState<typeof approvalScope>();
   const decisionBlocked = deciding || unconfirmedApproval === approvalScope;
-  const [note, setNote] = useState<string | null>(null);
+  const [approvalReceipt, setApprovalReceipt] = useState<{
+    scope: typeof approvalScope; status: "pending" | "approved" | "rejected"; updatedAt: number;
+  }>();
+  const currentApprovalReceipt = approvalReceipt?.scope === approvalScope &&
+    approvalReceipt.updatedAt === task.updatedAt && approvalReceipt.status === task.approvalStatus ? approvalReceipt : undefined;
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
   const [values, paintValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
@@ -481,7 +485,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       return;
     }
     decisionInFlight.current = true;
-    setDeciding(true); setError(null); setNote(null);
+    setDeciding(true); setError(null); setApprovalReceipt(undefined);
     try {
       const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id, reviewedAt) : api.rejectTask(task.id, reviewedAt));
       if (!sheet.open) return;
@@ -492,7 +496,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         return;
       }
       onSaved({ ...task, ...done });
-      setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
+      setApprovalReceipt({ scope: approvalScope, status, updatedAt: done.updatedAt });
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
@@ -762,7 +766,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   : gate === "rejected" ? "An approver declined an agent run. Change the task, then ask again."
                   : "An agent can run this only after an approver says yes."}
               </span>
-              {note && <span class="approval-note">{note}</span>}
+              {currentApprovalReceipt && <span class="approval-note">{currentApprovalReceipt.status === "pending"
+                ? "Approval requested. An approver will review it." : currentApprovalReceipt.status === "approved"
+                  ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task."}</span>}
               {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
             </div>
           )}

@@ -476,6 +476,48 @@ it.each([
   await vi.waitFor(() => expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ approvalStatus: status, updatedAt: 41 })));
 });
 
+it.each(["new decision", "new revision with the same decision", "late acknowledgement"] as const)(
+  "does not keep an old approval receipt on the current Task Sheet: %s", async outcome => {
+    const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+    const base = await baseApi.board();
+    const pending: Task = {...must(base.tasks[0]), approvalStatus: "pending", risk: "high", updatedAt: 40};
+    const approved: Task = {...pending, approvalStatus: "approved", approvedBy: "Reviewer", updatedAt: 41};
+    const latest: Task = {...approved, updatedAt: 42,
+      approvalStatus: outcome === "new revision with the same decision" ? "approved" : "rejected"};
+    const onSaved = vi.fn();
+    let finish!: (value: Task) => void;
+    const reply = new Promise<Task>(resolve => { finish = resolve; });
+    const approveTask = vi.fn(() => reply);
+    const comments = vi.fn(async () => []);
+    const api = {...baseApi, comments, approveTask};
+    const show = (current: Task) => act(() => render(<TaskSheet task={current} data={{...base, tasks: [current], board: {...base.board, personal: false}}}
+      api={api} today="2026-12-12" meId="me" agents={[]} canApprove onClose={() => {}} onSaved={onSaved}
+      onCommented={() => {}} onDeleted={() => {}} />, root));
+    const panel = () => must(root.querySelector(".approval"));
+    const oldReceipt = "Approved. An agent may run this task now.";
+    document.body.append(root);
+    await show(pending);
+    const reads = comments.mock.calls.length;
+    await act(() => must(button("Approve for Agent")).click());
+
+    if (outcome === "late acknowledgement") await show(latest);
+    await act(async () => { finish(approved); await reply; });
+    if (outcome !== "late acknowledgement") {
+      // Publish the exact received version into the still-open sheet before the teammate's update.
+      await show(approved);
+      expect(panel().textContent).toContain(oldReceipt);
+      await show(latest);
+    }
+
+    expect(panel().textContent).toContain(outcome === "new revision with the same decision"
+      ? "Approved for an agent run by Reviewer." : "An approver declined an agent run.");
+    expect(panel().textContent).not.toContain(oldReceipt);
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(pending.id, pending.updatedAt);
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(approved);
+    expect(comments).toHaveBeenCalledTimes(reads);
+  },
+);
+
 it("retries loading assignable team bots without discarding task edits or assigning anything", async () => {
   const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const base = await baseApi.board();
