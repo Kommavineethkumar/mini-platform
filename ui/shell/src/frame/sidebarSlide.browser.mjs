@@ -77,8 +77,10 @@ try {
             if (!island || Math.abs(island.left + island.width / 2 - (left + right) / 2) > 0.51)
               failures.push({ step, i, q, left, right, island: island?.toJSON() });
           }
-          if (!native || native.x !== left || native.x + native.w !== right || native.y !== top || native.y + native.h !== bottom)
-            failures.push({ step, i, left, native });
+          // The native sibling presents immediately while the shell presents
+          // the previous layout. Compare edges at presentation, in both directions.
+          if (!native || native.x !== previous.left || native.x + native.w !== right || native.y !== top || native.y + native.h !== bottom)
+            failures.push({ step, i, left, previous, native });
           const band = box(".topband");
           const plate = parseFloat(getComputedStyle(shell, "::before").left);
           const nav = box(".bb-left").left;
@@ -105,8 +107,9 @@ try {
           if (i === 2 && step === "reverse") window.toggle();
           if (i >= 3 && !shell.classList.contains("sb-sliding")) break;
         }
+        await new Promise(requestAnimationFrame);
         const expected = store.sidebarMode.value === "hidden" ? 3 : store.sidebarWidth.value;
-        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected) failures.push({ step, expected });
+        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected || native?.x !== expected) failures.push({ step, expected, native });
       }
       window.__MINI__.desktop = false;
       return { frames, failures };

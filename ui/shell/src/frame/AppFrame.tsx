@@ -410,6 +410,29 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         ...(radius !== undefined ? { radius } : {}),
       });
     };
+    // On macOS the CEF sibling can present a bounds IPC one display update
+    // before WebKit presents the shell drawn in that same rAF. Submit the
+    // completed layout on the next tick, before the slide computes its next
+    // width. Keep x and w together, including on reversals and the last tick.
+    let slideFrame: number | null = null;
+    const cancelSlideBounds = () => {
+      if (slideFrame !== null) cancelAnimationFrame(slideFrame);
+      slideFrame = null;
+    };
+    const macOS = (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "macos";
+    const placePage = (id: string, bounds: Rect & { radius: number }, glide: boolean) => {
+      cancelSlideBounds();
+      if (glide && macOS && id.startsWith("cef_")) {
+        slideFrame = requestAnimationFrame(() => {
+          slideFrame = null;
+          if (!gone && !live.current.hidden && activePageInset?.pageId === id) {
+            sendWebviewBounds(id, bounds, bounds.radius);
+          }
+        });
+      } else {
+        sendWebviewBounds(id, bounds, bounds.radius);
+      }
+    };
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
@@ -421,15 +444,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           lastRect = r;
           const now = performance.now();
           lastRectAt = now;
-          // 0-hop native bounds prediction: move/resize the native WKWebView synchronously on the exact same
-          // tick as FrameLayer.place(), eliminating the 2x cross-frame postMessage round-trip (8-20ms lag).
+          // Predict directly from FrameLayer placement without a round trip through the app iframe.
           let predicted = false;
           if (activePageInset && isDesktop() && !live.current.hidden) {
             const pred = predictPageBounds(r, activePageInset);
             if (pred) {
               predicted = true;
               lastPredictedAt = now;
-              sendWebviewBounds(activePageInset.pageId, pred, pred.radius);
+              placePage(activePageInset.pageId, pred, sliding || skippedRect);
             }
           }
           // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
@@ -670,11 +692,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
+            cancelSlideBounds();
             sendWebviewBounds(msg.pageId, msg.bounds, msg.radius);
           }
           break;
         }
         case "webview.bounds.clear":
+          cancelSlideBounds();
           activePageInset = null;
           lastPredictedAt = 0;
           lastPostedBounds = null;
@@ -846,6 +870,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
+      cancelSlideBounds();
       gone = true; clearTimeout(renewTimer);
       timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
