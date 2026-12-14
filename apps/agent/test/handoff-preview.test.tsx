@@ -119,7 +119,7 @@ it.each(["confirmed", "lost"] as const)("does not resurrect a discarded saved ha
   ]);
 });
 
-it("keeps a different private handoff draft when discarding a step saved in another view", async () => {
+it.each(["different", "same"] as const)("keeps the private handoff draft separate from the %s step saved in another view", async (kind) => {
   const other = { successorId: "other-view", preparedAt: 1, instruction: "Another view's prepared instruction.", state: "prepared" };
   let saved: typeof other | null = null;
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { successorId?: string }) => {
@@ -136,14 +136,23 @@ it("keeps a different private handoff draft when discarding a step saved in anot
   const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
   await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
   const field = await vi.waitFor(() => need(root.querySelector("textarea"), "instruction"));
-  const mine = "My distinct unsent instruction.";
+  const mine = kind === "same" ? other.instruction : "  My distinct local instruction.\nAnother line.  ";
   await act(() => { field.value = mine; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => button("Prepare next step").click());
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
   await act(async () => button("Check Portal").click());
   await vi.waitFor(() => expect(root.textContent).toContain(other.instruction));
+  const local = root.querySelector<HTMLTextAreaElement>('[aria-label="Your instruction (different from the saved step)"]');
+  if (kind === "different") {
+    expect(local?.value).toBe(mine);
+    expect(local?.readOnly).toBe(true);
+    expect(root.textContent).toContain(other.instruction);
+  } else expect(local).toBeNull();
+  expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET", "POST", "GET"]);
+  expect(button("Discard preparation").disabled).toBe(false);
   await act(async () => button("Discard preparation").click());
-  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(mine));
+  await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")?.value).toBe(kind === "same" ? "" : mine));
+  expect(root.querySelector('[aria-label="Your instruction (different from the saved step)"]')).toBeNull();
   expect(request.mock.calls.map(([, method, path]) => [method, path.split("/").at(-1)])).toEqual([
     ["GET", "continuation"], ["POST", "prepare"], ["GET", "continuation"], ["POST", "cancel"],
   ]);
