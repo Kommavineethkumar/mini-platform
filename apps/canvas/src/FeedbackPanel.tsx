@@ -648,6 +648,17 @@ function ThreadItem(p: {
   const keepOutsideFocus = wasReplying.current;
   useLayoutEffect(() => { wasReplying.current = p.replying; }, [p.replying]);
   const resolvedOnBoard = !!v.value.resolved && !p.resolutionPending;
+  const composingReply = useRef<{ field: HTMLTextAreaElement; keep(text: string): void }>();
+  const composition = composingReply.current;
+  // If a peer closes this thread while the input method still owns the field, keep only the visible local text.
+  const interrupted = !p.localReply && p.replying && !p.readOnly && resolvedOnBoard && !v.pending &&
+    composition && row.current?.contains(composition.field) ? composition.field.value : null;
+  useLayoutEffect(() => {
+    if (!composition || composition.field.isConnected || composingReply.current !== composition) return;
+    composingReply.current = undefined;
+    if (interrupted?.trim() && interrupted !== draft) composition.keep(interrupted);
+  });
+
   // Confirmed peer resolution removes Reply. Keep keyboard position on the thread, not on another action.
   const previousRow = row.current;
   const previousFocus = previousRow?.ownerDocument.activeElement;
@@ -722,7 +733,10 @@ function ThreadItem(p: {
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
-            setDraft={p.onLocalDraft} pending={!!p.localSend} pendingText={p.localSend?.waiting ? "Waiting for Canvas to confirm this reply…" : undefined}
+            setDraft={p.onLocalDraft} onComposition={(field, active) => {
+              if (active) composingReply.current = { field, keep: p.onLocalDraft };
+              else if (composingReply.current?.field === field) composingReply.current = undefined;
+            }} pending={!!p.localSend} pendingText={p.localSend?.waiting ? "Waiting for Canvas to confirm this reply…" : undefined}
             submit="Reply" autoFocus keepOutsideFocus={keepOutsideFocus}
             onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && (p.roomFull || resolvedOnBoard) && draft && <div class="chat-compose">
               <label class="chat-input">{p.localSend ? "Private reply to " : "Unsent reply to "}{name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>

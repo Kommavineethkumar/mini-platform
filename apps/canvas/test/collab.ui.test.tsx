@@ -3673,7 +3673,7 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], writes[1] + 1]);
   });
 
-  it("keeps an unsent in-memory reply copyable while a teammate resolves its thread", async () => {
+  it.each(["typed", "composing"] as const)("keeps an unsent in-memory reply copyable while a teammate resolves its thread (%s)", async input => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -3684,8 +3684,12 @@ describe("Comments on frames", () => {
     await click(commentButton());
     await openReply();
     const editor = must(field("Reply to Asha"));
-    const text = "  Keep every part of this\nprivate draft.  ";
-    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const text = input === "composing" ? "  返事の途中です  " : "  Keep every part of this\nprivate draft.  ";
+    await act(() => {
+      if (input === "composing") editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      editor.value = text;
+      if (input === "typed") editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     const writes = net.room(FEEDBACK_ROOM).log.length;
     await act(async () => { await notes.patch(thread, resolution(ASHA, 2), must(notes.get(thread)).value); });
     await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Resolved by Asha"));
