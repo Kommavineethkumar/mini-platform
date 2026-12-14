@@ -4373,6 +4373,51 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(before);
   });
 
+  it("keeps an unsent Inspect comment copyable when a teammate deletes its shape", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3", frame = "asha1:1";
+    await asha.update(id, rect({ kind: "rect", x: 30, y: 30, parent: { id: frame, pos: "V" } }));
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const composer = () => field("Comment on this rectangle");
+    await waitFor(() => expect(composer()).toBeTruthy());
+    const draft = "  Keep this exact review\nfor a removed shape.  ";
+    await act(() => {
+      const form = must(composer());
+      form.value = draft;
+      form.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(composer()?.value).toBe(draft);
+    const disclosure = () => [...host.querySelectorAll("summary")].find(el => el.textContent === "Private comment drafts for removed shapes");
+    expect(disclosure()).toBeUndefined();
+    const boardWrites = net.log.length;
+    await act(async () => { await asha.remove(id); });
+    await waitFor(() => expect(composer()).toBeNull());
+    expect(disclosure()).toBeTruthy();
+    await click(must(disclosure()));
+    const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft for a removed shape, from Frame 1"]');
+    expect(copy()?.value).toBe(draft);
+    expect(copy()?.readOnly).toBe(true);
+    expect(asha.get(id)).toBeUndefined();
+    expect(notes.entries()).toEqual([]);
+    expect(net.log).toHaveLength(boardWrites + 1);
+    await act(async () => { await asha.update("asha1:4", rect({ kind: "rect", x: 30, y: 30, parent: { id: frame, pos: "V" } })); });
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await waitFor(() => expect(composer()?.value).toBe(""));
+    expect(copy()?.value).toBe(draft);
+    expect(asha.get(id)).toBeUndefined();
+    expect(notes.entries()).toEqual([]);
+    expect(net.log).toHaveLength(boardWrites + 2);
+  });
+
   it("keeps an unsent Inspect comment copyable when a teammate moves its shape to another frame", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

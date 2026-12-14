@@ -114,6 +114,14 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const title = one ? shapeName(one) : all.length ? `${all.length} shapes` : "Inspect";
   if (!shown) return null;
 
+  const { status, error, room: commentsRoom } = p.comments;
+  const removedDrafts = commentsRoom && !error && status !== "loading" && status !== "closed" && status !== "access-removed"
+    ? [...drafts.entries()].flatMap(([key, draft]) => {
+      if (!draft.text.trim() || draft.pending) return [];
+      const [frame, shape] = JSON.parse(key) as [ShapeId | null, ShapeId | null];
+      return frame && shape && !p.doc.has(shape) ? [{ key, frame: p.frameName(frame), text: draft.text }] : [];
+    }) : [];
+
   return (
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
       <header class="chat-head">
@@ -123,6 +131,16 @@ export function ReviewPanel(p: ReviewPanelProps) {
       <ErrorNote error={problem} />
       <div class="chat-log review-body">
         {!all.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
+        {removedDrafts.length > 0 && <details class="chat-note">
+          <summary>Private comment drafts for removed shapes</summary>
+          <p>These drafts were kept on this board and were not posted. Copy the text if you still need it.</p>
+          {removedDrafts.map(draft => (
+            <label key={draft.key} class="chat-input">
+              <span>From {draft.frame}</span>
+              <textarea rows={2} aria-label={`Private comment draft for a removed shape, from ${draft.frame}`} value={draft.text} readOnly />
+            </label>
+          ))}
+        </details>}
         {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
         {unknown > 0 && (
           <p class="chat-note" role="note" data-note="unknown-kind">
