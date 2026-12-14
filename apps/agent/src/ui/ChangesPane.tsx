@@ -26,6 +26,7 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
   const [patch, setPatch] = useState<GitDiff | null>(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const fileToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -51,7 +52,7 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
   return (
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
-        <button type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
+        <button ref={fileToggle} type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
           <Icon name={open ? "down" : "right"} size={10} />
           <span class={`ag-change-letter k-${LETTER_KIND[f.letter] ?? "neutral"}`} role="img" aria-label={LETTER_WORD[f.letter] ?? f.state}>{f.letter}</span>
           <span class="p">{path}</span>
@@ -71,7 +72,11 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
             hunkAction={scope === "staged" ? "Unstage hunk" : "Stage hunk"}
             onStageHunk={scope !== "base" && !busy && !patch.truncated && patch.patchHash && f.state !== "conflicted" ? (header) => onStageHunk(header, patch.patchHash!) : undefined} />
         : <div class="muted ag-change-none">{error
-            ? <><span role="status">{error}</span>{" "}<Button size="sm" onClick={() => retry((n) => n + 1)}>Retry diff</Button></>
+            ? <><span role="status">{error}</span>{" "}<Button size="sm" onClick={(event) => {
+                const toggle = fileToggle.current;
+                if (toggle && event.currentTarget && toggle.ownerDocument.activeElement === event.currentTarget) toggle.focus();
+                retry((n) => n + 1);
+              }}>Retry diff</Button></>
             : !patch ? "Loading patch…" : f.binary ? "A binary file: no text diff." : "No text diff. This file may be renamed or empty."}</div>)}
     </li>
   );

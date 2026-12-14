@@ -56,7 +56,7 @@ function stub() {
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, data, views };
+  return { mini, data, views, listeners };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "panel", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -446,6 +446,55 @@ describe("the panel's transcript, drawn", () => {
     await click(rows[rows.length - 1]);
     expect(views.at(-1)).toMatchObject({ view: "main", slot: "full-page", params: { conversationId: "conv_1" } });
     expect(maybe(".ag-switch-menu")).toBeNull();
+  });
+
+  it.each(["saved chat", "confirmed empty", "next workspace"] as const)("recovers the compact chat switcher after an unreadable list (%s)", async (mode) => {
+    const { mini, listeners } = stub();
+    const stream = vi.fn(mini.capStream);
+    mini.capStream = stream;
+    const c = new Controller(mini as never, init);
+    controllers.push(c);
+    if (mode !== "confirmed empty") {
+      await c.store.saveConversation(chat({ id: "conv_fixture", title: "Saved fixture chat", items: [], history: [], lastRunId: undefined }));
+    }
+    const listed = await c.store.listConversations();
+    const read = vi.spyOn(c.store, "listConversations").mockRejectedValue(new Error("Fixture chat list unreadable"));
+    const opened = vi.spyOn(c, "open");
+    const newChat = vi.spyOn(c, "newChat");
+    await c.load({ openLast: false });
+    await show(c);
+    const trigger = one<HTMLButtonElement>(".ag-switch-btn");
+    await click(trigger);
+    const list = one(".ag-switch-list");
+    expect(list.querySelector('[role="alert"]')?.textContent).toBe("Could not read saved chats.");
+    expect(list.textContent).not.toContain("No chats yet.");
+    expect(opened).not.toHaveBeenCalled();
+
+    let finish!: (rows: typeof listed) => void;
+    const held = new Promise<typeof listed>((resolve) => { finish = resolve; });
+    read.mockImplementation(() => mini.context.workspace === "test" ? held : Promise.resolve([]));
+    const count = read.mock.calls.length;
+    const retry = must(all<HTMLButtonElement>('button[role="menuitem"]', list).find(b => b.textContent?.trim() === "Retry chat list"), "Retry chat list");
+    retry.focus();
+    await act(() => { retry.click(); retry.click(); });
+    expect(read).toHaveBeenCalledTimes(count + 1);
+    expect(document.activeElement).toBe(trigger);
+    expect(list.querySelector('[role="status"]')?.textContent).toBe("Reading saved chats…");
+    expect(list.textContent).not.toContain("No chats yet.");
+    if (mode === "next workspace") {
+      await act(() => {
+        mini.context = { workspace: "new-fixture-workspace" };
+        for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
+      });
+      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    }
+    await act(async () => { finish(listed); await held; });
+    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet.");
+    expect(list.querySelector('[role="menuitemradio"]')?.textContent?.includes("Saved fixture chat") ?? false).toBe(mode === "saved chat");
+    expect(list.textContent).not.toContain("Retry chat list");
+    expect(opened).not.toHaveBeenCalled();
+    expect(newChat).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
   });
 
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {

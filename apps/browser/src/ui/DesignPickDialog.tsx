@@ -96,7 +96,9 @@ function DraftDialog(props: { tabId: string }) {
     }
   };
   const another = async () => {
-    if (busy || designDraft.peek() !== draft || count >= DESIGN_LIMITS.parts) return;
+    // Starting the picker replaces the note editor until the page choice returns.
+    if (busy || designDraft.peek() !== draft || count >= DESIGN_LIMITS.parts ||
+        parts.some(p => p.id === composingPart.peek())) return;
     tellPointOutcome(await pointOutElement(props.tabId).catch((): PointOutcome => "unavailable"));
   };
   const onKey = (e: KeyboardEvent) => {
@@ -110,7 +112,7 @@ function DraftDialog(props: { tabId: string }) {
     <Dialog title="Tell the Agent about this page" width={520} onClose={cancel}
       footer={<>
         <Button onClick={cancel} disabled={busy}>{asked && written ? "Discard notes" : "Cancel"}</Button>
-        <Button onClick={another} disabled={busy || count >= DESIGN_LIMITS.parts}>Add another part</Button>
+        <Button onClick={another} disabled={busy || composing || count >= DESIGN_LIMITS.parts}>Add another part</Button>
         <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Sending…" : "Ask the Agent"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Ask the Agent button does the same */}

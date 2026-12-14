@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useRef, useMemo, useState } from "preact/hooks";
 import { Button, Card, Pill, Section, Select, Stat, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
@@ -93,6 +93,17 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const appsScope = JSON.stringify([s.account, org, wsId]);
   const effective = useScopedApps(appsScope, () => api.effectiveTemplate(org, wsId || undefined));
   const catalog = useScopedApps(appsScope, () => api.catalog({ org, workspace: wsId || undefined }));
+  const catalogScope = JSON.stringify([appsScope, s.me.user.id]);
+  const catalogRetry = useRef<{ scope: string; pending: boolean }>({ scope: catalogScope, pending: false });
+  if (catalogRetry.current.scope !== catalogScope) catalogRetry.current = { scope: catalogScope, pending: false };
+  const retryScope = catalogRetry.current;
+  useEffect(() => { if (!catalog.loading) retryScope.pending = false; }, [catalog.loading, catalog.error, catalog.loadedAt, retryScope]);
+  const retryCatalog = async () => {
+    if (catalogRetry.current !== retryScope || retryScope.pending || !catalog.error) return;
+    retryScope.pending = true;
+    await catalog.reload();
+  };
+  const checkingCatalogRetry = catalog.loading && retryScope.pending;
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const ws = wsList.find((w) => bare(w.id) === wsId);
@@ -109,7 +120,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   // With several workspaces the picker stays, so an empty one can be swapped for another; with one, an empty panel is hidden.
   const checkingWorkspaceApps = wsList.length === 1 && effective.loading && effective.data === undefined;
   const hasApps = checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
-  const hasCatalog = (catalog.data?.length ?? 0) > 0 || !!catalog.error;
+  const hasCatalog = checkingCatalogRetry || (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
     ...memberNews(currentPolicy, currentSkills).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
@@ -258,7 +269,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
       {hasCatalog && (
         <Section title="Recently added to the catalog" sub={ws ? scopeLabel(s, "workspace", ws.id).replace("Workspace · ", "") : undefined}>
-          <Async res={catalog} rows={2}>
+          {checkingCatalogRetry ? <p class="muted" role="status">Checking the catalog…</p> : <Async res={{ ...catalog, reload: retryCatalog }} rows={2}>
             {(items) => (
               <div class="portal-cards">
                 {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
@@ -269,7 +280,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 ))}
               </div>
             )}
-          </Async>
+          </Async>}
         </Section>
       )}
       <OutsideMail />

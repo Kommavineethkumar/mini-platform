@@ -254,6 +254,65 @@ describe("my listings", () => {
     ]);
   });
 
+  it.each([["missing", {}], ["not an array", { listings: null }]] as const)(
+    "lets My listings retry when the response array is %s",
+    async (_shape, unreadable) => {
+      const portal = vi.spyOn(api, "portal").mockResolvedValueOnce(unreadable).mockResolvedValueOnce({ listings: [] });
+      const publish = vi.spyOn(api, "publish").mockRejectedValue(new Error("Unexpected publish from a read"));
+      const open = () => h(MyListings, { tree: t, account: "acc1", onClose: () => {} });
+      await act(() => render(open(), root));
+      await flush();
+      expect(text()).not.toContain("Nothing published yet");
+      expect(text()).toContain("Mini cannot load your listings");
+      await click("Try again");
+      await vi.waitFor(() => expect(text()).toContain("Nothing published yet"));
+      expect(text()).not.toContain("Mini cannot load your listings");
+      expect(portal.mock.calls).toEqual([
+        ["acc1", "GET", "orgs/org1/listings"],
+        ["acc1", "GET", "orgs/org1/listings"],
+      ]);
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps confirmed My listings rows when another organisation returns no listings array", async () => {
+    const accounts = [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@fixture.test" },
+      orgs: [org, { ...org, id: "org2" }] }];
+    let available = false;
+    const later = { ...raw.listings[0]!, id: "l5", name: "Teammate checklist" };
+    const portal = vi.spyOn(api, "portal").mockImplementation(async (_account, _method, path) => {
+      if (path === "orgs/org1/listings") return raw;
+      if (path === "orgs/org2/listings") return available ? [later] : {};
+      throw new Error("Unexpected fixture path");
+    });
+    const publish = vi.spyOn(api, "publish").mockRejectedValue(new Error("Unexpected publish from a read"));
+    await act(() => render(h(MyListings, { tree: { active: {}, local: [], accounts } as never, onClose: () => {} }), root));
+    await flush();
+    expect(text()).toContain("Focus timer 0.1.0");
+    expect(text()).not.toContain("Teammate checklist");
+    expect(text()).toContain("Some listings couldn’t be checked");
+
+    available = true;
+    await click("Retry listing check");
+    await vi.waitFor(() => expect(text()).toContain("Teammate checklist 0.1.0"));
+    expect(text()).toContain("Focus timer 0.1.0");
+    expect(text()).not.toContain("Some listings couldn’t be checked");
+    expect(portal.mock.calls).toEqual([
+      ["acc1", "GET", "orgs/org1/listings"], ["acc1", "GET", "orgs/org2/listings"],
+      ["acc1", "GET", "orgs/org1/listings"], ["acc1", "GET", "orgs/org2/listings"],
+    ]);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("treats a legacy bare empty array as a confirmed empty listing read", async () => {
+    const portal = vi.spyOn(api, "portal").mockResolvedValue([]);
+    await act(() => render(h(MyListings, { tree: t, onClose: () => {} }), root));
+    await flush();
+    expect(text()).toContain("Nothing published yet");
+    expect(text()).not.toContain("Mini cannot load your listings");
+    expect(portal).toHaveBeenCalledExactlyOnceWith("acc1", "GET", "orgs/org1/listings");
+  });
+
   it("says so when nothing was published, and when the portal fails", async () => {
     vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
     await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });

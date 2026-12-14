@@ -2,7 +2,7 @@
 // chrome hidden. It only asks its owner to move the viewport and, for someone who can edit, to skip a frame (the one
 // thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { ShapeId } from "./model";
 import { followSlide, slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
@@ -42,6 +42,18 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const deck = useRef<HTMLUListElement>(null);
+  const beforeDeck = deck.current;
+  const active = beforeDeck?.ownerDocument.activeElement;
+  const focusedSlide = active instanceof HTMLInputElement && beforeDeck?.contains(active) ? active.dataset.slide : undefined;
+  const removingFocus = deckOpen && !follow && focusedSlide !== undefined && !order.some(id => id === focusedSlide);
+  useLayoutEffect(() => {
+    if (!removingFocus || !beforeDeck || beforeDeck !== deck.current || active?.isConnected) return;
+    const doc = beforeDeck.ownerDocument;
+    if (doc.activeElement === doc.body || doc.activeElement === active) {
+      root.current?.querySelector<HTMLButtonElement>('button[aria-label="Slides"]')?.focus({ preventScroll: true });
+    }
+  });
 
   const slides = slidesShown(order, skipped);
   // Following: the presenter's slide when this board has it, else where this person already stood (if that is still here).
@@ -143,13 +155,13 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
         </div>
       ) : (<>
       {deckOpen && (
-        <ul class="canvas-present-deck" aria-label="Slides">
+        <ul ref={deck} class="canvas-present-deck" aria-label="Slides">
           {order.map((id) => {
             const on = !skipped.has(id);
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
+                  <input type="checkbox" data-slide={id} checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
                   <span>{name(id)}</span>
                 </label>
                 {!on && <span class="canvas-present-skipped">Skipped</span>}

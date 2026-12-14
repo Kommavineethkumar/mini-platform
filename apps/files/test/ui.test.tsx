@@ -663,10 +663,11 @@ describe("Checkpoints rewind", () => {
     } finally { sdkMocks.currentWorkspace = workspace; }
   });
 
-  it.each(["Control", "Meta", "composition", "name dialog", "wide"] as const)(
+  it.each(["Control", "Meta", "composition", "name dialog", "wide", "wide composition", "wide name dialog"] as const)(
     "focuses the visible Files filter from the existing search shortcut (%s)",
     async route => {
-      sdkMocks.slot = route === "wide" ? "full-page" : "sidebar-panel";
+      const wide = route.startsWith("wide");
+      sdkMocks.slot = wide ? "full-page" : "sidebar-panel";
       apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
         { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
       ] });
@@ -680,48 +681,61 @@ describe("Checkpoints rewind", () => {
       };
 
       await mount();
-      if (route !== "wide") await click(file());
+      if (!wide) await click(file());
       await click(byText("Edit"));
       const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
       const field = host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]')!;
-      await type(editor, "# Fictional unsaved draft");
+      let draft = "# Fictional unsaved draft";
+      await type(editor, draft);
       editor.focus();
-      expect(listHidden()).toBe(route !== "wide");
+      expect(listHidden()).toBe(!wide);
       expect(previewHidden()).toBe(false);
-      const calls = () => [apiMocks.list.mock.calls.length, apiMocks.read.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length];
+      const calls = () => [apiMocks.list, apiMocks.read, apiMocks.search, apiMocks.write, apiMocks.rename, apiMocks.create, apiMocks.checkpoints].map(mock => mock.mock.calls.length);
       const before = calls();
 
-      if (route === "composition") {
-        await act(() => { editor.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
-        expect((await chord(editor)).defaultPrevented).toBe(false);
-        expect(listHidden()).toBe(true);
-        expect(document.activeElement).toBe(editor);
-        await act(() => { editor.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+      if (route.endsWith("composition")) {
+        await act(() => {
+          editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          editor.value = draft + " あ";
+        });
+        const held = await chord(editor);
+        expect(document.activeElement, "search must not take focus from an active composition").toBe(editor);
+        expect(held.defaultPrevented).toBe(false);
+        expect(listHidden()).toBe(!wide);
+        expect(editor.value).toBe(draft + " あ");
+        draft += " あさ";
+        await act(() => {
+          editor.value = draft;
+          editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あさ" }));
+        });
       }
-      if (route === "name dialog") {
+      if (route.endsWith("name dialog")) {
         await click(host.querySelector('[aria-label="Rename file"]'));
         const dialog = host.querySelector('[aria-modal="true"]');
         const name = dialog?.querySelector<HTMLInputElement>('input[aria-label="Name"]');
         if (!dialog || !name) throw new Error("Missing the file rename dialog");
+        await type(name, "unsent-name.md");
         name.focus();
-        expect((await chord(name)).defaultPrevented).toBe(false);
-        expect(listHidden()).toBe(true);
-        expect(document.activeElement).toBe(name);
+        const held = await chord(name);
+        expect(document.activeElement, "search must not take focus from the file name dialog").toBe(name);
+        expect(held.defaultPrevented).toBe(false);
+        expect(listHidden()).toBe(!wide);
+        expect(name.value).toBe("unsent-name.md");
         await click([...dialog.querySelectorAll("button")].find(button => button.textContent === "Cancel"));
         expect(host.contains(dialog)).toBe(false);
         editor.focus();
       }
       expect((await chord(editor)).defaultPrevented).toBe(true);
       expect(listHidden()).toBe(false);
-      expect(previewHidden()).toBe(route !== "wide");
+      expect(previewHidden()).toBe(!wide);
       expect(document.activeElement).toBe(field);
       expect(host.querySelector("textarea")).toBe(editor);
-      expect(editor.value).toBe("# Fictional unsaved draft");
+      expect(editor.value).toBe(draft);
 
-      if (route !== "wide") await click(file());
+      if (!wide) await click(file());
       expect(previewHidden()).toBe(false);
       expect(host.querySelector("textarea")).toBe(editor);
-      expect(editor.value).toBe("# Fictional unsaved draft");
+      expect(editor.value).toBe(draft);
       expect(calls()).toEqual(before);
     },
   );
@@ -985,6 +999,93 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBeNull();
     apiMocks.write.mockClear();
   });
+
+  it.each(["composing", "clean"] as const)(
+    "handles a confirmed Files save while the current editor is %s",
+    async mode => {
+      const path = "README.md", another = "next.md";
+      const opened = "# Original fixture", submitted = "# First confirmed edit";
+      const marked = `${submitted} あ`, composed = `${submitted} あさ`;
+      const { ctx, files, calls } = fakeCtx({ [path]: opened, [another]: "Another fixture" });
+      const read = async (file: string) => worker["files.read.v1"]({ path: file }, ctx);
+      const write = async (file: string, content: string, expectedRevision: string) =>
+        worker["files.write.v1"]({ path: file, content, expectedRevision }, ctx);
+      const writes = () => calls.filter(call => call.capability === "host.fs" && call.op === "write").map(call => call.args.content);
+      const entry = (file: string) => ({ path: file, name: file, kind: "file", size: 19, mtime: 1, hidden: false, blocked: false });
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry(path), entry(another)] });
+      apiMocks.read.mockImplementationOnce(read);
+      apiMocks.write.mockClear();
+      sdkMocks.toast.mockClear();
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      apiMocks.write.mockImplementationOnce(async (file, text, expectedRevision) => {
+        await held;
+        return write(file, text, expectedRevision);
+      });
+      const settle = () => act(async () => { release(); await apiMocks.write.mock.results[0]?.value; });
+      const textarea = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]');
+
+      try {
+        await mount();
+        await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(opened));
+        await click(byText("Edit"));
+        const editor = textarea()!;
+        await type(editor, submitted);
+        await click(byText("Save file"));
+        expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith(path, submitted, contentHash(opened));
+        expect(writes()).toEqual([]);
+        const reads = apiMocks.read.mock.calls.length;
+
+        if (mode === "composing") await act(() => {
+          editor.focus();
+          editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          editor.value = marked;
+          editor.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "あ" }));
+          // The marked text has not sent an input event or become part of the app's stored draft.
+        });
+        await settle();
+        expect(files.get(path)?.content).toBe(submitted);
+        expect(writes()).toEqual([submitted]);
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+
+        if (mode === "clean") {
+          expect(textarea()).toBeNull();
+          expect(sdkMocks.toast).toHaveBeenLastCalledWith("Saved with a checkpoint");
+          return;
+        }
+
+        expect(textarea(), "the receipt must not remove the active composing editor").toBe(editor);
+        expect(document.activeElement).toBe(editor);
+        expect(editor.value, "a re-render must not write the submitted text over the IME's marked text").toBe(marked);
+        expect(sdkMocks.toast).toHaveBeenLastCalledWith("Earlier edit saved. Finish composing in the editor.");
+        await click(byText("Save file"));
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          editor.value = composed;
+          editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あさ" }));
+        });
+        expect(editor.value).toBe(composed);
+        await click([...host.querySelectorAll(".file-row")].find(row => row.querySelector(".file-name")?.textContent === another));
+        expect(host.textContent).toContain("Discard unsaved changes?");
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+        await click(byText("Keep editing"));
+        expect(textarea()).toBe(editor);
+        expect(files.get(path)?.content).toBe(submitted);
+
+        apiMocks.write.mockImplementationOnce(write);
+        await click(byText("Save file"));
+        await vi.waitFor(() => expect(textarea()).toBeNull());
+        expect(files.get(path)?.content).toBe(composed);
+        expect(writes()).toEqual([submitted, composed]);
+        expect(apiMocks.write.mock.calls).toEqual([
+          [path, submitted, contentHash(opened)], [path, composed, contentHash(submitted)],
+        ]);
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      } finally { await settle(); }
+    },
+  );
 
   it.each(["success", "refusal"])("keeps an earlier file's late save %s out of the newly opened file", async outcome => {
     apiMocks.write.mockClear();

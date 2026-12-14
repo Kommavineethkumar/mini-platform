@@ -1086,12 +1086,21 @@ export function App() {
   const stainHere = useMemo(() => (mode === "write" && stainMarks.length ? stainLine(stainsIn(deferredDraft, stainMarks)) : undefined), [mode, stainMarks, deferredDraft]);
   const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
   const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
+  const handoffVisit = navigation.current;
   const handOff = () => {
     if (composingNote()) {
       announce("Finish typing before handing off these items.");
       return;
     }
+    if (handoffVisit !== navigation.current) {
+      announce("The checklist changed. Use the updated note to hand off items.");
+      return;
+    }
     const latestItems = extractActionItems(draft);
+    if (!latestItems.length) {
+      announce("There are no open items to hand off.");
+      return;
+    }
     mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
     mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
   };

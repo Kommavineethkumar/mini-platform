@@ -375,7 +375,11 @@ function SavedFeedbackComposer(p: {
             const now = Date.now();
             const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : newThread(target.id, p.me, text, now);
             const entry = await p.room.update(id, note, { ifSeq: 0 });
-            if (!entry.pending) d.acknowledge(id);
+            const saved = entry?.value;
+            if (entry?.id === id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
+                saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author.id &&
+                (note.kind === "thread" ? saved.kind === "thread" && saved.frame === note.frame
+                  : saved.kind === "reply" && saved.thread === note.thread)) d.acknowledge(id);
           });
         }} />}
     {discardVisible && <div class="chat-note">

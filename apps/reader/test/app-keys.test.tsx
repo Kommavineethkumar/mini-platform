@@ -278,6 +278,107 @@ it.each(["cancel", "escape", "replacement", "failure then replacement", "current
   },
 );
 
+it.each(["cancel", "escape", "replacement", "current"] as const)(
+  "keeps the PDF usable if Reader Properties cannot load (%s)",
+  async outcome => {
+    const reader = session(), originalDoc = reader.doc, original = reader.state;
+    const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("Unexpected PDF open"));
+    const readBytes = vi.spyOn(reader, "bytes").mockRejectedValue(new Error("Unexpected PDF byte read"));
+    const getMetadata = vi.fn(async () => ({ info: { Title: "Fixture Properties" } }));
+    const getPage = vi.fn(async () => ({ getViewport: () => ({ width: 595.28, height: 841.89 }) }));
+    const pdf = { ...originalDoc, getMetadata, getPage } as unknown as PdfDocument;
+    reader.doc = pdf;
+    let fail!: (reason: Error) => void;
+    const held = new Promise<never>((_, reject) => { fail = reject; });
+    const load = vi.fn(() => held);
+    vi.doMock("../src/Properties", load);
+    const failure = new Error("Private fixture module details");
+    const failed = "Couldn’t open Properties. Your PDF is still open.";
+    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
+    const sheet = () => host.querySelector('[role="dialog"][aria-label="Properties"]');
+    const notice = () => host.querySelector('.notice[role="alert"]')?.textContent ?? "";
+    const pressEscape = (isComposing = false) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", isComposing, bubbles: true, cancelable: true,
+    }));
+
+    try {
+      stage().focus();
+      await act(() => { key("i", { ctrlKey: true }); });
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      const pending = sheet()?.querySelector('[role="status"]')?.textContent;
+      const cancel = [...(sheet()?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Cancel");
+      expect(reader.state.page).toBe(original.page);
+      await pressAll("n");
+      expect(reader.state.page).toBe(original.page);
+      if (outcome === "cancel") await act(() => { cancel?.click(); });
+      if (outcome === "escape") {
+        await act(() => { pressEscape(true); });
+        expect(sheet()?.getAttribute("aria-modal")).toBe("true");
+        await act(() => { pressEscape(); });
+      }
+      if (outcome === "replacement") await act(() => {
+        reader.doc = {} as PdfDocument;
+        reader.state = { ...original, title: "New fixture", generation: original.generation + 1 };
+        reader.goto(83);
+      });
+      if (outcome !== "current") expect(sheet()).toBeNull();
+
+      await act(async () => { fail(failure); await vi.dynamicImportSettled(); });
+      expect(sheet()).toBeNull();
+      expect(stage().querySelector(".pages")).not.toBeNull();
+      expect(notice()).not.toContain(failure.message);
+      const replacement = outcome === "replacement";
+      expect(reader.doc === pdf).toBe(!replacement);
+      expect(reader.state.page).toBe(replacement ? 83 : original.page);
+      expect(stage().getAttribute("aria-label")).toBe(replacement ? "New fixture, pages" : "Long, pages");
+      if (outcome === "current") expect(notice()).toContain(failed);
+      else expect(notice()).not.toContain(failed);
+      if (!replacement) expect(document.activeElement).toBe(stage());
+      await pressAll("n");
+      expect(reader.state.page).toBe(replacement ? 84 : original.page + 1);
+      expect(pending).toBe("Opening Properties…");
+      expect(cancel).toBeDefined();
+      expect(getMetadata).toHaveBeenCalledTimes(1);
+      expect(getPage.mock.calls).toEqual([[original.page]]);
+
+      if (outcome === "current") {
+        vi.doUnmock("../src/Properties");
+        type PropertiesModule = typeof import("../src/Properties");
+        let finish!: (module: PropertiesModule) => void;
+        const next = vi.fn(() => new Promise<PropertiesModule>(resolve => { finish = resolve; }));
+        vi.doMock("../src/Properties", next);
+        await act(() => { key("i", { ctrlKey: true }); });
+        await vi.waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+        expect(notice()).not.toContain(failed);
+        await act(() => { pressEscape(); });
+        const actual = await vi.importActual<PropertiesModule>("../src/Properties");
+        await act(async () => { finish(actual); await vi.dynamicImportSettled(); });
+        expect(sheet()).toBeNull();
+        expect(document.activeElement).toBe(stage());
+
+        await act(() => { key("i", { ctrlKey: true }); });
+        await vi.waitFor(() => expect(sheet()?.textContent).toContain("Fixture Properties"));
+        expect(sheet()?.contains(document.activeElement)).toBe(true);
+        await act(() => { pressEscape(); });
+        expect(sheet()).toBeNull();
+        expect(document.activeElement).toBe(stage());
+        expect(getMetadata).toHaveBeenCalledTimes(3);
+        expect(getPage.mock.calls).toEqual([[original.page], [original.page + 1], [original.page + 1]]);
+      }
+      expect(openPath).not.toHaveBeenCalled();
+      expect(readBytes).not.toHaveBeenCalled();
+    } finally {
+      fail(failure);
+      await vi.dynamicImportSettled();
+      vi.doUnmock("../src/Properties");
+      reader.doc = originalDoc;
+      reader.state = original;
+      openPath.mockRestore();
+      readBytes.mockRestore();
+    }
+  },
+);
+
 it("distinguishes unreadable PDF metadata from empty fields and keeps the page facts", async () => {
   const reader = session(), original = reader.doc;
   const getMetadata = vi.fn()
@@ -285,14 +386,15 @@ it("distinguishes unreadable PDF metadata from empty fields and keeps the page f
   reader.doc = { ...original, getMetadata, getPage: async () => ({ getViewport: () => ({ width: 595.28, height: 841.89 }) }) } as unknown as PdfDocument;
   try {
     await act(() => { key("i", { ctrlKey: true }); });
-    await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="Properties"]')).not.toBeNull());
+    const sheet = () => host.querySelector('[role="dialog"][aria-label="Properties"]');
+    await vi.waitFor(() => {
+      expect(sheet()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t read the PDF metadata");
+      expect(sheet()?.textContent).toContain("210 × 297 mm (A4, portrait)");
+    });
     expect(getMetadata).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Couldn’t read the PDF metadata");
     expect(host.textContent).not.toContain("Private fixture parser details");
-    const sheet = host.querySelector('[role="dialog"][aria-label="Properties"]');
-    expect(sheet?.textContent).toContain("long.pdf");
-    expect(sheet?.textContent).toContain("210 × 297 mm (A4, portrait)");
-    expect(sheet?.textContent).not.toContain("Retry metadata");
+    expect(sheet()?.textContent).toContain("long.pdf");
+    expect(sheet()?.textContent).not.toContain("Retry metadata");
     expect(reader.state.status).toBe("ready");
   } finally { reader.doc = original; }
 });

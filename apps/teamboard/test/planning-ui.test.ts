@@ -387,6 +387,61 @@ describe("milestones", () => {
     expect(mutations()).toEqual([]);
   });
 
+  it.each(["title", "required field", "composition"] as const)("keeps the original Quick Add column with an unfinished %s", async draft => {
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
+      const value = await impl(account, method, path, body);
+      return method === "GET" && /\/board$/.test(path)
+        ? { ...value, board: { ...value.board, fields: [{ id:"customer", name:"Customer", type:"text", required:true }] } }
+        : value;
+    });
+    await mount();
+    const draftInput = (column: string) => host.querySelector<HTMLInputElement>(`input[aria-label="New task in ${column}"]`);
+    await click(byLabel("Add a task to To do", host));
+    const title = must(draftInput("To do"));
+    const customer = must(host.querySelector<HTMLInputElement>('[id="qa-To_do-customer"]'));
+    const rawTitle = draft === "title" ? "  Plan with my teammate  " : "";
+    const rawCustomer = draft === "required field" ? "  Acme research  " : "";
+    await type(title, rawTitle);
+    await type(customer, rawCustomer);
+    tasks.push(mk("teammate-new", "New card from a teammate", "doing", 3));
+    await click(byLabel("Refresh board", host));
+    expect(titles()).toContain("New card from a teammate");
+
+    const target = must(byLabel("Add a task to Doing", host));
+    target.focus();
+    if (draft === "composition") await act(() => {
+      title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles:true }));
+    });
+    const requests = seen().length;
+    await click(target);
+    expect(draftInput("To do"), "the original Quick Add stays mounted").toBe(title);
+    expect(draftInput("Doing")).toBeNull();
+    expect(customer.value).toBe(rawCustomer);
+    expect(title.value).toBe(rawTitle);
+    if (draft !== "composition") expect(document.activeElement).toBe(title);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Done before adding in another column.");
+    expect(seen()).toHaveLength(requests);
+
+    if (draft === "composition") {
+      await act(() => {
+        title.value = "設計レビュー";
+        title.dispatchEvent(new CompositionEvent("compositionend", { bubbles:true }));
+      });
+      expect(title.value).toBe("設計レビュー");
+    }
+    await click(button("Done", must(title.parentElement)));
+    await click(target);
+    expect(draftInput("To do")).toBeNull();
+    expect(must(draftInput("Doing")).value).toBe("");
+
+    await click(byLabel("Add a task to Review", host));
+    expect(draftInput("Doing")).toBeNull();
+    expect(must(draftInput("Review")).value).toBe("");
+    expect(seen()).toHaveLength(requests);
+    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+  });
+
   it("does not click Add task through an unfinished Quick Add title", async () => {
     await mount();
     await click(byLabel("Add a task to To do", host));
@@ -926,6 +981,55 @@ describe("the timeline view", () => {
       expect(content).not.toMatch(/Write docs:.*→/);
       expect(task.due).toBe(offset(3));
     }
+  });
+
+  it("explains when a teammate’s newer due date stops your Timeline drag", async () => {
+    sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+    const task = must(tasks.find(t => t.id === "a1"));
+    await mount();
+    const pill = () => must(host.querySelector<HTMLButtonElement>('.tl [data-task="a1"]'));
+    const fire = (type: string, x: number, pointerId = 1) => act(() => {
+      const grid = must(host.querySelector<HTMLElement>(".tl-grid"));
+      const target = pill();
+      must(target.parentElement).getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+      target.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX: x, bubbles: true }));
+    });
+    const advance = async (days: number) => {
+      task.due = offset(days);
+      task.updatedAt++;
+      await click(byLabel("Refresh board", host));
+    };
+    const mutations = () => seen().filter(r => r.method !== "GET");
+    const notice = "The due date changed while you were dragging. Your move wasn’t applied.";
+    const original = pill();
+    await fire("pointerdown", 0);
+    await fire("pointermove", 20);
+    await advance(6);
+    expect(pill()).toBe(original);
+    const refreshCount = seen().length;
+    await fire("pointerup", 20, 2);
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    await fire("pointerup", 20);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledExactlyOnceWith(notice);
+    expect(seen()).toHaveLength(refreshCount);
+    expect(mutations()).toEqual([]);
+    expect(task.due).toBe(offset(6));
+
+    await fire("pointerdown", 0);
+    await fire("pointermove", 20);
+    await advance(8);
+    await fire("pointercancel", 20);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
+    expect(mutations()).toEqual([]);
+
+    await fire("pointerdown", 0);
+    await fire("pointerup", 20);
+    await flush();
+    expect(mutations()).toEqual([
+      expect.objectContaining({ method: "PATCH", path: "tasks/a1", body: expect.objectContaining({ due: offset(9) }) }),
+    ]);
+    expect(task.due).toBe(offset(9));
+    expect(sdk.mini.ui.toast).toHaveBeenCalledExactlyOnceWith(notice);
   });
 
   it("keeps a view picked before delayed preferences finish loading", async () => {

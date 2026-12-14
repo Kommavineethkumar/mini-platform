@@ -203,11 +203,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     if (!r && TAB_SEARCH_PREFIX.test(value)) return;
     // A tab can close, navigate or change scope before the next paint. Keep the draft for another pick.
     if (r?.kind === "tab" && !isCurrentTabPick(r, tab, tabs.peek().tabs)) return;
+    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
+    if (!c) return;
     committed.current = true;
     const raw = value.trim();
     active.blur();
-    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
-    if (!c) return;
     const at = opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }

@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { act } from "preact/test-utils";
+import type { CollabRoomOptions } from "@mini/sdk";
 import { COLLAB_LIMITS, capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
@@ -87,8 +88,9 @@ const openReply = async (who = "Asha") => {
   });
 };
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-const mount = async (scope: CollabScope) => {
+const mount = async (scope: CollabScope, configure?: (client: ReturnType<typeof fakeCollab>) => void) => {
   const c = fakeCollab(scope, net);
+  configure?.(c);
   mocks.collab = c.collab;
   await act(async () => { render(<App />, host); });
   await tick(40);
@@ -2492,6 +2494,38 @@ describe("Comments on frames", () => {
       expect(local.store.get(draftKey)).toEqual({ text: "First and latest" });
       expect(notes.entries()).toEqual([]);
     } finally { releaseFirst(); releaseLatest(); }
+  });
+
+  it.each(["different row", "unnumbered"] as const)("keeps a frame draft private after a %s send reply", async mode => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    mocks.kv = local;
+    const replied = vi.fn();
+    await mount(teamScope("member"), client => {
+      const open = client.collab.room.bind(client.collab);
+      client.collab.room = async <T, A>(name: string, opts?: CollabRoomOptions<T>) => {
+        const room = await open<T, A>(name, opts);
+        if (name === FEEDBACK_ROOM) vi.spyOn(room, "update").mockImplementation(async (id, value) => {
+          replied(id, value);
+          return { id: mode === "different row" ? noteId("t") : id, seq: mode === "unnumbered" ? 0 : 1, value, by: "usr_ben", at: 1 };
+        });
+        return room;
+      };
+    });
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, "Keep the private edit");
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    await click(must(field("Comment on Frame 1"), "frame draft").closest("form")?.querySelector('button[type="submit"]') ?? null);
+    await waitFor(() => expect(replied).toHaveBeenCalledTimes(1));
+    expect(host.textContent).toContain("Delivery not confirmed.");
+    expect(host.textContent).not.toContain("Comment sent.");
+    expect(field("Comment on Frame 1")?.value).toBe("Keep the private edit");
+    expect([...local.store.values()]).toContainEqual({ text: "Keep the private edit", sending: replied.mock.calls[0]?.[0] });
+    expect(notes.entries()).toEqual([]);
   });
 
   it("keeps a confirmed Canvas frame comment visible if local cleanup fails", async () => {

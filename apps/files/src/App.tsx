@@ -934,10 +934,12 @@ export function App() {
       }
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
+      const composing = fileTextComposing();
       const unchanged = revision === draftRevision.current;
-      if (unchanged) setEdit(false);
+      if (unchanged && !composing) setEdit(false);
       setError("");
-      mini.ui.toast(unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
+      mini.ui.toast(composing ? "Earlier edit saved. Finish composing in the editor."
+        : unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
     } catch (e) {
       if (!canReport()) return;
       const text = explain(e);
@@ -1100,12 +1102,11 @@ export function App() {
     const key = (event: KeyboardEvent) => {
       if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
-        if (narrow && showPreview) {
-          // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
-          if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
-          event.preventDefault();
-          backToFiles("filter");
-        } else { event.preventDefault(); focusFilter(); }
+        if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
+        event.preventDefault();
+        // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
+        if (narrow && showPreview) backToFiles("filter");
+        else focusFilter();
       }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
@@ -1170,7 +1171,8 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{memoJsonTree}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={draft}
+    // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? undefined : draft}
         onInput={e => updateFileText(e.currentTarget.value)}
         onCompositionStart={e => { composingFile.current = e.currentTarget; }}
         onCompositionEnd={e => {

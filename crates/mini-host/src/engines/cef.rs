@@ -1,4 +1,4 @@
-//! Native 120Hz CEF OSR runtime with zero-copy GPU shared-texture presentation (`IOSurface` -> Mach port -> `CALayer`
+//! Native 120Hz CEF OSR runtime with owned GPU surface presentation (`IOSurface` -> Mach port -> `CALayer`
 //! on macOS), on-demand CEF minimal distribution download from `cef-builds.spotifycdn.com`, hardware-adaptive memory
 //! budgets (running 500+ tabs smoothly even on 1 GB RAM consumer devices), self-healing crash recovery, and native
 //! Chrome DevTools integration.
@@ -722,7 +722,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "10";
+const HELPER_BUILD_REV: &str = "11";
 
 #[cfg(any(test, target_os = "macos"))]
 fn copy_archive(
@@ -838,6 +838,8 @@ pub(super) fn install_with_progress(_profile: &Path, _report: impl FnMut(&'stati
 #[cfg(target_os = "macos")]
 fn build_macos_helper_bundle(cef_dir: &Path) -> MiniResult<()> {
     let src_path = cef_dir.join("mini_cef_helper.m");
+    std::fs::write(cef_dir.join("cef_snapshot.h"), include_str!("cef_snapshot.h"))
+        .map_err(|e| MiniError::internal(format!("write CEF snapshot header: {e}")))?;
     std::fs::write(&src_path, CEF_HELPER_MAC_SRC).map_err(|e| MiniError::internal(format!("write helper src: {e}")))?;
 
     let app = cef_dir.join("MiniCefHelper.app");

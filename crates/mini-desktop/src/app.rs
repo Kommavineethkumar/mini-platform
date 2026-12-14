@@ -286,6 +286,8 @@ pub(crate) enum UserEvent {
     /// Native 120Hz CEF surface lifecycle/bounds command.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     CefCmd(crate::cef_surface::CefUiCmd),
+    #[cfg(target_os = "macos")]
+    CefPrepared(String, u32),
     /// Zero-copy GPU IOSurface frame delivered from MiniCefHelper at 120Hz.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     CefFrame(crate::cef_surface::CefGpuFrame),
@@ -1001,7 +1003,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 let wb = native.to_window_bounds(&win, bounds);
                                 cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0), phase);
                                 #[cfg(target_os = "macos")]
-                                if phase == crate::ipc::PagePlacement::Prepare {
+                                if let crate::ipc::PagePlacement::Preflight(ticket) = phase {
+                                    let tx = proxy.clone();
+                                    let window = win.clone();
+                                    cef_views.on_prepared(&id, move || {
+                                        let _ = tx.send_event(UserEvent::CefPrepared(window, ticket));
+                                    });
+                                } else if phase == crate::ipc::PagePlacement::Prepare {
                                     if let Some(ticket) = cef_views.prepare_reveal(&id, wb) {
                                         let tx = proxy.clone();
                                         native.after_shell_update(&win, move || {
@@ -1421,6 +1429,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if activated {
                     native.poll_clipboard_now();
                 }
+            }
+            #[cfg(target_os = "macos")]
+            Event::UserEvent(UserEvent::CefPrepared(window, ticket)) => {
+                native.run_in_shell_of(&window, &format!("window.dispatchEvent(new CustomEvent('mini:cef-prepared',{{detail:{ticket}}}))"));
             }
             Event::UserEvent(UserEvent::CefCmd(mut cmd)) => {
                 let win = match &mut cmd {

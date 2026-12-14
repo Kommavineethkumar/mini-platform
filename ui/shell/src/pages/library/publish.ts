@@ -37,7 +37,8 @@ export function normalizeListing(r: any): ListingRow {
 
 /** Rows asked for by `userId` (a listing's requester is an id or `{id,name}`), newest first. */
 export function myListingRows(raw: unknown, userId: string): ListingRow[] {
-  const list: any[] = Array.isArray(raw) ? raw : Array.isArray((raw as any)?.listings) ? (raw as any).listings : [];
+  const list = Array.isArray(raw) ? raw : (raw as { listings?: unknown } | null)?.listings;
+  if (!Array.isArray(list)) throw new Error("Portal did not return a listings array.");
   const mine = list.filter((r) => { const by = r?.requestedBy; return (typeof by === "string" ? by : by?.id) === userId; });
   return mine.map(normalizeListing).sort((a, b) => b.requestedAt - a.requestedAt);
 }

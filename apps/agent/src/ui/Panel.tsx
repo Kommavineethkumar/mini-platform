@@ -34,6 +34,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const active = s.convs.filter((x) => !x.archived);
   const bots = active.filter((x) => x.bot).sort(recent).slice(0, 6);
   const chats = active.filter((x) => !x.bot).sort(recent).slice(0, 8);
+  const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   const imode = s.interactionMode ?? "act";
   useEffect(() => {
     if (!open) return;
@@ -95,7 +96,14 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
               {bots.map(row)}
               {chats.length > 0 && <div class="menu-head">Recent chats</div>}
               {chats.map(row)}
-              {!bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
+              {listRead?.phase === "checking" ? <div class="menu-head" role="status">Reading saved chats…</div>
+                : listRead?.phase === "unavailable" ? <>
+                  <div class="menu-head" role="alert">Could not read saved chats.</div>
+                  <button type="button" role="menuitem" class="mrow" onClick={(event) => {
+                    if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) trigger.current?.focus();
+                    void c.retryChatList(listRead);
+                  }}><span class="l"><Icon name="refresh" size={13} />Retry chat list</span></button>
+                </> : !bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             </div>
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
           </div>

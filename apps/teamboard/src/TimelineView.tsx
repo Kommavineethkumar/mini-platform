@@ -48,6 +48,7 @@ export function TimelineView(p: {
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
   /** Drag a bar along the days to move its due date; absent on a board you can only view. */
   onReschedule?: (t: Task, due: string) => void;
+  onRescheduleSuperseded?: () => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
   const group = p.group ?? ownGroup;
@@ -73,7 +74,7 @@ export function TimelineView(p: {
 
       {(nothing || noMatches) && <EmptyPanel size="compact" icon={null} title={noMatches ? "No tasks match the filters." : "No tasks yet."} />}
 
-      {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} />}
+      {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} onRescheduleSuperseded={p.onRescheduleSuperseded} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
@@ -114,9 +115,10 @@ export function TimelineView(p: {
   );
 }
 
-function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule }: {
+function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
   tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
+  onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
   type Drag = { id: string; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
@@ -151,7 +153,10 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     releasedDrag.current = release;
     setDrag(release);
     // Do not apply a gesture that was based on the day a teammate just moved.
-    if (release.days !== 0 && t.due === release.due) onReschedule?.(t, addDays(release.due, release.days));
+    if (release.days !== 0 && onReschedule) {
+      if (t.due === release.due) onReschedule(t, addDays(release.due, release.days));
+      else onRescheduleSuperseded?.();
+    }
     // Keep the visual drag through the click that ends it, without clearing a newer drag.
     window.setTimeout(() => {
       if (releasedDrag.current === release) releasedDrag.current = null;

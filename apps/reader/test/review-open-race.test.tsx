@@ -286,6 +286,100 @@ it.each(["current", "different project", "different signed-in account", "changed
   }
 });
 
+it.each(["older", "current"] as const)("keeps a confirmed Reader comment separate from its %s post-send review snapshot", async outcome => {
+  const original = { ...fx.context };
+  const account = "acct_fixture", workspace = "acct_fixture/ws_fixture", project = "prj_fixture";
+  Object.assign(fx.context, { account, workspace, org: commentsScope.orgId, project });
+  const device = new Map<string, unknown>();
+  fx.historyKv = {
+    get: vi.fn(async (key: string, scope: string) => {
+      expect(scope).toBe(workspace);
+      return device.get(key);
+    }),
+    compareExchange: vi.fn(async (key: string, before: unknown, after: unknown, scope: string) => {
+      expect(scope).toBe(workspace);
+      if (JSON.stringify(device.get(key)) !== JSON.stringify(before)) return false;
+      if (after === undefined) device.delete(key); else device.set(key, after);
+      return true;
+    }),
+  };
+  const noteBody = "Fictional comment on page two";
+  const submitted: Note = { ...sourceNote, id: "submitted-note", body: noteBody,
+    anchor: { ...sourceNote.anchor, page: 2 }, cites: { ...sourceNote.cites, page: 2, text: "Revision 1, page 2" },
+    reference: { ...sourceNote.reference, page: 2 } };
+  const metadataPath = "/document-reviews/review";
+  const writePath = metadataPath + "/comments";
+  const initial: ReviewView = { ...view, review: { ...view.review, ...commentsScope, projectId: project },
+    revisions: [reviewed.revision, second.revision], comments: [sourceNote], commentReceipts: 1 };
+  const fresh: ReviewView = { ...initial, comments: [sourceNote, submitted] };
+  const older: ReviewView = { ...initial, review: { ...initial.review, latestRevision: 1 }, revisions: [reviewed.revision], comments: [] };
+  let finish!: (value: ReviewView) => void;
+  const readback = new Promise<ReviewView>(resolve => { finish = resolve; });
+  let read = 0;
+  fx.request.mockImplementation(async (acct: string, method: string, path: string, body?: { requestId?: string }) => {
+    expect(acct).toBe(account);
+    if (method === "GET" && path === metadataPath) return read++ === 0 ? initial : readback;
+    if (method === "GET" && path === metadataPath + "/revisions/1?pdf=1") return reviewed;
+    if (method === "POST" && path === writePath) {
+      expect(body?.requestId).toEqual(expect.any(String));
+      return { requestId: body?.requestId, comment: submitted };
+    }
+    throw new Error("Unexpected Reader fixture call: " + method + " " + path);
+  });
+  const revision = () => host.querySelector(".rev-line")?.textContent;
+  const receipt = "Portal confirmed this comment. Nothing was sent again.";
+
+  try {
+    await act(async () => { render(<App />, host); });
+    await open(1, 2);
+    await vi.waitFor(() => expect(revision()).toContain("Revision 1 of 2"), { timeout: 8000 });
+    const pdf = host.querySelector("main.stage .pages");
+    const field = host.querySelector<HTMLTextAreaElement>("#note-body");
+    if (!pdf || !field?.form) throw new Error("Missing the open Reader fixture or comment form");
+    const form = field.form;
+    expect(reviewPage()).toBe("2");
+    fx.request.mockClear();
+    await act(() => { field.value = noteBody; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(fx.request.mock.calls.map(([, m, path]) => [m, path])).toEqual([["POST", writePath], ["GET", metadataPath]]));
+    expect(fx.request.mock.calls[0]?.[3]).toMatchObject({ body: noteBody, revision: 1, page: 2, contentHash: reviewed.revision.sha256 });
+    expect(host.textContent).toContain(receipt);
+    expect(fx.freshRequest).not.toHaveBeenCalled();
+
+    await act(async () => { finish(outcome === "older" ? older : fresh); await readback; });
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    expect(revision()).toContain("Revision 1 of 2");
+    expect(host.textContent).toContain(sourceNote.body);
+    expect(host.textContent).toContain(receipt);
+    expect(host.querySelector("main.stage .pages")).toBe(pdf);
+    expect(reviewPage()).toBe("2");
+    expect(field.value).toBe("");
+    expect(device.size).toBe(0);
+
+    if (outcome === "older") {
+      expect(host.textContent).not.toContain(noteBody);
+      const refresh = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Refresh comments");
+      if (!refresh) throw new Error("Missing the existing authorized readback control");
+      fx.freshRequest.mockResolvedValueOnce(fresh);
+      await act(async () => { refresh.click(); });
+      await vi.waitFor(() => expect(host.textContent).toContain(noteBody));
+      expect(fx.freshRequest).toHaveBeenCalledExactlyOnceWith("GET", hostReviewPath, undefined, { cache: "no-store" });
+    } else {
+      expect(host.textContent).toContain(noteBody);
+      expect(fx.freshRequest).not.toHaveBeenCalled();
+    }
+    expect(host.querySelector("main.stage .pages")).toBe(pdf);
+    expect(reviewPage()).toBe("2");
+    expect(fx.request.mock.calls.map(([, m, path]) => [m, path])).toEqual([["POST", writePath], ["GET", metadataPath]]);
+  } finally {
+    finish(initial);
+    Object.assign(fx.context, original);
+  }
+});
+
 // The first review link cold-loads the lazily imported review panel and pdf.js's 1.3 MB worker module (~0.7s alone, several
 // times that on a loaded machine), which would otherwise land inside the first test's 1s vi.waitFor: load both once here.
 beforeAll(async () => {

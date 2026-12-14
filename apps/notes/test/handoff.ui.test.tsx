@@ -59,6 +59,31 @@ describe("Notes handoff", () => {
       params: { prompt: expect.stringContaining("- 完成した項目"), send: false, source: "notes" } });
   });
 
+  it("does not hand off an old checklist when its last item was just completed", async () => {
+    await act(async () => { render(<App />, host); });
+    await tick();
+    const old = button("Hand off items")!;
+    const field = host.querySelector("textarea")!;
+    await act(() => {
+      field.value = "Meeting\n- [x] Follow up";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      old.click();
+    });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(button("Hand off items")).toBeUndefined());
+
+    await act(() => {
+      field.value = "Meeting\n- [x] Follow up\n- [ ] Review the new plan";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(button("Hand off items")).toBeTruthy());
+    await act(() => button("Hand off items")!.click());
+    expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel",
+      params: { prompt: expect.stringContaining("- Review the new plan"), send: false, source: "notes" } });
+    expect(mocks.openView.mock.calls[0]?.[0]?.params?.prompt).not.toContain("- Follow up");
+  });
+
   it("shows the board for an organisation even without unchecked items", async () => {
     mocks.context.account = "account";
     mocks.list.mockResolvedValue([{ id: "n_1", text: "Meeting\n- [x] Done", title: "Meeting", pinned: false, createdAt: 1, updatedAt: 1 }]);

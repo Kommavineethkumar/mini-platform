@@ -183,6 +183,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check CEF frame ownership across a Mach port
+        if: runner.os == 'macOS'
+        run: |
+          clang -O2 -x objective-c -fobjc-arc -framework Cocoa -framework IOSurface \
+            crates/mini-host/tests/cef_snapshot.c -o "$RUNNER_TEMP/cef-snapshot"
+          "$RUNNER_TEMP/cef-snapshot"
+
       - name: Disable Windows Defender
         if: runner.os == 'Windows'
         run: powershell -Command "Set-MpPreference -DisableRealtimeMonitoring \$true -ExclusionPath 'C:\', 'D:\'" || true

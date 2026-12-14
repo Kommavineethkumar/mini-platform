@@ -399,3 +399,30 @@ it.each([false, true])("returns Goal Review focus only after a focused keyboard-
   ]);
   expect(fresh).not.toHaveBeenCalled();
 });
+
+it("does not repeat an old empty Goal Reviews result during a failed refresh", async () => {
+  let fail!: (error: Error) => void;
+  const held = new Promise((_resolve, reject) => { fail = reject; });
+  request.mockResolvedValueOnce({ workspaceId: "support", reviews: [], next: null })
+    .mockReturnValueOnce(held).mockResolvedValueOnce({ workspaceId: "support", next: null, reviews: [
+      { shareId: "fixture-share", proposalRevision: 1, portfolioName: "Teammate pilot", requesterName: "Engineering",
+        currentProposal: true, decision: null },
+    ] });
+  const empty = "No goal reviews are shared";
+  try {
+    await show("support");
+    await vi.waitFor(() => expect(root.textContent).toContain(empty));
+    await click("Refresh reviews");
+    expect(root.textContent).toContain("Checking Portal");
+    expect(root.textContent).not.toContain(empty);
+    await act(async () => { fail(new Error("Fixture reviews unavailable")); await held.catch(() => undefined); });
+    expect(root.textContent).toContain("Fixture reviews unavailable");
+    expect(root.textContent).not.toContain(empty);
+    expect(root.textContent).not.toContain("Showing the last loaded reviews");
+    await click("Refresh reviews");
+    await vi.waitFor(() => expect(root.textContent).toContain("Teammate pilot"));
+    expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () =>
+      ["recipient-fixture", "GET", "/workspaces/support/goal-reviews"]));
+    expect(fresh).not.toHaveBeenCalled();
+  } finally { fail(new Error("fixture closed")); }
+});

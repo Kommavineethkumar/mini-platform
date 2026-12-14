@@ -170,7 +170,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const [convs, setConvs] = useState<MailItem[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ source: "conversations" | "mail-previews"; message: string } | null>(null);
   const [extraNames, setExtraNames] = useState<Names>({});
   const names = useMemo(() => {
     const n: Names = { ...extraNames };
@@ -199,10 +199,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         }).sort(byRecent);
       });
       setState("ready");
-      setError(mail.error);
+      setError(mail.error ? { source: "mail-previews", message: mail.error } : null);
     } catch (e) {
       if (listRead.current !== ticket) return;
-      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+      setError({ source: "conversations", message: say(e) }); setState((x) => (x === "ready" ? x : "error"));
     }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
@@ -374,12 +374,14 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
-      {state === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
-      {state === "ready" && error && <div class="tb-in-note"><ErrorNote error={error} />
+      {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
+      {state === "ready" && error && <div class="tb-in-note"><ErrorNote error={error.message} />
         <Button size="sm" disabled={retryingRefresh} onClick={() => void retryRefresh()}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
       </div>}
       {state === "ready" && !shown.length && (
-        convs.length
+        error?.source === "conversations"
+          ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
+          : convs.length
           ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}

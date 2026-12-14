@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTrigger } from "../src/core/types";
 import { BotProfileModal } from "../src/ui/bots/ProfileSheet";
+import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 
@@ -61,7 +62,7 @@ const MORNING = { id: "t1", kind: "schedule", label: "Morning", enabled: true, s
  * A controller with two bots: Relay (with a trigger), then Scout (the open chat, with a tagline and an about). The
  * profile is mounted as the chat mounts it; `edits` holds the bots "Edit" was chosen for.
  */
-async function setup() {
+async function setup(surface: "profile" | "studio" = "profile") {
   const s = stub();
   const c = new Controller(s.mini as never, init);
   controllers.push(c);
@@ -72,7 +73,12 @@ async function setup() {
   await act(async () => { await c.createBot("Scout", "Researcher", "Be brief", { mode: "ask", identity: { tagline: "Finds things out", about: "Reads the release notes every morning." } }); });
   const scout = c.state.conv?.id ?? "";
   const edits: string[] = [];
-  const Host = () => <BotProfileModal c={c} s={useCtl(c)} onEdit={(id) => { edits.push(id); }} />;
+  const Host = () => {
+    const state = useCtl(c);
+    return surface === "profile"
+      ? <BotProfileModal c={c} s={state} onEdit={(id) => { edits.push(id); }} />
+      : <BotStudioModal c={c} s={state} />;
+  };
   await act(() => render(<Host />, root));
   return { c, relay, scout, edits };
 }
@@ -163,6 +169,53 @@ describe("A bot's profile", () => {
     expect(c.state.studioOpen).toBe(true);
     expect(c.state.studioBotId).toBe(relay);
     expect(c.state.profileBotId).toBeUndefined();
+  });
+
+  it.each([
+    ["profile", "recovered"], ["studio", "recovered"],
+    ["profile", "late recovery"], ["studio", "late failure"],
+  ] as const)("retries an unreadable bot only in its selected %s (%s)", async (surface, outcome) => {
+    const { c, relay, scout } = await setup(surface);
+    const record = await c.store.getConversation(relay);
+    const read = vi.spyOn(c.store, "getConversation").mockRejectedValueOnce(new Error("Synthetic read failed"));
+    const save = vi.spyOn(c.store, "saveConversation");
+    const model = vi.spyOn(c.mini, "capStream");
+    const launch = (id: string) => surface === "profile" ? c.openBotProfile(id) : c.openBotStudio(id);
+    const visible = () => surface === "profile" ? sheet()?.querySelector(".bot-profile-name")?.textContent
+      : sheet()?.querySelector('.bs-tabs [role="tablist"]')?.getAttribute("aria-label")?.split(":")[0];
+    await act(() => launch(relay));
+    await settle();
+    expect(sheet()?.textContent).not.toContain("This bot no longer exists.");
+    expect(sheet()?.querySelector('[role="alert"]')?.textContent ?? "").toContain("Could not load this bot.");
+    expect(visible()).toBeUndefined();
+
+    let finish!: (value: typeof record) => void;
+    let fail!: (error: Error) => void;
+    const held = new Promise<typeof record>((resolve, reject) => { finish = resolve; fail = reject; });
+    read.mockReturnValueOnce(held);
+    const count = read.mock.calls.length;
+    const retry = button("Retry");
+    if (!retry) throw new Error("Missing retry");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(read.mock.calls.slice(count)).toEqual([[relay]]));
+    expect(sheet()?.textContent).toContain("Loading…");
+    expect(sheet()?.textContent).not.toContain("This bot no longer exists.");
+    if (outcome !== "recovered") {
+      await act(() => launch(scout));
+      await vi.waitFor(() => expect(visible()).toBe("Scout"));
+      await act(() => retry.click());
+    }
+    await act(async () => {
+      if (outcome === "late failure") fail(new Error("Late old failure"));
+      else finish(record);
+      await held.catch(() => undefined);
+    });
+    await vi.waitFor(() => expect(visible()).toBe(outcome === "recovered" ? "Relay" : "Scout"));
+    expect(sheet()?.textContent).not.toContain("Could not load this bot.");
+    expect(read.mock.calls.slice(count)).toEqual([[relay]]);
+    expect(c.state.conv?.id).toBe(scout);
+    expect(save).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
   });
 
   it("says so when the bot is gone, and offers nothing to do with it", async () => {
