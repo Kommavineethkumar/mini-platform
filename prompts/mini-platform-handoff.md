@@ -23314,3 +23314,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Run the opt-in project-move rehearsal with a mapped ordinary destination member, a same-title decoy and a separate reviewing teammate; verify one deliberate reply to the imported task after an exact My Tasks open.
 
 **Verification:** Implements the source-rendered, loopback slice of #2715. Two disposable Portals passed using reused mini 0.1.1-beta.2 (SHA-256 d56a7b7c104d58d7bad2af4d09d8701ac63b21152e76d462129f7b1dc0f7d759; build source provenance unverified). One comment, source and decoy unchanged; wrong-row control stopped before posting, 44 neighboring offline tests and Team Board TypeScript passed. Test only. Native, installed-client, exact newly built Portal and deployed checks remain open.
+
+## Prompt 2718: Browser: require explicit discard of Design Pick notes
+
+**Status:** Verified on main (3ab4df317152fb63417cd5c7cf7dba673a3e351d). Not deployed.
+
+**Prompt:** Make Discard notes the only action that can remove a reviewed written Design Pick draft. Treat repeated Close or backdrop as non-destructive, and let Keep editing invalidate an earlier confirmation.
+
+**Verification:** Three old-source regressions lost the draft; Escape was an already-passing control. All 122 focused offline tests and Browser TypeScript passed. No native control, capture or Agent dispatch verified.
