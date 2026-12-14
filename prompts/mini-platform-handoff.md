@@ -24108,3 +24108,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only clear a chosen decision after a usable receipt for the exact work item and a numbered version. On incomplete replies, keep the selection with an unconfirmed message and refresh review history read-only without resending.
 
 **Verification:** Two old rendered cases incorrectly cleared the decision. All 113 offline tests and scoped TypeScript passed; one unrelated opt-in skipped. No deployed Portal decision.
+
+## Prompt 2817: Copy the finished Files edit rather than the older draft
+
+**Status:** Verified on main (8b11692aa6e8870f9421181b67a2ae801e1fdda9). Not deployed.
+
+**Prompt:** After a save failure, Copy your edits must not copy stale text while an input method is still composing. Keep the draft; a deliberate press after composition copies the final exact text with no additional save.
+
+**Verification:** Old fixture copied the earlier words; 196 focused tests and scoped TypeScript passed, plus exact mock clipboard readback. No real clipboard, native, or deployment check.
+
+## Prompt 2818: Check a lost Portal handoff decision reply without resending it
+
+**Status:** Verified on main (4d0296b4ae9527d2dfcfc5c6813a2b2effb74e6d). Not deployed.
+
+**Prompt:** After an ambiguous reply to a human handoff decision, disable repeating that decision for the same offer in the current inbox. Check the exact handoff using a fresh read; mismatches or still-offered replies cannot confirm an outcome. Do not start an Agent run.
+
+**Verification:** Old UI lacked the check; 23 focused rendered tests and scoped TypeScript passed, one opt-in skipped. Verified one synthetic decision and zero Agent launches across recovery; no restart persistence/native/deployment check.
+
+## Prompt 2819: Show retry feedback when Browser can’t check a snoozed tab
+
+**Status:** Verified on main (f94e0d963f774ecb07d9b219acf179819e80d536). Not deployed.
+
+**Prompt:** Keep the same Snoozed row focused and leave its reminder intact when Mini can’t check saved tabs. Offer scoped feedback while the menu and reminder are current. A deliberate retry may wake only that row.
+
+**Verification:** Old More menu did nothing visibly after the failed read; 32 focused tests and scoped TypeScript passed. No native UI or live browser navigation verified.
