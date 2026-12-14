@@ -25036,3 +25036,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After the exact successful restore updates its file preview, show confirmation without waiting for optional history refresh. A failed history refresh can be retried without writing the file again.
 
 **Verification:** Original kept confirmation hidden while the history list was pending. All 162 rendered and disposable-disk tests, plus TypeScript, passed. No native test.
+
+## Prompt 2933: Wait for the finished workspace or project name before saving
+
+**Status:** Verified on main (6311a2b20cccea19a1529d5c4c1c221637e25640). Not deployed.
+
+**Prompt:** Hold workspace and project dialog Create and Save while the input method composes a name or short link. Capture finished text and require a deliberate next action.
+
+**Verification:** Two baseline cases submitted provisional text. Five candidate tests and Portal TypeScript passed; one opt-in skipped, no native or live Portal.
