@@ -11,10 +11,10 @@ const api = vi.hoisted(() => ({
   recent: vi.fn(async () => ({ items: [] })),
   bookmarks: vi.fn(async () => ({ bookmarks: [] })),
 }));
-const fs = vi.hoisted(() => ({ cb: null as null | ((c: unknown[]) => void), paths: [] as string[], off: vi.fn() }));
+const fs = vi.hoisted(() => ({ cb: null as null | ((c: unknown[]) => void), paths: [] as string[], slot: "full-page", off: vi.fn() }));
 vi.mock("../src/api", () => ({ api, explain: String }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: { workspace: "fixture" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
+  context: { workspace: "fixture" }, view: { params: {}, get slot() { return fs.slot; } }, on: () => () => {}, handle: () => () => {},
   ui: { setTitle: () => {} },
   fs: { watch: async (p: string, cb: (c: unknown[]) => void) => { fs.paths.push(p); fs.cb = cb; return fs.off; } },
 } }));
@@ -36,6 +36,48 @@ it("lists the folder again when the host reports a change in it, and stops watch
     root.remove();
   }
   expect(fs.off).toHaveBeenCalled();
+});
+
+it.each(["still present", "removed"] as const)("keeps the compact Files keyboard cursor truthful after a quiet refresh (%s)", async outcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const listing = (names: string[]) => ({ path:"", entries:names.map(path => ({ path, name:path, kind:"file", size:1 })) });
+  api.list.mockResolvedValueOnce(listing(["a.txt", "b.txt"]));
+  fs.slot = "sidebar-panel";
+  const list = () => root.querySelector<HTMLDivElement>('[role="listbox"]')!;
+  const active = () => list()?.querySelector('[aria-selected="true"]')?.getAttribute("title");
+  const key = (value: string) => act(() => {
+    list().dispatchEvent(new KeyboardEvent("keydown", { key:value, bubbles:true, cancelable:true }));
+  });
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(list()?.querySelector('[title="a.txt"]')).not.toBeNull());
+    await act(() => list().querySelector<HTMLButtonElement>('[title="a.txt"]')?.click());
+    await act(() => root.querySelector<HTMLButtonElement>('[aria-label="Back to files"]')?.click());
+    expect(document.activeElement).toBe(list());
+    await key("ArrowDown");
+    expect(active()).toBe("b.txt");
+    const reads = api.read.mock.calls.length;
+    api.list.mockResolvedValueOnce(listing(outcome === "still present" ? ["new.txt", "b.txt", "a.txt"] : ["new.txt", "a.txt"]));
+    await act(() => { fs.cb?.([{ name:"new.txt", kind:"created" }]); });
+    await vi.waitFor(() => expect(list()?.querySelector('[title="new.txt"]')).not.toBeNull(), { timeout:2000 });
+    expect(document.activeElement).toBe(list());
+    expect(active()).toBe(outcome === "still present" ? "b.txt" : undefined);
+    await key("Enter");
+    if (outcome === "still present") {
+      expect(api.read.mock.calls.slice(reads)).toEqual([["b.txt"]]);
+    } else {
+      expect(api.read.mock.calls.slice(reads)).toEqual([]);
+      expect(root.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
+      await key("ArrowDown");
+      expect(active()).toBe("new.txt");
+      await key("Enter");
+      expect(api.read.mock.calls.slice(reads)).toEqual([["new.txt"]]);
+    }
+  } finally {
+    await act(() => render(null, root));
+    fs.slot = "full-page";
+    root.remove();
+  }
 });
 
 it("re-reads quietly: an error already on screen stays when something else changes the folder", async () => {

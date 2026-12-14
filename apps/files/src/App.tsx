@@ -265,7 +265,7 @@ export function App() {
     paintFolderFailure(failure);
   }, []);
   const folderListing = useRef<"foreground" | "quiet" | false>(false);
-  const settledListing = useRef<{ entries: FileEntry[]; workspace?: string }>();
+  const settledListing = useRef<{ entries: FileEntry[]; workspace?: string; folder: string; cursorScope: symbol }>();
   const previewRequest = useRef(0);
   const unconfirmedPreview = useRef<{ request: number; workspace?: string }>();
   const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
@@ -344,7 +344,10 @@ export function App() {
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
-      settledListing.current = { entries: result.entries, workspace };
+      const prior = settledListing.current;
+      const cursorScope = quiet && prior && prior.workspace === workspace && prior.folder === result.path
+        ? prior.cursorScope : Symbol();
+      settledListing.current = { entries: result.entries, workspace, folder: result.path, cursorScope };
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
       if (!current()) return [];
@@ -1162,28 +1165,42 @@ export function App() {
     }
   };
   // A keyboard cursor can point at a folder without entering it or changing the file in the preview.
-  type KeyboardRow = { rows: typeof shown; path: string };
+  type KeyboardRow = { rows: typeof shown; path: string | null; folderScope?: symbol; filter: Filter };
   const [keyboardRow, paintKeyboardRow] = useState<KeyboardRow>();
   const keyboardRowNow = useRef<KeyboardRow>();
   const pointAtRow = (row?: KeyboardRow) => { keyboardRowNow.current = row; paintKeyboardRow(row); };
+  const pointedPath = (row?: KeyboardRow) => {
+    if (!row || (row.rows !== shown && (searching || row.folderScope === undefined ||
+        row.folderScope !== renderedListing?.cursorScope || row.filter !== filter))) return undefined;
+    // A vanished keyboard target must not fall back to the previously selected preview.
+    return shown.some(item => item.path === row.path) ? row.path : null;
+  };
+  useLayoutEffect(() => {
+    const row = keyboardRowNow.current;
+    if (!row) return;
+    const pointed = pointedPath(row);
+    if (pointed === undefined) pointAtRow();
+    else if (pointed === null && row.path !== null) pointAtRow({ ...row, path: null });
+  }, [shown, searching, renderedListing, filter]);
   const listId = useId();
   const rowId = (index: number) => `${listId}-file-${index}`;
-  const selectedRow = keyboardRow?.rows === shown ? keyboardRow.path : selection;
+  const pointed = pointedPath(keyboardRow);
+  const selectedRow = pointed === undefined ? selection : pointed;
   const selectedIndex = shown.findIndex(item => item.path === selectedRow);
   const onListKey = (event: KeyboardEvent) => {
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
     if (event.ctrlKey || event.altKey || event.metaKey || composingSearch.current || event.isComposing || event.keyCode === 229) return;
-    const cursor = keyboardRowNow.current;
+    const cursor = pointedPath(keyboardRowNow.current);
     const target = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
     const focused = target && listRef.current?.contains(target) ? shown.find((_, index) => target.id === rowId(index)) : undefined;
-    const current = focused?.path ?? (cursor?.rows === shown ? cursor.path : selection);
+    const current = focused?.path ?? (cursor === undefined ? selection : cursor);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const at = shown.findIndex(item => item.path === current);
       const index = Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
       const row = shown[index];
       if (!row) return;
-      pointAtRow({ rows: shown, path: row.path });
+      pointAtRow({ rows: shown, path: row.path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
       // A wide preview can follow the cursor; a narrow preview would hide the list before the user can keep exploring.
       if (!narrow && row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
       const next = listRef.current?.ownerDocument.getElementById(rowId(index));
