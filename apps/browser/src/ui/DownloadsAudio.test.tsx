@@ -100,6 +100,41 @@ it("retries unreadable saved downloads without calling the list empty", async ()
   expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
 });
 
+it.each(["opening", "retrying"] as const)("announces saved Downloads loading with a visible running transfer while %s", async (phase) => {
+  const running: Download = { id: "warm-transfer", name: "Current transfer fixture", url: "", state: "started", startedAt: Date.now() };
+  const saved: Download = { id: "saved-transfer", name: "Recovered download fixture", url: "", state: "completed", startedAt: 1 };
+  live.downloads.value = [running];
+  let finish!: (value: Download[]) => void;
+  const held = new Promise<Download[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get");
+  if (phase === "retrying") read.mockRejectedValueOnce(new Error("Synthetic saved list unavailable"));
+  read.mockReturnValueOnce(held);
+  const write = vi.spyOn(mini.kv, "set");
+  const status = () => [...document.body.querySelectorAll('[role="status"]')]
+    .find(node => node.textContent?.includes("Loading saved downloads…"));
+  try {
+    await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+    if (phase === "retrying") {
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
+      const retry = buttonWithText("Retry downloads");
+      await act(() => { retry.click(); retry.click(); });
+    }
+    const current = must(document.body.querySelector('.dl-row[aria-label="Current transfer fixture"]'), "running transfer");
+    expect(current.textContent).toContain("Downloading");
+    expect(buttonWithText("Cancel").disabled).toBe(false);
+    expect(document.body.textContent).not.toMatch(/No downloads yet|Recovered download fixture/);
+    expect(status()).toBeDefined();
+
+    await act(async () => { finish([saved]); });
+    await vi.waitFor(() => expect(document.body.textContent).toContain(saved.name));
+    expect(status()).toBeUndefined();
+    expect(document.body.querySelector('.dl-row[aria-label="Current transfer fixture"]')).toBe(current);
+    expect(read.mock.calls.filter(([key]) => key === "browser.downloads")).toHaveLength(phase === "opening" ? 1 : 2);
+    expect(write).not.toHaveBeenCalled();
+    expect(cap).not.toHaveBeenCalled();
+  } finally { finish([]); }
+});
+
 it.each([
   { malformed: [null], active: false },
   { malformed: [{ id: "partial", name: "Invalid fixture row" }], active: true },
