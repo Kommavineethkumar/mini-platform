@@ -12,6 +12,7 @@
 //   node tools/e2e/project-move.e2e.mjs [--binary target/debug/mini] [--out dir]
 // Add --ui-bun <absolute Bun path> to also drive the rendered import dialog.
 // Use --mapped-member to run the separate positive Team Board continuation with two synthetic Portals.
+// Add --threaded-roundtrip to that mode for a nested reply from the second teammate and a fresh assignee read.
 // The Team Board source is rendered in happy-dom; native Mini and installed packages are not used.
 // Exit code: 0 all ok, 1 a check failed.
 import { spawn } from "node:child_process";
@@ -29,6 +30,8 @@ const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root,
 const out = val("--out", null);
 const uiBun = val("--ui-bun", null);
 const mappedMember = process.argv.includes("--mapped-member");
+const threadedRoundtrip = process.argv.includes("--threaded-roundtrip");
+if (threadedRoundtrip && !mappedMember) throw new Error("--threaded-roundtrip requires --mapped-member.");
 const run = Date.now().toString(36);
 const say = (m) => console.log(`[move-e2e ${new Date().toISOString().slice(11, 19)}] ${m}`);
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
@@ -153,8 +156,9 @@ async function resumeMappedAssignment(move) {
   must(new Set([srcTask, decoy, task.id]).size === 3, "Expected distinct task identities");
   must((await dest.ok("GET", comments(task.id), peer.token)).comments.length === 0, "Source-only comments must not travel");
   const posted = "Destination-only continuation marker";
+  const reply = threadedRoundtrip ? "Destination lead reviewed the imported work" : undefined;
   const fixture = { base: dest.url, org: beta, workspace: destWs, project: targetProject, projectName: imported.project.name,
-    startWs, startProject, decoy, task: task.id, title, mapped, peer, posted };
+    startWs, startProject, decoy, task: task.id, title, mapped, peer, posted, reply };
   const teamBoard = join(root, "apps/teamboard");
   const ui = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "test/project-move-continuation.test.tsx", "--maxWorkers=1"], {
     cwd: teamBoard, stdio: ["ignore", "pipe", "pipe"], timeout: 22000,
@@ -165,15 +169,26 @@ async function resumeMappedAssignment(move) {
   const result = await new Promise((ok, no) => { ui.once("error", no); ui.once("exit", ok); });
   must(result === 0, redact(trace.slice(-5000)));
   const after = (await dest.ok("GET", comments(task.id), peer.token)).comments;
-  must(after.length === 1 && after[0].body === posted && after[0].author?.id === mapped.id && after[0].taskId === task.id,
-    "Expected one exact mapped-member destination comment");
+  const rootComment = after.find(row => row.body === posted);
+  must(after.length === (threadedRoundtrip ? 2 : 1) && rootComment?.id && rootComment.author?.id === mapped.id && rootComment.taskId === task.id &&
+    rootComment.thread?.parentId == null, "Expected one exact mapped-member destination root comment");
+  const nested = threadedRoundtrip ? after.find(row => row.body === reply) : undefined;
+  if (threadedRoundtrip) {
+    must(nested?.id && nested.id !== rootComment.id && nested.author?.id === peer.id && nested.taskId === task.id &&
+      nested.thread?.parentId === rootComment.id, "Expected one exact peer reply under the mapped member's comment");
+    const fromAssignee = (await dest.ok("GET", comments(task.id), mapped.token)).comments;
+    const key = row => [row.id, row.taskId, row.body, row.author?.id, row.thread?.parentId ?? null].join("|");
+    must(JSON.stringify(fromAssignee.map(key).sort()) === JSON.stringify(after.map(key).sort()),
+      "Both destination teammates must see the same exact comment and reply");
+  }
   must(JSON.stringify(await taskState(dest, mapped, decoy)) === JSON.stringify(decoyBefore), "The same-title destination decoy changed");
   const sourceAfter = await taskState(source, srcAssignee, srcTask);
   must(JSON.stringify(sourceAfter) === JSON.stringify(sourceBefore) && sourceAfter.comments.length === 1 && sourceAfter.comments[0].body === originalText,
     "The source task comment changed");
   return { source: { workspace: srcWs, project: srcProject, task: srcTask },
-    destination: { workspace: destWs, project: targetProject, task: task.id, mapped: mapped.id, lead: peer.id, decoy, comment: after[0].id },
-    rendered: "Team Board source via fixture Shell bridge; not installed or native", writes: 1 };
+    destination: { workspace: destWs, project: targetProject, task: task.id, mapped: mapped.id, lead: peer.id, decoy, comment: rootComment.id,
+      ...(nested ? { reply: nested.id, parent: nested.thread.parentId } : {}) },
+    rendered: "Team Board source via fixture Shell bridge; not installed or native", writes: threadedRoundtrip ? 2 : 1 };
 }
 
 // Strings that only exist in records that must stay behind; none may appear in a bundle or on the destination.
@@ -453,7 +468,9 @@ async function rehearseMove() {
   });
 }
 try {
-  if (mappedMember) await check("mapped member resumes an imported assignment, separate destination lead reads one comment", () => resumeMappedAssignment(move));
+  if (mappedMember) await check(threadedRoundtrip
+    ? "mapped member resumes an imported assignment and reopens the destination lead's threaded reply"
+    : "mapped member resumes an imported assignment, separate destination lead reads one comment", () => resumeMappedAssignment(move));
   else await rehearseMove();
 } finally {
   await Promise.all(procs.map(stop));

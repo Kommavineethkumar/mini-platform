@@ -19,10 +19,10 @@ vi.mock("@mini/sdk", async original => ({ ...await original<object>(), mini: she
 
 type Actor = { token: string; id: string; name: string };
 type Fixture = { base: string; org: string; workspace: string; project: string; projectName: string; startWs: string;
-  startProject: string; decoy: string; task: string; title: string; mapped: Actor; peer: Actor; posted: string };
+  startProject: string; decoy: string; task: string; title: string; mapped: Actor; peer: Actor; posted: string; reply?: string };
 const input = process.env.MINI_PROJECT_MOVE_MEMBER_FIXTURE;
 
-it.skipIf(!input)("continues the exact imported assignment and shows one reply to a separate destination teammate", async () => {
+it.skipIf(!input)("continues the exact imported assignment with a separate destination teammate", async () => {
   const fixture = JSON.parse(input!) as Fixture;
   const base = new URL(fixture.base);
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.pathname !== "/" ||
@@ -38,13 +38,18 @@ it.skipIf(!input)("continues the exact imported assignment and shows one reply t
   const account = (actor: Actor, workspace: string, project: string): Ctx =>
     ({ account: active(actor), org: fixture.org, workspace: `${active(actor)}/${workspace}`, project });
   const route = `tasks/${fixture.task}/comments`;
+  let parentId: string | undefined;
   function signIn(actor: Actor) {
-    // Only the renderer→Shell transport is stubbed; every GET and the one intentional comment traverse the real loopback Portal.
+    // Only the renderer→Shell transport is stubbed. Reads and the allowed explicit comments go to the fixture Portal.
     const request = async (accountId: string, method: string, path: string, body?: unknown) => {
       expect(accountId).toBe(active(actor));
       if (method !== "GET") {
-        if (actor !== fixture.mapped || method !== "POST" || path !== route || writes.length)
-          throw new Error("Unexpected additional fixture mutation");
+        const rootPost = actor === fixture.mapped && writes.length === 0;
+        const replyPost = actor === fixture.peer && writes.length === 1 && fixture.reply !== undefined && parentId !== undefined;
+        if (method !== "POST" || path !== route || (!rootPost && !replyPost)) throw new Error("Unexpected fixture mutation");
+        expect(body).toEqual(rootPost
+          ? { body: fixture.posted, via: undefined }
+          : { body: fixture.reply, via: undefined, parentId });
         writes.push({ actor: actor.id, path, body });
       }
       const target = new URL(`/portal/v1/${path}`, base);
@@ -54,7 +59,13 @@ it.skipIf(!input)("continues the exact imported assignment and shows one reply t
         signal: AbortSignal.timeout(3500), redirect: "error" });
       if (!result.ok) throw new Error(`Fixture ${method} ${target.pathname}: ${result.status}`);
       if (method === "GET" && path === route) readComments.push(actor.id);
-      return result.json();
+      const value = await result.json();
+      if (method === "POST" && path === route && actor === fixture.mapped) {
+        expect(value.comment).toMatchObject({ taskId: fixture.task, author: { id: actor.id }, body: fixture.posted });
+        expect(value.comment.id).toMatch(/^[\w-]+$/);
+        parentId = value.comment.id;
+      }
+      return value;
     };
     shell.mini.portal.request.mockImplementation(request);
     shell.mini.request.mockImplementation((method: string, path: string, body: unknown) => {
@@ -71,25 +82,29 @@ it.skipIf(!input)("continues the exact imported assignment and shows one reply t
   });
   const comments = () => [...root.querySelectorAll(".cm-body")].map(node => node.textContent);
   const one = (label: string) => root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-  try {
+  const openAssignment = async () => {
     signIn(fixture.mapped);
+    shell.mini.ui.openView.mockClear();
     await mount(account(fixture.mapped, fixture.startWs, fixture.startProject), "mine");
     const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.mine")]
       .filter(row => row.querySelector(".mine-title")?.textContent === fixture.title);
     await vi.waitFor(() => expect(rows()).toHaveLength(2), { timeout: 3500 });
     const matching = rows().filter(row => row.querySelector(".mine-meta")?.textContent?.startsWith(`${fixture.projectName} ·`));
     expect(matching).toHaveLength(1);
-    expect(writes).toEqual([]);
+    const writesBefore = writes.length;
     await act(() => matching[0]!.click());
     const [opening] = shell.mini.ui.openView.mock.calls[0] ?? [];
     expect(shell.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
       view: "main", context: account(fixture.mapped, fixture.workspace, fixture.project), params: { task: fixture.task },
     });
-    expect(writes).toEqual([]);
     await mount(opening.context, opening.view, opening.params);
     await vi.waitFor(() => expect(one("Write a comment")).not.toBeNull(), { timeout: 3500 });
-    await vi.waitFor(() => expect(root.textContent).toContain("No comments yet."), { timeout: 3500 });
     expect(one("Task title")?.value).toBe(fixture.title);
+    expect(writes).toHaveLength(writesBefore);
+  };
+  try {
+    await openAssignment();
+    await vi.waitFor(() => expect(root.textContent).toContain("No comments yet."), { timeout: 3500 });
     expect(writes).toEqual([]);
     await act(() => {
       const field = one("Write a comment")!;
@@ -110,6 +125,38 @@ it.skipIf(!input)("continues the exact imported assignment and shows one reply t
     expect(writes).toHaveLength(1);
     expect(readComments).toContain(fixture.mapped.id);
     expect(readComments.at(-1)).toBe(fixture.peer.id);
+    if (fixture.reply === undefined) return;
+
+    const parentRow = [...root.querySelectorAll(".cm")].find(row => row.querySelector(".cm-body")?.textContent === fixture.posted);
+    const replyButton = [...(parentRow?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Reply");
+    expect(replyButton?.disabled).toBe(false);
+    await act(() => replyButton!.click());
+    await vi.waitFor(() => {
+      const context = root.querySelector("#ts-reply-context");
+      expect(context?.textContent).toContain(fixture.mapped.name);
+      expect(context?.textContent).toContain(fixture.posted);
+    }, { timeout: 3500 });
+    expect(writes).toHaveLength(1);
+    await act(() => {
+      const field = one("Write a comment")!;
+      field.value = fixture.reply!;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const sendReply = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]');
+    expect(sendReply?.disabled).toBe(false);
+    await act(() => sendReply!.click());
+    await vi.waitFor(() => expect(comments()).toEqual([fixture.posted, fixture.reply]), { timeout: 3500 });
+    expect(one("Write a comment")?.value).toBe("");
+    expect(writes[1]).toEqual({ actor: fixture.peer.id, path: route, body: { body: fixture.reply, via: undefined, parentId } });
+
+    await act(() => render(null, root));
+    await openAssignment();
+    await vi.waitFor(() => expect(comments()).toEqual([fixture.posted, fixture.reply]), { timeout: 3500 });
+    const nestedRow = [...root.querySelectorAll(".cm")].find(row => row.querySelector(".cm-body")?.textContent === fixture.reply);
+    expect(nestedRow?.querySelector(".cm-head b")?.textContent).toBe(fixture.peer.name);
+    expect(nestedRow?.querySelector("small")?.textContent).toBe(`Reply to ${fixture.mapped.name}`);
+    expect(readComments.at(-1)).toBe(fixture.mapped.id);
+    expect(writes).toHaveLength(2);
   } finally {
     await act(() => render(null, root));
     root.remove();
