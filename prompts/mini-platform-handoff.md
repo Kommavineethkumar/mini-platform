@@ -24268,3 +24268,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim a publish succeeded without a known result. Leave the original inputs visible and block another upload in the same dialog after an ambiguous reply. Direct private submissions to Mini Library and shared submissions to Requests for checking.
 
 **Verification:** Old rendered cases falsely claimed success or re-enabled submit. All 9 focused tests and scoped TypeScript passed on 200 exact inputs. No repeated synthetic upload, actual install, native or deployed check.
+
+## Prompt 2837: Preserve snoozed tabs when resuming a forked Browser view
+
+**Status:** Verified on main (d63d4e15d043cdf632b5eea2b21a5548e577a2df). Not deployed.
+
+**Prompt:** On Fork the moment resume, skip snoozed tabs when looking for the same owned address. Use an awake owned copy only if present, without waking a reminder or creating a duplicate.
+
+**Verification:** Two old fixture cases activated the snoozed tab. All 59 focused tests and scoped TypeScript passed. No native window or live navigation check.
+
+## Prompt 2838: Wait for text composition before searching shared Agent Playbooks
+
+**Status:** Verified on main (87c6a444d579ce5ef3f0477129d4b130000f8872). Not deployed.
+
+**Prompt:** Do not submit an unfinished title query during text composition. After composition finishes, a deliberate Search sends the exact text once, even when there is no final input event.
+
+**Verification:** Old rendered fixture submitted an extra unfinished query. All 14 focused recipient-library tests and scoped TypeScript passed. No mutation, provider call, run start or capability change.
+
+## Prompt 2839: Keep submitted Canvas label text when a shared save is unconfirmed
+
+**Status:** Verified on main (98e7a5f4028cd7b852903cd5a39ee4da3a4911d0). Not deployed.
+
+**Prompt:** If an existing non-text label’s submitted change cannot be confirmed, preserve its exact private wording in the current board session. Never retry automatically or overwrite the teammate. Keep standalone text and mind-map handling unchanged.
+
+**Verification:** Old two-editor rendered case lost the submitted text. All 41 focused tests and scoped TypeScript passed; the simulated teammate’s version stayed on the board. Not native or deployed verification.
