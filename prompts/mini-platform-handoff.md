@@ -22400,3 +22400,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not say a project has no eligible teammates when the roster response is incomplete. Keep the parked draft and let people explicitly check again.
 
 **Verification:** Two intended failures for missing or null roster. Four focused rendered tests and Agent TypeScript passed. No actual offer or live provider.
+
+## Prompt 2604: Reader Results shows when a PDF search covered only some pages
+
+**Status:** Verified on main (44a12eade2572cd262688afd0a2378c8f552bd2d). Not deployed.
+
+**Prompt:** Show the same coverage in the Results sidebar as in Find. Keep any matches from searchable pages visible, and reserve a definitive no-matches message for a complete search.
+
+**Verification:** Three intended failures before the fix; 199 focused offline tests and Reader TypeScript passed. Used synthetic PDFs and no native UI.
