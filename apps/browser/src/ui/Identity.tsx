@@ -27,6 +27,8 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
   const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
+  // A saved inventory refresh can retire a painted option before its event is handled.
+  const stillOffered = (id: Identity) => id.kind !== "project" || profiles.peek().some(profile => profile.key === id.key);
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
     const currentIndex = choices.findIndex((c) => sameIdentity(c, cursor.current));
@@ -37,7 +39,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
     if ((e.repeat && r.chose !== undefined) || (currentIndex < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;
     const next = choices[r.state.index];
-    if (!next) return;
+    if (!next || (r.chose !== undefined && !stillOffered(next))) return;
     cursor.current = next;
     setHighlighted(next);
     if (r.chose !== undefined) onChose(next);
@@ -47,7 +49,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => onChose(c)}
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => { if (stillOffered(c)) onChose(c); }}
             lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );

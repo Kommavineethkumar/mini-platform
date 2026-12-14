@@ -127,6 +127,26 @@ describe("picking the profile for new tabs with the keyboard", () => {
     expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
   });
 
+  it.each(["click", "Enter", "2"] as const)("does not choose a removed rendered profile via %s before repaint", async (method) => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = listbox();
+    await key(list, "ArrowDown");
+    const old = root.querySelector<HTMLElement>("#id-opt-1");
+    expect(old?.textContent).toContain("Acme launch");
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
+    await act(() => {
+      PS.profiles.value = PS.profiles.value.filter(p => p.key !== "prj-acme");
+      if (method === "click") old?.click();
+      else list.dispatchEvent(new KeyboardEvent("keydown", { key: method, bubbles: true }));
+    });
+    expect(chose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(list);
+    await key(list, "End");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
+  });
+
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
