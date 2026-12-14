@@ -349,6 +349,43 @@ describe("review panel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each(["close button", "Escape"] as const)("keeps the comment when %s arrives before a private draft save is confirmed", async trigger => {
+    const { c, request } = client();
+    const device = draftDevice();
+    const keptReview = active({ view: { ...view, revisions: [{ ...meta, sha256: "a".repeat(64) }, must(view.revisions[1])] } });
+    let finish!: (saved: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    const store = vi.spyOn(device, "compareExchange").mockReturnValueOnce(held);
+    const onClose = vi.fn();
+    function Fixture() {
+      const [open, setOpen] = useState(true);
+      return open ? <ReviewPanel {...base} client={c} active={keptReview} draftWorkspace="fixture"
+        draftKv={device} selection={() => ""} onClose={() => { onClose(); setOpen(false); }} /> : null;
+    }
+    try {
+      await act(() => render(<Fixture />, host));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+      const close = must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
+      await type(field, "Keep this draft even if storage refuses it");
+      await press("Keep draft on device");
+      await vi.waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+      await act(() => {
+        if (trigger === "close button") close.click();
+        else field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Keeping draft on this device…");
+      await act(async () => { finish(false); await held; });
+      expect(field.value).toBe("Keep this draft even if storage refuses it");
+      await vi.waitFor(() => expect(host.textContent).toContain("storage is unavailable"));
+      expect(host.textContent).not.toContain("Keeping draft on this device…");
+      await act(() => close.click());
+      expect(host.querySelector('[role="alertdialog"]')).not.toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally { finish(false); }
+  });
+
   it("acknowledges an unsaved comment entered just before the close control runs", async () => {
     const { c, request } = client();
     const onClose = vi.fn();

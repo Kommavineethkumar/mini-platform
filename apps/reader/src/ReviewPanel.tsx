@@ -219,6 +219,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
   const confirmedCommentChecks = useRef(new Set<string>());
   const submitting = useRef(false);
+  const keepingLocalDraft = useRef(false);
   const closed = useRef(false);
   useLayoutEffect(() => {
     closed.current = false;
@@ -254,7 +255,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (draftClose && !reviewingClose) dismissClose(draftClose);
   }, [draftClose, reviewingClose]);
   const requestClose = () => {
-    if (closed.current) return;
+    if (closed.current || keepingLocalDraft.current) return;
     if (!mayReviewClose()) { close(); return; } // The existing close path still cancels a preparing send.
     if (historyComposition.current !== null) return;
     if (!hasOpenDraft.current) { close(); return; }
@@ -498,15 +499,18 @@ function ReviewPane(p: ReviewPanelProps) {
   const saveLocal = (d: OpenDraft) => run(async () => {
     if (!storage || !meta || !scopeCurrent() || saved) return;
     const { ref, body, passage } = d;
-    const rows = await storage.keep(meta.sha256, { ref, body, passage });
-    if (!scopeCurrent() || !visibleKey.current) return;
-    setDrafts(previous => {
-      if (previous[key] !== d) return previous;
-      const next = { ...previous };
-      delete next[key];
-      return next;
-    });
-    setStored(rows);
+    keepingLocalDraft.current = true;
+    try {
+      const rows = await storage.keep(meta.sha256, { ref, body, passage });
+      if (!scopeCurrent() || !visibleKey.current) return;
+      setDrafts(previous => {
+        if (previous[key] !== d) return previous;
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      setStored(rows);
+    } finally { keepingLocalDraft.current = false; }
   });
   const restore = () => run(async () => {
     const current = () => scopeCurrent() && currentNavigation();
@@ -665,7 +669,8 @@ function ReviewPane(p: ReviewPanelProps) {
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={requestClose}><Icon name="x" size={14} /></button>
+        {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
+        <button type="button" class="tool plain" aria-label="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
