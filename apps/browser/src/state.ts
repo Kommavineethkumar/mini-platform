@@ -93,14 +93,17 @@ function same(a: unknown, b: unknown): boolean {
   return ak === bk;
 }
 
-async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "private", workspace: string | undefined): Promise<TabsState> {
+async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "private", workspace: string | undefined, requireCompleteShards: boolean): Promise<TabsState> {
   const base = restoreTabs(raw, kind);
   const extraShards = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { shards?: unknown }).shards === "number"
     ? Math.min(32, Math.max(0, Math.floor((raw as { shards: number }).shards)))
     : 0;
   if (extraShards === 0) return base;
   const shardValues = await Promise.all(
-    Array.from({ length: extraShards }, (_, i) => mini.kv.get<unknown>(shardKey(key, i + 1), workspace).catch(() => null)),
+    Array.from({ length: extraShards }, (_, i) => {
+      const read = mini.kv.get<unknown>(shardKey(key, i + 1), workspace);
+      return requireCompleteShards ? read : read.catch(() => null);
+    }),
   );
   const merged = base.tabs.slice();
   const seen = new Set<string>(merged.map((t) => t.id));
@@ -108,12 +111,18 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
   const rootGroupIds = kind === "shared" ? new Set(base.groups.map(g => g.id)) : undefined;
   for (const sv of shardValues) {
     const part = restoreTabs(sv, kind, rootGroupIds);
+    if (requireCompleteShards && (!sv || typeof sv !== "object" || !("tabs" in sv) || !Array.isArray(sv.tabs) ||
+        !part.tabs.length || part.tabs.length !== sv.tabs.length)) {
+      throw new Error("Couldn’t read the complete saved tab shard.");
+    }
     for (let i = 0; i < part.tabs.length; i++) {
       const t = part.tabs[i]!;
-      if (!seen.has(t.id)) {
-        seen.add(t.id);
-        merged.push(t);
+      if (seen.has(t.id)) {
+        if (requireCompleteShards) throw new Error("Saved tab shards overlap.");
+        continue;
       }
+      seen.add(t.id);
+      merged.push(t);
     }
   }
   const activeId = (raw as { activeId?: unknown }).activeId;
@@ -122,17 +131,17 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
 }
 
 /**
- * The saved tabs (shared and private), checked by restoreTabs: a corrupt or oversized saved value reads as no tabs, never a throw.
- * `rawShared` and `rawPriv` are the values as stored: the compare-and-swap write needs those as its expected value, not the checked copy.
+ * The saved tabs (shared and private), checked by restoreTabs. Passive reads tolerate a corrupt or missing shard;
+ * a save must not rewrite the root from a partial tab list. Compare-and-swap needs the original root values.
  */
-async function readSavedTabs(withPrivate: boolean) {
+async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false) {
   // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
   const workspace = mini.context?.workspace;
   const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
   if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
   const [shared, priv] = await Promise.all([
-    restoreMaybeSharded(rawShared, KV.tabs, "shared", workspace),
-    restoreMaybeSharded(rawPriv, KV.private, "private", workspace),
+    restoreMaybeSharded(rawShared, KV.tabs, "shared", workspace, requireCompleteShards),
+    restoreMaybeSharded(rawPriv, KV.private, "private", workspace, requireCompleteShards),
   ]);
   return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
 }
@@ -202,7 +211,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
   let sharedCommitted: { before: TabsState } | undefined;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
     if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
-    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true);
+    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true, true);
     // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
     const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
     const next = actions.reduce(tabsReducer, base);
