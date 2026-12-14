@@ -24,15 +24,15 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
-import { COLLAB_LIMITS } from "@mini/types";
+import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { FEEDBACK_ROOM, newThread } from "../src/feedback";
 import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
-import { WATCH_MS } from "../src/useBoardHistory";
-import type { ShapeId } from "../src/model";
+import { recordNow, WATCH_MS } from "../src/useBoardHistory";
+import type { BoxShape, ShapeId } from "../src/model";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 
@@ -156,6 +156,75 @@ afterEach(() => {
   for (const p of people.splice(0)) p.close();
   mocks.collab = undefined; mocks.settings = {}; mocks.call = undefined;
   vi.useRealTimers();
+});
+
+it("records an emptied destination board after queued watches from the previous board finish", async () => {
+  const firstScope = teamScope("member", ME);
+  if (firstScope.kind !== "workspace") throw new Error("expected a team workspace");
+  const ids = { account: firstScope.account, orgId: firstScope.orgId, workspaceId: "ws_history_destination" };
+  const nextScope = { ...firstScope, ...ids, key: collabScopeKey("workspace", ids) };
+  const nextNet = relay(), origin = fakeCollab(firstScope, net), destination = fakeCollab(nextScope, nextNet);
+  const other = { id: "usr_zz", name: "Teammate" };
+  const sender = await fakeCollab({ ...firstScope, self: other }, net).collab.room<BoxShape, never>("canvas");
+  const nextPeer = fakeCollab({ ...nextScope, self: other }, nextNet).collab;
+  const nextBoard = await nextPeer.room<BoxShape, never>("canvas");
+  const nextPast = await nextPeer.room<Moment, never>(HISTORY_ROOM);
+  const A = "example:1" as ShapeId, B = "example:2" as ShapeId;
+  const box: BoxShape = { kind: "rect", parent: { id: "root", pos: "a" }, x: 10, y: 10, w: 80, h: 50, rot: 0, fill: "accent", stroke: "accent" };
+  const sourcePast = net.room(HISTORY_ROOM);
+  const el = document.body.appendChild(document.createElement("div"));
+  const readNext = () => readTimeline(nextPast.entries());
+  let current = origin, openedHistory: CollabRoom<unknown, unknown> | undefined;
+  const watchers = new Set<(scope: CollabScope) => void>();
+  const switching: MiniCollab = {
+    ...origin.collab,
+    scope: () => current.collab.scope(),
+    room: (async (name, opts) => {
+      const r = await current.collab.room(name, opts);
+      if (name === HISTORY_ROOM) openedHistory = r;
+      return r;
+    }) as MiniCollab["room"],
+    onScope(fn) { watchers.add(fn); return () => { watchers.delete(fn); }; },
+  };
+  try {
+    await nextBoard.update(B, box, { ifSeq: 0 });
+    expect(await recordNow(nextPast, new Map([[B, box]]), { by: [other.name], client: "seed", limits: L, now: () => Date.now() - L.gapMs * 2 })).toBe("recorded");
+    await nextBoard.remove(B);
+    expect(readNext().moments).toHaveLength(1);
+    mocks.collab = switching;
+    await act(() => { render(<App />, el); });
+    await tick(60);
+    await vi.waitFor(() => expect(openedHistory?.scope.key).toBe(firstScope.key));
+
+    sourcePast.pause();
+    await act(async () => { await sender.update(A, box, { ifSeq: 0 }); });
+    await pass(L.quietMs + WATCH_MS);
+    expect(sourcePast.waiting).toBe(1); // First watch already issued a write to A, whose receipt is held.
+    await act(async () => { await sender.update(A, { ...box, w: 120 }); });
+    await pass(L.gapMs + L.quietMs + WATCH_MS); // Clear the gap from the optimistic first moment before the later watch queues.
+    expect(sourcePast.waiting).toBe(1);
+
+    await act(() => { current = destination; for (const fn of watchers) fn(nextScope); });
+    await vi.waitFor(() => expect(openedHistory?.scope.key).toBe(nextScope.key));
+    await tick(60);
+    expect(readNext().moments).toHaveLength(1);
+    sourcePast.resume();
+    await tick(100);
+    await pass(L.quietMs + 2 * WATCH_MS);
+
+    const then = readNext();
+    expect(then.moments, "the destination’s empty-board change must still be recorded").toHaveLength(2);
+    expect(then.docAt(then.moments[1]!.id)?.size).toBe(0);
+    expect(then.docAt(then.moments[0]!.id)?.get(B)).toEqual(box);
+    expect(sourcePast.log).toHaveLength(1);
+  } finally {
+    sourcePast.resume();
+    await act(() => { render(null, el); });
+    el.remove();
+    sender.close();
+    nextBoard.close();
+    nextPast.close();
+  }
 });
 
 describe("recording with two editors on the board", () => {

@@ -259,7 +259,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     p.dirtySince = null; p.names = new Set();
     try {
       const done = await recordNow(r, h.doc(), { by: taken.names, ...(note ? { note } : {}), client: h.client, limits });
-      setFull(done === "full");
+      if (current?.() !== false) setFull(done === "full");
       return done;
     } catch (e) {
       p.dirtySince = Math.min(taken.dirtySince ?? Date.now(), p.dirtySince ?? Infinity);
@@ -270,6 +270,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
 
   useEffect(() => {
     if (!loaded || !room || !board) return;
+    let watching = true;
     const watch = () => {
       const h = live.current, p = pending.current;
       if (p.dirtySince === null || h.readOnly || room.readOnly || h.room !== board) return;
@@ -277,10 +278,15 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       const self = board.scope.self?.id ?? "";
       const lead = leads(self, h.peers.filter((x) => !VIEW_ONLY.has(x.role)).map((x) => x.id));
       if (!recordDue({ dirtySince: p.dirtySince, lastChange: p.lastChange, lastMoment: head?.at ?? null }, lead ? now : now - limits.standbyMs, limits)) return;
-      record(room).catch(() => { /* kept pending: the next watch tries again */ });
+      // A queued watch must not consume the pending changes of a later board or replica.
+      const generation = boardGeneration.current, replica = historyGeneration.current;
+      const current = () => watching && live.current.room === board && !live.current.readOnly && !room.readOnly &&
+        room.status !== "closed" && room.status !== "access-removed" &&
+        boardGeneration.current === generation && historyGeneration.current === replica;
+      record(room, undefined, current).catch(() => { /* kept pending: the next watch tries again */ });
     };
     const timer = setInterval(watch, live.current.watchMs ?? WATCH_MS);
-    return () => clearInterval(timer);
+    return () => { watching = false; clearInterval(timer); };
   }, [loaded, room, board, limits]);
 
   const show = () => {
