@@ -1122,7 +1122,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       wasFiltering.current = filtering;
     }, 500);
     return () => window.clearTimeout(t);
-  }, [shown.length, filtering]);
+  }, [shown.length, tasks.length, filtering]);
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");

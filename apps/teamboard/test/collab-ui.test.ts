@@ -929,6 +929,48 @@ describe("organisation board", () => {
     expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("1 of 4 tasks shown");
   });
 
+  it("announces the new filtered total after a teammate adds a nonmatching task", async () => {
+    await mount();
+    const liveCount = must(host.querySelector('.tb-sr[aria-live="polite"]'));
+    expect(liveCount.textContent).toBe("");
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+    search.focus();
+    await type(search, "login");
+    await vi.waitFor(() => expect(liveCount.textContent).toBe("1 of 4 tasks shown"));
+    const before = boardCalls;
+    const change = (projectId: string) => act(() => {
+      for (const cb of must(sdk.handlers.get("portal.invalidate"), "live Board listener")) {
+        cb({ type: "portal.invalidate", account: "acct", orgId: "org_1", scopes: ["tasks"],
+          workspaceIds: ["ws_1"], projectIds: [projectId] });
+      }
+    });
+
+    // An ordinary collaborator saved a new task which does not match the current local filter.
+    tasks.push(mk("peer-added", "New team checklist", "todo", 5));
+    await change("prj_7");
+    await wait(350);
+    expect(boardCalls).toBe(before);
+    expect(liveCount.textContent).toBe("1 of 4 tasks shown");
+
+    await change("prj_1");
+    await vi.waitFor(() => expect(host.querySelector(".tb-count")?.textContent).toBe("1 of 5 tasks"));
+    await wait(650);
+    expect.soft(liveCount.textContent).toBe("1 of 5 tasks shown");
+    expect(titles()).toEqual(["Fix login redirect"]);
+    expect(boardCalls).toBe(before + 1);
+    expect(search.value).toBe("login");
+    expect(document.activeElement).toBe(search);
+
+    tasks = tasks.map(t => t.id === "peer-added" ? { ...t, title: "Revised team checklist" } : t);
+    await change("prj_1");
+    await vi.waitFor(() => expect(boardCalls).toBe(before + 2));
+    await wait(650);
+    expect.soft(liveCount.textContent).toBe("1 of 5 tasks shown"); // no duplicate live-region wording
+    expect(host.querySelector(".tb-count")?.textContent).toBe("1 of 5 tasks");
+    expect(document.activeElement).toBe(search);
+    expect(sdk.mini.portal.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  });
+
   it("the refresh button is labelled", async () => {
     await mount();
     const b = host.querySelector('button[aria-label="Refresh board"]') as HTMLButtonElement;
