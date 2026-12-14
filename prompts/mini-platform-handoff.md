@@ -27126,3 +27126,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After confirmed creation, keep the exact new workspace target when the directory lags. Show a read-only check, respect deliberate selection of another workspace, and never display fabricated details, pick a same-name row or repeat the create.
 
 **Verification:** Two intended old failures; 47 rendered Portal tests and scoped TypeScript passed. No actual workspace creation or deployment.
+
+## Prompt 3193: Show when Agent cannot confirm a plan approval or revision
+
+**Status:** Verified on main (246e93b974436b697ade292a7825e78dd003735d). Not deployed.
+
+**Prompt:** Render neutral unconfirmed feedback on the exact reviewed plan when the decision callback cannot confirm its outcome. Keep revision text editable, never retry automatically, and ignore a replaced plan's delayed result.
+
+**Verification:** Three intended old status failures; all 8 PlanCard tests and scoped Agent TypeScript passed. Fake callback; no real decisions or model calls.
+
+## Prompt 3194: Keep newer keyboard focus when Browser History opens Forget confirmation
+
+**Status:** Verified on main (203a0fe1a4b0d46f9849afb87fe402b5d4b1dd63). Not deployed.
+
+**Prompt:** Focus safe Cancel if the activating trigger disappears without a replacement focus owner. If a newer still-mounted control has focus, do not steal it. Preserve Cancel and Escape focus return; opening confirmation changes no history.
+
+**Verification:** Old red selected Cancel instead of the next row. 31 focused tests and scoped Browser TypeScript passed. Synthetic snapshots only; native Browser focus acceptance is separate.
+
+## Prompt 3195: Keep Canvas frame-comment text until its exact delivery is confirmed
+
+**Status:** Verified on main (51d24ee1b24d88a6159919d072a76781175e7172). Not deployed.
+
+**Prompt:** For the in-memory frame-comment fallback, retain text and block duplicate Send for queued or ambiguous results. Accept exact numbered confirmation, or retain text and unlock on an exact refusal. No resend, polling, or added storage.
+
+**Verification:** Four intended old failures, 103 selected offline tests passed, six focused checks on final sealed bytes and Canvas TypeScript passed. No real room or persistence across reopening claimed.
