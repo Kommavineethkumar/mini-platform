@@ -4257,6 +4257,30 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     expect(contexts).toEqual([original, original]);
   });
 
+  it("keeps Retry focused and announces the pending saved skill read without starting another", async () => {
+    const { c } = await setup();
+    const original = { workspace: "ws_1", project: "p_a" };
+    let finish!: (saved: Awaited<ReturnType<Controller["readSavedRunSkills"]>>) => void;
+    const pending = new Promise<Awaited<ReturnType<Controller["readSavedRunSkills"]>>>((resolve) => { finish = resolve; });
+    const read = vi.spyOn(c, "readSavedRunSkills").mockResolvedValueOnce(undefined).mockReturnValueOnce(pending);
+    await c.store.saveRun(run("run_skill_read", { skills: [recorded[0]!], skillsContext: original }));
+    await act(() => render(<RunView c={c} runId="run_skill_read" />, root));
+    const retry = await vi.waitFor(() => need(btn("Retry skill versions"), "saved skill read retry"));
+    retry.focus();
+    await act(() => retry.click());
+    expect(btn("Retry skill versions")).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(retry.closest("div")?.querySelector('[role="status"]')?.textContent).toContain("Checking saved skill versions");
+    expect(root.querySelector('[aria-label="Skills used"]')?.textContent).toContain("v2");
+    await act(() => retry.click());
+    expect(read.mock.calls).toEqual([[original], [original]]);
+    await act(async () => { finish(undefined); await pending; });
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-busy")).toBeNull();
+    expect(retry.closest("div")?.querySelector('[role="status"]')?.textContent).toContain("Could not read the saved skill list");
+  });
+
   it("does not compare a saved skill against the current workspace if the original run scope is missing", async () => {
     const { c, skillCalls } = await setup();
     const prior = skillCalls.length;
