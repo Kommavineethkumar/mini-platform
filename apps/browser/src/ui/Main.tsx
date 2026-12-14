@@ -10,7 +10,7 @@ import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
 import { snoozeLabel } from "../core/snooze";
-import { sameSnooze } from "../core/tabs";
+import { findTab, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
@@ -174,7 +174,7 @@ const snoozedMenuScope = () => {
   return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
 };
 
-function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: Tab[]; isCurrent(): boolean; onChoose(): void }) {
+function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[]; isCurrent(): boolean; onChoose(): void }) {
   const scope = useRef(snoozedMenuScope());
   const live = () => isCurrent() && scope.current === snoozedMenuScope();
   const [limit, setLimit] = useState(SNOOZED_BATCH);
@@ -487,7 +487,7 @@ export function Main() {
       await refreshTabs();
       for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
       void dropWakeScheduleIfIdle();
-    }, () => tabs.value.tabs.map((t) => t.snoozedUntil));
+    }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
@@ -495,12 +495,12 @@ export function Main() {
     const offHello = mini.on("hello", () => live.invalidate());
     const offLag = mini.on("events.lagged", () => live.invalidate());
     const offReturn = mini.on("visibility", (v: boolean) => { if (v) live.invalidate(); });
-    stops.push(effect(() => { tabs.value.tabs.map((t) => t.snoozedUntil); live.schedule(); }));
+    stops.push(effect(() => { tabSummary(tabs.value.tabs).snoozed; live.schedule(); }));
     live.invalidate();
     // Backstop only: tab changes arrive as `storage.changed` (and `hello`/`events.lagged`/`visibility` re-read).
     const fallback = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (visible.value || tabs.value.tabs.some((t) => t.snoozedUntil)) live.invalidate();
+      if (visible.value || tabSummary(tabs.value.tabs).snoozedCount > 0) live.invalidate();
     }, 60_000);
     // Presence has a separate freshness contract from tab storage (15s TTL, 5s heartbeat; skipped while hidden).
     const pt = setInterval(async () => {
@@ -875,7 +875,9 @@ export function Main() {
   // Horizontal tab strip below the topbar is disabled when hosted inside the shell (only shown in standalone
   // or when explicitly set to "always"), preventing vertical page shift and greyish bar flicker on sidebar toggle.
   const showStrip = !onlyElement && (stripMode === "always" || (stripMode === "auto" && standalone && !hosted.tabs));
-  const snoozed = tabs.value.tabs.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
+  const allTabs = tabs.value.tabs;
+  const summary = tabSummary(allTabs);
+  const snoozed = summary.snoozedCount > 1 ? summary.snoozed.slice().sort((a, b) => a.snoozedUntil! - b.snoozedUntil!) : summary.snoozed;
   const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
   const perm = waiting.find((p) => p.kind === "permission");
   const auth = waiting.find((p) => p.kind === "auth");
@@ -914,7 +916,7 @@ export function Main() {
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     color: info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
-    engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: tabs.value.tabs.filter((t) => !t.peek && !t.snoozedUntil && (!t.private || t.id === tab?.id)).length,
+    engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
     bookmarked: !!bookmarked, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, standalone, canShare: !!shareData(tab),
     walkthroughOn: walkthroughOn(),
@@ -922,7 +924,7 @@ export function Main() {
     lassoRegion: !!tab && canLassoRegion(tab),
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
-    hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
+    hasPrivateTabs: summary.hasPrivate,
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
@@ -1193,11 +1195,16 @@ export function Main() {
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
         <div class="br-page" ref={setContainer}>
-          {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping && !t.snoozedUntil).map((t) => (
-            <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}
-              sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
-              style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
-          ))}
+          {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
+            const src = iframeSrc.value[id];
+            const t = src ? findTab(allTabs, id) : undefined;
+            if (!t || t.sleeping || t.snoozedUntil) return null;
+            return (
+              <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={src} onLoad={() => onFrameLoad(t.id)}
+                sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
+                style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
+            );
+          })}
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
           <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
@@ -1364,7 +1371,7 @@ export function Main() {
             </>
           )}
           {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
-          {tabs.value.tabs.some((t) => t.private) && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
+          {summary.hasPrivate && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} />}

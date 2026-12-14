@@ -250,3 +250,193 @@ describe("500+ tabs performance benchmark (1GB RAM & sub-microsecond hot paths)"
     }
   });
 });
+
+describe("5,000 tabs performance benchmark (1GB RAM scale)", () => {
+  it("benchmarks opening 5,000 tabs via tabsReducer", () => {
+    const now = 1_734_020_000_000;
+    let s = emptyTabs();
+    const t0 = performance.now();
+    for (let i = 0; i < 5000; i++) {
+      s = tabsReducer(s, {
+        type: "open",
+        id: `t_${i}`,
+        url: `https://site${i % 120}.example.com/p/${i}`,
+        title: `Tab ${i}`,
+        activate: i === 4999,
+        now: now + i,
+      });
+    }
+    const ms = performance.now() - t0;
+    console.log(JSON.stringify({ bench: "tabs.open_5000", totalMs: +ms.toFixed(2), usPerOp: +((ms * 1000) / 5000).toFixed(2) }));
+    expect(s.tabs.length).toBe(5000);
+  });
+
+  it("benchmarks activate, update title (hit + no-op), close+neighbour across 5,000 tabs", () => {
+    let s = makeManyTabs(5000);
+    const now = 1_734_020_500_000;
+
+    const tAct = performance.now();
+    for (let i = 0; i < 500; i++) {
+      s = tabsReducer(s, { type: "activate", id: `t_${(i * 97) % 5000}`, now: now + i });
+    }
+    const actMs = performance.now() - tAct;
+
+    const tUpd = performance.now();
+    for (let i = 0; i < 500; i++) {
+      s = tabsReducer(s, { type: "update", id: `t_${(i * 31) % 5000}`, patch: { title: `New Title ${i}` } });
+    }
+    const updMs = performance.now() - tUpd;
+
+    const tNoop = performance.now();
+    for (let i = 0; i < 500; i++) {
+      s = tabsReducer(s, { type: "update", id: `t_${(i * 31) % 5000}`, patch: { title: `New Title ${i}` } });
+    }
+    const noopMs = performance.now() - tNoop;
+
+    const tClose = performance.now();
+    for (let i = 0; i < 50; i++) {
+      const id = s.activeId!;
+      s = tabsReducer(s, { type: "close", id });
+    }
+    const closeMs = performance.now() - tClose;
+
+    console.log(JSON.stringify({
+      bench: "tabs.hot_ops_5000",
+      activateUs: +((actMs * 1000) / 500).toFixed(2),
+      updateUs: +((updMs * 1000) / 500).toFixed(2),
+      updateNoopUs: +((noopMs * 1000) / 500).toFixed(2),
+      closeNeighbourUs: +((closeMs * 1000) / 50).toFixed(2),
+    }));
+    expect(s.tabs.length).toBe(4950);
+  });
+
+  it("benchmarks tabManager overBudget, forPressure, idleToDiscard on 5,000 tabs (1GB RAM: 2-4 live pages)", async () => {
+    const now = 1_734_021_000_000;
+    const base = makeManyTabs(5000);
+    // Realistic 1GB RAM device: 4 live pages out of 5,000 tabs (budget = 2 -> evict 2)
+    const livePages = new Set<string>(["t_0", "t_1", "t_2", "t_3"]);
+    for (const id of livePages) {
+      const idx = Number(id.slice(2));
+      base.tabs[idx]!.sleeping = false;
+    }
+    const view: LifeView = {
+      tabs: base,
+      hasPage: (id) => livePages.has(id),
+      openIds: livePages,
+      audible: new Set(),
+      protect: () => false,
+    };
+
+    const tBudget = performance.now();
+    for (let i = 0; i < 200; i++) overBudget(view, 2, false);
+    const budgetUs = ((performance.now() - tBudget) * 1000) / 200;
+
+    const tPress = performance.now();
+    for (let i = 0; i < 200; i++) {
+      forPressure(view, "warning");
+      forPressure(view, "critical");
+    }
+    const pressUs = ((performance.now() - tPress) * 1000) / 400;
+
+    const tIdle = performance.now();
+    for (let i = 0; i < 200; i++) idleToDiscard(view, now, 5);
+    const idleUs = ((performance.now() - tIdle) * 1000) / 200;
+
+    console.log(JSON.stringify({
+      bench: "tabManager.5000tabs_1gb",
+      overBudgetUs: +budgetUs.toFixed(2),
+      forPressureUs: +pressUs.toFixed(2),
+      idleToDiscardUs: +idleUs.toFixed(2),
+    }));
+    expect(overBudget(view, 2, false).length).toBe(2);
+  });
+
+  it("benchmarks sidebar buildEntries + diffEntries at 5,000 tabs (50 single-tab updates + 20 tab switches)", () => {
+    let state = makeManyTabs(5000);
+    const now = 1_734_020_000_000;
+    const thumbs: Record<string, string> = {};
+    for (let i = 0; i < 10; i++) thumbs[`t_${i}`] = `data:image/jpeg;base64,${"A".repeat(8_000)}`;
+    const enginesList: NonNullable<EntryEnv["engines"]>["engines"] = [
+      { id: "system", label: "Built-in", family: "webkit", builtIn: true, installed: true, downloaded: true, available: true },
+      { id: "cef", label: "CEF (120Hz)", family: "chromium", builtIn: false, installed: true, downloaded: true, available: true },
+    ];
+    const rules = {};
+    const makeEnv = (activeId: string): EntryEnv => ({
+      now,
+      activeId,
+      thumbs,
+      owners: { [activeId]: { instance: "v1", engine: "cef", loading: false, audible: false } },
+      engines: { engines: enginesList, current: "cef", rules, effective: () => "cef" },
+    });
+
+    let sent: SentEntries = new Map();
+    sent = diffEntries(sent, buildEntries(state, makeEnv("t_0"))).json;
+
+    const iters = 50;
+    const t0 = performance.now();
+    for (let i = 0; i < iters; i++) {
+      state = tabsReducer(state, { type: "update", id: "t_3", patch: { title: `Updated ${i}` } });
+      const next = buildEntries(state, makeEnv("t_0"));
+      const diff = diffEntries(sent, next);
+      sent = diff.json;
+    }
+    const updMs = performance.now() - t0;
+
+    const switches = 20;
+    const tSw = performance.now();
+    for (let i = 0; i < switches; i++) {
+      const target = `t_${4500 + i}`;
+      state = tabsReducer(state, { type: "activate", id: target, now: now + 10_000 + i });
+      const next = buildEntries(state, makeEnv(target));
+      const diff = diffEntries(sent, next);
+      sent = diff.json;
+    }
+    const swMs = performance.now() - tSw;
+
+    console.log(JSON.stringify({
+      bench: "sidebar.5000tabs",
+      updateMsPerPub: +(updMs / iters).toFixed(3),
+      switchMsPerPub: +(swMs / switches).toFixed(3),
+    }));
+    expect(sent.size).toBe(500);
+  });
+
+  it("virtualizes TabStrip DOM to <=40 mounted chips when 5,000 tabs are open", async () => {
+    const prev = tabsSignal.value;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      tabsSignal.value = makeManyTabs(5000);
+      const t0 = performance.now();
+      render(h(TabStrip, {}), host);
+      const renderMs = performance.now() - t0;
+      const mounted = host.querySelectorAll('[role="tab"][data-tab-id]');
+      const active = host.querySelector('[role="tab"][aria-selected="true"]');
+
+      // Benchmark switching active tab across 5,000 tabs (tab #0 -> #4900)
+      const tJump = performance.now();
+      tabsSignal.value = tabsReducer(tabsSignal.value, { type: "activate", id: "t_4900", now: Date.now() });
+      await Promise.resolve();
+      await Promise.resolve();
+      const jumpMs = performance.now() - tJump;
+
+      const activeAfter = host.querySelector('[role="tab"][aria-selected="true"]');
+      console.log(JSON.stringify({
+        bench: "tabstrip.virtualized_5000tabs",
+        totalTabs: 5000,
+        mountedDomNodes: mounted.length,
+        domReductionPct: +((1 - mounted.length / 5000) * 100).toFixed(2),
+        renderMs: +renderMs.toFixed(2),
+        jumpTo4900Ms: +jumpMs.toFixed(2),
+      }));
+      expect(mounted.length).toBeGreaterThan(0);
+      expect(mounted.length).toBeLessThanOrEqual(40);
+      expect(active?.getAttribute("data-tab-id")).toBe("t_0");
+      expect(activeAfter?.getAttribute("data-tab-id")).toBe("t_4900");
+    } finally {
+      render(null, host);
+      host.remove();
+      tabsSignal.value = prev;
+    }
+  });
+});

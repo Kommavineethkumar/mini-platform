@@ -19,6 +19,7 @@ import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
 import { seamPassages, withPassage } from "./seamPassage";
 import { KV, type Tab } from "./core/types";
+import { findTab, tabSummary } from "./core/tabs";
 import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
@@ -1372,14 +1373,39 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   void opts;
 }
 
+const MAX_SLEPT_SCROLLS = 512;
+const preconnectSeen = new Map<string, number>();
+
+/**
+ * Speculatively warm DNS + TCP/TLS/QUIC for an `http(s)` URL (30s deduplicated) on tab hover or omnibox intent
+ * so navigating or waking a hibernated tab out of 5,000 starts rendering immediately.
+ */
+export function preconnectUrl(url: string | undefined): void {
+  if (!url || standalone || !mini.cap) return;
+  if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  const slash = url.indexOf("/", url.indexOf("://") + 3);
+  const origin = slash > 0 ? url.slice(0, slash) : url;
+  const now = Date.now();
+  const prev = preconnectSeen.get(origin);
+  if (prev !== undefined && now - prev < 30_000) return;
+  if (preconnectSeen.size >= 128) preconnectSeen.clear();
+  preconnectSeen.set(origin, now);
+  void mini.cap("host.webview", "preconnect", { url: origin }).catch(() => {});
+}
+
 export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
   // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
   const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
   if (stillAllowed && !stillAllowed()) return;
   await dispatch({ type: "sleep", id: tabId });
-  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
+  const list = tabs.value.tabs;
+  if (findTab(list, tabId)?.sleeping) {
     await closePage(tabId);
-    for (const id of sleptAt.keys()) if (!tabs.value.tabs.some((t) => t.id === id)) sleptAt.delete(id);
+    for (const id of sleptAt.keys()) if (!findTab(list, id)) sleptAt.delete(id);
+    if (sleptAt.size >= MAX_SLEPT_SCROLLS) {
+      const oldest = sleptAt.keys().next().value;
+      if (oldest !== undefined) sleptAt.delete(oldest);
+    }
     sleptAt.set(tabId, worthRestoring(at) ? at : null);
   }
 }
@@ -1574,9 +1600,13 @@ export const AUDIO_POLL_MS = 5000;
 /** What the tab manager needs to know about this view's pages (tabManager.ts). */
 function lifeView(): LifeView {
   const p = pages.value, frames = iframeSrc.value;
+  const openIds = new Set<string>();
+  for (const id in p) if (p[id]?.wvId) openIds.add(id);
+  for (const id in frames) if (frames[id]) openIds.add(id);
   return {
     tabs: tabs.value,
     hasPage: (id) => !!p[id]?.wvId || !!frames[id],
+    openIds,
     hostVisit: (id) => {
       const wvId = p[id]?.wvId;
       return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
@@ -1658,12 +1688,17 @@ export function startPageEffects() {
   // Chromium reports sound with `audible` events (pageAudio.ts skips its pages); other engines are asked, but only while
   // someone can see the indicator or an agent tab may be making sound. The tab manager asks once more before a discard.
   const needsAudioPoll = computed(() => {
-    if (!shown.value && !tabs.value.tabs.some((t) => t.agent)) return false;
+    const list = tabs.value.tabs;
+    if (!shown.value && !tabSummary(list).hasAgent) return false;
     const curPages = pages.value;
-    return tabs.value.tabs.some((t) => {
-      const p = curPages[t.id];
-      return p?.wvId && !p.loading && p.adapter !== "offscreen" && (!t.muted || audible.value.has(t.id));
-    });
+    const aud = audible.value;
+    for (const id in curPages) {
+      const p = curPages[id];
+      if (!p?.wvId || p.loading || p.adapter === "offscreen") continue;
+      const t = findTab(list, id);
+      if (t && (!t.muted || aud.has(id))) return true;
+    }
+    return false;
   });
   uiTimers.push(effect(() => {
     if (!needsAudioPoll.value) return;

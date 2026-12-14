@@ -74,7 +74,7 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
-    "setStorePolicy", "clearStore", "clearStore.check",
+    "setStorePolicy", "clearStore", "clearStore.check", "preconnect",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
@@ -1858,6 +1858,11 @@ impl WebviewRouter {
             return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
         }
         refuse_agent_pick(&call.actor, &op, &args)?;
+        // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
+        if op == "preconnect" {
+            let queued = args.get("url").and_then(Value::as_str).is_some_and(|u| eng.cef.preconnect(u));
+            return Ok(CapOutput::Json(json!({ "ok": true, "queued": queued })));
+        }
         // Inspect Element (D21): never for agents, and only while developer mode is on, on every engine.
         if op == "inspect" {
             let state = eng.state()?;

@@ -12,36 +12,171 @@ export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: nul
 /** The largest value storage.kv keeps (crates/mini-caps/src/kv.rs `MAX_VALUE_BYTES`). A bigger saved value was not written by the Browser. */
 export const MAX_SAVED_TABS_BYTES = 1024 * 1024;
 
-// ---- O(1) immutable-safe WeakMap caches for 500+ tab lists ----
+// ---- O(1) immutable-safe WeakMap caches for 5,000+ tab lists ----
 const INDEX_THRESHOLD = 16;
-const idIndexCache = new WeakMap<readonly Tab[], Map<string, number>>();
+
+interface TabIndex {
+  map: Map<string, number>;
+  owner: readonly Tab[];
+  /** Once true, `map` is frozen read-only and safely shared across arrays with identical id->index mappings. */
+  shared: boolean;
+}
+
+const idIndexCache = new WeakMap<readonly Tab[], TabIndex>();
 const seenLookup = new WeakSet<readonly Tab[]>();
 const settledArrays = new WeakSet<readonly Tab[]>();
 const noGivenArrays = new WeakSet<readonly Tab[]>();
 
-function getIndexMap(tabs: readonly Tab[]): Map<string, number> {
-  let m = idIndexCache.get(tabs);
-  if (!m) {
-    m = new Map<string, number>();
-    for (let i = 0; i < tabs.length; i++) m.set(tabs[i]!.id, i);
-    idIndexCache.set(tabs, m);
+export interface SingleReplaceDelta {
+  readonly next: readonly Tab[];
+  readonly prev: readonly Tab[];
+  readonly idx: number;
+  readonly prevTab: Tab;
+  readonly nextTab: Tab;
+}
+/** 1-slot delta (never a WeakMap chain) so old 5,000-tab arrays are immediately GC-eligible on 1 GB devices. */
+let lastSingleReplace: SingleReplaceDelta | null = null;
+
+export function getSingleReplace(tabs: readonly Tab[]): SingleReplaceDelta | undefined {
+  return lastSingleReplace && lastSingleReplace.next === tabs ? lastSingleReplace : undefined;
+}
+
+export interface TabSummary {
+  readonly hasPrivate: boolean;
+  readonly hasAgent: boolean;
+  readonly hasPeek: boolean;
+  readonly privateCount: number;
+  readonly agentCount: number;
+  readonly peekCount: number;
+  readonly snoozedCount: number;
+  /** Count of tabs that are neither peek, snoozed, nor private (add +1 if active tab itself is private). */
+  readonly visibleNonPrivateCount: number;
+  readonly snoozed: readonly Tab[];
+}
+
+const EMPTY_SNOOZED: readonly Tab[] = Object.freeze([]);
+const summaryCache = new WeakMap<readonly Tab[], TabSummary>();
+
+function buildTabSummary(tabs: readonly Tab[]): TabSummary {
+  let privateCount = 0;
+  let agentCount = 0;
+  let peekCount = 0;
+  let snoozedCount = 0;
+  let visibleNonPrivateCount = 0;
+  let snoozed: Tab[] | null = null;
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i]!;
+    if (t.private) privateCount++;
+    if (t.agent) agentCount++;
+    if (t.peek) peekCount++;
+    if (t.snoozedUntil) {
+      snoozedCount++;
+      if (!snoozed) snoozed = [];
+      snoozed.push(t);
+    } else if (!t.peek && !t.private) {
+      visibleNonPrivateCount++;
+    }
   }
-  return m;
+  return {
+    hasPrivate: privateCount > 0,
+    hasAgent: agentCount > 0,
+    hasPeek: peekCount > 0,
+    privateCount,
+    agentCount,
+    peekCount,
+    snoozedCount,
+    visibleNonPrivateCount,
+    snoozed: snoozed ?? EMPTY_SNOOZED,
+  };
+}
+
+/** O(1) cached summary of private/agent/peek/snoozed counts for a tab list (eliminates 5,000-tab scans in UI & sidebar). */
+export function tabSummary(tabs: readonly Tab[]): TabSummary {
+  let s = summaryCache.get(tabs);
+  if (!s) {
+    s = buildTabSummary(tabs);
+    summaryCache.set(tabs, s);
+  }
+  return s;
+}
+
+function propagateSummaryReplace(src: readonly Tab[], out: readonly Tab[], prevTab: Tab, nextTab: Tab) {
+  const prev = summaryCache.get(src);
+  if (!prev) return;
+  const pPriv = prevTab.private ? 1 : 0;
+  const nPriv = nextTab.private ? 1 : 0;
+  const pAgent = prevTab.agent ? 1 : 0;
+  const nAgent = nextTab.agent ? 1 : 0;
+  const pPeek = prevTab.peek ? 1 : 0;
+  const nPeek = nextTab.peek ? 1 : 0;
+  const pSnooze = prevTab.snoozedUntil ? 1 : 0;
+  const nSnooze = nextTab.snoozedUntil ? 1 : 0;
+  if (pPriv === nPriv && pAgent === nAgent && pPeek === nPeek && pSnooze === nSnooze && (!pSnooze || prevTab.snoozedUntil === nextTab.snoozedUntil)) {
+    summaryCache.set(out, prev);
+    return;
+  }
+  if (pSnooze || nSnooze) return; // rare snooze change -> rebuild lazily on demand
+  const privateCount = prev.privateCount + (nPriv - pPriv);
+  const agentCount = prev.agentCount + (nAgent - pAgent);
+  const peekCount = prev.peekCount + (nPeek - pPeek);
+  const pVis = !pPeek && !pPriv ? 1 : 0;
+  const nVis = !nPeek && !nPriv ? 1 : 0;
+  summaryCache.set(out, {
+    hasPrivate: privateCount > 0,
+    hasAgent: agentCount > 0,
+    hasPeek: peekCount > 0,
+    privateCount,
+    agentCount,
+    peekCount,
+    snoozedCount: prev.snoozedCount,
+    visibleNonPrivateCount: prev.visibleNonPrivateCount + (nVis - pVis),
+    snoozed: prev.snoozed,
+  });
+}
+
+function propagateSummaryAppend(src: readonly Tab[], out: readonly Tab[], tab: Tab) {
+  const prev = summaryCache.get(src);
+  if (!prev || tab.snoozedUntil) return;
+  const privateCount = prev.privateCount + (tab.private ? 1 : 0);
+  const agentCount = prev.agentCount + (tab.agent ? 1 : 0);
+  const peekCount = prev.peekCount + (tab.peek ? 1 : 0);
+  const visibleNonPrivateCount = prev.visibleNonPrivateCount + (!tab.peek && !tab.private ? 1 : 0);
+  summaryCache.set(out, {
+    hasPrivate: privateCount > 0,
+    hasAgent: agentCount > 0,
+    hasPeek: peekCount > 0,
+    privateCount,
+    agentCount,
+    peekCount,
+    snoozedCount: prev.snoozedCount,
+    visibleNonPrivateCount,
+    snoozed: prev.snoozed,
+  });
+}
+
+function getIndexEntry(tabs: readonly Tab[]): TabIndex {
+  const existing = idIndexCache.get(tabs);
+  if (existing && (existing.owner === tabs || existing.shared)) return existing;
+  const map = new Map<string, number>();
+  for (let i = 0; i < tabs.length; i++) map.set(tabs[i]!.id, i);
+  const entry: TabIndex = { map, owner: tabs, shared: false };
+  idIndexCache.set(tabs, entry);
+  return entry;
 }
 
 /**
- * O(1) tab index lookup for repeated reads on large tab lists, with a zero-allocation linear scan on
- * one-shot arrays (e.g., burst open/close) so throwaway intermediate arrays never pay Map build cost.
+ * O(1) tab index lookup for repeated reads and sequential append streams (5,000+ tabs), with zero-allocation
+ * linear scan on tiny arrays (<16 tabs).
  */
 export function findTabIndex(tabs: readonly Tab[], id: string | null | undefined): number {
   if (!id) return -1;
   const cached = idIndexCache.get(tabs);
-  if (cached) {
-    const idx = cached.get(id);
+  if (cached && (cached.owner === tabs || cached.shared)) {
+    const idx = cached.map.get(id);
     return idx === undefined ? -1 : idx;
   }
   if (tabs.length >= INDEX_THRESHOLD && seenLookup.has(tabs)) {
-    const idx = getIndexMap(tabs).get(id);
+    const idx = getIndexEntry(tabs).map.get(id);
     return idx === undefined ? -1 : idx;
   }
   if (tabs.length >= INDEX_THRESHOLD) seenLookup.add(tabs);
@@ -55,16 +190,27 @@ export function findTab(tabs: readonly Tab[], id: string | null | undefined): Ta
   return idx >= 0 ? tabs[idx] : undefined;
 }
 
-/** Replace one tab in-place on a shallow copy, sharing the O(1) id-index map and settled/no-given flags in O(1). */
+function shareIndex(src: readonly Tab[], out: readonly Tab[]) {
+  const entry = idIndexCache.get(src);
+  if (entry && (entry.owner === src || entry.shared)) {
+    entry.shared = true;
+    idIndexCache.set(out, entry);
+  } else if (seenLookup.has(src)) {
+    seenLookup.add(out);
+  }
+}
+
+/** Replace one tab in-place on a shallow copy, sharing the O(1) id-index map, summary, and delta in O(1). */
 function replaceTabAt(src: readonly Tab[], idx: number, nextTab: Tab): Tab[] {
+  const prevTab = src[idx]!;
   const settledTab = settleHome(nextTab);
   const out = src.slice();
   out[idx] = settledTab;
-  const idxMap = idIndexCache.get(src);
-  if (idxMap) idIndexCache.set(out, idxMap);
-  else if (seenLookup.has(src)) seenLookup.add(out);
+  shareIndex(src, out);
   if (settledArrays.has(src)) settledArrays.add(out);
   if (noGivenArrays.has(src) && !settledTab.given) noGivenArrays.add(out);
+  propagateSummaryReplace(src, out, prevTab, settledTab);
+  lastSingleReplace = { next: out, prev: src, idx, prevTab, nextTab: settledTab };
   return out;
 }
 
@@ -271,8 +417,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
     return settled;
   }
   if (!updated) return settled;
-  const idxMap = idIndexCache.get(src);
-  if (idxMap) idIndexCache.set(updated, idxMap);
+  shareIndex(src, updated);
   settledArrays.add(updated);
   if (!stillHasGiven) noGivenArrays.add(updated);
   return { ...settled, tabs: updated };
@@ -295,26 +440,48 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         ...(a.forkedFrom && !a.private && !a.agent && a.forkedFrom !== a.id ? { forkedFrom: a.forkedFrom } : {}),
       });
       const at = a.after ? findTabIndex(s.tabs, a.after) : -1;
-      const tabs = s.tabs.slice();
+      const src = s.tabs;
+      const tabs = src.slice();
       if (at >= 0) {
         tab.group = tab.group ?? tabs[at]!.group ?? null;
         tabs.splice(at + 1, 0, tab);
       } else {
         tabs.push(tab);
+        // O(1) ownership transfer for sequential opens (5,000 tabs in O(N) instead of O(N²)):
+        const entry = idIndexCache.get(src);
+        if (entry && !entry.shared && entry.owner === src) {
+          entry.map.set(tab.id, tabs.length - 1);
+          entry.owner = tabs;
+          idIndexCache.set(tabs, entry);
+        } else if (tabs.length >= INDEX_THRESHOLD && !entry) {
+          getIndexEntry(tabs);
+        }
       }
-      if (settledArrays.has(s.tabs)) settledArrays.add(tabs);
-      if (noGivenArrays.has(s.tabs)) noGivenArrays.add(tabs);
+      if (settledArrays.has(src)) settledArrays.add(tabs);
+      if (noGivenArrays.has(src)) noGivenArrays.add(tabs);
+      propagateSummaryAppend(src, tabs, tab);
       const activate = a.activate ?? !a.agent;
       return bump(s, { tabs, activeId: activate ? a.id : s.activeId });
     }
     case "close": {
-      const idx = findTabIndex(s.tabs, a.id);
+      const src = s.tabs;
+      const idx = findTabIndex(src, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
-      const tabs = s.tabs.slice();
-      tabs.splice(idx, 1);
-      if (settledArrays.has(s.tabs)) settledArrays.add(tabs);
-      if (noGivenArrays.has(s.tabs)) noGivenArrays.add(tabs);
+      const t = src[idx]!;
+      const len = src.length;
+      const tabs = new Array<Tab>(len - 1);
+      for (let i = 0; i < idx; i++) tabs[i] = src[i]!;
+      for (let i = idx + 1; i < len; i++) tabs[i - 1] = src[i]!;
+      if (idx === len - 1) {
+        const entry = idIndexCache.get(src);
+        if (entry && !entry.shared && entry.owner === src) {
+          entry.map.delete(t.id);
+          entry.owner = tabs;
+          idIndexCache.set(tabs, entry);
+        }
+      }
+      if (settledArrays.has(src)) settledArrays.add(tabs);
+      if (noGivenArrays.has(src)) noGivenArrays.add(tabs);
       const activeId = s.activeId === a.id ? neighbour(tabs, t) : s.activeId;
       return bump(s, { tabs, activeId });
     }
@@ -480,6 +647,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, snoozedUntil: null, lastActive: a.now }) });
     }
     case "wakeDue": {
+      if (summaryCache.get(s.tabs)?.snoozedCount === 0) return s;
       let next: Tab[] | null = null;
       for (let i = 0; i < s.tabs.length; i++) {
         const x = s.tabs[i]!;
@@ -489,8 +657,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         }
       }
       if (!next) return s;
-      const idxMap = idIndexCache.get(s.tabs);
-      if (idxMap) idIndexCache.set(next, idxMap);
+      shareIndex(s.tabs, next);
       if (settledArrays.has(s.tabs)) settledArrays.add(next);
       if (noGivenArrays.has(s.tabs)) noGivenArrays.add(next);
       return bump(s, { tabs: next });

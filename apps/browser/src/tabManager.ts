@@ -88,6 +88,8 @@ export interface LifeView {
   tabs: TabsState;
   /** Does this view hold an open page (native view or iframe) for the tab? */
   hasPage(id: string): boolean;
+  /** Optional iterable of only the tab ids that currently hold an open page (2–16 on 1 GB–16 GB RAM), turning 5,000-tab scans into O(live). */
+  openIds?: Iterable<string>;
   /** The observed Host webview and load identity; absent for standalone frames. */
   hostVisit?(id: string): string | undefined;
   /** Tabs whose page is playing sound. */
@@ -108,15 +110,24 @@ export function discardable(t: Tab, v: LifeView, _reason: DiscardReason): boolea
   return !v.audible.has(t.id) && !v.protect(t);
 }
 
-/** Open pages, least recently used first, that may go for `reason`. */
-function candidates(v: LifeView, reason: DiscardReason): Tab[] {
+/** Open pages, least recently used first, that may go for `reason`. O(live) when `v.openIds` is supplied. */
+function candidates(v: LifeView, _reason: DiscardReason): Tab[] {
   const src = v.tabs.tabs;
   const activeId = v.tabs.activeId;
   const out: Tab[] = [];
-  for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
-    if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id)) continue;
-    if (!v.audible.has(t.id) && !v.protect(t)) out.push(t);
+  if (v.openIds) {
+    for (const id of v.openIds) {
+      if (id === activeId) continue;
+      const t = findTab(src, id);
+      if (!t || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(id)) continue;
+      if (!v.audible.has(id) && !v.protect(t)) out.push(t);
+    }
+  } else {
+    for (let i = 0; i < src.length; i++) {
+      const t = src[i]!;
+      if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id)) continue;
+      if (!v.audible.has(t.id) && !v.protect(t)) out.push(t);
+    }
   }
   if (out.length > 1) out.sort((a, b) => a.lastActive - b.lastActive);
   return out;
@@ -127,6 +138,13 @@ function excess(v: LifeView, max: number, limit = Infinity): number {
   if (!(max > 0) || src.length <= max) return 0;
   let open = 0;
   const stop = max + limit;
+  if (v.openIds) {
+    for (const id of v.openIds) {
+      const t = findTab(src, id);
+      if (t && !t.sleeping && v.hasPage(id) && ++open >= stop) return limit;
+    }
+    return Math.max(0, open - max);
+  }
   for (let i = 0; i < src.length; i++) {
     const t = src[i]!;
     if (!t.sleeping && v.hasPage(t.id) && ++open >= stop) return limit;
@@ -134,19 +152,29 @@ function excess(v: LifeView, max: number, limit = Infinity): number {
   return Math.max(0, open - max);
 }
 
-/** Oldest first. Keep alternates for a live pass in case the first pages have unsaved input. */
+/** Oldest first. Keep alternates for a live pass in case the first pages have unsaved input. O(live) when `v.openIds` is supplied. */
 export function overBudget(v: LifeView, max: number, alternates = false): string[] {
   const src = v.tabs.tabs;
   if (!(max > 0) || src.length <= max) return [];
   const activeId = v.tabs.activeId;
   let open = 0;
   const list: Tab[] = [];
-  for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
-    if (t.sleeping || !v.hasPage(t.id)) continue;
-    open++;
-    if (t.id === activeId || t.snoozedUntil || t.agent) continue;
-    if (!v.audible.has(t.id) && !v.protect(t)) list.push(t);
+  if (v.openIds) {
+    for (const id of v.openIds) {
+      const t = findTab(src, id);
+      if (!t || t.sleeping || !v.hasPage(id)) continue;
+      open++;
+      if (id === activeId || t.snoozedUntil || t.agent) continue;
+      if (!v.audible.has(id) && !v.protect(t)) list.push(t);
+    }
+  } else {
+    for (let i = 0; i < src.length; i++) {
+      const t = src[i]!;
+      if (t.sleeping || !v.hasPage(t.id)) continue;
+      open++;
+      if (t.id === activeId || t.snoozedUntil || t.agent) continue;
+      if (!v.audible.has(t.id) && !v.protect(t)) list.push(t);
+    }
   }
   const count = open - max;
   if (count <= 0 || list.length === 0) return [];
@@ -174,13 +202,23 @@ export function forPressure(v: LifeView, level: PressureLevel): string[] {
   return out;
 }
 
-/** Idle tabs that also pass the discard rules: single-pass O(N) with zero intermediate Maps or arrays. */
+/** Idle tabs that also pass the discard rules: O(live) when `v.openIds` is supplied, else single-pass O(N). */
 export function idleToDiscard(v: LifeView, now: number, minutes: number): string[] {
   const src = v.tabs.tabs;
   if (minutes <= 0 || src.length <= 1) return [];
   const limit = minutes * 60_000;
   const activeId = v.tabs.activeId;
   const out: string[] = [];
+  if (v.openIds) {
+    for (const id of v.openIds) {
+      if (id === activeId) continue;
+      const t = findTab(src, id);
+      if (!t || t.sleeping || t.snoozedUntil || t.agent) continue;
+      if (now - t.lastActive < limit || !v.hasPage(id)) continue;
+      if (!v.audible.has(id) && !v.protect(t)) out.push(id);
+    }
+    return out;
+  }
   for (let i = 0; i < src.length; i++) {
     const t = src[i]!;
     if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent) continue;

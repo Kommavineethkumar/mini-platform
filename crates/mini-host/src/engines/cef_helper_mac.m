@@ -1034,6 +1034,53 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
       return;
     }
 
+    if ([op isEqualToString:@"preconnect"]) {
+      NSString *origin = cmd[@"origin"];
+      if (!origin || origin.length < 10 || origin.length > 256) return;
+      const char *o = origin.UTF8String;
+      if (!o || (strncmp(o, "https://", 8) != 0 && strncmp(o, "http://", 7) != 0)) return;
+      // Reject any quote, backslash, control, or whitespace character so JS injection is impossible.
+      for (const char *p = o; *p; p++) {
+        unsigned char ch = (unsigned char)*p;
+        if (ch <= 0x20 || ch >= 0x7F || ch == '\'' || ch == '"' || ch == '\\' || ch == '<' || ch == '>') return;
+      }
+      // Pick the currently active/MRU live browser to trigger Chromium NetworkService DNS + TLS/QUIC preconnect.
+      MiniClient *target = (g_mru_client && g_mru_client->life && g_mru_client->life->browser) ? g_mru_client : NULL;
+      if (!target && g_key_tab) {
+        for (uint32_t i = 0; i < g_key_cap; i++) {
+          uint64_t k = g_key_tab[i].key;
+          MiniClient *c = g_key_tab[i].client;
+          if (k != 0 && k != KEY_TAB_TOMBSTONE && c && c->life && c->life->browser) {
+            target = c;
+            if (!__c11_atomic_load(&c->render->hidden, __ATOMIC_RELAXED)) break;
+          }
+        }
+      }
+      if (target && target->life && target->life->browser) {
+        cef_frame_t *frame = target->life->browser->get_main_frame(target->life->browser);
+        if (frame) {
+          char jsbuf[512];
+          int n = snprintf(
+              jsbuf, sizeof(jsbuf),
+              "(function(u){try{var h=document.head;if(!h)return;"
+              "var a=document.createElement('link');a.rel='preconnect';a.href=u;a.crossOrigin='anonymous';h.appendChild(a);"
+              "var b=document.createElement('link');b.rel='dns-prefetch';b.href=u;h.appendChild(b);"
+              "setTimeout(function(){a.remove();b.remove();},8000);}catch(e){}})('%s');",
+              o);
+          if (n > 0 && (size_t)n < sizeof(jsbuf)) {
+            cef_string_t js = {0}, url = {0};
+            p_cef_string_utf8_to_utf16(jsbuf, (size_t)n, &js);
+            p_cef_string_utf8_to_utf16("about:blank", 11, &url);
+            frame->execute_java_script(frame, &js, &url, 0);
+            p_cef_string_utf16_clear(&js);
+            p_cef_string_utf16_clear(&url);
+          }
+          frame->base.release(&frame->base);
+        }
+      }
+      return;
+    }
+
     NSValue *val = pageId ? g_tabs[pageId] : nil;
     if (!val) return;
     MiniClient *client = (MiniClient *)val.pointerValue;
@@ -1054,6 +1101,9 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
     } else if ([op isEqualToString:@"navigate"]) {
       NSString *uStr = cmd[@"url"] ?: @"about:blank";
       if (browser) {
+        if (host && !__c11_atomic_load(&client->render->hidden, __ATOMIC_RELAXED)) {
+          host->set_windowless_frame_rate(host, client->target_fps);
+        }
         cef_frame_t *frame = browser->get_main_frame(browser);
         if (frame) {
           cef_string_t u;

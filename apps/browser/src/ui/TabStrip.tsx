@@ -5,13 +5,13 @@ import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { canPlace, type Owners } from "../core/ownership";
 import { tabActions } from "../core/sidebar";
-import { findTab } from "../core/tabs";
+import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
-import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab } from "../tabActions";
@@ -24,13 +24,13 @@ import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripMenu = { id: string; x: number; y: number };
 const TAB_MENU_WIDTH = 220;
-/** Engage horizontal window virtualization above this count so 500–2,000+ tabs keep DOM nodes tiny (~25–40). */
+/** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
 export const VIRTUAL_TAB_THRESHOLD = 60;
 const EST_TAB_WIDTH = 160;
 const VIRTUAL_OVERSCAN = 8;
 
-function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined) {
-  return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, Date.now()));
+function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined, now = Date.now()) {
+  return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, now));
 }
 
 function currentStripTab(id: string): Tab | undefined {
@@ -77,7 +77,7 @@ function closeStripTab(id: string, trigger?: HTMLElement) {
 /**
  * The strip takes no props and reads its own signals, so `memo` keeps it out of the shell's re-renders; each chip is
  * memoised too, so a change to one tab re-renders that chip only (perf plan #3). Above `VIRTUAL_TAB_THRESHOLD` (60 tabs),
- * only the visible scroll window + overscan + active/focused tabs are mounted so 500–2,000+ tabs stay sub-millisecond.
+ * only the visible scroll window + overscan + active/focused tabs are mounted so 500–5,000+ tabs stay sub-millisecond.
  */
 export const TabStrip = memo(function TabStrip() {
   const active = activeTab.value;
@@ -100,17 +100,25 @@ export const TabStrip = memo(function TabStrip() {
   const held = owners.value;
   const local = instanceId();
   const rawTabs = tabs.value.tabs;
-  const shown = useMemo(() => rawTabs.filter((t) => shownInStrip(t, held, local, cur)), [rawTabs, held, local, cur]);
+  const shown = useMemo(() => {
+    // O(1) zero-alloc fast-path when no foreign pane owns tabs and no tabs are peek/snoozed (common 5,000-tab path).
+    const summary = tabSummary(rawTabs);
+    let hasHeld = false;
+    for (const _ in held) { hasHeld = true; break; }
+    if (!hasHeld && !summary.hasPeek && summary.snoozedCount === 0) return rawTabs;
+    const now = Date.now();
+    return rawTabs.filter((t) => shownInStrip(t, held, local, cur, now));
+  }, [rawTabs, held, local, cur]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [scrollWindow, setScrollWindow] = useState<{ left: number; width: number }>({ left: 0, width: 1200 });
-  const visibleFocusId = useMemo(() => (focusedId ? shown.find((t) => t.id === focusedId)?.id : undefined), [shown, focusedId]);
+  const visibleFocusId = useMemo(() => (focusedId ? findTab(shown, focusedId)?.id : undefined), [shown, focusedId]);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
-  const curIndex = useMemo(() => (cur ? shown.findIndex((t) => t.id === cur) : -1), [shown, cur]);
+  const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
     if (focusedId !== null && !visibleFocusId) setFocusedId(null);
   }, [focusedId, visibleFocusId]);
-  const mt = menu ? shown.find((t) => t.id === menu.id) : undefined;
+  const mt = menu ? findTab(shown, menu.id) : undefined;
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
   }, [menu, mt, closeMenu]);
@@ -146,18 +154,15 @@ export const TabStrip = memo(function TabStrip() {
       const viewW = el.clientWidth || 1200;
       if (targetLeft < el.scrollLeft || targetLeft + EST_TAB_WIDTH > el.scrollLeft + viewW) {
         el.scrollLeft = Math.max(0, targetLeft - Math.floor(viewW / 2));
-        onStripScroll();
       }
     }
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [cur, virtualized, curIndex, onStripScroll]);
+  }, [cur, virtualized, curIndex]);
   const waiting: Record<string, string> = {};
-  if (Object.keys(asking).length > 0) {
-    for (let i = 0; i < shown.length; i++) {
-      const t = shown[i]!;
-      const line = stripAsking(asking, t.id, t.id === cur);
-      if (line) waiting[t.id] = line;
-    }
+  for (const id in asking) {
+    if (!findTab(shown, id)) continue;
+    const line = stripAsking(asking, id, id === cur);
+    if (line) waiting[id] = line;
   }
   const edges = useAskEdges(stripRef, waiting);
   const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
@@ -216,7 +221,7 @@ export const TabStrip = memo(function TabStrip() {
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={tabIndex} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {

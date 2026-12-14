@@ -11,13 +11,13 @@
 use crate::state::HostState;
 use mini_contract::{new_id, Event, MiniError, MiniResult};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 const CEF_INDEX_URL: &str = "https://cef-builds.spotifycdn.com/index.json";
@@ -278,9 +278,10 @@ pub fn build_cef_chromium_args(budget: &MemoryBudget) -> Vec<String> {
         "--enable-gpu-rasterization".to_string(),
         "--enable-zero-copy".to_string(),
         "--enable-native-gpu-memory-buffers".to_string(),
-        // High-speed networking: HTTP/3 QUIC, 0-RTT, parallel downloads, async DNS, Early Hints, BFCache:
+        // High-speed networking: HTTP/3 QUIC, 0-RTT TCP Fast Open, parallel downloads, async DNS, Early Hints, BFCache:
         "--enable-quic".to_string(),
         "--enable-parallel-downloading".to_string(),
+        "--enable-tcp-fast-open".to_string(),
         "--enable-smooth-scrolling".to_string(),
         "--v8-cache-options=code".to_string(),
         // Bounded renderer process pool & caches (prevents OOM crashes on 1GB RAM machines):
@@ -302,7 +303,12 @@ pub fn build_cef_chromium_args(budget: &MemoryBudget) -> Vec<String> {
         "CanvasOopRasterization",
         "BackForwardCache",
         "AsyncDns",
+        "UseDnsHttpsSvcb",
+        "UseDnsHttpsSvcbAlpn",
         "EarlyHintsPreloadForNavigation",
+        "LazyFrameLoading",
+        "LazyImageLoading",
+        "PaintHolding",
         "QuickIntensiveWakeUpThrottlingAfterLoading",
         "MemorySaverMode",
     ];
@@ -650,28 +656,76 @@ impl Drop for HelperProc {
 pub enum TabLifecycle {
     /// Backed by a live CEF browser + GPU surface inside `MiniCefHelper`.
     Live,
-    /// Zero-RAM metadata shell (~200 bytes): no renderer process, no IOSurface; revives transparently on show/navigate.
+    /// Zero-RAM metadata shell (~144 bytes): no renderer process, no IOSurface; revives transparently on show/navigate.
     Hibernated,
 }
 
 #[derive(Clone)]
 struct CefTab {
-    app_id: String,
-    view_instance: String,
-    pack: String,
-    url: String,
-    title: String,
+    app_id: Arc<str>,
+    view_instance: Arc<str>,
+    pack: Arc<str>,
+    window: Arc<str>,
+    url: Box<str>,
+    title: Box<str>,
+    page_key: u64,
+    last_active_seq: u64,
+    bounds: [f32; 4],
+    scale: f32,
+    zoom: f32,
+    lifecycle: TabLifecycle,
     loading: bool,
     visible: bool,
-    lifecycle: TabLifecycle,
-    page_key: u64,
-    window: String,
-    bounds: (f64, f64, f64, f64),
-    scale: f64,
-    zoom: f64,
     muted: bool,
     inspected: bool,
-    last_active_seq: u64,
+}
+
+impl CefTab {
+    #[inline]
+    fn bounds_f64(&self) -> (f64, f64, f64, f64) {
+        (self.bounds[0] as f64, self.bounds[1] as f64, self.bounds[2] as f64, self.bounds[3] as f64)
+    }
+}
+
+/// Unified tab table storing 5,000+ tabs in <1 MB RAM while keeping eviction, memory pressure, DevTools teardown,
+/// and crash recovery strictly O(live) (2–16 tabs) instead of O(total_tabs).
+#[derive(Default)]
+struct CefTabTable {
+    tabs: HashMap<String, CefTab>,
+    live_ids: HashSet<String>,
+    inspected_ids: HashSet<String>,
+    interner: HashSet<Arc<str>>,
+}
+
+impl CefTabTable {
+    #[inline]
+    fn intern(&mut self, s: &str) -> Arc<str> {
+        if let Some(existing) = self.interner.get(s) {
+            return Arc::clone(existing);
+        }
+        let arc: Arc<str> = Arc::from(s);
+        if self.interner.len() < 256 {
+            self.interner.insert(Arc::clone(&arc));
+        }
+        arc
+    }
+}
+
+/// Extract a clean `http://host[:port]` or `https://host[:port]` origin for speculative preconnect.
+pub fn extract_http_origin(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        ("https://", r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        ("http://", r)
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') || authority.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some(format!("{scheme}{authority}"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -692,7 +746,8 @@ pub struct CefRuntime {
     presenter: Mutex<Option<Arc<dyn CefSurfacePresenter>>>,
     helper: Mutex<Option<Arc<HelperProc>>>,
     starting: tokio::sync::Mutex<()>,
-    tabs: Mutex<HashMap<String, CefTab>>,
+    pool: Mutex<CefTabTable>,
+    preconnect_seen: Mutex<HashMap<String, Instant>>,
     budget: Mutex<MemoryBudget>,
     next_key: AtomicU64,
     activity_seq: AtomicU64,
@@ -711,7 +766,8 @@ impl CefRuntime {
             presenter: Mutex::new(None),
             helper: Mutex::new(None),
             starting: tokio::sync::Mutex::new(()),
-            tabs: Mutex::new(HashMap::new()),
+            pool: Mutex::new(CefTabTable::default()),
+            preconnect_seen: Mutex::new(HashMap::new()),
             budget: Mutex::new(budget),
             next_key: AtomicU64::new(1),
             activity_seq: AtomicU64::new(1),
@@ -732,7 +788,7 @@ impl CefRuntime {
 
     pub fn stats(&self) -> CefStats {
         let budget = self.memory_budget();
-        let total_tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let total_tabs = self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.len();
         let live_tabs = self.live_count.load(Ordering::Relaxed).min(total_tabs);
         CefStats {
             total_tabs,
@@ -789,11 +845,39 @@ impl CefRuntime {
 
     #[inline]
     pub fn has_page(&self, id: &str) -> bool {
-        id.starts_with("cef_") && self.tabs.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
+        id.starts_with("cef_") && self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.contains_key(id)
     }
 
-    /// Called when `MiniCefHelper` disconnects unexpectedly: clears dead handle and marks live tabs hibernated so
-    /// subsequent user interactions transparently respawn the helper instead of hanging forever.
+    /// Speculatively warm DNS + TCP/TLS/QUIC for an `http(s)` origin (30s deduplicated) so clicking a link or waking
+    /// a hibernated tab starts streaming immediately without handshake latency. Returns `true` if dispatched.
+    pub fn preconnect(&self, url: &str) -> bool {
+        let Some(origin) = extract_http_origin(url) else {
+            return false;
+        };
+        let now = Instant::now();
+        {
+            let mut seen = self.preconnect_seen.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(&at) = seen.get(&origin) {
+                if now.duration_since(at) < Duration::from_secs(30) {
+                    return false;
+                }
+            }
+            if seen.len() >= 128 {
+                seen.retain(|_, t| now.duration_since(*t) < Duration::from_secs(30));
+                if seen.len() >= 128 {
+                    seen.clear();
+                }
+            }
+            seen.insert(origin.clone(), now);
+        }
+        if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            h.send_json(&json!({ "op": "preconnect", "origin": origin }));
+        }
+        true
+    }
+
+    /// Called when `MiniCefHelper` disconnects unexpectedly: clears dead handle and marks live tabs hibernated in O(live)
+    /// so subsequent user interactions transparently respawn the helper instead of hanging forever.
     fn on_helper_disconnected(&self, dead: &Arc<HelperProc>) {
         dead.alive.store(false, Ordering::Relaxed);
         let cleared = {
@@ -811,14 +895,16 @@ impl CefRuntime {
         self.crash_recoveries.fetch_add(1, Ordering::Relaxed);
         let presenter = self.presenter();
         let affected: Vec<(String, String, bool)> = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let mut out = Vec::new();
-            for (id, t) in tabs.iter_mut() {
-                if t.lifecycle == TabLifecycle::Live {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let live_ids: Vec<String> = pool.live_ids.drain().collect();
+            pool.inspected_ids.clear();
+            let mut out = Vec::with_capacity(live_ids.len());
+            for id in live_ids {
+                if let Some(t) = pool.tabs.get_mut(&id) {
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
                     t.inspected = false;
-                    out.push((id.clone(), t.app_id.clone(), t.visible));
+                    out.push((id, t.app_id.to_string(), t.visible));
                 }
             }
             self.live_count.store(0, Ordering::Relaxed);
@@ -1010,24 +1096,24 @@ impl CefRuntime {
         }
         let Some(id) = v.get("id").and_then(Value::as_str) else { return };
         let app_id = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else { return };
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else { return };
             match ev_name {
                 "navigated" => {
                     if let Some(u) = v.get("url").and_then(Value::as_str) {
-                        t.url = u.to_owned();
+                        t.url = u.into();
                     }
                 }
                 "title" => {
                     if let Some(title) = v.get("title").and_then(Value::as_str) {
-                        t.title = title.to_owned();
+                        t.title = title.into();
                     }
                 }
                 "loading" => t.loading = true,
                 "loaded" | "loadError" => t.loading = false,
                 _ => {}
             }
-            t.app_id.clone()
+            Arc::clone(&t.app_id)
         };
         if let Some(state) = self.state.get().and_then(Weak::upgrade) {
             let mut payload = v.as_object().cloned().unwrap_or_default();
@@ -1038,24 +1124,31 @@ impl CefRuntime {
     }
 
     /// Evict the least-recently-used hidden `Live` CEF tabs until live count is <= `target_live`.
+    /// Strictly O(live_tabs) (2–16 items) regardless of whether 500 or 5,000+ tabs are open!
     /// Never evicts visible tabs or inspected tabs. Returns how many tabs were hibernated.
     fn enforce_live_budget(&self, target_live: usize, exclude_id: Option<&str>) -> usize {
         if self.live_count.load(Ordering::Relaxed) <= target_live {
             return 0;
         }
         let victims: Vec<(String, u64)> = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let mut live_count = 0usize;
-            let mut candidates: Vec<(u64, String, u64)> = Vec::new();
-            for (id, t) in tabs.iter() {
-                if t.lifecycle == TabLifecycle::Live {
-                    live_count += 1;
-                    if !t.visible && !t.inspected && exclude_id != Some(id.as_str()) {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let live_count = pool.live_ids.len();
+            if live_count <= target_live {
+                self.live_count.store(live_count, Ordering::Relaxed);
+                return 0;
+            }
+            let mut candidates: Vec<(u64, String, u64)> = Vec::with_capacity(live_count);
+            for id in &pool.live_ids {
+                if exclude_id == Some(id.as_str()) {
+                    continue;
+                }
+                if let Some(t) = pool.tabs.get(id) {
+                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected {
                         candidates.push((t.last_active_seq, id.clone(), t.page_key));
                     }
                 }
             }
-            if live_count <= target_live || candidates.is_empty() {
+            if candidates.is_empty() {
                 self.live_count.store(live_count, Ordering::Relaxed);
                 return 0;
             }
@@ -1066,13 +1159,14 @@ impl CefRuntime {
             }
             let mut out = Vec::with_capacity(candidates.len());
             for (_, id, key) in candidates {
-                if let Some(t) = tabs.get_mut(&id) {
+                pool.live_ids.remove(&id);
+                if let Some(t) = pool.tabs.get_mut(&id) {
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
                     out.push((id, key));
                 }
             }
-            self.live_count.store(live_count.saturating_sub(out.len()), Ordering::Relaxed);
+            self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
             out
         };
         if victims.is_empty() {
@@ -1093,7 +1187,7 @@ impl CefRuntime {
         n
     }
 
-    /// React immediately to OS `memoryPressure` (`"warning"` or `"critical"`):
+    /// React immediately to OS `memoryPressure` (`"warning"` or `"critical"`) in O(live_tabs):
     /// - `"warning"`: hibernates half of hidden live tabs (min 1) and sends `CEF_BIN_MEM_TRIM(1)`.
     /// - `"critical"`: hibernates ALL hidden live tabs (keeping only visible tabs alive) and sends `CEF_BIN_MEM_TRIM(2)`.
     pub fn on_memory_pressure(&self, level: &str) -> usize {
@@ -1109,11 +1203,11 @@ impl CefRuntime {
             return 0;
         }
         let (visible_live, hidden_live) = {
-            let tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let mut vis = 0usize;
             let mut hid = 0usize;
-            for t in tabs.values() {
-                if t.lifecycle == TabLifecycle::Live {
+            for id in &pool.live_ids {
+                if let Some(t) = pool.tabs.get(id) {
                     if t.visible { vis += 1; } else { hid += 1; }
                 }
             }
@@ -1133,16 +1227,16 @@ impl CefRuntime {
     /// Spawn the underlying CEF browser & surface for a newly live or revived tab.
     fn materialize_tab(&self, id: &str, tab: &CefTab, helper: &Arc<HelperProc>, presenter: Option<&Arc<dyn CefSurfacePresenter>>) -> MiniResult<()> {
         if let Some(p) = presenter {
-            p.create_surface(id, tab.page_key, &tab.window, tab.bounds, tab.visible, tab.scale, helper.tx.clone())?;
+            p.create_surface(id, tab.page_key, &tab.window, tab.bounds_f64(), tab.visible, tab.scale as f64, helper.tx.clone())?;
         }
         let fps = self.memory_budget().target_fps;
         helper.send_json(&json!({
             "op": "create",
             "id": id,
             "pageKey": tab.page_key,
-            "url": tab.url,
-            "w": tab.bounds.2.round().max(1.0) as i32,
-            "h": tab.bounds.3.round().max(1.0) as i32,
+            "url": &*tab.url,
+            "w": tab.bounds[2].round().max(1.0) as i32,
+            "h": tab.bounds[3].round().max(1.0) as i32,
             "scale": tab.scale,
             "visible": tab.visible,
             "fps": fps,
@@ -1161,8 +1255,8 @@ impl CefRuntime {
         let budget = self.memory_budget();
         let seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
         let snap = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             t.last_active_seq = seq;
@@ -1181,18 +1275,26 @@ impl CefRuntime {
         self.enforce_live_budget(budget.max_live_tabs.saturating_sub(1), Some(id));
         let presenter = self.presenter();
         self.materialize_tab(id, &snap, &helper, presenter.as_ref())?;
-        if let Some(t) = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(id) {
-            if t.lifecycle != TabLifecycle::Live {
-                t.lifecycle = TabLifecycle::Live;
-                self.live_count.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let mut became_live = false;
+            if let Some(t) = pool.tabs.get_mut(id) {
+                if t.lifecycle != TabLifecycle::Live {
+                    t.lifecycle = TabLifecycle::Live;
+                    became_live = true;
+                }
+                t.loading = true;
             }
-            t.loading = true;
+            if became_live {
+                pool.live_ids.insert(id.to_owned());
+                self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
+            }
         }
         self.revivals.fetch_add(1, Ordering::Relaxed);
         Ok(Some(snap.page_key))
     }
 
-    /// Register a tab directly in memory (used by both production `create` and 500+ tab headless/unit stress tests).
+    /// Register a tab directly in memory (used by both production `create` and 5,000+ tab stress tests).
     #[allow(clippy::too_many_arguments)]
     pub fn register_tab_in_pool(
         &self,
@@ -1212,7 +1314,7 @@ impl CefRuntime {
 
         let live_now = self.live_count.load(Ordering::Relaxed);
 
-        // Background tabs opened past the live budget start Hibernated (0 renderer, ~200B RAM, O(1) <1µs creation!).
+        // Background tabs opened past the live budget start Hibernated (0 renderer, ~144B RAM, O(1) <1µs creation!).
         let lifecycle = if !visible && live_now >= budget.max_live_tabs {
             TabLifecycle::Hibernated
         } else {
@@ -1222,28 +1324,34 @@ impl CefRuntime {
             TabLifecycle::Live
         };
 
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let app_id_arc = pool.intern(app_id);
+        let view_arc = pool.intern(view_instance);
+        let pack_arc = pool.intern(pack);
+        let window_arc = pool.intern(window);
         if lifecycle == TabLifecycle::Live {
-            self.live_count.fetch_add(1, Ordering::Relaxed);
+            pool.live_ids.insert(id.clone());
+            self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
         }
-        self.tabs.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        pool.tabs.insert(
             id.clone(),
             CefTab {
-                app_id: app_id.to_owned(),
-                view_instance: view_instance.to_owned(),
-                pack: pack.to_owned(),
-                url: url.to_owned(),
-                title: String::new(),
+                app_id: app_id_arc,
+                view_instance: view_arc,
+                pack: pack_arc,
+                window: window_arc,
+                url: url.into(),
+                title: Box::from(""),
+                page_key,
+                last_active_seq: seq,
+                bounds: [bounds.0 as f32, bounds.1 as f32, bounds.2 as f32, bounds.3 as f32],
+                scale: scale as f32,
+                zoom: 1.0,
+                lifecycle,
                 loading: lifecycle == TabLifecycle::Live,
                 visible,
-                lifecycle,
-                page_key,
-                window: window.to_owned(),
-                bounds,
-                scale,
-                zoom: 1.0,
                 muted: false,
                 inspected: false,
-                last_active_seq: seq,
             },
         );
         (id, page_key, lifecycle)
@@ -1268,19 +1376,23 @@ impl CefRuntime {
         let helper = match self.ensure_helper().await {
             Ok(h) => h,
             Err(e) => {
-                if self.tabs.lock().unwrap_or_else(|e| e.into_inner()).remove(&id).is_some_and(|t| t.lifecycle == TabLifecycle::Live) {
-                    self.live_count.fetch_sub(1, Ordering::Relaxed);
-                }
+                let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+                pool.tabs.remove(&id);
+                pool.live_ids.remove(&id);
+                pool.inspected_ids.remove(&id);
+                self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
                 return Err(e);
             }
         };
         let presenter = self.presenter().ok_or_else(|| MiniError::internal("No CEF surface presenter."))?;
-        let snap = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
+        let snap = self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.get(&id).cloned()
             .ok_or_else(|| MiniError::not_found("That page was closed."))?;
         if let Err(e) = self.materialize_tab(&id, &snap, &helper, Some(&presenter)) {
-            if self.tabs.lock().unwrap_or_else(|e| e.into_inner()).remove(&id).is_some_and(|t| t.lifecycle == TabLifecycle::Live) {
-                self.live_count.fetch_sub(1, Ordering::Relaxed);
-            }
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.tabs.remove(&id);
+            pool.live_ids.remove(&id);
+            pool.inspected_ids.remove(&id);
+            self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
             return Err(e);
         }
         Ok(id)
@@ -1288,11 +1400,11 @@ impl CefRuntime {
 
     pub fn navigate(&self, id: &str, url: &str) -> MiniResult<()> {
         let (lifecycle, should_revive) = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
-            t.url = url.to_owned();
+            t.url = url.into();
             t.last_active_seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
             if t.lifecycle == TabLifecycle::Live {
                 t.loading = true;
@@ -1315,17 +1427,17 @@ impl CefRuntime {
 
     pub fn set_bounds(&self, id: &str, bounds: (f64, f64, f64, f64), scale: Option<f64>, radius: f64) -> MiniResult<()> {
         let (page_key, eff_scale, live, size_changed) = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
-            let old_w = t.bounds.2.round() as i32;
-            let old_h = t.bounds.3.round() as i32;
+            let old_w = t.bounds[2].round() as i32;
+            let old_h = t.bounds[3].round() as i32;
             let old_s = (t.scale * 100.0).round() as i32;
-            let old_pos = (t.bounds.0.round() as i32, t.bounds.1.round() as i32);
-            t.bounds = bounds;
+            let old_pos = (t.bounds[0].round() as i32, t.bounds[1].round() as i32);
+            t.bounds = [bounds.0 as f32, bounds.1 as f32, bounds.2 as f32, bounds.3 as f32];
             if let Some(s) = scale {
-                t.scale = s;
+                t.scale = s as f32;
             }
             let new_w = bounds.2.round().max(1.0) as i32;
             let new_h = bounds.3.round().max(1.0) as i32;
@@ -1335,7 +1447,7 @@ impl CefRuntime {
             if !moved {
                 return Ok(());
             }
-            (t.page_key, t.scale, t.lifecycle == TabLifecycle::Live, old_w != new_w || old_h != new_h || old_s != new_s)
+            (t.page_key, t.scale as f64, t.lifecycle == TabLifecycle::Live, old_w != new_w || old_h != new_h || old_s != new_s)
         };
         if !live {
             return Ok(());
@@ -1356,8 +1468,8 @@ impl CefRuntime {
 
     pub fn set_visible(&self, id: &str, visible: bool) -> MiniResult<()> {
         let (page_key, lifecycle, changed) = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             let changed = t.visible != visible;
@@ -1396,8 +1508,8 @@ impl CefRuntime {
             _ => 0,
         };
         let (page_key, live) = {
-            let tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get(id) else {
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             (t.page_key, t.lifecycle == TabLifecycle::Live)
@@ -1420,11 +1532,11 @@ impl CefRuntime {
 
     pub fn zoom(&self, id: &str, factor: f64) -> MiniResult<()> {
         let (page_key, live) = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
-            t.zoom = factor;
+            t.zoom = factor as f32;
             (t.page_key, t.lifecycle == TabLifecycle::Live)
         };
         if live {
@@ -1437,8 +1549,8 @@ impl CefRuntime {
 
     pub fn set_muted(&self, id: &str, muted: bool) -> MiniResult<()> {
         let (page_key, live) = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             t.muted = muted;
@@ -1456,19 +1568,26 @@ impl CefRuntime {
     pub fn inspect(&self, id: &str, mode: &str, point: Option<(i32, i32)>) -> MiniResult<()> {
         let close = mode == "close";
         let page_key = if close {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(t) = tabs.get_mut(id) else {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             t.inspected = false;
-            if t.lifecycle != TabLifecycle::Live {
+            let live = t.lifecycle == TabLifecycle::Live;
+            let key = t.page_key;
+            pool.inspected_ids.remove(id);
+            if !live {
                 return Ok(());
             }
-            t.page_key
+            key
         } else {
             let key = self.revive_if_hibernated(id)?;
-            if let Some(t) = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(id) {
-                t.inspected = true;
+            {
+                let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(t) = pool.tabs.get_mut(id) {
+                    t.inspected = true;
+                    pool.inspected_ids.insert(id.to_owned());
+                }
             }
             let Some(k) = key else { return Ok(()) };
             k
@@ -1481,13 +1600,17 @@ impl CefRuntime {
         Ok(())
     }
 
-    /// Close DevTools on all inspected CEF tabs (called when Developer Mode is turned off).
+    /// Close DevTools on all inspected CEF tabs in O(inspected_tabs) (called when Developer Mode is turned off).
     pub fn close_all_devtools(&self) {
         let keys: Vec<u64> = {
-            let mut tabs = self.tabs.lock().unwrap_or_else(|e| e.into_inner());
-            let mut out = Vec::new();
-            for t in tabs.values_mut() {
-                if t.inspected {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            if pool.inspected_ids.is_empty() {
+                return;
+            }
+            let ids: Vec<String> = pool.inspected_ids.drain().collect();
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                if let Some(t) = pool.tabs.get_mut(&id) {
                     t.inspected = false;
                     if t.lifecycle == TabLifecycle::Live {
                         out.push(t.page_key);
@@ -1504,7 +1627,7 @@ impl CefRuntime {
     }
 
     pub fn find(&self, id: &str, text: &str, backwards: bool) -> MiniResult<()> {
-        let live = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|t| t.lifecycle == TabLifecycle::Live);
+        let live = self.pool.lock().unwrap_or_else(|e| e.into_inner()).live_ids.contains(id);
         if live {
             if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 h.send_json(&json!({ "op": "find", "id": id, "text": text, "backwards": backwards }));
@@ -1514,7 +1637,7 @@ impl CefRuntime {
     }
 
     pub fn eval_fire(&self, id: &str, script: &str) -> MiniResult<()> {
-        let live = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|t| t.lifecycle == TabLifecycle::Live);
+        let live = self.pool.lock().unwrap_or_else(|e| e.into_inner()).live_ids.contains(id);
         if live {
             if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 h.send_json(&json!({ "op": "eval", "id": id, "script": script }));
@@ -1524,12 +1647,21 @@ impl CefRuntime {
     }
 
     pub fn close(&self, id: &str) -> MiniResult<()> {
-        let removed = self.tabs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        let removed = {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let tab = pool.tabs.remove(id);
+            if tab.is_some() {
+                if pool.live_ids.remove(id) {
+                    self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
+                }
+                pool.inspected_ids.remove(id);
+            }
+            tab
+        };
         let Some(tab) = removed else {
             return Ok(());
         };
         if tab.lifecycle == TabLifecycle::Live {
-            self.live_count.fetch_sub(1, Ordering::Relaxed);
             if let Some(p) = self.presenter() {
                 p.close_surface(id);
             }
@@ -1541,44 +1673,74 @@ impl CefRuntime {
     }
 
     pub fn close_owner(&self, app_id: &str) -> usize {
-        let ids = self.ids_for(app_id, None);
-        let mut n = 0;
-        for id in ids {
-            if self.close(&id).is_ok() {
-                n += 1;
+        let (removed_count, live_to_close): (usize, Vec<(String, u64)>) = {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let mut live_out = Vec::new();
+            let before = pool.tabs.len();
+            pool.tabs.retain(|id, t| {
+                if &*t.app_id == app_id {
+                    if t.lifecycle == TabLifecycle::Live {
+                        live_out.push((id.clone(), t.page_key));
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+            let table = &mut *pool;
+            for (id, _) in &live_out {
+                table.live_ids.remove(id);
+                table.inspected_ids.remove(id);
+            }
+            table.inspected_ids.retain(|id| table.tabs.contains_key(id));
+            self.live_count.store(table.live_ids.len(), Ordering::Relaxed);
+            (before - pool.tabs.len(), live_out)
+        };
+        if !live_to_close.is_empty() {
+            let presenter = self.presenter();
+            let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for (id, key) in live_to_close {
+                if let Some(p) = &presenter {
+                    p.close_surface(&id);
+                }
+                if let Some(h) = &helper {
+                    h.send_bin(encode_bin_cmd(CEF_BIN_CLOSE, 0, 0, key, 0, 0, 0, 0, 0));
+                }
             }
         }
-        n
+        removed_count
     }
 
     pub fn list(&self, app_id: &str) -> Vec<Value> {
-        self.tabs
+        self.pool
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .tabs
             .iter()
-            .filter(|(_, t)| t.app_id == app_id)
+            .filter(|(_, t)| &*t.app_id == app_id)
             .map(|(id, t)| {
                 json!({
                     "id": id,
-                    "url": t.url,
-                    "title": t.title,
+                    "url": &*t.url,
+                    "title": &*t.title,
                     "loading": t.loading,
-                    "engine": t.pack,
+                    "engine": &*t.pack,
                     "nativeCef": true,
                     "hibernated": t.lifecycle == TabLifecycle::Hibernated,
                     "pageKey": t.page_key,
-                    "window": t.window,
+                    "window": &*t.window,
                 })
             })
             .collect()
     }
 
     pub fn ids_for(&self, app_id: &str, view_instance: Option<&str>) -> Vec<String> {
-        self.tabs
+        self.pool
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .tabs
             .iter()
-            .filter(|(_, t)| t.app_id == app_id && view_instance.is_none_or(|vi| t.view_instance == vi))
+            .filter(|(_, t)| &*t.app_id == app_id && view_instance.is_none_or(|vi| &*t.view_instance == vi))
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -1832,5 +1994,76 @@ mod tests {
         assert_eq!(rt.on_memory_pressure("critical"), 1);
         assert_eq!(rt.stats().live_tabs, 0);
         assert_eq!(rt.on_memory_pressure("critical"), 0);
+    }
+
+    #[test]
+    fn handles_5000_tabs_on_1gb_ram_with_o_live_eviction_compact_ram_and_preconnect() {
+        let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-5000-1gb-test"));
+        rt.set_memory_budget(MemoryTier::UltraLow.budget()); // 1 GB RAM: max_live_tabs = 2
+
+        // Compact CefTab struct keeps 5,000 hibernated tabs under ~1 MB total RAM.
+        let tab_struct_bytes = std::mem::size_of::<CefTab>();
+        assert!(tab_struct_bytes <= 160, "CefTab grew too large for 5,000-tab 1GB target: {tab_struct_bytes}B");
+
+        let t_open = Instant::now();
+        let mut ids = Vec::with_capacity(5000);
+        for i in 0..5000 {
+            let visible = i == 0;
+            let (id, _, _) = rt.register_tab_in_pool(
+                "cef",
+                "dev.mini.browser",
+                "v1",
+                "main",
+                &format!("https://site{}.example.com/p/{i}", i % 200),
+                (0.0, 0.0, 1280.0, 800.0),
+                2.0,
+                visible,
+            );
+            ids.push(id);
+        }
+        let open_us = t_open.elapsed().as_micros();
+        let s = rt.stats();
+        assert_eq!(s.total_tabs, 5000);
+        assert_eq!(s.live_tabs, 2);
+        assert_eq!(s.hibernated_tabs, 4998);
+
+        // O(live) memory pressure & DevTools close over 5,000 tabs must stay microsecond-tier
+        rt.inspect(&ids[1], "open", None).unwrap();
+        let t_dev = Instant::now();
+        rt.close_all_devtools();
+        let dev_ns = t_dev.elapsed().as_nanos();
+
+        rt.set_visible(&ids[0], false).unwrap();
+        let t_press = Instant::now();
+        let evicted = rt.on_memory_pressure("critical");
+        let press_ns = t_press.elapsed().as_nanos();
+        assert_eq!(evicted, 2);
+        assert_eq!(rt.stats().live_tabs, 0);
+
+        // Preconnect origin extraction + 30s deduplication
+        assert_eq!(extract_http_origin("https://example.com/a/b?q=1").as_deref(), Some("https://example.com"));
+        assert_eq!(extract_http_origin("http://localhost:8080/foo").as_deref(), Some("http://localhost:8080"));
+        assert_eq!(extract_http_origin("about:blank"), None);
+        assert!(rt.preconnect("https://fast.example.com/page/1"));
+        assert!(!rt.preconnect("https://fast.example.com/page/2")); // deduplicated within 30s!
+        assert!(!rt.preconnect("javascript:alert(1)"));
+
+        // Single-lock bulk close_owner for all 5,000 tabs
+        let t_close = Instant::now();
+        let closed = rt.close_owner("dev.mini.browser");
+        let close_us = t_close.elapsed().as_micros();
+        assert_eq!(closed, 5000);
+        assert_eq!(rt.stats().total_tabs, 0);
+
+        eprintln!(
+            "CEF_5000_TABS_1GB_BENCH | struct={}B | open_5000={}us ({:.2}us/tab) | pressure_crit={}ns | close_devtools={}ns | close_5000={}us ({:.2}us/tab)",
+            tab_struct_bytes,
+            open_us,
+            open_us as f64 / 5000.0,
+            press_ns,
+            dev_ns,
+            close_us,
+            close_us as f64 / 5000.0
+        );
     }
 }

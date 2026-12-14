@@ -3,7 +3,7 @@
 import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
-import type { TabAction } from "./tabs";
+import { getSingleReplace, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
@@ -380,46 +380,139 @@ let lastCapActive: string | null | undefined = null;
 let lastCapNowBucket = -1;
 let lastCapOut: Tab[] | null = null;
 let lastCapPos: Int32Array | null = null; // maps src index -> out index (-1 if excluded)
+let scratchMask = new Uint8Array(0);
+let scratchIdx = new Int32Array(0);
+let scratchKeys = new Float64Array(0);
+
+/** In-place Hoare Quickselect: partitions `indices[0..len)` so the `k` entries with highest `keys[i]` sit in `0..k`. O(N) average. */
+function selectTopKDescending(indices: Int32Array, keys: Float64Array, len: number, k: number): void {
+  let lo = 0;
+  let hi = len - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const pivot = keys[indices[mid]!]!;
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (keys[indices[i]!]! > pivot) i++;
+      while (keys[indices[j]!]! < pivot) j--;
+      if (i <= j) {
+        const tmp = indices[i]!;
+        indices[i] = indices[j]!;
+        indices[j] = tmp;
+        i++;
+        j--;
+      }
+    }
+    if (j < k - 1) lo = i;
+    else if (i > k - 1) hi = j;
+    else break;
+  }
+}
 
 function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined, now: number): readonly Tab[] {
   const nowBucket = Math.floor(now / 60_000);
   if (lastCapSrc && lastCapOut && lastCapPos && lastCapActive === activeId && lastCapNowBucket === nowBucket && lastCapSrc.length === tabs.length) {
-    let sameRank = true;
-    let nextOut: Tab[] | null = null;
-    for (let i = 0; i < tabs.length; i++) {
-      const a = lastCapSrc[i]!;
-      const b = tabs[i]!;
-      if (a === b) continue;
-      if (a.id !== b.id || a.pinned !== b.pinned || a.snoozedUntil !== b.snoozedUntil || a.lastActive !== b.lastActive) {
-        sameRank = false;
-        break;
+    // O(1) fast-path (~10 ns): when tabs came from a single-tab replaceTabAt, inspect ONLY that 1 slot instead of 5,000 tabs!
+    const delta = getSingleReplace(tabs);
+    if (delta && delta.prev === lastCapSrc) {
+      const a = delta.prevTab;
+      const b = delta.nextTab;
+      if (a.id === b.id && a.pinned === b.pinned && a.snoozedUntil === b.snoozedUntil && a.lastActive === b.lastActive) {
+        const pos = lastCapPos[delta.idx]!;
+        lastCapSrc = tabs;
+        if (pos >= 0) {
+          const nextOut = lastCapOut.slice();
+          nextOut[pos] = b;
+          lastCapOut = nextOut;
+        }
+        return lastCapOut;
       }
-      const pos = lastCapPos[i]!;
-      if (pos >= 0) {
-        if (!nextOut) nextOut = lastCapOut.slice();
-        nextOut[pos] = b;
+    } else {
+      let sameRank = true;
+      let nextOut: Tab[] | null = null;
+      for (let i = 0; i < tabs.length; i++) {
+        const a = lastCapSrc[i]!;
+        const b = tabs[i]!;
+        if (a === b) continue;
+        if (a.id !== b.id || a.pinned !== b.pinned || a.snoozedUntil !== b.snoozedUntil || a.lastActive !== b.lastActive) {
+          sameRank = false;
+          break;
+        }
+        const pos = lastCapPos[i]!;
+        if (pos >= 0) {
+          if (!nextOut) nextOut = lastCapOut.slice();
+          nextOut[pos] = b;
+        }
       }
-    }
-    if (sameRank) {
-      lastCapSrc = tabs;
-      if (nextOut) lastCapOut = nextOut;
-      return lastCapOut;
+      if (sameRank) {
+        lastCapSrc = tabs;
+        if (nextOut) lastCapOut = nextOut;
+        return lastCapOut;
+      }
     }
   }
-  const ranked = tabs.slice().sort((a, b) =>
-    Number(b.id === activeId) - Number(a.id === activeId) ||
-    Number((a.snoozedUntil ?? 0) > now) - Number((b.snoozedUntil ?? 0) > now) ||
-    Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
-  );
-  const keep = new Set<string>();
-  for (let i = 0; i < MAX_ENTRIES && i < ranked.length; i++) keep.add(ranked[i]!.id);
-  const out: Tab[] = [];
-  const pos = new Int32Array(tabs.length);
-  for (let i = 0; i < tabs.length; i++) {
+
+  // O(N) bucket + Hoare Quickselect using reusable typed-array scratch buffers (zero 5,000-element GC churn).
+  const n = tabs.length;
+  if (scratchMask.length < n) scratchMask = new Uint8Array(n);
+  else scratchMask.fill(0, 0, n);
+  if (scratchKeys.length < n) scratchKeys = new Float64Array(n);
+  const keepMask = scratchMask;
+  const pinned: number[] = [];
+  const regular: number[] = [];
+  const snoozedPinned: number[] = [];
+  const snoozedRegular: number[] = [];
+  let remaining = MAX_ENTRIES;
+
+  for (let i = 0; i < n; i++) {
     const t = tabs[i]!;
-    if (keep.has(t.id)) {
-      pos[i] = out.length;
-      out.push(t);
+    if (t.id === activeId) {
+      keepMask[i] = 1;
+      remaining--;
+    } else if ((t.snoozedUntil ?? 0) > now) {
+      if (t.pinned) snoozedPinned.push(i);
+      else snoozedRegular.push(i);
+    } else if (t.pinned) {
+      pinned.push(i);
+    } else {
+      regular.push(i);
+    }
+  }
+
+  const pickBucket = (bucket: number[]) => {
+    const blen = bucket.length;
+    if (remaining <= 0 || blen === 0) return;
+    if (blen <= remaining) {
+      for (let i = 0; i < blen; i++) keepMask[bucket[i]!] = 1;
+      remaining -= blen;
+      return;
+    }
+    if (scratchIdx.length < blen) scratchIdx = new Int32Array(blen);
+    const indices = scratchIdx;
+    const keys = scratchKeys;
+    for (let i = 0; i < blen; i++) {
+      const idx = bucket[i]!;
+      indices[i] = idx;
+      keys[idx] = tabs[idx]!.lastActive;
+    }
+    selectTopKDescending(indices, keys, blen, remaining);
+    for (let i = 0; i < remaining; i++) keepMask[indices[i]!] = 1;
+    remaining = 0;
+  };
+
+  pickBucket(pinned);
+  pickBucket(regular);
+  pickBucket(snoozedPinned);
+  pickBucket(snoozedRegular);
+
+  const out: Tab[] = new Array<Tab>(MAX_ENTRIES - remaining);
+  const pos = lastCapPos && lastCapPos.length === n ? lastCapPos : new Int32Array(n);
+  let outIdx = 0;
+  for (let i = 0; i < n; i++) {
+    if (keepMask[i]) {
+      pos[i] = outIdx;
+      out[outIdx++] = tabs[i]!;
     } else {
       pos[i] = -1;
     }
@@ -434,32 +527,45 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
 
 const EMPTY_TAB_MAP: ReadonlyMap<string, Tab> = new Map();
 
+interface SmallEntryDelta {
+  readonly next: readonly SidebarEntry[];
+  readonly prev: readonly SidebarEntry[];
+  readonly changed: readonly SidebarEntry[];
+  readonly removedIds: readonly string[];
+}
+let lastBuiltEntries: SidebarEntry[] | null = null;
+let lastSmallDelta: SmallEntryDelta | null = null;
+const sentEntriesSource = new WeakMap<SentEntries, readonly SidebarEntry[]>();
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
-  let hasPeek = false;
-  for (let i = 0; i < s.tabs.length; i++) {
-    const t = s.tabs[i]!;
-    if (t.peek) {
-      hasPeek = true;
-      if (t.id === env.activeId) env = { ...env, activeId: t.parentId };
+  let tabs: readonly Tab[] = s.tabs;
+  if (tabSummary(s.tabs).hasPeek) {
+    for (let i = 0; i < s.tabs.length; i++) {
+      const t = s.tabs[i]!;
+      if (t.peek && t.id === env.activeId) {
+        env = { ...env, activeId: t.parentId };
+        break;
+      }
     }
+    tabs = s.tabs.filter((t) => !t.peek);
   }
-  let tabs: readonly Tab[] = hasPeek ? s.tabs.filter(t => !t.peek) : s.tabs;
   if (tabs.length > MAX_ENTRIES) {
     tabs = selectTopTabs(tabs, env.activeId, env.now);
   }
   // Build the id -> Tab map lazily only if a tab references parentId or forkedFrom.
   const ix: StateIndex = { tabs: EMPTY_TAB_MAP, groups: groupMapOf(s.groups) };
   const entries = new Array<SidebarEntry>(tabs.length);
-  const withThumb: number[] | undefined = env.thumbs ? [] : undefined;
+  const thumbs = env.thumbs;
+  const withThumb: number[] | undefined = thumbs ? [] : undefined;
   for (let index = 0; index < tabs.length; index++) {
     const tab = tabs[index]!;
     const entry = cachedTabToEntry(tab, s, index, env, ix, tabs);
     entries[index] = entry;
-    if (env.thumbs?.[entry.id]) withThumb?.push(index);
+    if (thumbs && thumbs[entry.id]) withThumb!.push(index);
   }
   let budget = MAX_THUMBS_BYTES;
-  if (env.thumbs && withThumb) {
+  if (thumbs && withThumb) {
     if (withThumb.length > 1) {
       withThumb.sort((a, b) => (entries[b]?.lastActiveAt ?? 0) - (entries[a]?.lastActiveAt ?? 0));
     }
@@ -467,7 +573,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
       const e = entries[idx];
       const tab = tabs[idx];
       if (!e || !tab) continue;
-      const th = env.thumbs[e.id];
+      const th = thumbs[e.id];
       if (!th || tab.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
       budget -= th.length;
       const cached = tabEntryCache.get(tab);
@@ -485,6 +591,47 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
       }
     }
   }
+  // Record exact <=4-entry delta against the previous build (1-slot, never retained in a chain)
+  // so diffEntries skips ~496–499 unchanged entries.
+  const prev = lastBuiltEntries;
+  lastSmallDelta = null;
+  if (prev && prev.length === entries.length) {
+    let changed: SidebarEntry[] | null = null;
+    let removedIds: string[] | null = null;
+    let tooMany = false;
+    for (let i = 0; i < entries.length; i++) {
+      const ne = entries[i]!;
+      const pe = prev[i]!;
+      if (ne !== pe) {
+        if (!changed) changed = [];
+        changed.push(ne);
+        if (ne.id !== pe.id) {
+          if (!removedIds) removedIds = [];
+          removedIds.push(pe.id);
+        }
+        if (changed.length > 4) {
+          tooMany = true;
+          break;
+        }
+      }
+    }
+    if (!tooMany) {
+      let clean = true;
+      if (removedIds && changed) {
+        for (let r = 0; r < removedIds.length; r++) {
+          const rid = removedIds[r]!;
+          for (let c = 0; c < changed.length; c++) {
+            if (changed[c]!.id === rid) { clean = false; break; }
+          }
+          if (!clean) break;
+        }
+      }
+      if (clean) {
+        lastSmallDelta = { next: entries, prev, changed: changed ?? [], removedIds: removedIds ?? [] };
+      }
+    }
+  }
+  lastBuiltEntries = entries;
   return entries;
 }
 
@@ -527,23 +674,50 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
 export interface SentEntry { body: string; thumb?: string; icon?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
 
+function sentEntryOf(e: SidebarEntry): SentEntry {
+  let sent = entrySentCache.get(e);
+  if (sent === undefined || sent.thumb !== e.thumbnail || sent.icon !== e.icon) {
+    let body = entryBodyJson.get(e);
+    if (body === undefined) {
+      const { thumbnail: _t, icon: _i, ...rest } = e;
+      body = JSON.stringify(rest);
+      entryBodyJson.set(e, body);
+    }
+    sent = { body, thumb: e.thumbnail, icon: e.icon };
+    entrySentCache.set(e, sent);
+  }
+  return sent;
+}
+
 /** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
 export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
+  // Fast-path for <=4-entry updates/switches on 500-entry capped lists (skips ~496–499 WeakMap/Map lookups and key scans).
+  const delta = lastSmallDelta && lastSmallDelta.next === next ? lastSmallDelta : null;
+  if (delta && sentEntriesSource.get(prev) === delta.prev && prev.size === next.length) {
+    const json = new Map<string, SentEntry>(prev);
+    const remove: string[] = [];
+    for (let i = 0; i < delta.removedIds.length; i++) {
+      const rid = delta.removedIds[i]!;
+      if (json.delete(rid)) remove.push(rid);
+    }
+    const upsert: SidebarEntry[] = [];
+    for (let i = 0; i < delta.changed.length; i++) {
+      const e = delta.changed[i]!;
+      const sent = sentEntryOf(e);
+      const was = prev.get(e.id);
+      json.set(e.id, sent);
+      if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
+        upsert.push(e);
+      }
+    }
+    sentEntriesSource.set(json, next);
+    return { upsert, remove, json };
+  }
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (let i = 0; i < next.length; i++) {
     const e = next[i]!;
-    let sent = entrySentCache.get(e);
-    if (sent === undefined || sent.thumb !== e.thumbnail || sent.icon !== e.icon) {
-      let body = entryBodyJson.get(e);
-      if (body === undefined) {
-        const { thumbnail: _t, icon: _i, ...rest } = e;
-        body = JSON.stringify(rest);
-        entryBodyJson.set(e, body);
-      }
-      sent = { body, thumb: e.thumbnail, icon: e.icon };
-      entrySentCache.set(e, sent);
-    }
+    const sent = sentEntryOf(e);
     json.set(e.id, sent);
     const was = prev.get(e.id);
     if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
@@ -554,6 +728,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
   if (prev.size > json.size || upsert.length > 0 || prev.size !== json.size) {
     for (const id of prev.keys()) if (!json.has(id)) remove.push(id);
   }
+  sentEntriesSource.set(json, next);
   return { upsert, remove, json };
 }
 
