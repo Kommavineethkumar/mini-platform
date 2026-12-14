@@ -298,6 +298,66 @@ it("does not present previous People list matches under a changed search", async
   }
 });
 
+it.each(["empty", "removed-only"] as const)("does not present a cached %s People List as a current result", async kind => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "people-list-fixture", role: "member", isAdmin: false,
+    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "me", name: "Me", email: "me@acme.test" }, orgs: [] }, people: [],
+    nav: { section: "people", params: {} }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  const amy = { userId: "amy", name: "Amy", email: "amy@acme.test", role: "member", status: "active", joinedAt: 1 };
+  const bea = { ...amy, userId: "bea", name: "Bea", email: "bea@acme.test" };
+  const cached = kind === "empty" ? [] : [{ ...bea, status: "removed" }];
+  let failCheck!: (reason: unknown) => void;
+  let finishCheck!: (rows: typeof cached) => void;
+  const unavailable = new Promise<never>((_, reject) => { failCheck = reject; });
+  const finalCheck = new Promise<typeof cached>(resolve => { finishCheck = resolve; });
+  let checks = 0;
+  calls.members.mockReset().mockImplementation(async (_org: string, filter: { q: string }) => {
+    if (!filter.q) return [amy];
+    switch (++checks) {
+      case 1: return cached;
+      case 2: return unavailable;
+      case 3: return [bea];
+      default: return finalCheck;
+    }
+  });
+  const invalidate = () => window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } }));
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
+    await vi.waitFor(() => expect(root.textContent).toContain(amy.email));
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("Missing People search");
+    await act(() => { search.value = "Bea"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Nobody matches"));
+    await act(() => { invalidate(); });
+    expect(checks).toBe(2);
+    expect(root.textContent, "Cached absence must not be a People List verdict during recheck").not.toContain("Nobody matches");
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(() => failCheck({ code: "unavailable", message: "People lookup temporarily unavailable" }));
+    await vi.waitFor(() => expect(root.textContent).toContain("People lookup temporarily unavailable"));
+    expect(root.textContent).not.toContain("Nobody matches");
+    await act(() => button(/^Try again$/).click());
+    await vi.waitFor(() => expect(root.textContent).toContain(bea.email));
+    expect(search.value).toBe("Bea");
+    await act(() => { invalidate(); });
+    expect(checks).toBe(4);
+    expect(root.textContent).toContain(bea.email);
+    await act(() => finishCheck(cached));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nobody matches"));
+    expect(root.textContent).not.toContain(bea.email);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }],
+      ...Array.from({ length: 4 }, () => ["org1", { q: "Bea", role: "" }])]);
+    expect(calls.patch).toEqual([]);
+    expect(calls.staffing).toEqual([]);
+  } finally {
+    await act(() => { finishCheck(cached); render(null, root); });
+    calls.members.mockReset();
+  }
+});
+
 it("uses the current local Org Chart filter before any debounced member-list read", async () => {
   const { SessionProvider } = await import("./session");
   const { People } = await import("./sections/People");

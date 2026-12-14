@@ -77,6 +77,8 @@ export function People() {
   const people = useMemo(() => dir.data ?? [], [dir.data]);
   const chart = useMemo(() => buildChart(people), [people]);
   const visible = (res.data ?? []).filter((m) => m.status !== "removed");
+  // No matches from an earlier read do not settle a pending or failed check.
+  const visibleList = !visible.length && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const hasChart = !guest && dir.data !== null;
   const listCount = (view === "list" || !hasChart) && res.data && !res.loading && !res.error
     ? plural(visible.length, dq || role ? "matching person shown" : "person shown", dq || role ? "matching people shown" : "people shown")
@@ -166,7 +168,7 @@ export function People() {
           )}
         </Async>
       ) : (
-        <Async res={res} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
+        <Async res={visibleList} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
           {() => (
             <Table rows={visible} label="People" onRowClick={hasChart ? (m) => setOpenId(m.userId) : undefined} columns={[
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={narrow ? m.title || m.email : m.email} /> },
