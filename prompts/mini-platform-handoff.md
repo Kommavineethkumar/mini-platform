@@ -27462,3 +27462,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer an exact one-at-a-time read-only workspace Retry in the current New/Edit sheet, show checking and unavailable when applicable, preserve exact instructions and audience, and never broaden it or publish/run the bot.
 
 **Verification:** Two old missing-recovery failures reproduced; 15 synthetic Portal tests and scoped TypeScript passed. No bot was saved, published or run.
+
+## Prompt 3235: Agent Changes offers a single read-only retry for repository failures
+
+**Status:** Verified on main (83437899544cb071612816757c7a27d2ffd882c8). Not deployed.
+
+**Prompt:** Show an inline Retry after an ordinary repository read fails. Replace the old error with checking; deduplicate manual header and inline activation in the exact scope and load generation. Preserve automatic refresh and all mutation paths.
+
+**Verification:** Old duplicate reads reproduced; 15 synthetic tests and Agent TypeScript passed. No real repository mutations or model calls.
+
+## Prompt 3236: Preserve a custom Browser tab name through ordinary Undo and Reopen
+
+**Status:** Verified on main (ead2d9a8f66ac8100eade20b52f7b6c5eda3b78e). Not deployed.
+
+**Prompt:** For ordinary closed tabs, retain the sanitized custom name separately from the actual page title, and restore it on deliberate Undo or Reopen. Tolerate older or malformed optional history data without recording private or Agent tabs.
+
+**Verification:** Four old regressions reproduced; 77 focused tests and Browser TypeScript passed. No real browsing or native verification.
+
+## Prompt 3237: Keep Canvas Chat open while text is still being composed
+
+**Status:** Verified on main (67a7e4e77170ba2f4e943b3b39d8ccaee87ac1aa). Not deployed.
+
+**Prompt:** Block header or toolbar close during the exact active composition, and retire a discard prompt when composition starts. Stage the exact finished text before the next deliberate close; preserve normal review, clean closing and existing send behavior.
+
+**Verification:** Three old premature-close failures reproduced; 38 Chat UI/model plus 25 integration tests and Canvas TypeScript passed. Synthetic composition, no sends or native IME.
