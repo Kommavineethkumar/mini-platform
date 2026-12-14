@@ -56,6 +56,61 @@ it("reviews the current correction note rather than the previously painted draft
   }
 });
 
+it.each([false, true])("requires finished correction text and a fresh review after composition (previous preview: %s)", async withPreview => {
+  const root = document.body.appendChild(document.createElement("div"));
+  read.mockResolvedValue({ ...scope, current: true, canRequest: true, truncated: false, corrections: [] });
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button "${label}"`);
+    return found;
+  };
+  const requestId = vi.spyOn(crypto, "randomUUID");
+  exchange.mockResolvedValue(false);
+  try {
+    await act(() => render(h(PacketCorrections, { scope, account: "fixture", person: "recipient", author: "author",
+      authorName: "Fixture author", title: "Fixture packet", onOpen: vi.fn() }), root));
+    await act(() => button("Read correction requests").click());
+    const note = await vi.waitFor(() => {
+      const field = root.querySelector("textarea");
+      if (!field) throw new Error("Missing correction note field");
+      return field;
+    });
+    const type = (value: string) => { note.value = value; note.dispatchEvent(new Event("input", { bubbles: true })); };
+    const review = () => root.querySelector('[aria-label="Confirm packet correction"]');
+    await act(() => type("Previously finished"));
+    if (withPreview) await act(() => button("Review correction request").click());
+    const staleSend = withPreview ? button("Send correction request") : undefined;
+    await act(() => {
+      note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      staleSend?.click();
+      type("kana");
+      if (!withPreview) button("Review correction request").click();
+    });
+    expect(requestId, "A composing correction cannot use a previous preview").not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(review(), "A composing correction cannot use a previous preview or provisional text").toBeNull();
+    expect(button("Review correction request").disabled).toBe(true);
+
+    await act(() => {
+      note.value = "確定した修正";
+      note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(review()).toBeNull();
+    await act(() => button("Review correction request").click());
+    expect(review()?.textContent).toContain("確定した修正");
+    expect(review()?.textContent).not.toContain("Previously finished");
+    expect(review()?.textContent).not.toContain("kana");
+    expect(requestId).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    requestId.mockRestore();
+    read.mockReset();
+    exchange.mockReset();
+  }
+});
+
 it("retries an unreadable private correction check without writing or calling Portal", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const saved = { v: 1, requestId: "f94e1cab-4085-4efd-923e-d1618b300b37", noteHash: "a".repeat(64) };

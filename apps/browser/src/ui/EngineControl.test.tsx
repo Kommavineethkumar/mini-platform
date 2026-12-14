@@ -139,7 +139,7 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   expect(root.querySelector("progress")).toBeNull();
-  expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
   expect(root.textContent).toContain("Your page will switch when ready");
 });
 
@@ -149,7 +149,7 @@ it.each(["preparing", "warming", "switching"] as const)(
     switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
     await act(() => render(h(EngineProgress, { tabId: "a" }), root));
     const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent === name);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
     expect(button("Retry")).toBeUndefined();
     expect(button("Cancel")?.disabled).toBe(phase === "switching");
     if (phase !== "switching") {
@@ -179,6 +179,19 @@ it("retries the same engine while its current request still has an error", async
   expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
 });
 
+
+it("keeps a dismissed failure available for manual Retry only in Engine options", async () => {
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "error", error: "Fixture switch failed", dismissed: true } };
+  await act(() => render(h("div", {}, h(EngineProgress, { tabId: "a" }), h(EngineProgress, { tabId: "a", inline: true })), root));
+  expect(root.querySelector(".engine-progress.banner")).toBeNull();
+  const options = root.querySelector(".engine-progress.inline");
+  expect(options?.querySelector('[role="status"]')?.textContent).toBe("Fixture switch failed");
+  const retry = options?.querySelector("button");
+  expect(retry?.textContent).toBe("Retry");
+  expect(switches.requestEngine).not.toHaveBeenCalled();
+  await act(() => retry?.click());
+  expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
+});
 
 it("does not retry after the engine recovers and the same request starts switching", async () => {
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "download" } };

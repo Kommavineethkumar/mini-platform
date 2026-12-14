@@ -83,6 +83,15 @@ function useSession() {
 }
 
 const selectionText = () => { try { return String(window.getSelection() ?? ""); } catch { return ""; } };
+function selectedTextOnPage(stage: HTMLElement | null, page: number): string {
+  if (!stage) return "";
+  const selection = stage.ownerDocument.getSelection();
+  if (!selection?.anchorNode || !selection.focusNode) return "";
+  const owningPage = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".page[data-page], .rpage[data-page]");
+  const anchor = owningPage(selection.anchorNode);
+  return anchor && stage.contains(anchor) && anchor === owningPage(selection.focusNode) && anchor.dataset.page === String(page)
+    ? String(selection).trim() : "";
+}
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
@@ -929,12 +938,17 @@ export function App() {
   const liveCursor = useRef(0);
   useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
+  const chooseReflowHit = (index: number) => {
+    const hit = found.hits[index];
+    if (!hit) return false;
+    liveCursor.current = index;
+    setCursor(index); jumpHit(hit);
+    say(`Match ${index + 1} of ${reflowMatchCount}, page ${hit.label}`);
+    return true;
+  };
   const stepHit = (dir: 1 | -1) => {
-    if (!found.hits.length) return;
-    const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
-    liveCursor.current = next;
-    setCursor(next); jumpHit(found.hits[next]!);
-    say(`Match ${next + 1} of ${reflowMatchCount}, page ${found.hits[next]!.label}`);
+    const total = found.hits.length;
+    if (total) chooseReflowHit((liveCursor.current + dir + total) % total);
   };
   // Another document starts with no query.
   useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
@@ -957,6 +971,8 @@ export function App() {
     pagesHandle.current?.showMark?.(g.page);
     observePage(g.page);
   }, [pf.go]);
+  const currentFindResult = () => !!query && !findComposition.current && layers.current.findOpen &&
+    findRef.current?.value.trim() === query && session.state.status === "ready" && s.generation === session.state.generation;
   const stepFind = (dir: 1 | -1) => {
     if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
@@ -1069,9 +1085,19 @@ export function App() {
       }
     }
   };
+  const [notesHasSelection, setNotesHasSelection] = useState(false);
+  useLayoutEffect(() => {
+    if (popover !== "more") return;
+    const doc = scroller.current?.ownerDocument;
+    if (!doc) return;
+    const update = () => setNotesHasSelection(!!selectedTextOnPage(scroller.current, s.page));
+    update();
+    doc.addEventListener("selectionchange", update);
+    return () => doc.removeEventListener("selectionchange", update);
+  }, [popover, s.generation, s.page]);
   const sendToNotes = async () => {
     if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
-    const sel = selectionText().trim();
+    const sel = selectedTextOnPage(scroller.current, s.page);
     const c = citation(s.title, model, s.page, sel || undefined);
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
     // person presses Save there (notesHandoff.ts).
@@ -1232,7 +1258,11 @@ export function App() {
     if (sidebar?.contains(sidebar.ownerDocument.activeElement)) scroller.current?.focus({ preventScroll: true });
     setSidebar(false);
   };
-  const onSidePage = (n: number) => { go(n); narrowClose(); };
+  const onSidePage = (n: number) => {
+    if (s.generation !== session.state.generation || session.state.status !== "ready") return;
+    go(n);
+    narrowClose();
+  };
   // Both views share the Pages panel; it is mounted only while its tab is open.
   const pagesPanel = session.doc
     ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
@@ -1345,7 +1375,7 @@ export function App() {
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
           {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Kept about this PDF</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
@@ -1388,8 +1418,11 @@ export function App() {
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
           ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
-              onHit={(h) => { pf.pick(h); narrowClose(); }} />
-          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
+              onHit={(h) => { if (currentFindResult() && pf.pick(h)) narrowClose(); }} />
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total}
+              onHit={(h) => {
+                if (currentFindResult() && ui.current.view() === "reflow" && chooseReflowHit(found.hits.indexOf(h))) narrowClose();
+              }} />
       )}
       {visibleReviewTools && (ReviewPanel ? (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."

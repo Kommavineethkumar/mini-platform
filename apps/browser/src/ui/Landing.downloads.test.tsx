@@ -78,6 +78,44 @@ describe("Downloads land: unhappy paths", () => {
     }
   });
 
+  it.each(["refused", "recovered", "focus moved"] as const)("keeps the keyboard place through a shelf Retry (%s)", async result => {
+    on(true);
+    await show();
+    const row = { id: "saved", name: "kept.pdf", url: "", state: "completed", startedAt: Date.now(), path: "/fixture/kept.pdf" };
+    const get = mini.kv.get.bind(mini.kv);
+    let finish!: (value: unknown) => void;
+    let fail!: (error: Error) => void;
+    const hold = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+    let reads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) => {
+      if (key !== "browser.downloads") return get(key, workspace);
+      return ++reads === 1 ? Promise.reject(new Error("first read failed")) : hold;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    const other = document.createElement("button");
+    document.body.append(other);
+    try {
+      other.focus();
+      await act(async () => { await L.openShelf(); });
+      expect(document.activeElement).toBe(other);
+      const retry = btn("Retry shelf");
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      const during = document.activeElement;
+      if (result === "focus moved") other.focus();
+      await act(async () => { if (result === "recovered") finish([row]); else fail(new Error("retry failed")); });
+      await vi.waitFor(() => expect(L.shelfHistory.peek()).toBe(result === "recovered" ? "ready" : "unavailable"));
+      expect(during).toBe(btn("Hide shelf"));
+      await vi.waitFor(() => {
+        const expected = result === "focus moved" ? other : result === "refused" ? btn("Retry shelf") : btn("Hide shelf");
+        expect(document.activeElement).toBe(expected);
+      });
+      expect(reads).toBe(2);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+    } finally { other.remove(); write.mockRestore(); read.mockRestore(); }
+  });
+
   it.each(["read refused", "write refused", "saved"] as const)("reports only an unconfirmed shelf removal (%s)", async outcome => {
     const key = "browser.downloadShelf";
     const row = { id: "fixture-card", name: "fixture.pdf", url: "", state: "completed", startedAt: Date.now(), path: "/synthetic/fixture.pdf" };

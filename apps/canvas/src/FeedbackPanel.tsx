@@ -2,12 +2,12 @@
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, isCollabPermissionError, mini, type Kv } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
+import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
-  type Author, type Note, type ThreadId, type ThreadView,
+  type Author, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView,
 } from "./feedback";
 import type { ShapeId } from "./model";
 import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
@@ -22,6 +22,20 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 
 const numberedReceipt = (entry: { id: string; seq: number; pending?: true } | undefined, id: string) =>
   entry?.id === id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0;
+
+type FrameSend = { id: ThreadId; note: Thread; draft: { text: string }; waiting: boolean };
+const matchesFrameSend = (value: Note | undefined, note: Thread) =>
+  value?.kind === "thread" && value.frame === note.frame && value.shape === note.shape &&
+  value.author.id === note.author.id && value.text === note.text && value.created === note.created;
+const confirmsFrameSend = (entry: ReturnType<FeedbackRoom["get"]>, ticket: FrameSend) =>
+  numberedReceipt(entry, ticket.id) && matchesFrameSend(entry?.value, ticket.note);
+
+type ReplySend = { id: ReplyId; note: Reply; draft: { text: string }; editor: { thread: ThreadId }; waiting: boolean };
+const matchesReplySend = (value: Note | undefined, note: Reply) =>
+  value?.kind === "reply" && value.thread === note.thread && value.author.id === note.author.id &&
+  value.text === note.text && value.created === note.created && !value.reviewRevision;
+const confirmsReplySend = (entry: ReturnType<FeedbackRoom["get"]>, ticket: ReplySend) =>
+  numberedReceipt(entry, ticket.id) && matchesReplySend(entry?.value, ticket.note);
 
 export interface FeedbackProps {
   room: FeedbackRoom | null;
@@ -43,6 +57,7 @@ export interface FeedbackProps {
   focusFromComment?(field: HTMLTextAreaElement): void;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
+  closeRequest?: { current?: (() => void) | undefined };
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
@@ -111,10 +126,29 @@ export function FeedbackPanel(p: FeedbackProps) {
     }
   }
   // Frame navigation can unmount a composer or a thread row. Keep fallback drafts and sends in the mounted room.
-  const localFeedback = useMemo(() => ({ drafts: new Map<ThreadId, { text: string }>(), sending: new Map<ThreadId, object>(),
-    frameDrafts: new Map<ShapeId, { text: string }>(), sendingFrame: new Map<ShapeId, object>(), epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
+  const localFeedback = useMemo(() => ({ drafts: new Map<ThreadId, { text: string }>(), sending: new Map<ThreadId, ReplySend>(),
+    frameDrafts: new Map<ShapeId, { text: string }>(), sendingFrame: new Map<ShapeId, FrameSend>(), epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
   const feedbackEpoch = localFeedback.epoch;
   const [, repaintLocalFeedback] = useState(0);
+  const finishFrameSend = (frame: ShapeId, ticket: FrameSend, confirmed: boolean, problem?: string) => {
+    if (closed.current || liveRoom.current !== room || liveAuthor.current !== me.id ||
+        localFeedback.sendingFrame.get(frame) !== ticket) return;
+    localFeedback.sendingFrame.delete(frame);
+    if (confirmed && localFeedback.frameDrafts.get(frame) === ticket.draft) localFeedback.frameDrafts.delete(frame);
+    if (problem && liveFocus.current === frame) setProblem(problem);
+    repaintLocalFeedback(n => n + 1);
+  };
+  const finishReplySend = (ticket: ReplySend, confirmed: boolean, problem?: string) => {
+    const thread = ticket.note.thread;
+    if (closed.current || liveRoom.current !== room || liveAuthor.current !== me.id ||
+        localFeedback.sending.get(thread) !== ticket) return;
+    localFeedback.sending.delete(thread);
+    if (confirmed && localFeedback.drafts.get(thread) === ticket.draft) {
+      localFeedback.drafts.delete(thread);
+      if (liveReply.current === ticket.editor) setReplying(null);
+    } else if (problem && liveReply.current?.thread === thread) setProblem(problem);
+    repaintLocalFeedback(n => n + 1);
+  };
   useLayoutEffect(() => {
     if (!room || draftStorage) return;
     const clear = () => {
@@ -127,16 +161,39 @@ export function FeedbackPanel(p: FeedbackProps) {
     };
     const replaced = room.subscribe("replaced", clear);
     const status = room.subscribe("status", () => { if (room.status === "access-removed" || room.status === "closed") clear(); });
-    const changed = room.subscribe("change", ({ removed }) => {
+    const changed = room.subscribe("change", ({ entries, removed }) => {
+      for (const entry of entries) {
+        if (entry.value.kind === "thread") {
+          const frame = entry.value.frame, ticket = localFeedback.sendingFrame.get(frame);
+          if (ticket && confirmsFrameSend(entry, ticket)) finishFrameSend(frame, ticket, true);
+        } else if (entry.value.kind === "reply") {
+          const ticket = localFeedback.sending.get(entry.value.thread);
+          if (ticket && confirmsReplySend(entry, ticket)) finishReplySend(ticket, true);
+        }
+      }
       let dirty = false;
       for (const id of removed) if (isThreadId(id) && localFeedback.drafts.delete(id)) dirty = true;
       if (dirty) repaintLocalFeedback(n => n + 1);
+    });
+    const conflict = room.subscribe("conflict", ({ id, mine, theirs }) => {
+      if (mine?.kind === "reply") {
+        const ticket = localFeedback.sending.get(mine.thread);
+        if (!ticket || ticket.id !== id || !matchesReplySend(mine, ticket.note)) return;
+        if (confirmsReplySend(theirs, ticket)) finishReplySend(ticket, true);
+        else if (!theirs.pending && !room.get(id)?.pending) finishReplySend(ticket, false, "Canvas refused this reply. Your text was kept.");
+        return;
+      }
+      if (mine?.kind !== "thread") return;
+      const frame = mine.frame, ticket = localFeedback.sendingFrame.get(frame);
+      if (!ticket || ticket.id !== id || !matchesFrameSend(mine, ticket.note)) return;
+      if (confirmsFrameSend(theirs, ticket)) finishFrameSend(frame, ticket, true);
+      else if (!theirs.pending && !room.get(id)?.pending) finishFrameSend(frame, ticket, false, "Canvas refused this comment. Your text was kept.");
     });
     return () => {
       localFeedback.epoch++;
       localFeedback.drafts.clear(); localFeedback.sending.clear();
       localFeedback.frameDrafts.clear(); localFeedback.sendingFrame.clear();
-      replaced(); status(); changed();
+      replaced(); status(); changed(); conflict();
     };
   }, [room, localFeedback]);
   // Closed in-memory replies belong to the room, so switching frames won't discard them.
@@ -149,6 +206,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     repaintLocalFeedback(n => n + 1);
   };
   const frameDraft = focus ? localFeedback.frameDrafts.get(focus) : undefined;
+  const frameSend = focus ? localFeedback.sendingFrame.get(focus) : undefined;
   const updateFrameDraft = (text: string) => {
     if (!focus || liveFocus.current !== focus || !currentLocalFeedback()) return;
     if (text) localFeedback.frameDrafts.set(focus, { text }); else localFeedback.frameDrafts.delete(focus);
@@ -181,34 +239,12 @@ export function FeedbackPanel(p: FeedbackProps) {
   }, [p.composeRequest, focus, room, roomVisible, readOnly, roomFull]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
-  /** One write. A refusal is said, never swallowed: a view-only member hears why. */
-  const write = async (go: (r: FeedbackRoom) => Promise<unknown>): Promise<boolean> => {
-    if (!room || !canSend()) return false;
-    setProblem(null);
-    try { await go(room); return true; } catch (e) {
-      if (!canSend()) return false;
-      setProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not saved." : explain(e));
-      return false;
-    }
-  };
-  const addThread = async (text: string) => {
-    if (!focus || !canAddThread()) return false;
-    if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
-    return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
-  };
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const canReply = (thread: ThreadId) => {
     if (!room || !canAddThread() || resolving.current.get(room)?.has(thread)) return false;
     const current = room.get(thread);
     return !!current && !current.pending && Number.isSafeInteger(current.seq) && current.seq > 0 &&
       current.value.kind === "thread" && !current.value.resolved;
-  };
-  const addReply = async (thread: ThreadId, text: string) => {
-    if (!canReply(thread)) {
-      setProblem("This thread is no longer open for replies.");
-      return false;
-    }
-    return write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
   };
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
@@ -219,6 +255,37 @@ export function FeedbackPanel(p: FeedbackProps) {
     request.current++;
     p.onClose();
   };
+  // The no-KV composers keep text in this mounted panel, including drafts on another frame.
+  const unsent = () => [
+    ...[...localFeedback.frameDrafts].flatMap(([id, draft]) =>
+      draft.text.trim() && !localFeedback.sendingFrame.has(id) ? [draft] : []),
+    ...[...localFeedback.drafts].flatMap(([id, draft]) =>
+      draft.text.trim() && localFeedback.sending.get(id)?.draft !== draft ? [draft] : []),
+  ];
+  type CloseReview = { epoch: number; drafts: ReturnType<typeof unsent> };
+  const closeIntent = useRef<CloseReview>();
+  const [closeReview, setCloseReview] = useState<CloseReview>();
+  const cancelClose = () => { closeIntent.current = undefined; setCloseReview(undefined); };
+  const reviewedClose = (review: CloseReview) => {
+    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || !currentLocalFeedback()) return false;
+    const found = unsent();
+    return found.length === review.drafts.length && found.every((draft, index) => draft === review.drafts[index]);
+  };
+  const requestClose = () => {
+    if (closed.current || closeIntent.current) return;
+    const drafts = roomVisible && currentLocalFeedback() ? unsent() : [];
+    if (!drafts.length) { close(); return; }
+    const review = { epoch: localFeedback.epoch, drafts };
+    closeIntent.current = review;
+    setCloseReview(review);
+  };
+  useLayoutEffect(() => {
+    if (closeReview && !reviewedClose(closeReview)) cancelClose();
+    const ref = p.closeRequest;
+    if (!ref) return;
+    ref.current = requestClose;
+    return () => { if (ref.current === requestClose) ref.current = undefined; };
+  });
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
     if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
@@ -261,9 +328,21 @@ export function FeedbackPanel(p: FeedbackProps) {
         <span class="chat-title" role="heading" aria-level={2} tabIndex={-1} ref={heading}>{title}</span>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={e => showComments(null, e.currentTarget)}>All comments</Button>}
-          <IconButton icon="x" label="Close comments" onClick={close} />
+          <IconButton icon="x" label="Close comments" onClick={requestClose} />
         </span>
       </header>
+      {closeReview && <Dialog alert title="Close without keeping your comment drafts?"
+        onClose={() => { if (closeIntent.current === closeReview) cancelClose(); }}
+        footer={<>
+          <Button onClick={() => { if (closeIntent.current === closeReview) cancelClose(); }}>Keep comments open</Button>
+          <Button kind="danger" onClick={() => {
+            if (!reviewedClose(closeReview)) return;
+            cancelClose();
+            close();
+          }}>Discard drafts and close</Button>
+        </>}>
+        <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>
+      </Dialog>}
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
       {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
       {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
@@ -291,25 +370,34 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
-                localDraft={localFeedback.drafts.get(v.id)?.text ?? ""} localSending={localFeedback.sending.has(v.id)} onLocalDraft={text => updateLocalReply(v.id, text)}
+                localDraft={localFeedback.drafts.get(v.id)} localSend={localFeedback.sending.get(v.id)} onLocalDraft={text => updateLocalReply(v.id, text)}
                 canSend={() => canReply(v.id) && replying?.thread === v.id && liveReply.current === replying}
                 onReplying={(on) => { if (on ? canReply(v.id) : liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={async t => {
                   const submitted = localFeedback.drafts.get(v.id);
-                  if (!currentLocalFeedback() || localFeedback.sending.has(v.id) || !submitted ||
+                  if (!room || !currentLocalFeedback() || localFeedback.sending.has(v.id) || !submitted ||
                       submitted.text.trim() !== t || replying?.thread !== v.id || liveReply.current !== replying) return;
-                  const attempt = {};
-                  localFeedback.sending.set(v.id, attempt);
+                  if (!canReply(v.id)) { setProblem("This thread is no longer open for replies."); return; }
+                  const ticket: ReplySend = { id: noteId("r"), note: newReply(v.id, me, t, Date.now()), draft: submitted, editor: replying, waiting: false };
+                  localFeedback.sending.set(v.id, ticket);
                   repaintLocalFeedback(n => n + 1);
+                  setProblem(null);
                   try {
-                    if (await addReply(v.id, t) && currentLocalFeedback() && localFeedback.drafts.get(v.id) === submitted) {
-                      updateLocalReply(v.id, "");
-                      if (liveReply.current === replying) setReplying(null);
+                    const saved = await room.update(ticket.id, ticket.note, { ifSeq: 0 });
+                    if (confirmsReplySend(saved, ticket) || confirmsReplySend(room.get(ticket.id), ticket)) {
+                      finishReplySend(ticket, true);
+                    }
+                  } catch (e) {
+                    if (confirmsReplySend(room.get(ticket.id), ticket)) finishReplySend(ticket, true);
+                    else if (e instanceof CollabConflictError || isCollabPermissionError(e) ||
+                        (e instanceof MiniApiError && e.status === 400 && e.code === "invalid_input")) {
+                      if (!room.get(ticket.id)?.pending) finishReplySend(ticket, false, explain(e));
                     }
                   } finally {
-                    if (localFeedback.sending.get(v.id) === attempt) {
-                      localFeedback.sending.delete(v.id);
-                      if (currentLocalFeedback()) repaintLocalFeedback(n => n + 1);
+                    // Queued or uncertain delivery cannot clear the draft or release another Send.
+                    if (currentLocalFeedback() && localFeedback.sending.get(v.id) === ticket) {
+                      ticket.waiting = true;
+                      repaintLocalFeedback(n => n + 1);
                     }
                   }
                 }}
@@ -327,26 +415,40 @@ export function FeedbackPanel(p: FeedbackProps) {
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
           : !readOnly && !roomFull && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={frameDraft?.text ?? ""} setDraft={updateFrameDraft} submit="Comment"
-              pending={localFeedback.sendingFrame.has(focus)}
+              pending={!!frameSend} pendingText={frameSend?.waiting ? "Waiting for Canvas to confirm this comment…" : undefined}
               onSubmit={async t => {
-                const submitted = localFeedback.frameDrafts.get(focus);
+                const draft = localFeedback.frameDrafts.get(focus);
                 if (!currentLocalFeedback() || liveFocus.current !== focus || localFeedback.sendingFrame.has(focus) ||
-                    !submitted || t !== submitted.text.trim()) return;
-                const attempt = {};
-                localFeedback.sendingFrame.set(focus, attempt);
+                    !draft || t !== draft.text.trim() || !canAddThread()) return;
+                if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return; }
+                const ticket: FrameSend = { id: noteId("t"), note: newThread(focus, me, t, Date.now()), draft, waiting: false };
+                localFeedback.sendingFrame.set(focus, ticket);
                 repaintLocalFeedback(n => n + 1);
+                setProblem(null);
                 try {
-                  if (await addThread(t) && currentLocalFeedback() && localFeedback.frameDrafts.get(focus) === submitted) {
-                    localFeedback.frameDrafts.delete(focus);
+                  const saved = await room.update(ticket.id, ticket.note, { ifSeq: 0 });
+                  if (confirmsFrameSend(saved, ticket) || confirmsFrameSend(room.get(ticket.id), ticket)) {
+                    finishFrameSend(focus, ticket, true);
+                  }
+                } catch (e) {
+                  if (confirmsFrameSend(room.get(ticket.id), ticket)) finishFrameSend(focus, ticket, true);
+                  else if (e instanceof CollabConflictError || isCollabPermissionError(e) ||
+                      (e instanceof MiniApiError && e.status === 400 && e.code === "invalid_input")) {
+                    if (!room.get(ticket.id)?.pending) finishFrameSend(focus, ticket, false, explain(e));
                   }
                 } finally {
-                  if (localFeedback.sendingFrame.get(focus) === attempt) {
-                    localFeedback.sendingFrame.delete(focus);
-                    if (currentLocalFeedback()) repaintLocalFeedback(n => n + 1);
+                  if (currentLocalFeedback() && localFeedback.sendingFrame.get(focus) === ticket) {
+                    // A queued or ambiguous reply isn't proof of delivery or refusal. Do not send another ID.
+                    ticket.waiting = true;
+                    repaintLocalFeedback(n => n + 1);
                   }
                 }
               }} />
       )}
+      {roomVisible && !draftStorage && frameSend?.waiting && (frameDraft !== frameSend.draft || readOnly || roomFull) &&
+        <label class="chat-input">Comment awaiting confirmation
+          <textarea class="inp" aria-label="Comment awaiting confirmation" readOnly value={frameSend.draft.text} />
+        </label>}
       {roomVisible && !readOnly && roomFull && !draftStorage && focus && frameDraft?.text.trim() &&
         !localFeedback.sendingFrame.has(focus) && <div class="chat-compose">
           <label class="chat-input">Unsent comment for {p.frameName(focus)}
@@ -501,8 +603,8 @@ function ThreadItem(p: {
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
-  localDraft: string;
-  localSending: boolean;
+  localDraft: { text: string } | undefined;
+  localSend: ReplySend | undefined;
   onLocalDraft(text: string): void;
   canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<void>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
@@ -522,7 +624,7 @@ function ThreadItem(p: {
       row.current?.querySelector<HTMLElement>(".fb-reply-trigger, .fb-check-reply")?.focus({ preventScroll: true });
     }
   }, [p.replying]);
-  const draft = p.localDraft;
+  const draft = p.localDraft?.text ?? "";
   const wasReplying = useRef(false);
   const keepOutsideFocus = wasReplying.current;
   useLayoutEffect(() => { wasReplying.current = p.replying; }, [p.replying]);
@@ -573,7 +675,7 @@ function ThreadItem(p: {
           }}>{checkingCopy ? "Hide saved reply" : "Check saved reply"}</Button>}
         </div>
       )}
-      {!editorKey && resolvedOnBoard && !p.replying && !p.localSending && draft.trim() && (
+      {!editorKey && resolvedOnBoard && !p.replying && !p.localSend && draft.trim() && (
         <details class="chat-note">
           <summary class="fb-check-reply">View unsent reply</summary>
           <label class="chat-input">Unsent reply to {name(v.value.author)}
@@ -588,19 +690,26 @@ function ThreadItem(p: {
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
-            setDraft={p.onLocalDraft} pending={p.localSending} submit="Reply" autoFocus keepOutsideFocus={keepOutsideFocus}
+            setDraft={p.onLocalDraft} pending={!!p.localSend} pendingText={p.localSend?.waiting ? "Waiting for Canvas to confirm this reply…" : undefined}
+            submit="Reply" autoFocus keepOutsideFocus={keepOutsideFocus}
             onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && (p.roomFull || resolvedOnBoard) && draft && <div class="chat-compose">
-              <label class="chat-input">{p.localSending ? "Private reply to " : "Unsent reply to "}{name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
+              <label class="chat-input">{p.localSend ? "Private reply to " : "Unsent reply to "}{name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
               {resolvedOnBoard && <p class="chat-note" role="status">This thread is resolved. You can copy your text, but it can’t be sent while the thread is closed.</p>}
               <Button size="sm" kind="ghost" onClick={closeReply}>Close reply</Button>
             </div>}
+      {!editorKey && p.localSend?.waiting && (!showReply || p.localDraft !== p.localSend.draft) && <div class="chat-compose">
+        {!showReply && <p class="chat-note" role="status">Waiting for Canvas to confirm this reply…</p>}
+        <label class="chat-input">Reply awaiting confirmation
+          <textarea class="inp" aria-label="Reply awaiting confirmation" rows={2} value={p.localSend.draft.text} readOnly />
+        </label>
+      </div>}
     </li>
   );
 }
 
 function Composer(p: {
   label: string; draft: string; setDraft(s: string): void; submit: string; onSubmit(text: string): Promise<void>;
-  readOnly?: boolean; pending?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
+  readOnly?: boolean; pending?: boolean; pendingText?: string | undefined; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
   /** Bots this board can tag (Labs): typing `@` lists them. */
   tags?: readonly BoardBot[];
 }) {
@@ -701,7 +810,7 @@ function Composer(p: {
           }} />
       </div>
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
-      {p.pending && <span role="status">{p.submit === "Comment" ? "Sending comment…" : "Sending reply…"}</span>}
+      {p.pending && <span role="status">{p.pendingText ?? (p.submit === "Comment" ? "Sending comment…" : "Sending reply…")}</span>}
       <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || p.pending || busy || !p.draft.trim()}>{p.submit}</Button>
     </form>
   );

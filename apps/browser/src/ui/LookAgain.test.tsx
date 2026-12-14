@@ -8,6 +8,12 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
+
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const ready = signal(true);
@@ -102,7 +108,7 @@ describe("with the switch on", () => {
     // A reload before looking keeps the chip.
     await visit(P("Alpha"), P("Charlie"));
     expect(chip()).not.toBeNull();
-    await act(async () => { chip()!.click(); });
+    await act(async () => { must(chip(), "change chip").click(); });
     await settle();
     const region = panel();
     expect(region?.getAttribute("aria-label")).toBe("Changes since Tue");
@@ -127,7 +133,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;
     await visit(P("Alpha"), P("Bravo"), P("Charlie"));
-    await act(async () => { chip()!.click(); });
+    await act(async () => { must(chip(), "change chip").click(); });
     await settle();
     const close = [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Close changes")!;
     await act(async () => { close.click(); });
@@ -161,7 +167,7 @@ describe("with the switch on", () => {
     t += DAY * 2;
     await visit(P("Alpha"), `Day return €24, ${filler}`);
     expect(chip()?.getAttribute("aria-label")).toBe("Changed since Tue: 1 paragraph changed");
-    await act(async () => { chip()!.click(); });
+    await act(async () => { must(chip(), "change chip").click(); });
     await settle();
     const items = [...panel()!.querySelectorAll("li")];
     expect(items.map((li) => li.className)).toEqual(["la-item la-changed"]);
@@ -176,7 +182,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;
     await visit(P("Alpha"), P("Charlie"));
-    await act(async () => { chip()!.click(); });
+    await act(async () => { must(chip(), "change chip").click(); });
     await settle();
     const never = [...panel()!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Never keep this site")!;
     await act(async () => { never.focus(); never.click(); });
@@ -209,7 +215,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;
     await visit(P("Alpha"), P("Charlie"));
-    await act(async () => { chip()!.click(); });
+    await act(async () => { must(chip(), "change chip").click(); });
     await settle();
     const never = [...panel()!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Never keep this site");
     if (!never) throw new Error("Missing Never keep action");

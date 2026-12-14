@@ -109,7 +109,7 @@ export function flushReloads(detail: unknown, live: readonly LiveScope[] | undef
  * scopes whose changes the data shows (see `flushReloads`); a resource on a screen that live refresh reaches should
  * declare it, so that a change to tasks does not refetch the catalog.
  */
-export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> {
+export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> & { captureSet: () => (v: T) => void } {
   const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean; loadedAt?: number }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
@@ -133,7 +133,17 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     window.addEventListener("mini:portal.invalidate", onPortalChange);
     return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
   }, [...deps, skip]);
-  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload, set: (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() }) };
+  const set = (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() });
+  // Independently verified reads can replace loads that started before them, but not newer reloads.
+  const captureSet = () => {
+    const before = seq.current;
+    return (v: T) => {
+      if (before !== seq.current) return;
+      seq.current++;
+      set(v);
+    };
+  };
+  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload, set, captureSet };
 }
 
 /** Standard loading, error and empty handling around a resource. */

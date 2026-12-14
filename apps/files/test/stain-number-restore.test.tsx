@@ -60,7 +60,7 @@ describe("comparisonShown", () => {
     const shown = comparisonShown(diff);
     const rows = diff.split("\n"), shownRows = shown.split("\n");
     expect(shownRows).toHaveLength(rows.length);
-    rows.forEach((row, i) => expect(shownRows[i]?.length, row).toBe(row.length));
+    rows.forEach((row, i) => { expect(shownRows[i]?.length, row).toBe(row.length); });
     expect(shownRows.slice(0, 2)).toEqual(["--- checkpoint", "+++ current"]);
     expect(shownRows).toContain("+card: ••••.••••.••••.4242");
     expect(shownRows).toContain("+\"routing\": \"••••••021\"");

@@ -509,6 +509,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
   if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  const lastConfirmed = work.loading || !!work.error;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -517,7 +518,8 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
           <span class="muted">Tasks your bots were given on the team's boards. They run in the background; a task from someone your bot does not start for, or a report to someone else, waits for you here.</span>
           <Button size="sm" icon="refresh" disabled={work.loading} onClick={checkLatest}>{work.loading ? "Checking…" : "Check now"}</Button>
         </div>
-        {work.error && <div class="hint" role="alert">{work.error}{rows.length ? " Last confirmed work is shown. Check again before acting." : ""}</div>}
+        {work.loading ? <div class="hint" role="status">Checking team work…</div>
+          : work.error && <div class="hint" role="alert">{work.error}{rows.length ? " Last confirmed work is shown. Check again before acting." : ""}</div>}
         {rows.map((b) => {
           const waiting = b.tasks.filter((t) => t.work?.state === "waiting_owner").length;
           return (
@@ -526,7 +528,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                 <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="kanban" size={14} />} /> {b.title}</h3>
                 {b.registered === undefined ? <Pill kind="neutral">Work registration not confirmed</Pill>
                   : b.registered ? <Pill kind="ok">Takes work</Pill> : <Pill kind="neutral">Does not take work</Pill>}
-                {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
+                {waiting > 0 && <Pill kind={lastConfirmed ? "neutral" : "agent"}>{lastConfirmed ? "Last confirmed: " : ""}{waiting} waiting for you</Pill>}
               </header>
               {b.tasks.length ? (
                 <ul class="ag-mail-list">
@@ -542,7 +544,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : "No open tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
             </section>
           );
         })}

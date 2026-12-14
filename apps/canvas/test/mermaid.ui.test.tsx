@@ -429,6 +429,58 @@ describe("copying as Mermaid", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it.each(["rejected", "accepted"] as const)("ignores older Mermaid copy feedback when its promise is %s after a newer copy", async outcome => {
+    await seed();
+    await mount();
+    let resolveOld!: () => void, rejectOld!: (e: Error) => void, clipboard = "";
+    const hold = new Promise<void>((resolve, reject) => { resolveOld = resolve; rejectOld = reject; });
+    writeText.mockImplementationOnce(() => hold).mockImplementationOnce(async (text: string) => { clipboard = text; });
+    const previous = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const fallback = vi.fn(() => {
+      clipboard = [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].find(t => t.readOnly && t.style.opacity === "0")?.value ?? "";
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+    const exportCopy = async () => {
+      await click(need(document.querySelector<HTMLButtonElement>('button[aria-label="Export"]'), "Export button"));
+      await click(need([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.startsWith("Copy as Mermaid")), "Copy as Mermaid"));
+    };
+    try {
+      await exportCopy();
+      expect(copied()).toContain("One");
+      expect(copied()).toContain("Two");
+      const canvas = need(el.querySelector("canvas"), "Canvas");
+      await act(() => {
+        const at = { clientX: 70, clientY: 70, button: 0, pointerId: 1, bubbles: true };
+        canvas.dispatchEvent(new PointerEvent("pointerdown", at));
+        canvas.dispatchEvent(new PointerEvent("pointerup", at));
+      });
+      expect(canvas.getAttribute("aria-label")).toContain("1 selected");
+      await exportCopy();
+      const fresh = String(writeText.mock.calls[1]?.[0]);
+      expect(fresh).toContain("One");
+      expect(fresh).not.toContain("Two");
+      expect(clipboard).toBe(fresh);
+      expect(mocks.toast).toHaveBeenCalledTimes(1);
+      await act(async () => { if (outcome === "rejected") rejectOld(new Error("Clipboard unavailable")); else resolveOld(); });
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(fallback, "the retired attempt must not overwrite the newer Mermaid clipboard payload").not.toHaveBeenCalled();
+      expect(clipboard).toBe(fresh);
+      expect(mocks.toast, "older copy feedback must not replace the latest").toHaveBeenCalledTimes(1);
+
+      // The current request can still use the ordinary legacy fallback when necessary.
+      writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+      await exportCopy();
+      expect(clipboard).toBe(fresh);
+      expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+      expect(mocks.toast).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveOld();
+      if (previous) Object.defineProperty(document, "execCommand", previous);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("is a command, and says so when the clipboard refuses", async () => {
     await seed();
     writeText.mockRejectedValue(new Error("denied"));

@@ -104,6 +104,53 @@ async function oneRunningOneQueued() {
   return f;
 }
 
+it.each([
+  { choice: "Resume", mode: "same row", progress: "Resuming…", result: "resumed" },
+  { choice: "Discard", mode: "same row", progress: "Discarding…", result: "was discarded" },
+  { choice: "Resume", mode: "replacement row", progress: "Resuming…", result: "resumed" },
+  { choice: "Discard", mode: "new project", progress: "Discarding…", result: "was discarded" },
+] as const)("keeps an unconfirmed Tasks $choice on its exact interrupted row ($mode)", async ({ choice, mode, progress, result }) => {
+  const { c, mini, streams } = await setup();
+  vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
+  const original = run("fixture-interrupted", { status: "interrupted", conversationId: "original-chat", title: "One saved run", endedAt: undefined });
+  const neighbor = run("fixture-neighbor", { status: "interrupted", conversationId: "neighbor-chat", title: original.title, endedAt: undefined });
+  const setRuns = (...runs: Run[]) => c.set({ tasks: { ...c.state.tasks, loaded: true, runs: runs.map(runSummary) } });
+  let release = () => {};
+  const held = new Promise<"unconfirmed">(resolve => { release = () => resolve("unconfirmed"); });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(held);
+  const discard = vi.spyOn(c, "discardInterrupted").mockReturnValue(held);
+  const rows = () => [...root.querySelectorAll<HTMLElement>('[aria-labelledby="tasks-needs-attention"] .trow')];
+  const first = () => need(rows()[0], "original interrupted row");
+  setRuns(original, neighbor);
+  try {
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    expect(rows()).toHaveLength(2);
+    const primary = need(btn(choice, first()), "chosen action");
+    const secondary = need(btn(choice === "Resume" ? "Discard" : "Resume", first()), "opposite action");
+    await act(() => { primary.click(); secondary.click(); primary.click(); });
+    expect(btn(progress, first())?.disabled).toBe(true);
+    expect(secondary.disabled).toBe(true);
+    expect(btn("Resume", rows()[1])?.disabled).toBe(false);
+    expect(choice === "Resume" ? resume : discard).toHaveBeenCalledExactlyOnceWith(original.id);
+    expect(choice === "Resume" ? discard : resume).not.toHaveBeenCalled();
+
+    if (mode === "replacement row") {
+      await act(() => setRuns({ ...original, conversationId: "replacement-chat" }, neighbor));
+    } else if (mode === "new project") {
+      await act(() => { Object.assign(mini.context, { project: "another-project" }); setRuns(original, neighbor); });
+    }
+    await act(async () => { release(); await held; });
+    const error = first().querySelector('[role="alert"]')?.textContent;
+    if (mode === "same row") expect(error ?? "").toContain(`Could not confirm that this run ${result}.`);
+    else expect(error).toBeUndefined();
+    expect(btn("Resume", first())?.disabled).toBe(false);
+    expect(btn("Discard", first())?.disabled).toBe(false);
+    expect(rows()[1]?.querySelector('[role="alert"]')).toBeNull();
+    expect(resume.mock.calls.length + discard.mock.calls.length).toBe(1);
+    expect(streams()).toBe(0);
+  } finally { release(); }
+});
+
 describe("AGT-11 · 7-day use", () => {
   it("is how full the 7-day bars are: each day's runs against the busiest day's, averaged", () => {
     expect(sevenDayUse([])).toBe(0);

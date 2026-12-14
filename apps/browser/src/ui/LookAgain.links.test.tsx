@@ -122,14 +122,14 @@ describe("linked pages that changed", () => {
     t = Date.now();
     setTab("t1", { url: FRONT });
     const counted = Array.from({ length: LINK_LOOKUPS }, (_, i) => ({
-      url: "https://links.fixture.invalid/page-" + (i + 1),
-      text: "Fixture page " + (i + 1),
+      url: `https://links.fixture.invalid/page-${i + 1}`,
+      text: `Fixture page ${i + 1}`,
       change: { since: t - DAY, added: 1, removed: 0, changed: 0 },
     }));
     K.linkChanges.value = { t1: { tabId: "t1", url: FRONT, rows: counted } };
     const read = vi.spyOn(L.snapshots(), "read");
     await show();
-    expect(must(chip()).textContent).toBe(LINK_LOOKUPS + " linked pages changed");
+    expect(must(chip()).textContent).toBe(`${LINK_LOOKUPS} linked pages changed`);
     await click(must(chip()));
     expect(rows().map(row => row.querySelector(".lal-name")?.textContent)).toEqual(counted.map(row => row.text));
     expect(document.activeElement).toBe(rows()[0]);

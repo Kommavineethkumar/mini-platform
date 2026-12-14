@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
 import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
 import { markdownLink } from "./tabsMarkdown";
+import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -454,6 +455,135 @@ describe("Copy as Markdown link", () => {
     it("gives nothing for a page that is not on the web", () => {
       for (const u of ["javascript:alert(1)", "about:blank", "", undefined]) expect(markdownLink("T", u)).toBe("");
     });
+  });
+});
+
+describe("Copy links for a group and for all tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string) => tabActions(tab(s, id), s).map((a) => a.id);
+  const entryActions = (s: TabsState, id: string) => {
+    const found = buildEntries(s, { now: 5000 }).find((e) => e.id === id);
+    if (!found) throw new Error(`No entry for ${id} in the test state`);
+    return (found.actions ?? []).map((a) => a.id);
+  };
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  /** a, b, c and d on the web; b and c in the group g1. */
+  const trip = () => {
+    let s = open(open(open(open(emptyTabs(), "a"), "b"), "c"), "d");
+    s = r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    return r(s, { type: "setGroup", id: "c", group: "g1" });
+  };
+
+  it("offers Copy links for this group only for a tab in a group with 2 or more shareable tabs", () => {
+    const s = trip();
+    expect(ids(s, "b")).toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "c")).toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "a")).not.toContain(COPY_LINKS_GROUP);
+    expect(tabActions(tab(s, "b"), s).find((a) => a.id === COPY_LINKS_GROUP)?.label).toBe("Copy links for this group");
+    const alone = r(open(emptyTabs(), "a"), { type: "createGroup", id: "g2", name: "Alone", tabId: "a" });
+    expect(ids(open(alone, "b"), "a")).not.toContain(COPY_LINKS_GROUP);
+    const withPage = r(open(alone, "i", { url: "mini://settings" }), { type: "setGroup", id: "i", group: "g2" });
+    expect(ids(withPage, "a")).not.toContain(COPY_LINKS_GROUP);
+  });
+
+  it("offers Copy all tab links only when 2 or more tabs can be shared, and never on a private or agent tab", () => {
+    expect(ids(open(emptyTabs(), "a"), "a")).not.toContain(COPY_LINKS_WINDOW);
+    const page = open(open(emptyTabs(), "a"), "i", { url: "mini://settings" });
+    expect(ids(page, "a")).not.toContain(COPY_LINKS_WINDOW);
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = open(open(s, "p", { private: true }), "g", { agent: true, activate: false });
+    expect(tabActions(tab(s, "a"), s).find((a) => a.id === COPY_LINKS_WINDOW)?.label).toBe("Copy all tab links");
+    expect(ids(s, "b")).toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "p")).not.toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "g")).not.toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "p")).not.toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "g")).not.toContain(COPY_LINKS_GROUP);
+  });
+
+  it("puts the new rows after Copy as Markdown link and keeps Close tab last", () => {
+    const s = trip();
+    const all = ids(s, "b");
+    const at = all.indexOf("copyMarkdownLink");
+    expect(all.slice(at + 1, at + 3)).toEqual([COPY_LINKS_GROUP, COPY_LINKS_WINDOW]);
+    expect(all[all.length - 1]).toBe("close");
+    expect(all.length).toBeLessThanOrEqual(MAX_ACTIONS);
+  });
+
+  it("fitActions drops the copy-links rows before group moves, engine rows and tidy rows, and keeps Close tab", () => {
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `row${i}`, label: `Row ${i}` }));
+    const tail = [
+      { id: "group:g9", label: "Move to Nine" },
+      { id: TIDY_ACTION, label: "Tidy inactive tabs" },
+      { id: COPY_LINKS_GROUP, label: "Copy links for this group" },
+      { id: COPY_LINKS_WINDOW, label: "Copy all tab links" },
+      { id: "close", label: "Close tab", destructive: true },
+    ];
+    // Two over the limit: the two copy rows are enough to drop.
+    const fit = fitActions([...filler(MAX_ACTIONS - 3), ...tail]).map((a) => a.id);
+    expect(fit).toHaveLength(MAX_ACTIONS);
+    expect(fit).not.toContain(COPY_LINKS_GROUP);
+    expect(fit).not.toContain(COPY_LINKS_WINDOW);
+    expect(fit).toContain("group:g9");
+    expect(fit).toContain(TIDY_ACTION);
+    expect(fit[fit.length - 1]).toBe("close");
+    // Three over: the group move goes next, the tidy row stays.
+    const more = fitActions([...filler(MAX_ACTIONS - 2), ...tail]).map((a) => a.id);
+    expect(more).toHaveLength(MAX_ACTIONS);
+    expect(more).not.toContain(COPY_LINKS_WINDOW);
+    expect(more).not.toContain("group:g9");
+    expect(more).toContain(TIDY_ACTION);
+    expect(more[more.length - 1]).toBe("close");
+  });
+
+  it("refreshes a tab menu when another tab opens, closes or leaves the group (the entry cache)", () => {
+    const one = open(open(emptyTabs(), "a"), "b");
+    let s = r(one, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_GROUP);
+    expect(entryActions(s, "a")).toContain(COPY_LINKS_WINDOW);
+    // Another tab joins the group: the tab that did not change gains the row.
+    s = open(s, "c", { group: "g1" });
+    expect(entryActions(s, "b")).toContain(COPY_LINKS_GROUP);
+    // It leaves again.
+    const before = tab(s, "b");
+    s = r(s, { type: "setGroup", id: "c", group: null });
+    expect(tab(s, "b")).toBe(before);
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_GROUP);
+    // It goes to an internal page, and then is closed.
+    s = r(s, { type: "update", id: "c", patch: { url: "mini://settings" } });
+    s = r(s, { type: "close", id: "a" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_WINDOW);
+    s = open(s, "d");
+    expect(entryActions(s, "b")).toContain(COPY_LINKS_WINDOW);
+    s = r(s, { type: "close", id: "d" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_WINDOW);
+  });
+
+  it("plans one copyLinks effect with id, the joined text and the count for the group", () => {
+    const s = trip();
+    expect(plan(s, "b", COPY_LINKS_GROUP)).toEqual({ actions: [], effects: [{ kind: "copyLinks", id: "b", text: "https://b.example/page\nhttps://c.example/page", count: 2 }] });
+  });
+
+  it("plans one copyLinks effect for all tabs", () => {
+    const s = trip();
+    expect(plan(s, "a", COPY_LINKS_WINDOW).effects).toEqual([
+      { kind: "copyLinks", id: "a", text: "https://a.example/page\nhttps://b.example/page\nhttps://c.example/page\nhttps://d.example/page", count: 4 },
+    ]);
+  });
+
+  it("refuses from a private tab, an agent tab, a tab with no group, and a group or window with fewer than 2 links, in plain words, with no effect", () => {
+    let s = open(open(trip(), "p", { private: true }), "g", { agent: true, activate: false });
+    for (const action of [COPY_LINKS_GROUP, COPY_LINKS_WINDOW]) {
+      expect(() => plan(s, "p", action)).toThrowError(expect.objectContaining({ code: "conflict", message: "Private tabs can't copy other tabs' links." }));
+      expect(() => plan(s, "g", action)).toThrowError(expect.objectContaining({ code: "conflict", message: "Agent tabs can't copy other tabs' links." }));
+    }
+    expect(() => plan(s, "a", COPY_LINKS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }));
+    s = r(open(emptyTabs(), "a"), { type: "createGroup", id: "g2", name: "Alone", tabId: "a" });
+    expect(() => plan(s, "a", COPY_LINKS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other links to copy in this group." }));
+    expect(() => plan(s, "a", COPY_LINKS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other links to copy." }));
   });
 });
 

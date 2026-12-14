@@ -21,9 +21,13 @@ type Actor = { token: string; id: string; name: string };
 type Fixture = { base: string; org: string; workspace: string; project: string; projectName: string; startWs: string;
   startProject: string; decoy: string; task: string; title: string; mapped: Actor; peer: Actor; posted: string; reply?: string };
 const input = process.env.MINI_PROJECT_MOVE_MEMBER_FIXTURE;
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 
 it.skipIf(!input)("continues the exact imported assignment with a separate destination teammate", async () => {
-  const fixture = JSON.parse(input!) as Fixture;
+  const fixture = JSON.parse(must(input, "member fixture")) as Fixture;
   const base = new URL(fixture.base);
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.pathname !== "/" ||
     base.username || base.password || base.search || base.hash || !fixture.mapped.token || !fixture.peer.token ||
@@ -92,7 +96,7 @@ it.skipIf(!input)("continues the exact imported assignment with a separate desti
     const matching = rows().filter(row => row.querySelector(".mine-meta")?.textContent?.startsWith(`${fixture.projectName} ·`));
     expect(matching).toHaveLength(1);
     const writesBefore = writes.length;
-    await act(() => matching[0]!.click());
+    await act(() => must(matching[0], "matching row").click());
     const [opening] = shell.mini.ui.openView.mock.calls[0] ?? [];
     expect(shell.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
       view: "main", context: account(fixture.mapped, fixture.workspace, fixture.project), params: { task: fixture.task },
@@ -107,13 +111,13 @@ it.skipIf(!input)("continues the exact imported assignment with a separate desti
     await vi.waitFor(() => expect(root.textContent).toContain("No comments yet."), { timeout: 3500 });
     expect(writes).toEqual([]);
     await act(() => {
-      const field = one("Write a comment")!;
+      const field = must(one("Write a comment"), "comment field");
       field.value = fixture.posted;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const send = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]');
     expect(send?.disabled).toBe(false);
-    await act(() => send!.click());
+    await act(() => must(send, "post button").click());
     await vi.waitFor(() => expect(comments()).toEqual([fixture.posted]), { timeout: 3500 });
     expect(writes).toEqual([{ actor: fixture.mapped.id, path: route, body: { body: fixture.posted, via: undefined } }]);
 
@@ -125,12 +129,13 @@ it.skipIf(!input)("continues the exact imported assignment with a separate desti
     expect(writes).toHaveLength(1);
     expect(readComments).toContain(fixture.mapped.id);
     expect(readComments.at(-1)).toBe(fixture.peer.id);
-    if (fixture.reply === undefined) return;
+    const reply = fixture.reply;
+    if (reply === undefined) return;
 
     const parentRow = [...root.querySelectorAll(".cm")].find(row => row.querySelector(".cm-body")?.textContent === fixture.posted);
     const replyButton = [...(parentRow?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Reply");
     expect(replyButton?.disabled).toBe(false);
-    await act(() => replyButton!.click());
+    await act(() => must(replyButton, "reply button").click());
     await vi.waitFor(() => {
       const context = root.querySelector("#ts-reply-context");
       expect(context?.textContent).toContain(fixture.mapped.name);
@@ -138,13 +143,13 @@ it.skipIf(!input)("continues the exact imported assignment with a separate desti
     }, { timeout: 3500 });
     expect(writes).toHaveLength(1);
     await act(() => {
-      const field = one("Write a comment")!;
-      field.value = fixture.reply!;
+      const field = must(one("Write a comment"), "comment field");
+      field.value = reply;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const sendReply = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]');
     expect(sendReply?.disabled).toBe(false);
-    await act(() => sendReply!.click());
+    await act(() => must(sendReply, "post button").click());
     await vi.waitFor(() => expect(comments()).toEqual([fixture.posted, fixture.reply]), { timeout: 3500 });
     expect(one("Write a comment")?.value).toBe("");
     expect(writes[1]).toEqual({ actor: fixture.peer.id, path: route, body: { body: fixture.reply, via: undefined, parentId } });

@@ -865,6 +865,46 @@ describe("checking the selected handoff result", () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
+  it.each(["success", "failure"] as const)("separates a held retry from the previous current-step reload failure (%s)", async outcome => {
+    const { request, catalog, complete, show } = fixture();
+    let release = () => {};
+    const held = new Promise<typeof replacement>((resolve, reject) => {
+      release = () => outcome === "success" ? resolve(replacement) : reject(new Error("Offline again"));
+    });
+    const settled = held.catch(() => {});
+    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(replacement)
+      .mockRejectedValueOnce(new Error("Offline")).mockReturnValueOnce(held);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Check for saved result");
+    await text("Portal confirmed the selected attempt closed without a saved result.");
+    await click("Reload handoff");
+    const failure = "Mini could not confirm the current handoff step.";
+    await text(failure);
+    try {
+      await act(() => { const retry = need(button("Reload handoff"), "retry the current step"); retry.click(); retry.click(); });
+      expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted", "accepted"));
+      expect(root.textContent).not.toContain(failure);
+      expect([...root.querySelectorAll('[role="status"]')].map(node => node.textContent)).toContain("Checking Portal for the current handoff step…");
+      expect(root.textContent).toContain("Portal confirmed the selected attempt closed without a saved result.");
+      expect(root.textContent).not.toContain(stepB.output);
+      readOnlyOutcome();
+    } finally { await act(async () => { release(); await settled; }); }
+    expect(root.textContent).not.toContain("Checking Portal for the current handoff step");
+    if (outcome === "success") {
+      await text(stepB.output);
+      expect(root.textContent).not.toContain(failure);
+    } else {
+      await text(failure);
+      expect(root.textContent).not.toContain(stepB.output);
+      expect(button("Reload handoff")).toBeDefined();
+      readOnlyOutcome();
+    }
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it("shows a pending read before recovering only the exact selected handoff result", async () => {
     const same = { ...initial, preparation: { ...pending, state: "completed", finishedAt: 3, output: "Exact checked answer from A." } };
     const { request, catalog, complete, show } = fixture();

@@ -777,6 +777,25 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
   });
 
+  it("dropping a HEIC photo attaches it as a JPEG chip; one the system cannot open is refused in words", async () => {
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 3000, height: 2000, close: () => {} }));
+    vi.stubGlobal("OffscreenCanvas", class {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { fillStyle: "", fillRect() {}, drawImage() {} }; }
+      async convertToBlob(o: { type: string }) { return new Blob([new Uint8Array(900)], { type: o.type }); }
+    });
+    const { c } = await setup();
+    await show(c);
+    const box = root.querySelector<HTMLElement>(".composer") as HTMLElement;
+    await attaching(c, () => { drag(box, "drop", [png(2000, "IMG_0001.HEIC", "image/heic")]); });
+    expect(c.state.attachments.map((x) => x.label)).toEqual(["IMG_0001.HEIC"]);
+    expect(c.state.attachments[0]).toMatchObject({ kind: "image", mediaType: "image/jpeg" });
+    vi.stubGlobal("createImageBitmap", undefined);
+    await attaching(c, () => { drag(box, "drop", [png(2000, "IMG_0002.heic", "image/heic")]); });
+    expect(c.state.attachments.length).toBe(1);
+    expect(root.querySelector(".composer-inner")?.textContent).toContain(IMAGE_ERRORS.heic);
+  });
+
   it("an image over 4 MB that cannot be made smaller is refused with a clear error; the limit on images holds", async () => {
     vi.stubGlobal("createImageBitmap", undefined);
     const { c } = await setup();
@@ -801,7 +820,7 @@ describe("4 · Images in the composer and in the thread", () => {
     await act(() => { btnStarting("Image or screenshot…")!.click(); });
     expect(click).toHaveBeenCalled();
     const input = root.querySelector<HTMLInputElement>("input[data-image-picker]")!;
-    expect(input.accept).toBe("image/png,image/jpeg,image/webp,image/gif");
+    expect(input.accept).toBe("image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif,.heic,.heif");
     expect(input.multiple).toBe(true);
     Object.defineProperty(input, "files", { value: [png(12, "diagram.png")], configurable: true });
     await attaching(c, () => { input.dispatchEvent(new Event("change", { bubbles: true })); });

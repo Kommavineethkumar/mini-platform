@@ -533,7 +533,7 @@ describe("presenter", () => {
   it.each(["clears exact check", "lost cleanup reply", "replacement", "explicit null", "scope changed"] as const)(
     "keeps the verified share separate from local cleanup (%s)", async outcome => {
       const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
-      const key = "browser.walkthrough.share.v1." + createHash("sha256").update(owner).digest("hex");
+      const key = `browser.walkthrough.share.v1.${createHash("sha256").update(owner).digest("hex")}`;
       const ref = { v: 1, owner, room: "walkthrough-abc", operationId: "fixture-operation-001",
         expectedHead: 3, expectedEpoch: 42, started: 12, reservedAt: Date.now() };
       const replacement = { ...ref, operationId: "fixture-operation-002" };
@@ -2169,6 +2169,42 @@ describe("teammate", () => {
     expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  it.each(["retry owns focus", "leave owns focus", "moves to leave"] as const)(
+    "keeps keyboard focus while retrying an exact failed walkthrough step (%s)", async place => {
+      await join();
+      waitLoaded.mockResolvedValueOnce(false);
+      await act(() => {
+        follower.apply({ type: "access", guests: [guest], self: guest.id });
+        follower.apply({ type: "step", step: step(1, "https://docs.example/exact-step") });
+      });
+      await flush();
+      const retry = need(button("Try again"), "failed-step recovery");
+      const mode = need(button("Explore on my own"), "persistent mode control");
+      const leave = need(button("Leave"), "Leave");
+      const before = waitLoaded.mock.calls.length;
+      let finish!: (ok: boolean) => void;
+      const held = new Promise<boolean>(resolve => { finish = resolve; });
+      waitLoaded.mockReturnValueOnce(held);
+      try {
+        (place === "leave owns focus" ? leave : retry).focus();
+        await act(() => {
+          retry.click();
+          if (place === "moves to leave") leave.focus();
+        });
+        await flush();
+        expect(button("Try again")).toBeUndefined();
+        expect(follower.state().step?.seq).toBe(1);
+        expect(follower.state().mode).toBe("following");
+        expect(waitLoaded.mock.calls).toHaveLength(before + 1);
+        expect(document.activeElement).toBe(place === "retry owns focus" ? mode : leave);
+        await act(async () => finish(true));
+        await flush();
+        expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+        expect(document.activeElement).toBe(place === "retry owns focus" ? mode : leave);
+      } finally { finish(false); }
+    },
+  );
+
   it("retires an older walkthrough failure while the presenter’s next page loads", async () => {
     await join();
     waitLoaded.mockResolvedValueOnce(false);
@@ -2236,7 +2272,7 @@ describe("teammate", () => {
     "does not overwrite a reused Walkthrough tab repurposed during %s", async stage => {
       await join();
       const first = "https://docs.example/guide";
-      const next = first + "#install";
+      const next = `${first}#install`;
       const myPage = "https://docs.example/my-own-work";
       await act(() => {
         follower.apply({ type: "access", guests: [guest], self: guest.id });

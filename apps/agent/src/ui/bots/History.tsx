@@ -154,8 +154,17 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
               const isCurrent = current && i === 0;
               const isOpen = open?.at === v.at;
               const describedBy = running ? `${rowId} ${waitId}` : rowId;
-              const restoreButton = (words: string) => (
-                <Button size="sm" disabled={locked} describedBy={describedBy} onClick={() => void restore(v)}>{busy?.at === v.at && !busy.undo ? "Restoring…" : words}</Button>
+              const returnToRow = (from: EventTarget | null) => {
+                if (from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
+                  from.closest(".bs-history-item")?.querySelector<HTMLButtonElement>('.bs-handoff-row > button[aria-expanded="true"]')?.focus({ preventScroll: true });
+                }
+              };
+              const restoreButton = (words: string, fromPreview = false) => (
+                <Button size="sm" disabled={locked} describedBy={describedBy} onClick={event => {
+                  if (restoring.current || running) return;
+                  if (fromPreview) returnToRow(event.currentTarget);
+                  void restore(v);
+                }}>{busy?.at === v.at && !busy.undo ? "Restoring…" : words}</Button>
               );
               return (
                 <li key={v.at} class="bs-history-item">
@@ -175,12 +184,9 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
                     <div id={`${rowId}-open`}>
                       <OpenVersion v={v} older={list[i + 1]} label={`The version from ${stampText(v.at)}`}
                         actions={<>
-                          {isCurrent ? <span class="muted bs-note">This is the bot as it is now.</span> : restoreButton("Restore this version")}
+                          {isCurrent ? <span class="muted bs-note">This is the bot as it is now.</span> : restoreButton("Restore this version", true)}
                           <Button size="sm" kind="ghost" onClick={(event) => {
-                            const close = event.currentTarget;
-                            if (close instanceof HTMLButtonElement && close.ownerDocument.activeElement === close) {
-                              close.closest(".bs-history-item")?.querySelector<HTMLButtonElement>('.bs-handoff-row > button[aria-expanded="true"]')?.focus();
-                            }
+                            returnToRow(event.currentTarget);
                             setOpen(undefined);
                           }}>Close</Button>
                         </>} />

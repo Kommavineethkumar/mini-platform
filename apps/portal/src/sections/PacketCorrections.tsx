@@ -44,8 +44,16 @@ export function PacketCorrections(p: {
   const [preview, paintPreview] = useState<string>();
   const currentNote = useRef("");
   const currentPreview = useRef<string>();
+  const composingNote = useRef<HTMLTextAreaElement>();
+  const [unfinishedNote, setUnfinishedNote] = useState(false);
   const setNote = (text: string) => { currentNote.current = text; paintNote(text); };
   const setPreview = (text: string | undefined) => { currentPreview.current = text; paintPreview(text); };
+  const clearComposition = () => {
+    if (!composingNote.current) return;
+    composingNote.current = undefined;
+    setUnfinishedNote(false);
+    paintNote(currentNote.current);
+  };
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -152,23 +160,25 @@ export function PacketCorrections(p: {
     const invalidate = (event: Event) => {
       const scopes = (event as CustomEvent<{ scopes?: string[] }>).detail?.scopes;
       if (scopes?.some(s => ["snapshots", "members", "tree", "policy"].includes(s))) {
+        clearComposition();
         generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined);
       }
     };
     const context = () => {
       if (!inScope()) {
+        clearComposition();
         generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined); setNote(""); setPending(undefined); setResponsePending(undefined); setJournalReady(false); setPendingFollow(undefined); setFollowReady(false); setFollowReadFailed(false);
       }
     };
     const expiry = p.expiresAt == null ? undefined : setTimeout(() => {
-      if (p.expiresAt! <= Date.now()) { setExpired(true); setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); }
+      if (p.expiresAt! <= Date.now()) { clearComposition(); setExpired(true); setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); }
     }, Math.min(2_147_483_647, Math.max(0, p.expiresAt - Date.now())));
-    const recheckOnReturn = () => { generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined); };
+    const recheckOnReturn = () => { clearComposition(); generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined); };
     window.addEventListener("mini:portal.invalidate", invalidate);
     window.addEventListener("focus", recheckOnReturn);
     const off = mini.on?.("context", context);
     return () => {
-      alive.current = false; generation.current++; off?.();
+      alive.current = false; composingNote.current = undefined; generation.current++; off?.();
       window.removeEventListener("mini:portal.invalidate", invalidate);
       window.removeEventListener("focus", recheckOnReturn);
       if (expiry !== undefined) clearTimeout(expiry);
@@ -178,7 +188,7 @@ export function PacketCorrections(p: {
   const act = async (action: "list" | "check" | "send") => {
     if (!inScope() || lock.current) return;
     if (action === "check" && !pending) return;
-    if (action === "send" && (!sender || !journalReady || pending || !list?.canRequest || !preview || currentPreview.current !== preview || !usable(preview))) return;
+    if (action === "send" && (composingNote.current || !sender || !journalReady || pending || !list?.canRequest || !preview || currentPreview.current !== preview || !usable(preview))) return;
     const era = generation.current;
     const active = () => inScope() && generation.current === era;
     lock.current = true; setBusy(true); setNotice("");
@@ -186,6 +196,7 @@ export function PacketCorrections(p: {
     let submitted = false;
     try {
       if (action === "list") {
+        clearComposition();
         setList(undefined); setFollowUp(undefined); setChoices(undefined);
         const next = await readList();
         if (active()) setList(next);
@@ -441,9 +452,24 @@ export function PacketCorrections(p: {
       {list.truncated && <p>Showing the 50 most recent requests you can read.</p>}
     </>}
     {sender && !pending && list?.canRequest && journalReady && <>
-      <TextArea label="Correction note" value={note} maxLength={500} disabled={busy}
-        onInput={text => { setNote(text); setPreview(undefined); }} />
-      <Button size="sm" disabled={busy || !usable(note)} onClick={() => { if (usable(currentNote.current)) setPreview(currentNote.current.trim()); }}>Review correction request</Button>
+      <div onCompositionStart={event => {
+        if (!inScope() || lock.current || !(event.target instanceof HTMLTextAreaElement)) return;
+        composingNote.current = event.target;
+        setUnfinishedNote(true);
+        setPreview(undefined);
+      }} onCompositionEnd={event => {
+        const field = composingNote.current;
+        if (!field || field !== event.target) return;
+        const finished = field.value;
+        clearComposition();
+        if (inScope() && !lock.current) setNote(finished);
+      }}>
+        <TextArea label="Correction note" value={note} maxLength={500} disabled={busy}
+          onInput={text => { if (composingNote.current) paintNote(text); else setNote(text); setPreview(undefined); }} />
+      </div>
+      <Button size="sm" disabled={busy || unfinishedNote || !usable(note)} onClick={() => {
+        if (inScope() && !lock.current && !composingNote.current && usable(currentNote.current)) setPreview(currentNote.current.trim());
+      }}>Review correction request</Button>
       {preview && <fieldset class="portal-fieldset" aria-label="Confirm packet correction">
         <p>Send only to {p.authorName}, about revision {scope.revision} of “{p.title}”. This does not edit or republish the packet.</p>
         <p>{preview}</p>

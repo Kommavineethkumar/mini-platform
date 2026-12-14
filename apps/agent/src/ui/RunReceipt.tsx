@@ -178,23 +178,27 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const [note, setNote] = useState("");
   const [undone, setUndone] = useState(false);
   // A result belongs to one open confirmation, not just to a checkpoint ID.
-  type Check = { review: NonNullable<typeof review>; result?: RestoreFilesResult; error?: string };
+  type Check = { review: NonNullable<typeof review>; retried: boolean; result?: RestoreFilesResult; error?: string };
   const [check, paintCheck] = useState<Check>();
   const currentCheck = useRef<Check>();
   const setCheck = (next: Check) => { currentCheck.current = next; paintCheck(next); };
   const plan = check?.review === review ? check?.result : undefined;
   const checkError = check?.review === review ? check?.error : undefined;
   const confirmation = useRef<HTMLSpanElement>(null);
-  const checkFiles = async (target: NonNullable<typeof review>) => {
+  const checkFiles = async (target: NonNullable<typeof review>, retryFrom?: EventTarget | null) => {
     const prior = currentCheck.current;
     if (consent.current !== target || (prior?.review === target && !prior.error)) return;
-    setCheck({ review: target });
+    if (retryFrom instanceof HTMLButtonElement && retryFrom.ownerDocument.activeElement === retryFrom) {
+      confirmation.current?.querySelector<HTMLButtonElement>(".ag-quick-undo-keep")?.focus({ preventScroll: true });
+    }
+    const checking = { review: target, retried: !!retryFrom };
+    setCheck(checking);
     try {
       const result = await target.controller.restoreCheckpointFiles(target.id, { dryRun: true });
       if (consent.current !== target) return;
-      setCheck(result.errors.length ? { review: target, error: result.errors.join(" ") } : { review: target, result });
+      setCheck(result.errors.length ? { ...checking, error: result.errors.join(" ") } : { ...checking, result });
     } catch (e) {
-      if (consent.current === target) setCheck({ review: target, error: (e instanceof Error ? e.message : String(e)) || "Could not check the files." });
+      if (consent.current === target) setCheck({ ...checking, error: (e instanceof Error ? e.message : String(e)) || "Could not check the files." });
     }
   };
   const row = useRef<HTMLDivElement>(null);
@@ -207,14 +211,14 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     confirmation.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     void checkFiles(review);
   }, [armed, review, cp.id, c]);
-  // "Yes, undo" waits for the file check; once it is ready, focus moves onto it, unless focus has left the question.
+  // The first check can focus Yes. A read-only retry must not move focus to the write action.
   useLayoutEffect(() => {
     const box = confirmation.current;
-    if (!armed || !plan || !box) return;
+    if (!armed || !plan || !box || check?.retried) return;
     const at = document.activeElement;
     if (at && at !== document.body && !box.contains(at)) return;
     box.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [armed, plan]);
+  }, [armed, plan, check?.retried]);
   const disarm = () => {
     if (!review || consent.current !== review) return;
     consent.current = null;
@@ -257,9 +261,9 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
       {undone ? null : armed ? (
         <span class="ag-receipt-confirm" ref={confirmation}>
           {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{question}</span> : <span role="status">Checking the files…</span>}
-          {checkError && review && <Button size="sm" onClick={() => void checkFiles(review)}>Retry file check</Button>}
+          {checkError && review && <Button size="sm" onClick={(event) => void checkFiles(review, event.currentTarget)}>Retry file check</Button>}
           <Button size="sm" kind="primary" disabled={busy || locked || !doable} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
-          <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
+          <Button class="ag-quick-undo-keep" size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
         </span>
       ) : (
         <>

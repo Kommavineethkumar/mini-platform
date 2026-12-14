@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
-import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
+import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
@@ -122,7 +122,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
     currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due &&
-    currentLabels.current === labels && currentMilestone.current === milestoneId && currentColumn.current === column;
+    currentLabels.current === labels && currentMilestone.current === milestoneId && currentColumn.current === column &&
+    currentValues.current === values;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -190,7 +191,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
-  const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
+  const [values, paintValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
+  const currentValues = useRef(values);
+  const setFieldValue = (id: string, value: FieldValue) => {
+    if (currentValues.current[id] === value) return;
+    currentValues.current = { ...currentValues.current, [id]: value };
+    paintValues(currentValues.current);
+  };
   const [saving, setSaving] = useState(false);
   const savingTask = useRef(false);
   useLayoutEffect(() => {
@@ -821,7 +828,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
                   <div class="fld-c">
                     {canEdit
-                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(v) => editDraft(() => setValues((cur) => ({ ...cur, [d.id]: v })))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
+                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
                       : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
                     {bad && <span class="hint err">{d.name} is required.</span>}
                   </div>

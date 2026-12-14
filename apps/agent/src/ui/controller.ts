@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { openTabsFrom, tabReadError, tabText, type OpenTab } from "./composerAdd";
+import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type FileMatch, type OpenTab } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -72,6 +72,7 @@ import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, re
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
+import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, subRunIds } from "../core/chatBring";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -1532,6 +1533,26 @@ export class Controller {
     }
   }
 
+  /**
+   * Workspace files whose name matches what the person typed, for the "Attach files…" list: one read-only call to the Files
+   * search, names only, with no file text read (a one-byte budget) and blocked paths dropped by the Files action and again
+   * here. Undefined when no search ran or none answered: too few characters, a typed path, no search installed, or a call that
+   * threw, is waiting for a decision, was denied or answered junk. A call can still be logged or ask first if the person's rules
+   * say so, so the caller stops searching on undefined. It never shows an error and never logs the query.
+   */
+  async searchFiles(q: string): Promise<FileMatch[] | undefined> {
+    const query = fileSearchQuery(q);
+    const action = fileSearchSource(this.state.actions);
+    if (!query || !action) return undefined;
+    try {
+      const res = await this.mini.invoke(action, { query, byteBudget: 1 });
+      const out = res.status === "ok" && typeof res.output === "object" && res.output ? (res.output as { results?: unknown }) : undefined;
+      return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   private attachmentRead?: object;
 
   private retireAttachmentRead() {
@@ -1570,16 +1591,32 @@ export class Controller {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
       return;
     }
+    // A typed .pdf path is read by the Reader, which has the words; the Files action answers a PDF with a hint and no text.
+    const pdfPath = src.needsPath && path && /\.pdf$/i.test(path.trim()) ? path.trim() : undefined;
+    const pdf = pdfPath ? pdfSource(this.state.actions) : undefined;
+    if (pdfPath && !pdf) {
+      this.set({ error: "Install the Reader app to read PDFs." });
+      return;
+    }
     const read = this.startAttachmentRead(src.kind);
     let error: string | undefined;
     try {
-      const res = await this.mini.invoke(src.action, src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
+      // The margin leaves room for the page headings and the closing note: the Reader counts only the page text.
+      const res = await this.mini.invoke(pdf ?? src.action, pdf ? { path: pdfPath, maxChars: ATTACH_MAX_CHARS - 4_000 } : src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
       if (!read.current()) return;
       if (res.status !== "ok" && tab) {
         error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined);
         return;
       }
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
+      if (pdfPath) {
+        // Already within the cap, with a closing line saying where it stops: nothing is cut again below.
+        const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
+        if (!body) throw new Error("that PDF has no text to read");
+        const name = fileNameOf(pdfPath) || "PDF";
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+        return;
+      }
       if (src.kind === "image") {
         // A screenshot goes through the same checks and shrinking as a picture the person pastes.
         const shot = imageFromOutput(res.output);
@@ -1599,7 +1636,7 @@ export class Controller {
         : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
           ? String(out.title ?? out.url).slice(0, 40)
           : src.kind === "file" && path
-            ? path.split("/").pop() || path
+            ? fileNameOf(path) || path
             : src.label;
       // A tab's chip names the tab (`refId`) and carries no address, so a page that moved on is still the one picked.
       const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS), ...(tab ? { refId: tab.id } : {}) };
@@ -7825,6 +7862,36 @@ export class Controller {
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "memory" && a.refId === itemId)), { kind: "memory", label, refId: itemId, text }] });
+  }
+
+  /**
+   * Bring an earlier chat into the next message: one `chat` chip holding its newest words (`bringChat`). The chat is read fresh
+   * from storage with its runs and the sub-agent runs under them, and a chat that may not be shared (a bot, mail or task chat,
+   * the open chat, a Room, a private tab, Incognito) or cannot be checked throws a plain sentence and leaves the chips alone.
+   * Untrusted, like any page: the model reads it as data.
+   */
+  async attachChat(chatId: string): Promise<void> {
+    const conv = await this.store.getConversation(chatId);
+    if (!conv) throw new Error(BRING_WORDS.gone);
+    const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
+    const children = new Map<string, Run>();
+    let level: Run[] = [...runs.values()];
+    for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
+      const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
+      const found = await this.store.getRuns(want);
+      level = [];
+      for (const [id, r] of found) {
+        children.set(id, r);
+        level.push(r);
+      }
+    }
+    // The open chat can change while the reads above wait, so it is read only now.
+    if (this.disposed) return;
+    const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
+    if (!brought.ok) throw new Error(brought.message);
+    const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
+    if (brought.cut) this.cutAttachments.set(chip, brought.length);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */

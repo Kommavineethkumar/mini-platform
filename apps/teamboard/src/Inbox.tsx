@@ -589,8 +589,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     const el = log.current;
     if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
         latest <= readSeq || document.visibilityState === "hidden") return;
-    const scope = readMark.current?.handle === h ? readMark.current
-      : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
+    let scope = readMark.current;
+    if (scope?.handle !== h) {
+      scope = { handle: h, confirmed: 0, busy: false, refused: false };
+      readMark.current = scope;
+    }
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
     const seq = latest;
     scope.busy = true;
@@ -965,6 +968,9 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   type SentMail = { conversation: string; visit: number; context: string };
   const [sentMail, setSentMail] = useState<SentMail>();
   const sentReceipt = useRef<SentMail>();
+  type MailDiscard = { visit: number; context: string };
+  const discardReview = useRef<MailDiscard>();
+  const [discard, setDiscard] = useState<MailDiscard>();
   useLayoutEffect(() => {
     visible.current = true;
     let scope = contextKey();
@@ -974,10 +980,27 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     });
     return () => { visible.current = false; off(); };
   }, []);
-  const close = () => {
+  const leave = () => {
     if (!visible.current) return;
     visible.current = false;
     onClose();
+  };
+  const close = () => {
+    if (!visible.current || discardReview.current) return;
+    if (latestKind.current === "mail" && !submitting.current && !sentReceipt.current &&
+        (latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
+      const review = { visit: visit.current, context: contextKey() };
+      discardReview.current = review;
+      setDiscard(review);
+      return;
+    }
+    leave();
+  };
+  const settleDiscard = (review: MailDiscard, discardDraft: boolean) => {
+    if (!visible.current || discardReview.current !== review) return;
+    discardReview.current = undefined;
+    setDiscard(undefined);
+    if (discardDraft && review.visit === visit.current && review.context === contextKey()) leave();
   };
   const [error, setError] = useState("");
   // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
@@ -996,7 +1019,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     onOpened(conversation);
   };
   const submit = async (reopen?: SentMail) => {
-    if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
+    if (!visible.current || submitting.current || discardReview.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
     if (!reopen && latestKind.current !== kind) return;
     if (!reopen && kind === "channel" && titleComposition.current) return;
     if (!reopen && kind === "mail" && mailComposition.current.size > 0) return;
@@ -1045,17 +1068,17 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     } finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
-  return (
+  return (<>
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
+      footer={<><Button onClick={leave}>{sentMail ? "Close" : "Cancel"}</Button>
         {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
-            if (submitting.current) return;
+            if (submitting.current || discardReview.current) return;
             if (k !== "channel" && titleComposition.current) {
               setTitleComposition(false);
               setTitle(latestTitle.current);
@@ -1097,7 +1120,12 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}
       <ErrorNote error={error || null} />
     </Dialog>
-  );
+    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent wording will be lost." width={380}
+      onClose={() => settleDiscard(discard, false)} footer={<>
+        <Button onClick={() => settleDiscard(discard, false)}>Keep editing</Button>
+        <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard mail draft</Button>
+      </>} />}
+  </>);
 }
 
 // ---------------------------------------------------------------- members

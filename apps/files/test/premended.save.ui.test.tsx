@@ -7,6 +7,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { contentHash } from "../src/core";
 
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
+
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 9, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
@@ -203,8 +208,8 @@ describe("a failed save in Files", () => {
       const reads = apiMocks.read.mock.calls.length;
       apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: text }, revision: contentHash(text) });
       await press("Retry comparison");
-      expect(panel?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+" + text);
-      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+      expect(panel?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain(`+${text}`);
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent:false }]]);
     }
     expect(root.querySelector("textarea")).toBe(editor);
     expect(editor?.value).toBe(draft);
@@ -226,7 +231,7 @@ describe("a failed save in Files", () => {
     await act(() => { retry?.click(); retry?.click(); });
     await vi.waitFor(() => expect(comparison?.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Current disk"));
     expect(root.querySelector('[role="dialog"][aria-label="Compare with disk"]')).toBe(comparison);
-    expect(apiMocks.read.mock.calls.slice(previousReads)).toEqual([["README.md"]]);
+    expect(apiMocks.read.mock.calls.slice(previousReads)).toEqual([["README.md", { trackRecent:false }]]);
     expect(button("Retry comparison")).toBeNull();
     expect(root.querySelector("textarea")?.value).toBe("# Private draft");
     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Private draft", contentHash("# Welcome"));
@@ -284,8 +289,9 @@ describe("a failed save in Files", () => {
     expect(button("Save a copy")).toBeNull();
     const reads = apiMocks.read.mock.calls.length;
     await press("Compare with disk");
-    expect(apiMocks.read.mock.calls.length).toBe(reads + 1);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent:false }]]);
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    expect(apiMocks.createCheckpoint).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Read-only snapshot");
   });
 
@@ -316,7 +322,7 @@ describe("a failed save in Files", () => {
     const bytes = new TextEncoder().encode(draft).byteLength;
     await editAndSave(draft);
     await press("Save a copy");
-    const name = root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    const name = must(root.querySelector<HTMLInputElement>('input[aria-label="Name"]'), "the Name box");
     await act(() => { name.value = "draft.md"; name.dispatchEvent(new Event("input", { bubbles:true })); });
     const lists = apiMocks.list.mock.calls.length;
     apiMocks.create.mockResolvedValueOnce({
@@ -343,9 +349,9 @@ describe("a failed save in Files", () => {
     apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
     const draft = "# Keep editing the original";
     await editAndSave(draft);
-    const editor = root.querySelector("textarea")!;
+    const editor = must(root.querySelector("textarea"), "the editor");
     await press("Save a copy");
-    const name = root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    const name = must(root.querySelector<HTMLInputElement>('input[aria-label="Name"]'), "the Name box");
     await act(() => { name.value = "draft-copy.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     apiMocks.create.mockResolvedValueOnce({ path: "draft-copy.md", bytes: new TextEncoder().encode(draft).byteLength });
     let fail!: (error: Error) => void;
@@ -397,7 +403,7 @@ describe("a failed save in Files", () => {
     try {
       apiMocks.write.mockRejectedValueOnce(coded("not_found", "/w does not exist"));
       await editAndSave("# Keep me");
-      const editor = root.querySelector("textarea")!;
+      const editor = must(root.querySelector("textarea"), "the editor");
       await act(() => {
         editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
         editor.value = "# Keep me あ";
@@ -439,7 +445,7 @@ describe("a failed save in Files", () => {
       await editAndSave("# Keep original edits");
       await press("Copy your edits");
       expect(writeText).toHaveBeenCalledExactlyOnceWith("# Keep original edits");
-      const editor = root.querySelector("textarea")!;
+      const editor = must(root.querySelector("textarea"), "the editor");
       await act(() => { editor.value = "# Keep newer edits"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
       await act(async () => { fail(new Error("Fixture clipboard denied")); await attempted.catch(() => {}); });
       expect(fallback).not.toHaveBeenCalled();

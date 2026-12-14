@@ -25,8 +25,13 @@ export function LookAgainRowAsk({ row, rowKey, viewer }: { row: Row; rowKey: str
   const f = mine?.rowKey === rowKey ? mine : undefined;
   const box = useRef<HTMLFieldSetElement>(null);
   const asking = f?.state === "ask";
-  // The row's button went away with the press: the question takes the focus, on Cancel, the safe choice.
-  useEffect(() => { if (asking) box.current?.querySelectorAll<HTMLButtonElement>("button")[1]?.focus(); }, [asking, f?.key]);
+  // The trigger goes away. Focus the safe choice only if another control has not already taken focus.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (asking && (!active?.isConnected || active === document.body)) {
+      box.current?.querySelectorAll<HTMLButtonElement>("button")[1]?.focus();
+    }
+  }, [asking, f?.key]);
   if (!f) return null;
   if (f.state === "done") return <div class="la-hist-ask"><span class="la-hist-note" role="status">{HISTORY_FORGOT_TEXT}</span></div>;
   if (f.state === "problem") return <div class="la-hist-ask"><span class="la-hist-note" role="alert">{HISTORY_FORGET_PROBLEM}</span></div>;

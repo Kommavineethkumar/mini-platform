@@ -8,7 +8,7 @@ import { type FilesUndo, undoBookmark, undoRename, undoRestore, undoWrite } from
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
-  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
+  "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
@@ -282,11 +282,12 @@ export default defineWorker<FilesActions>({
     if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
     const size = meta.size ?? 0;
-    if (isPdf(path) || isImage(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
+    const recordRecent = () => input.trackRecent === false ? undefined : noteRecent(ctx, path, size, meta.mtime ?? Date.now());
+    if (isPdf(path) || isImage(path)) { await recordRecent(); return { path, size, preview: previewOf(path, "", size) }; }
     if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
     try {
       const { content } = await readWire(ctx, path);
-      await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
+      await recordRecent();
       return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
     } catch (error) {
       const failure = error as { code?: unknown; message?: unknown } | null;

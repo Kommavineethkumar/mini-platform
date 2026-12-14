@@ -439,9 +439,14 @@ export class ReaderSession {
       try {
         const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
-        positionKnown = true;
-        this.rotationKnown = true;
-        if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+        // A malformed position is not evidence that beginning at page one is a new reading place.
+        const readablePosition = !rec || (Number.isSafeInteger(rec.page) && Number.isSafeInteger(rec.pages) &&
+          rec.page >= 1 && rec.page <= rec.pages);
+        if (readablePosition) {
+          positionKnown = true;
+          this.rotationKnown = true;
+          if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+        }
       } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
       if (stale()) return this.state;
       if (pending && this.stamp && pending.pages === doc.numPages

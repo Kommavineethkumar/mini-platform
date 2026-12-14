@@ -167,6 +167,7 @@ export function App() {
   const currentDraft = useRef("");
   const editText = useRef<HTMLTextAreaElement>(null);
   const composingFile = useRef<HTMLTextAreaElement | null>(null);
+  const [composingInEditor, setComposingInEditor] = useState(false);
   const fileTextComposing = useCallback((): boolean => !!composingFile.current && composingFile.current === editText.current, []);
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
@@ -175,6 +176,7 @@ export function App() {
   const editOpening = useRef<{ startRevision: number }>();
   const setEdit = useCallback((next: boolean) => {
     editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
+    if (!next) { composingFile.current = null; setComposingInEditor(false); }
     paintEdit(next);
   }, []);
   const writingFile = useRef<{ preview: number; workspace?: string; text: string }>();
@@ -185,7 +187,7 @@ export function App() {
    *  line while that same failure is showing and the lab is on (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
   const premended = usePremended();
-  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number } | null>(null);
+  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number; draftMatched?: boolean } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
     diskReviewRequest.current++;
@@ -295,16 +297,19 @@ export function App() {
     void quietly(() => mini.kv?.set(FOLDER_SEEN_KEY, true, workspace));
   }
   /** Show the empty state for the host's no-folder refusal, worded for never had one, moved or removed, or a team workspace. */
-  async function showNoFolder(reason: NoFolderReason) {
+  async function showNoFolder(reason: NoFolderReason, listing?: { folder: string; request: number }) {
     const lookup = ++noFolderLookup.current;
     const workspace = mini.context?.workspace;
     const known = seenLookup.current?.workspace === workspace ? seenLookup.current.seen : undefined;
     const hadFolder = folderSeen.current || (known ?? (await quietly(() => mini.kv?.get<boolean>(FOLDER_SEEN_KEY, workspace))) === true);
     seenLookup.current = { workspace, seen: hadFolder };
-    if (lookup !== noFolderLookup.current || workspace !== mini.context?.workspace) return;
-    // A listing can start before the person types. Keep the draft accessible rather than swapping out the whole pane.
+    if (!mounted.current || lookup !== noFolderLookup.current || workspace !== mini.context?.workspace ||
+        (listing && listing.request !== folderRequest.current)) return;
+    // Keep the draft visible; only a read of its displayed folder can offer an in-place Retry.
     if (dirtyRef.current || fileTextComposing()) {
-      setError("The workspace folder couldn't be opened. Your draft is still open.");
+      const message = "The workspace folder couldn't be opened. Your draft is still open.";
+      if (listing && listing.folder === pathRef.current) setFolderFailure({ folder: listing.folder, workspace, message });
+      else setError(message);
       return;
     }
     setError(""); setEntries([]); setPath("");
@@ -352,7 +357,7 @@ export function App() {
     } catch (e) {
       if (!current()) return [];
       const reason = noFolderReason(e);
-      if (reason) void showNoFolder(reason); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
+      if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
@@ -490,7 +495,7 @@ export function App() {
       void loadFolder(pathRef.current, true);
       // The file on screen is read again too, so nothing shown was read before the revoke. Unsaved changes stay as they are.
       const file = selectionRef.current;
-      if (file && !dirtyRef.current) void openFile(file, true);
+      if (file && !dirtyRef.current && !fileTextComposing()) void openFile(file, true);
     });
     const offContext = mini.on("context", () => {
       if (workspace === mini.context?.workspace) return;
@@ -498,7 +503,7 @@ export function App() {
       setTaken([]);
     });
     return () => { offAccess(); offContext(); };
-  }, [loadFolder, openFile, setTaken]);
+  }, [loadFolder, openFile, setTaken, fileTextComposing]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     const workspace = mini.context?.workspace, preview = previewRequest.current;
@@ -587,7 +592,6 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
-    const offCheckpoints = mini.handle("files.checkpoint.open.v1", async () => { setCheckpointOpen(true); void loadCheckpointList(); return { opened: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
@@ -609,7 +613,7 @@ export function App() {
         } catch (e) { setError(explain(e)); }
       } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
     });
-    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offCheckpoints(); offParams(); };
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
@@ -757,6 +761,7 @@ export function App() {
     }
     const current = () => mounted.current && view === previewRequest.current && workspace === mini.context?.workspace;
     const beforeList = checkpointListRequest.current;
+    const hadDraft = dirtyRef.current || fileTextComposing();
     creatingCheckpoint.current = true;
     setCheckpointCreating(true);
     try {
@@ -768,7 +773,9 @@ export function App() {
       }
       setCheckpointOpen(true);
       void loadCheckpointList(file, current);
-      mini.ui.toast("Checkpoint created");
+      mini.ui.toast(hadDraft || dirtyRef.current || fileTextComposing()
+        ? "Checkpoint created from disk, not from the editor draft."
+        : "Checkpoint created");
     } catch (e) { if (current() && beforeList === checkpointListRequest.current) setError(explain(e)); }
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
@@ -830,8 +837,10 @@ export function App() {
     restoreFlight.current = true;
     setRestoring(true);
     const view = previewRequest.current, list = checkpointListRequest.current;
-    const current = (expectedView: number, expectedList: number) => mounted.current && workspace === mini.context?.workspace
-      && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
+    const samePreview = (expectedView: number) => mounted.current && workspace === mini.context?.workspace
+      && previewRequest.current === expectedView && !activeRestoreTarget.current;
+    const current = (expectedView: number, expectedList: number) =>
+      samePreview(expectedView) && checkpointListRequest.current === expectedList;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
     try {
       const result = await api.restore(target.id, review);
@@ -839,7 +848,10 @@ export function App() {
         throw new Error("Files could not confirm this restore. Check the file on disk before trying again.");
       }
       closeSpentConfirmation();
-      if (!current(view, list)) return;
+      // Dismissing Rewind retires its list but not the exact restore already confirmed for the selected file.
+      const rewindClosed = checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list &&
+        samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
+      if (!current(view, list) && !rewindClosed) return;
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
       if (dirtyRef.current || fileTextComposing()) {
         restoreComparison.current = null;
@@ -848,6 +860,10 @@ export function App() {
         return;
       }
       await openFile(target.path, true);
+      if (rewindClosed) {
+        if (samePreview(view + 1)) mini.ui.toast("Checkpoint restored");
+        return;
+      }
       if (!current(view + 1, list)) return;
       // The restore is confirmed; the optional history refresh has its own loading and Retry states.
       void loadCheckpointList(target.path, () => current(view + 1, list + 1));
@@ -1109,9 +1125,12 @@ export function App() {
     const view = previewRequest.current;
     const currentView = () => mounted.current && request === diskReviewRequest.current && view === previewRequest.current;
     if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
+    const opening = editOpening.current;
+    const draftAtRequest = opening && !fileTextComposing()
+      ? { text: currentDraft.current, revision: draftRevision.current } : undefined;
     setDiskReview({ pending: true });
     try {
-      const current = await api.read(selection);
+      const current = await api.read(selection, { trackRecent: false });
       if (!currentView()) return;
       if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
       const disk = rawText(current?.preview);
@@ -1123,7 +1142,9 @@ export function App() {
       const text = disk === undefined ? "The current file is not readable as text."
         : disk === opened ? "The current file matches the text you opened."
         : unifiedDiff(opened, disk, 500).replace(/^--- checkpoint\n\+\+\+ current/, "--- Opened version\n+++ Disk version");
-      setDiskReview({ text });
+      const draftMatched = !!draftAtRequest && editOpening.current === opening &&
+        draftRevision.current === draftAtRequest.revision && !fileTextComposing() && disk === draftAtRequest.text;
+      setDiskReview({ text, draftMatched });
     } catch (e) {
       if (currentView()) {
         setDiskReview(workspace === mini.context?.workspace
@@ -1184,6 +1205,10 @@ export function App() {
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
+  useLayoutEffect(() => mini.handle("files.checkpoint.open.v1", async () => {
+    openCheckpoints();
+    return { opened: true };
+  }), [openCheckpoints]);
   const canToggleFolderBookmark = !!renderedListing && !renderedListing.partial && renderedListing.workspace === folderActionWorkspace && !busy;
   const toggleBookmark = async () => {
     const current = bookmarkReadNow.current;
@@ -1338,16 +1363,17 @@ export function App() {
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
     return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? undefined : draft}
         onInput={e => updateFileText(e.currentTarget.value)}
-        onCompositionStart={e => { composingFile.current = e.currentTarget; }}
+        onCompositionStart={e => { composingFile.current = e.currentTarget; setComposingInEditor(true); }}
         onCompositionEnd={e => {
           if (composingFile.current !== e.currentTarget) return;
           composingFile.current = null;
+          setComposingInEditor(false);
           updateFileText(e.currentTarget.value);
         }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{memoLineNumbers}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
-  const takenView = folderTakenView(taken, dirty);
+  const takenView = folderTakenView(taken, dirty || composingInEditor);
   const storageLine = storageTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
   if (takenView?.kind === "panel") {
@@ -1390,9 +1416,13 @@ export function App() {
           {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
         </Banner>}
         {showingRecent && recentUnavailable && <Banner tone="warn">
-          Saved recent files could not be loaded. <Button size="sm" onClick={() => {
+          Saved recent files could not be loaded. <Button size="sm" onClick={(event) => {
             const read = recentReadNow.current;
-            if (read.kind === "error" && read.workspace === mini.context?.workspace) void loadRecent();
+            if (!mounted.current || read !== recentRead || read.kind !== "error" || read.workspace !== mini.context?.workspace) return;
+            const field = filterRef.current;
+            // The Retry button disappears as soon as the read begins.
+            if (field?.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
+            void loadRecent();
           }}>Retry recent files</Button>
         </Banner>}
         {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
@@ -1474,7 +1504,10 @@ export function App() {
       }}>Retry comparison</Button>}
       <Button onClick={closeDiskReview}>Close comparison</Button>
     </>}>
-      {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskShown}</pre></div>}
+      {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <>
+        {diskReview.draftMatched && <p role="status">The file on disk matched your draft when checked.</p>}
+        <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskShown}</pre></div>
+      </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) setNameValue(e.currentTarget.value); }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}

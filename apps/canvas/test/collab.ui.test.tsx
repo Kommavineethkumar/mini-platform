@@ -514,6 +514,76 @@ describe("Canvas in a team workspace", () => {
     expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
   });
 
+  it.each(["accepted", "refused", "selection changed"] as const)("waits for the exact shared duplicate before moving the selection (%s)", async result => {
+    const asha = await teammate(), first = "asha1:1", other = "asha1:2";
+    await asha.update(first, rect());
+    await asha.update(other, rect({ x: 400, text: "Other shape" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+    await pointer("pointerdown", 50, 50); await pointer("pointerup", 50, 50);
+    await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([first]));
+    const before = net.log.length;
+    net.pause();
+    try {
+      await key("d", { ctrlKey: true });
+      await waitFor(() => expect(net.waiting).toBe(1));
+      await tick(160);
+      expect(peerOf(asha, "usr_me")?.selection, "an unconfirmed duplicate must not become the teammate-visible selection").toEqual([first]);
+      expect(asha.entries()).toHaveLength(2);
+      await key("d", { ctrlKey: true });
+      expect(net.waiting).toBe(1);
+      if (result === "selection changed") {
+        await pointer("pointerdown", 450, 50); await pointer("pointerup", 450, 50);
+        await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([other]));
+      }
+      if (result === "refused") net.refuseAfter(0);
+      await act(() => net.resume());
+      if (result === "refused") {
+        await waitFor(() => expect(host.textContent).toContain("The portal refused these ops"));
+        expect(asha.entries()).toHaveLength(2);
+        expect(net.log).toHaveLength(before);
+        expect(peerOf(asha, "usr_me")?.selection).toEqual([first]);
+      } else {
+        await waitFor(() => expect(asha.entries()).toHaveLength(3));
+        const duplicate = must(asha.entries().find(shape => shape.id !== first && shape.id !== other));
+        await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([result === "accepted" ? duplicate.id : other]));
+        expect(net.log).toHaveLength(before + 1);
+      }
+    } finally { net.resume(); }
+  });
+
+  it("does not select or duplicate again when the SDK queues the exact shared duplicate", async () => {
+    const asha = await teammate(), first = "asha1:1";
+    await asha.update(first, rect());
+    const driver = net.driver;
+    let attempts = 0;
+    const spy = vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const connection = driver(ctx);
+      return { ...connection, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id !== first)) {
+          attempts++;
+          return { head: asha.get(first)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return connection.send(ops);
+      } };
+    });
+    try {
+      await mount(teamScope("member"));
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+      await pointer("pointerdown", 50, 50); await pointer("pointerup", 50, 50);
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([first]));
+      const before = net.log.length;
+      await key("d", { ctrlKey: true });
+      await waitFor(() => expect(attempts).toBe(1));
+      await tick(120);
+      expect(peerOf(asha, "usr_me")?.selection).toEqual([first]);
+      await key("d", { ctrlKey: true });
+      expect(attempts).toBe(1);
+      expect(asha.entries()).toHaveLength(1);
+      expect(net.log).toHaveLength(before);
+    } finally { spy.mockRestore(); }
+  });
+
   it("a long drag writes at most every 250 ms, as one undo step", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
@@ -4478,6 +4548,221 @@ describe("Comments on frames", () => {
   });
 
 
+  it.each(["toolbar", "header"] as const)("reviews unsent fallback Canvas comments before the %s closes the panel", async surface => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "A frame one thread", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "A frame two thread", 2));
+    await mount(teamScope("member"));
+    const toggle = () => host.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]');
+    await click(toggle());
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const hide = () => click(surface === "toolbar" ? toggle() : button("Close comments"));
+    const before = [net.log.length, relay.log.length];
+    await frame(1);
+    const raw = "  Unsent private comment\nfrom the original frame  ";
+    await act(() => {
+      const editor = must(field("Comment on Frame 1"));
+      editor.value = raw;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("All comments"));
+    await frame(2);
+    await hide();
+    expect(host.querySelector(".feedback"), "an unsent fallback draft must not be dropped by panel close").not.toBeNull();
+    expect(host.textContent).toContain("Close without keeping your comment drafts?");
+    const oldDiscard = must(button("Discard drafts and close"));
+    await click(button("Keep comments open"));
+    await act(() => oldDiscard.click());
+    expect(host.querySelector(".feedback")).not.toBeNull();
+    await click(button("All comments"));
+    await frame(1);
+    expect(field("Comment on Frame 1")?.value).toBe(raw);
+
+    await hide();
+    if (surface === "toolbar") {
+      await click(button("Discard drafts and close"));
+      expect(host.querySelector(".feedback")).toBeNull();
+      await click(toggle());
+      await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
+    } else {
+      const expired = must(button("Discard drafts and close"));
+      await act(() => {
+        if (!("replace" in relay) || typeof relay.replace !== "function") throw new Error("Missing test room replacement");
+        relay.replace();
+      });
+      await waitFor(() => expect(button("Discard drafts and close")).toBeNull());
+      await act(() => expired.click());
+      expect(host.querySelector(".feedback")).not.toBeNull();
+    }
+    await hide(); // The clean pane closes normally.
+    expect(host.querySelector(".feedback")).toBeNull();
+    expect([net.log.length, relay.log.length]).toEqual(before);
+  });
+
+  it.each(["confirmed", "refused", "still queued", "lost reply"] as const)("keeps an SDK-queued fallback frame comment until its exact receipt (%s)", async outcome => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM), open = relay.driver;
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First frame anchor", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Second frame anchor", 2));
+    type Driver = ReturnType<typeof open>;
+    let deliver: Parameters<Driver["listen"]>[0] | undefined;
+    let flush: (() => Promise<void>) | undefined;
+    let calls = 0;
+    vi.spyOn(relay, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(fn) { deliver = fn; return driver.listen(fn); },
+        send: async ops => {
+          calls++;
+          if (outcome === "lost reply") throw new MiniApiError("network_error", "Synthetic lost reply", 0);
+          const head = Math.max(0, ...notes.entries().map(e => e.seq));
+          flush = async () => {
+            const result = outcome === "confirmed" ? await driver.send(ops)
+              : { head, applied: [], rejected: [{ i: 0, code: "invalid" }] };
+            deliver?.({ k: "flushed", ops, result });
+          };
+          return { head, applied: [], rejected: [], queued: true };
+        } };
+    });
+    await mount(teamScope("member")); // No persistent draft provider.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const fieldAt = () => field("Comment on Frame 1");
+    const send = () => fieldAt()?.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const text = "  Exactly one comment even when queued  ";
+    await frame(1);
+    const editor = must(fieldAt());
+    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(must(send()));
+    await waitFor(() => expect(calls).toBe(1));
+    await click(button("All comments"));
+    await frame(2);
+    expect(field("Comment on Frame 2")?.value).toBe("");
+    await click(button("All comments"));
+    await frame(1);
+    expect(fieldAt()?.value, "a queued note is not a posting receipt").toBe(text);
+    expect(send()?.disabled).toBe(true);
+    expect(fieldAt()?.closest("form")?.textContent).toContain("Waiting for Canvas to confirm this comment");
+
+    const before = relay.log.length;
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, text.trim(), 7)); // same words, a different note and author
+    await act(() => { must(fieldAt()?.closest("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(fieldAt()?.value).toBe(text);
+    expect(calls).toBe(1);
+    if (outcome === "confirmed" || outcome === "refused") await act(async () => { await flush?.(); });
+    if (outcome === "confirmed") {
+      await waitFor(() => expect(fieldAt()?.value).toBe(""));
+      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(relay.log).toHaveLength(before + 2);
+    } else {
+      expect(fieldAt()?.value).toBe(text);
+      expect(send()?.disabled).toBe(outcome !== "refused");
+      expect(relay.log).toHaveLength(before + 1);
+    }
+    if (outcome === "still queued") {
+      await click(button("Close comments"));
+      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(button("Discard drafts and close")).toBeNull();
+    }
+    expect(calls).toBe(1);
+  });
+
+  it.each(["confirmed", "refused", "still queued", "lost reply", "newer text"] as const)("keeps an SDK-queued fallback reply until its exact receipt (%s)", async outcome => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM), open = relay.driver;
+    const target = noteId("t");
+    await notes.update(target, newThread("asha1:1", ASHA, "First frame anchor", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Second frame anchor", 2));
+    type Driver = ReturnType<typeof open>;
+    let deliver: Parameters<Driver["listen"]>[0] | undefined;
+    let flush: (() => Promise<void>) | undefined;
+    let calls = 0;
+    vi.spyOn(relay, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(fn) { deliver = fn; return driver.listen(fn); },
+        send: async ops => {
+          calls++;
+          if (outcome === "lost reply") throw new MiniApiError("network_error", "Synthetic lost reply", 0);
+          const head = Math.max(0, ...notes.entries().map(e => e.seq));
+          flush = async () => {
+            const result = (outcome === "confirmed" || outcome === "newer text") ? await driver.send(ops)
+              : { head, applied: [], rejected: [{ i: 0, code: "invalid" }] };
+            deliver?.({ k: "flushed", ops, result });
+          };
+          return { head, applied: [], rejected: [], queued: true };
+        } };
+    });
+    await mount(teamScope("member")); // No persistent draft provider.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+    };
+    const fieldAt = () => field("Reply to Asha");
+    const send = () => fieldAt()?.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const text = "  Exactly one reply even when queued  ";
+    await frame(1);
+    await openReply();
+    const editor = must(fieldAt());
+    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(must(send()));
+    await waitFor(() => expect(calls).toBe(1));
+    await click(button("All comments"));
+    await frame(2);
+    expect(fieldAt()).toBeNull();
+    await click(button("All comments"));
+    await frame(1);
+    await openReply();
+    expect(fieldAt()?.value, "a queued note is not a posting receipt").toBe(text);
+    expect(send()?.disabled).toBe(true);
+    expect(fieldAt()?.closest("form")?.textContent).toContain("Waiting for Canvas to confirm this reply");
+
+    const before = relay.log.length;
+    await notes.update(noteId("r"), newReply(target, ASHA, text.trim(), 7)); // same words and thread, a different note and author
+    await act(() => { must(fieldAt()?.closest("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(fieldAt()?.value).toBe(text);
+    expect(calls).toBe(1);
+    const newer = "  A different private follow-up  ";
+    if (outcome === "newer text") {
+      const current = must(fieldAt());
+      await act(() => { current.value = newer; current.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(field("Reply awaiting confirmation")?.value).toBe(text);
+      expect(send()?.disabled).toBe(true);
+    }
+    if (outcome === "confirmed" || outcome === "refused" || outcome === "newer text") await act(async () => { await flush?.(); });
+    if (outcome === "confirmed" || outcome === "newer text") {
+      await waitFor(() => expect(fieldAt()?.value ?? "").toBe(outcome === "newer text" ? newer : ""));
+      expect(field("Reply awaiting confirmation")).toBeNull();
+      if (outcome === "newer text") expect(send()?.disabled).toBe(false);
+      expect(notes.entries().filter(e => e.value.kind === "reply" && e.value.thread === target && e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(relay.log).toHaveLength(before + 2);
+    } else {
+      expect(fieldAt()?.value).toBe(text);
+      expect(send()?.disabled).toBe(outcome !== "refused");
+      expect(relay.log).toHaveLength(before + 1);
+    }
+    if (outcome === "still queued") {
+      await click(button("Close comments"));
+      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(button("Discard drafts and close")).toBeNull();
+    }
+    expect(calls).toBe(1);
+  });
+
   it("posts a fallback frame comment only once when returning before its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -4889,6 +5174,48 @@ describe("Comments on frames", () => {
     expect(comments.entries()).toEqual([]);
   });
 
+  it("keeps the exact unsent Inspect shape comment copyable when a teammate fills the room", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const compose = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label^="Comment on this"]');
+    const copy = () => field("Unsent comment for this shape");
+    const send = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent === "Comment");
+    await waitFor(() => expect(compose()).toBeTruthy());
+    const draft = "  Keep this shape review\nexactly as typed  ";
+    await act(() => {
+      const input = must(compose());
+      input.value = draft;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const peer = Array.from({ length: COLLAB_LIMITS.roomEntries }, (_, i) => ({
+      op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
+    }));
+    await act(async () => { await notes.batch(peer); });
+    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("This canvas holds the most comments"));
+    expect(compose()).toBeNull();
+    expect(send()).toBeUndefined();
+    expect(copy()?.value, "the same shape must still show the exact private unsent text").toBe(draft);
+    expect(copy()?.readOnly).toBe(true);
+    await pickFrame(2);
+    expect(copy()).toBeNull();
+    await pickFrame(1);
+    expect(copy()?.value).toBe(draft);
+    expect(relay.log).toEqual(peer.map(({ id }) => expect.objectContaining({ op: "set", id })));
+
+    await act(async () => { await notes.remove(must(peer.at(-1)).id); });
+    await waitFor(() => expect(compose()?.value).toBe(draft));
+    expect(compose()?.readOnly).toBe(false);
+    expect(copy()).toBeNull();
+    expect(send()?.disabled).toBe(false);
+    expect(relay.log).toHaveLength(peer.length + 1); // Only the teammate filled the room and freed a slot.
+  });
+
   it.each(["moved", "mixed threads", "original frame removed"] as const)("opens the filed comments for a teammate’s reviewed shape (%s)", async change => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
@@ -5150,6 +5477,66 @@ describe("Comments on frames", () => {
     expect(summary()).toBeUndefined();
     expect(notes.entries()).toEqual([]);
     expect(net.log).toHaveLength(boardWrites + 2);
+  });
+
+  it("does not post an Inspect draft to its old frame when a teammate moves the shape during submit", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const shape = "asha1:3", first = "asha1:1", second = "asha1:2";
+    const original = rect({ x: 30, y: 30, parent: { id: first, pos: "V" } });
+    await asha.update(shape, original);
+    const notes = await notesOf();
+    const open = net.driver;
+    let whenMoved: (() => void) | undefined, raced = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(next) {
+        return driver.listen(event => {
+          next(event);
+          if (event.k !== "ops" || !event.ops.some(op => op.op === "set" && op.id === shape) || !whenMoved) return;
+          const submit = whenMoved;
+          whenMoved = undefined;
+          raced++;
+          submit();
+        });
+      } };
+    });
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const editor = () => field("Comment on this rectangle");
+    await waitFor(() => expect(editor()).not.toBeNull());
+    const oldEditor = must(editor());
+    const draft = "  Private review for the original frame\nexactly  ";
+    const enter = (field: HTMLTextAreaElement) => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    };
+    await act(() => { oldEditor.value = draft; oldEditor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const before = net.room(FEEDBACK_ROOM).log.length;
+    whenMoved = () => enter(oldEditor);
+    const last = must(asha.get(shape));
+    await act(async () => { await asha.update(shape, { ...original, parent: { id: second, pos: "V" } }, { ifSeq: last.seq }); });
+    expect(raced).toBe(1);
+    await waitFor(() => expect(editor()?.value).toBe(""));
+    expect(notes.entries(), "a submit delivered before repaint must not post against the old frame").toEqual([]);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(before);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft from Frame 1"]')?.value).toBe(draft);
+
+    const fresh = must(editor());
+    await act(() => {
+      fresh.value = "A fresh comment for the current frame";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      enter(fresh);
+    });
+    await waitFor(() => expect(notes.entries()).toHaveLength(1));
+    expect(notes.entries()[0]?.value).toMatchObject({ frame: second, shape, text: "A fresh comment for the current frame" });
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(before + 1);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft from Frame 1"]')?.value).toBe(draft);
   });
 
   it("keeps a submitted Inspect width when a teammate wins the in-flight write", async () => {

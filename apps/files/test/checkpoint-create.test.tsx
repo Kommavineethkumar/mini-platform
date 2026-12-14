@@ -6,6 +6,10 @@ import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
 const api = vi.hoisted(() => ({
   list: async () => ({ path: "", entries: ["first.txt", "second.txt"].map(name => ({ path: name, name, kind: "file", size: 1 })) }),
   read: vi.fn(async () => ({ preview: { kind: "text", content: "Fixture" } })),
@@ -15,15 +19,51 @@ const api = vi.hoisted(() => ({
   createCheckpoint: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api, explain: String }));
-const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>(), toast: vi.fn() }));
+const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>(), toast: vi.fn(), slot: "full-page", actions: new Map<string, () => Promise<{ opened: boolean }>>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: lifecycle.context, view: { params: {}, slot: "full-page" },
+  context: lifecycle.context, view: { params: {}, get slot() { return lifecycle.slot; } },
   on: (name: string, cb: () => void) => {
     if (name === "context") lifecycle.listeners.add(cb);
     return () => { lifecycle.listeners.delete(cb); };
   },
-  handle: () => () => {}, ui: { setTitle: () => {}, toast: lifecycle.toast },
+  handle: (name: string, handler: () => Promise<{ opened: boolean }>) => {
+    lifecycle.actions.set(name, handler);
+    return () => { if (lifecycle.actions.get(name) === handler) lifecycle.actions.delete(name); };
+  }, ui: { setTitle: () => {}, toast: lifecycle.toast },
 } }));
+
+it.each(["selected file", "workspace without a selection"] as const)("uses the visible Files scope when opening Checkpoints from the topbar (%s)", async scope => {
+  const selected = scope === "selected file";
+  lifecycle.slot = selected ? "full-page" : "sidebar-panel";
+  const records = ["first.txt", "second.txt"].map((path, index) => ({
+    id:`checkpoint-${index}`, path, size:7, createdAt:1, label:`Saved ${path}`,
+  }));
+  api.checkpoints.mockReset().mockImplementation(async (file?: string) => ({
+    checkpoints: records.filter(row => !file || row.path === file),
+  }));
+  api.createCheckpoint.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="option"][title="first.txt"]')).not.toBeNull());
+    if (selected) await vi.waitFor(() => expect(root.querySelector(".preview-path")?.textContent).toBe("first.txt"));
+    else expect(root.querySelector(".preview-path")).toBeNull();
+    const action = lifecycle.actions.get("files.checkpoint.open.v1");
+    if (!action) throw new Error("Missing shell Checkpoints action");
+    await act(async () => { expect(await action()).toEqual({ opened:true }); });
+    const sheet = root.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]')!;
+    await vi.waitFor(() => expect(sheet.querySelector(".checkpoint-list")?.textContent).toContain("Saved first.txt"));
+    expect(sheet.textContent).toContain(selected ? "first.txt" : "Workspace snapshots");
+    expect(api.checkpoints).toHaveBeenCalledExactlyOnceWith(selected ? "first.txt" : undefined);
+    const labels = [...sheet.querySelectorAll(".checkpoint-main strong")].map(item => item.textContent);
+    expect(labels).toEqual(selected ? ["Saved first.txt"] : ["Saved first.txt", "Saved second.txt"]);
+    expect(api.createCheckpoint).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    lifecycle.slot = "full-page";
+    root.remove();
+  }
+});
 
 it("stores one exact worker checkpoint and does not reopen Rewind over a different file", async () => {
   let finish!: () => void;
@@ -72,6 +112,54 @@ it("stores one exact worker checkpoint and does not reopen Rewind over a differe
 });
 
 
+it.each(["already editing", "typing before confirmation"] as const)("discloses that a Files checkpoint did not include unsaved edits (%s)", async route => {
+  const path = "first.txt", original = "Fixture", draft = "Unsaved checkpoint fixture";
+  const { ctx, store, files, calls } = fakeCtx({ [path]: original });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  api.checkpoints.mockReset().mockImplementation((file?: string) => worker["files.checkpoint.list.v1"]({ path:file }, ctx));
+  api.createCheckpoint.mockReset().mockImplementation(async (file: string, label: string) => {
+    const result = await worker["files.checkpoint.create.v1"]({ path:file, label }, ctx);
+    await pending;
+    return result;
+  });
+  lifecycle.toast.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const create = () => root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]')!;
+  const typeDraft = async () => {
+    const edit = [...root.querySelectorAll("button")].find(button => button.textContent === "Edit");
+    if (!edit) throw new Error("Missing Edit");
+    await act(() => edit.click());
+    const editor = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(() => {
+      editor.value = draft;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return editor;
+  };
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector(".preview-content")?.textContent).toContain(original));
+    let editor = route === "already editing" ? await typeDraft() : undefined;
+    await act(() => create().click());
+    await vi.waitFor(() => expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith(path, "Manual checkpoint"));
+    if (!editor) editor = await typeDraft();
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Checkpoints / Rewind"));
+    const { checkpoints } = await worker["files.checkpoint.list.v1"]({ path }, ctx);
+    expect(checkpoints).toHaveLength(1);
+    expect(store.get(checkpoints[0]!.contentKey)).toBe(original);
+    expect(files.get(path)?.content).toBe(original);
+    expect(root.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created from disk, not from the editor draft.");
+    expect(calls.filter(call => call.capability === "host.fs").every(call => call.op === "stat" || call.op === "read")).toBe(true);
+  } finally {
+    await act(async () => { finish(); await pending; render(null, root); });
+    root.remove();
+  }
+});
+
 it("shows a confirmed new checkpoint while Rewind is still reading and keeps a close final", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const checkpoint = { id:"created-checkpoint", path:"first.txt", label:"Manual checkpoint", size:7, createdAt:1 };
@@ -113,12 +201,12 @@ it("does not create a Files checkpoint from a just-closed Rewind footer", async 
   lifecycle.toast.mockClear();
   const rewind = () => root.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
   const open = () => act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
-  const create = () => [...(rewind()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Create checkpoint")!;
+  const create = () => [...(rewind()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Create checkpoint");
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture"));
     await open();
-    const old = create(), close = rewind()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    const old = must(create(), "the Create checkpoint button"), close = must(rewind()?.querySelector<HTMLButtonElement>('[aria-label="Close"]'), "the Close button");
     expect(old.disabled).toBe(false);
     await act(() => { close.click(); old.click(); });
     expect(api.createCheckpoint).not.toHaveBeenCalled();
@@ -126,7 +214,7 @@ it("does not create a Files checkpoint from a just-closed Rewind footer", async 
     expect(lifecycle.toast).not.toHaveBeenCalled();
 
     await open();
-    const fresh = create();
+    const fresh = must(create(), "the Create checkpoint button");
     await act(() => { old.click(); fresh.click(); fresh.click(); });
     await vi.waitFor(() => expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created"));
     expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("first.txt", "Manual checkpoint");

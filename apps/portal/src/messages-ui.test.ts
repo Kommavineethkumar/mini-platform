@@ -24,6 +24,7 @@ const world = vi.hoisted(() => ({
   linkHistoryGate: null as Promise<void> | null,
   linkHistoryFailure: false,
   listError: null as null | Error,
+  mailError: null as null | Error,
   blockedList: null as Promise<void> | null,
   previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
@@ -100,7 +101,7 @@ vi.mock("./host", async (orig) => {
       };
     },
     mail: {
-      async inbox() { call("inbox"); return world.convs.filter((c) => c.kind === "mail"); },
+      async inbox() { call("inbox"); if (world.mailError) throw world.mailError; return world.convs.filter((c) => c.kind === "mail"); },
       async send(m: any) {
         call("mail.send", m);
         const c = await messages.create({ kind: "mail", title: m.subject, members: m.to });
@@ -147,7 +148,7 @@ function reset() {
 }
 
 const root = document.createElement("div");
-beforeEach(() => { reset(); document.body.append(root); });
+beforeEach(() => { reset(); world.mailError = null; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 function session(params: Record<string, string> = {}, role = "member"): Session {
@@ -282,6 +283,23 @@ describe("the list", () => {
       expect(world.handles).toEqual([]);
       expect(world.calls.every(([kind]) => kind === "conversations" || kind === "inbox")).toBe(true);
     } finally { release(); }
+  });
+
+  it("keeps conversations usable while a failed mail preview awaits Retry", async () => {
+    world.convs = world.convs.map(row => ({ ...row, head: 0 }));
+    world.mailError = new Error("Fixture inbox outage");
+    await mount();
+    expect(rowFor(/^Channel: /)).toBeDefined();
+    expect(rowFor(/^Mail: Launch notes/)).toBeDefined();
+    expect(rowFor(/^Mail: Launch notes.*Draft attached/)).toBeUndefined();
+    const retry = button(/^Retry mail previews$/);
+    expect(retry, "A partial mail failure should offer its own read-only retry").toBeDefined();
+    expect(root.textContent).toContain("You can still open your conversations.");
+    world.mailError = null;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(rowFor(/^Mail: Launch notes.*Draft attached/)).toBeDefined());
+    expect(button(/^Retry mail previews$/)).toBeUndefined();
+    expect(world.calls).toEqual([["conversations"], ["inbox"], ["conversations"], ["inbox"]]);
   });
 
   it("keeps a single pending message preview across an unrelated list refresh", async () => {

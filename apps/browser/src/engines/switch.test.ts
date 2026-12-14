@@ -3,7 +3,7 @@ import { signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 
 type FixtureTab = Pick<Tab, "id" | "url" | "openedAt" | "private" | "agent" | "control">;
-const sourceTab = (id: string): FixtureTab => ({ id, url: "https://" + id + ".fixture.invalid/", openedAt: 1, private: false, agent: false });
+const sourceTab = (id: string): FixtureTab => ({ id, url: `https://${id}.fixture.invalid/`, openedAt: 1, private: false, agent: false });
 const engines = signal<any[]>([]), tabs = signal<{ tabs: FixtureTab[] }>({ tabs: [] });
 const changeTab = (id: string, update: Partial<FixtureTab>) => {
   tabs.value = { tabs: tabs.peek().tabs.map(t => t.id === id ? { ...t, ...update } : t) };
@@ -53,6 +53,29 @@ describe("download and switch", () => {
     S.dismissEngineProgress("a"); warm();
     await vi.waitFor(() => expect(reopenTab).toHaveBeenCalledTimes(1));
   });
+  it.each(["prepare download", "warm", "reopen"] as const)(
+    "keeps the banner dismissed when %s fails, without retrying automatically", async phase => {
+      let fail!: (error: Error) => void;
+      const pending = () => new Promise<never>((_, reject) => { fail = reject; });
+      if (phase === "prepare download") engineAction.mockImplementationOnce(pending);
+      if (phase === "reopen") reopenTab.mockImplementationOnce(pending);
+      const first = S.requestEngine("a", "chromium");
+      if (phase !== "prepare download") {
+        await first;
+        if (phase === "warm") engineAction.mockImplementationOnce(pending);
+        ready();
+      }
+      await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+      const token = S.pendingSwitches.value.a?.token;
+      S.dismissEngineProgress("a");
+      fail(new Error("Fixture engine operation failed"));
+      await first;
+      await vi.waitFor(() => expect(S.pendingSwitches.value.a?.phase).toBe("error"));
+      expect(S.pendingSwitches.value.a).toMatchObject({ token, error: "Fixture engine operation failed", dismissed: true });
+      expect(engineAction.mock.calls.map(([args]) => args.action)).toEqual(phase === "prepare download" ? ["download"] : ["download", "warm"]);
+      expect(reopenTab).toHaveBeenCalledTimes(phase === "reopen" ? 1 : 0);
+    },
+  );
   it("does not switch a tab closed during download", async () => {
     await S.requestEngine("a", "chromium"); tabs.value = { tabs: [sourceTab("b")] }; ready();
     expect(reopenTab).not.toHaveBeenCalled();

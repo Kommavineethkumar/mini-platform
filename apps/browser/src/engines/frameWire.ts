@@ -44,8 +44,9 @@ export function parseWireFrame(buf: ArrayBuffer | ArrayBufferView): WireFrame | 
   const b = bytesOf(buf);
   if (b.length < FRAME_HEADER_LEN || b[0] !== 0x4d || b[1] !== 0x57 || b[2] !== 0x46 || b[3] !== 0x31) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const mime = MIMES[b[4]!];
-  const idLen = b[6]!, cursorLen = b[7]!;
+  // The length check above guarantees these header bytes exist.
+  const mime = MIMES[b[4] ?? 0];
+  const idLen = b[6] ?? 0, cursorLen = b[7] ?? 0;
   const idEnd = FRAME_HEADER_LEN + idLen, cursorEnd = idEnd + cursorLen;
   if (!mime || cursorEnd > b.length) return null;
   const f: WireFrame = {
@@ -57,7 +58,7 @@ export function parseWireFrame(buf: ArrayBuffer | ArrayBufferView): WireFrame | 
     height: v.getUint32(20, true),
     scale: v.getFloat32(24, true),
   };
-  if (b[5]! & 1) f.generation = v.getUint32(12, true);
+  if ((b[5] ?? 0) & 1) f.generation = v.getUint32(12, true);
   if (cursorLen) f.cursor = UTF8.decode(b.subarray(idEnd, cursorEnd));
   const offsetTop = v.getFloat32(28, true), pageScale = v.getFloat32(32, true);
   if (!Number.isNaN(offsetTop)) f.offsetTop = offsetTop;

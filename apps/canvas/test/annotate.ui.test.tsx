@@ -408,6 +408,141 @@ describe("Comments to the Agent, switched on", () => {
     },
   );
 
+  it.each(["compare loss", "removed", "missing operation", "malformed committed", "malformed uncommitted", "transport"] as const)(
+    "changes only the reviewed Canvas annotation checkbox with %s", async scenario => {
+      await mount(true);
+      await enterComments();
+      await comment(450, 150, "Existing private annotation A", { metaKey: true });
+      await click(pill());
+      const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+      const a = must(readQueue(kv.store.get(key))[0]);
+      const target: Parameters<typeof enqueue>[1] = { shape: HEADING, kind: "text", label: "Heading", rect: { x: 100, y: 100, w: 200, h: 40 } };
+      const peer = must(enqueue(scenario === "removed" ? [] : [a], target, "New wording from another pane", "peer-new", 1));
+      kv.store.set(key, storedQueue(peer));
+      const cap = vi.fn(async (name: string, op: string, args: {
+        key: string; expectedWorkspace?: string; value?: unknown;
+        expected?: { present: boolean; value?: unknown }; replacement?: { present: boolean; value?: unknown };
+      }) => {
+        expect(name).toBe("storage.kv");
+        expect(args.key).toBe(key);
+        expect(args.expectedWorkspace).toBe("ws_1");
+        if (op === "getGuarded") return { value: kv.store.get(key) };
+        if (op === "setGuarded") { kv.store.set(key, args.value); return {}; }
+        if (op !== "compareExchange") throw new Error(`unexpected operation ${op}`);
+        if (cap.mock.calls.filter(([, method]) => method === "compareExchange").length === 1) {
+          if (scenario === "compare loss") {
+            kv.store.set(key, storedQueue(must(enqueue(peer, target, "Another simultaneous annotation", "peer-racing", 2))));
+            return { swapped: false };
+          }
+          if (scenario === "missing operation") throw new MiniApiError("not_found", "storage.kv has no operation compareExchange.", 404);
+          if (scenario === "transport") throw new MiniApiError("network_error", "The response was lost.");
+          if (scenario === "malformed committed") kv.store.set(key, args.replacement?.value);
+          if (scenario.startsWith("malformed")) return {};
+        }
+        if (JSON.stringify(kv.store.get(key)) !== JSON.stringify(args.expected?.value)) return { swapped: false };
+        kv.store.set(key, args.replacement?.value);
+        return { swapped: true };
+      });
+      mocks.cap = cap as CapCaller["cap"];
+      Object.assign(kv, makeKv({ cap: mocks.cap, capStream: async function* () {}, request: async () => { throw new Error("unexpected request"); },
+        fetch: async () => { throw new Error("unexpected fetch"); } }));
+
+      const input = () => host.querySelector<HTMLInputElement>('.annot-row input[type="checkbox"]');
+      expect(must(input()).checked).toBe(true);
+      await click(input());
+      const saved = () => readQueue(kv.store.get(key));
+      const writes = (method: string) => cap.mock.calls.filter(([, op]) => op === method);
+      expect(saved().some(row => row.id === "peer-new"), "changing one checkbox must never drop another pane's saved annotation").toBe(true);
+      if (scenario === "removed") {
+        expect(saved().map(row => row.id)).toEqual(["peer-new"]);
+        expect(writes("compareExchange")).toHaveLength(0);
+        expect(host.textContent).not.toContain(a.text);
+      } else {
+        expect(saved().find(row => row.id === a.id)?.checked).toBe(scenario === "malformed uncommitted" || scenario === "transport");
+        expect(writes("compareExchange")).toHaveLength(scenario === "compare loss" ? 2 : 1);
+      }
+      expect(writes("setGuarded")).toHaveLength(scenario === "missing operation" ? 1 : 0);
+      if (scenario === "compare loss") expect(saved().map(row => row.id)).toEqual([a.id, "peer-new", "peer-racing"]);
+      if (scenario.startsWith("malformed") || scenario === "transport") {
+        expect(host.textContent).toContain("Could not confirm this queue was saved");
+        expect(input()?.checked).toBe(true); // Do not paint an unconfirmed write as success.
+      }
+      if (scenario === "malformed committed") {
+        await click(must(input())); // A fresh person-initiated check observes the already saved value.
+        expect(input()?.checked).toBe(false);
+        expect(writes("compareExchange")).toHaveLength(1);
+        expect(writes("setGuarded")).toHaveLength(0);
+      }
+      expect(mocks.openView).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["compare loss", "changed", "missing operation", "malformed committed", "malformed uncommitted"] as const)(
+    "removes only the exact local Canvas annotation with %s", async scenario => {
+      await mount(true);
+      await enterComments();
+      await comment(450, 150, "Reviewed private annotation A", { metaKey: true });
+      await click(pill());
+      const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+      const a = must(readQueue(kv.store.get(key))[0]);
+      const target: Parameters<typeof enqueue>[1] = { shape: HEADING, kind: "text", label: "Heading", rect: { x: 100, y: 100, w: 200, h: 40 } };
+      const latest = scenario === "changed" ? { ...a, checked: !a.checked } : a;
+      const peer = must(enqueue([latest], target, "An independent review in another pane", "peer-new", 1));
+      kv.store.set(key, storedQueue(peer));
+      const cap = vi.fn(async (name: string, op: string, args: {
+        key: string; expectedWorkspace?: string; value?: unknown;
+        expected?: { present: boolean; value?: unknown }; replacement?: { present: boolean; value?: unknown };
+      }) => {
+        expect(name).toBe("storage.kv");
+        expect(args.key).toBe(key);
+        expect(args.expectedWorkspace).toBe("ws_1");
+        if (op === "getGuarded") return { value: kv.store.get(key) };
+        if (op === "setGuarded") { kv.store.set(key, args.value); return {}; }
+        if (op !== "compareExchange") throw new Error("unexpected operation: " + op);
+        if (cap.mock.calls.filter(([, method]) => method === "compareExchange").length === 1) {
+          if (scenario === "compare loss") {
+            kv.store.set(key, storedQueue(must(enqueue(peer, target, "A racing review", "peer-racing", 2))));
+            return { swapped: false };
+          }
+          if (scenario === "missing operation") throw new MiniApiError("not_found", "storage.kv has no operation compareExchange.", 404);
+          if (scenario === "malformed committed") kv.store.set(key, args.replacement?.value);
+          if (scenario.startsWith("malformed")) return {};
+        }
+        if (JSON.stringify(kv.store.get(key)) !== JSON.stringify(args.expected?.value)) return { swapped: false };
+        kv.store.set(key, args.replacement?.value);
+        return { swapped: true };
+      });
+      mocks.cap = cap as CapCaller["cap"];
+      Object.assign(kv, makeKv({ cap: mocks.cap, capStream: async function* () {}, request: async () => { throw new Error("unexpected request"); },
+        fetch: async () => { throw new Error("unexpected fetch"); } }));
+      await click(button("Remove #1"));
+      const saved = () => readQueue(kv.store.get(key));
+      const writes = (method: string) => cap.mock.calls.filter(([, op]) => op === method);
+      expect(saved().some(row => row.id === "peer-new"), "removing one annotation must never drop another pane's saved note").toBe(true);
+      expect(saved().map(row => row.id)).toEqual(scenario === "compare loss" ? ["peer-new", "peer-racing"]
+        : scenario === "changed" || scenario === "malformed uncommitted" ? [a.id, "peer-new"] : ["peer-new"]);
+      expect(saved().map(row => row.n)).toEqual(saved().map((_, i) => i + 1));
+      expect(writes("compareExchange")).toHaveLength(scenario === "compare loss" ? 2 : scenario === "changed" ? 0 : 1);
+      expect(writes("setGuarded")).toHaveLength(scenario === "missing operation" ? 1 : 0);
+
+      if (scenario === "changed") {
+        expect(host.textContent).toContain(a.text);
+        expect(host.textContent).toContain("That annotation changed in another pane");
+      }
+      if (scenario.startsWith("malformed")) {
+        expect(host.textContent).toContain("Could not confirm this queue was saved");
+        expect(host.textContent).toContain(a.text); // No false removal on an unknown receipt.
+      }
+      if (scenario === "malformed committed") {
+        await click(button("Remove #1")); // Fresh read finds exact reviewed ID gone; never write again.
+        expect(host.textContent).not.toContain(a.text);
+        expect(writes("compareExchange")).toHaveLength(1);
+        expect(writes("setGuarded")).toHaveLength(0);
+      }
+      expect(mocks.openView).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps both exact private drafts when typing continues during an uncertain queue append", async () => {
     await mount(true);
     await enterComments();
@@ -773,6 +908,52 @@ describe("Comments to the Agent, switched on", () => {
     expect(pin()).toBeNull();
     await tick();
     expect(kv.store.get(sentKey(SCOPE.key, SCOPE.self?.id ?? "me"))).toEqual({ v: 1, items: [] });
+  });
+
+  it.each(["typed", "first composition"] as const)("keeps an exact unsent annotation when opening a saved Canvas answer (%s)", async mode => {
+    await mount(true);
+    const key = sentKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const saved = storedSent([{
+      id: "old-answer", items: [{ shape: HEADING, label: "Event heading", text: "Earlier annotation" }],
+      prompt: "Earlier annotation", sentAt: Date.now(), state: "answered", runId: "old-run", answer: "Earlier confirmed answer",
+    }]);
+    await kv.set(key, saved);
+    await act(() => { render(null, host); });
+    const call = vi.fn(async () => ({}));
+    mocks.call = call;
+    await mount(true, true);
+    const reads = vi.spyOn(kv, "get"), writes = vi.spyOn(kv, "set");
+    const pin = () => host.querySelector('.annot-sent[data-shape="' + HEADING + '"]');
+    await vi.waitFor(() => expect(pin()).toBeTruthy());
+    await enterComments();
+    await clickAt(450, 150);
+    const input = must(composer());
+    const text = "  Keep my private wording\n完成した文字  ";
+    if (mode === "typed") await type(text);
+    else await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await click(pin());
+    expect(composer(), "reading an old answer must not close the exact active private draft").toBe(input);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    if (mode === "first composition") {
+      await act(() => {
+        input.value = text;
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+      });
+      await click(pin()); // The now-finished text, without a trailing Input, also remains private.
+    }
+    expect(composer()?.value).toBe(text);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    expect(host.textContent).toContain("Finish or close your current annotation before opening an answer.");
+
+    await type("");
+    await click(pin());
+    expect(composer()).toBeNull();
+    expect(host.querySelector(".annot-reply")?.textContent).toBe("Earlier confirmed answer");
+    expect(call).not.toHaveBeenCalled();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(kv.store.get(key)).toEqual(saved);
   });
 
   it.each(["pending", "failed"] as const)("keeps saved Agent answer receipts during a %s local read", async (state) => {

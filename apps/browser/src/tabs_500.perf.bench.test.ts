@@ -7,6 +7,8 @@ import { TabStrip } from "./ui/TabStrip";
 import { tabs as tabsSignal } from "./state";
 import type { Tab, TabsState } from "./core/types";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 function makeManyTabs(n: number): TabsState {
   const groups = Array.from({ length: 12 }, (_, i) => ({
     id: `g_${i}`,
@@ -21,7 +23,7 @@ function makeManyTabs(n: number): TabsState {
       id: `t_${i}`,
       url: `https://site${i % 80}.example.com/articles/section-${i % 15}/page-${i}`,
       title: `Page ${i} — Mini Benchmark`,
-      group: i % 4 === 0 ? groups[i % groups.length]!.id : null,
+      group: i % 4 === 0 ? must(groups[i % groups.length]).id : null,
       pinned: i < 5,
       private: false,
       agent: false,
@@ -81,7 +83,7 @@ describe("500+ tabs performance benchmark (1GB RAM & sub-microsecond hot paths)"
     // 3. Close active tab 100 times (exercises neighbour() MRU selection over 500-600 tabs)
     const tClose = performance.now();
     for (let i = 0; i < 100; i++) {
-      const id = s.activeId!;
+      const id = must(s.activeId);
       s = tabsReducer(s, { type: "close", id });
     }
     const closeMs = performance.now() - tClose;
@@ -102,7 +104,7 @@ describe("500+ tabs performance benchmark (1GB RAM & sub-microsecond hot paths)"
     // Simulate 100 open live pages out of 600 tabs
     const livePages = new Set<string>();
     for (let i = 0; i < 100; i++) {
-      base.tabs[i]!.sleeping = false;
+      must(base.tabs[i]).sleeping = false;
       livePages.add(`t_${i}`);
     }
     const view: LifeView = {
@@ -295,7 +297,7 @@ describe("5,000 tabs performance benchmark (1GB RAM scale)", () => {
 
     const tClose = performance.now();
     for (let i = 0; i < 50; i++) {
-      const id = s.activeId!;
+      const id = must(s.activeId);
       s = tabsReducer(s, { type: "close", id });
     }
     const closeMs = performance.now() - tClose;
@@ -317,7 +319,7 @@ describe("5,000 tabs performance benchmark (1GB RAM scale)", () => {
     const livePages = new Set<string>(["t_0", "t_1", "t_2", "t_3"]);
     for (const id of livePages) {
       const idx = Number(id.slice(2));
-      base.tabs[idx]!.sleeping = false;
+      must(base.tabs[idx]).sleeping = false;
     }
     const view: LifeView = {
       tabs: base,
@@ -500,7 +502,7 @@ describe("10,000 tabs performance benchmark (1GB RAM scale)", () => {
 
     const tClose = performance.now();
     for (let i = 0; i < 50; i++) {
-      const id = s.activeId!;
+      const id = must(s.activeId);
       s = tabsReducer(s, { type: "close", id });
     }
     const closeMs = performance.now() - tClose;
@@ -521,7 +523,7 @@ describe("10,000 tabs performance benchmark (1GB RAM scale)", () => {
     const livePages = new Set<string>(["t_0", "t_1", "t_2", "t_3"]);
     for (const id of livePages) {
       const idx = Number(id.slice(2));
-      base.tabs[idx]!.sleeping = false;
+      must(base.tabs[idx]).sleeping = false;
     }
     const view: LifeView = {
       tabs: base,

@@ -239,6 +239,39 @@ describe("createTabManager", () => {
     m.stop();
   });
 
+  it.each([0, 60])("honors the current idle sleep delay (%i minutes) after a pending form check", async minutes => {
+    let reply!: (dirty: boolean) => void;
+    const opts = { minutes: 30, dirty: vi.fn(() => new Promise<boolean>((resolve) => { reply = resolve; })) };
+    const { m, v, discard } = setup(opts);
+    const run = m.run("idle");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opts.dirty).toHaveBeenCalledExactlyOnceWith("b");
+    opts.minutes = minutes;
+    reply(false);
+    expect(await run).toEqual([]);
+    expect(discard).not.toHaveBeenCalled();
+    expect(v.state.open.has("b")).toBe(true);
+    m.stop();
+  });
+
+  it("honors a longer idle sleep delay while recording the page's scroll position", async () => {
+    const opts = { minutes: 30, dirty: async () => false };
+    const { m, v, discard } = setup(opts);
+    let recorded!: () => void;
+    discard.mockImplementationOnce(async (id, stillAllowed) => {
+      await new Promise<void>(resolve => { recorded = resolve; });
+      if (stillAllowed()) v.state.open.delete(id);
+    });
+    const run = m.run("idle");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(discard).toHaveBeenCalledExactlyOnceWith("b", expect.any(Function));
+    opts.minutes = 60;
+    recorded();
+    expect(await run).toEqual([]);
+    expect(v.state.open.has("b")).toBe(true);
+    m.stop();
+  });
+
   it("sleeps idle tabs on the periodic check", async () => {
     const { m, discard } = setup({ minutes: 30 });
     await vi.advanceTimersByTimeAsync(LIFECYCLE_CHECK_MS);

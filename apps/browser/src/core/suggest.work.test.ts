@@ -55,6 +55,20 @@ describe("address bar work", () => {
     expect(addressSuggestions("@tabspace", current, source).some(r => r.kind === "search")).toBe(true);
   });
 
+  it.each(["renewals", "quarterly budget", "expense-sheet"] as const)(
+    "finds and displays the exact custom-labeled tab in @tabs using %s", term => {
+      const plain = { id: "here", url: "https://home.example/", title: "Home", pinned: false, private: false, agent: false, lastActive: NOW };
+      const named = { ...plain, id: "named", url: "https://docs.example/expense-sheet", title: "Quarterly budget", name: "Renewals" };
+      const source = { ...input([]), tabs: [plain, named] };
+      const query = "@tabs " + term;
+      const rows = addressSuggestions(query, plain, source);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ tabId: "named", title: "Renewals", url: named.url });
+      expect(resolveCommit(query, rows[0], {}, source.engine, plain.id)).toEqual({ kind: "switch", tabId: "named" });
+      expect(addressSuggestions("renewals", plain, source).some(row => row.kind === "tab")).toBe(false);
+    },
+  );
+
   it("keeps case-sensitive paths and queries visible when focusing an existing page", () => {
     const current = { id: "here", url: "https://docs.example/Plan?id=A", title: "Plan", pinned: false, private: false, agent: false, lastActive: NOW };
     const visits = ["plan?id=A", "Plan?id=a", "Plan?id=A#summary"].map(path => ({

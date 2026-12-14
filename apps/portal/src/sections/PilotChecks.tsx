@@ -100,9 +100,10 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
           setRetryRead(undefined);
           setNotice("Checking the latest saved pilot report. Nothing will be resent.");
           try {
+            const applyReceiptRows = res.captureSet();
             const rows = await withFreshPortalReads(() => stagedRollouts(org, account));
             if (!stillHere()) return;
-            res.set(rows);
+            applyReceiptRows(rows);
             const match = rows?.find(row => row.id === exact.rollout.id && row.toVersion === exact.rollout.toVersion &&
               row.subject?.id === exact.rollout.subject.id && row.subject?.kind === exact.rollout.subject.kind &&
               row.portalRequirement === exact.capability);

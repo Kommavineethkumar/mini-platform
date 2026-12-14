@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 import { BoardSettings } from "../src/BoardSettings";
 import type { BoardData } from "../src/core";
 import { boardApi, type BoardApi } from "../src/portal";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const sdk = vi.hoisted(() => ({ ui: { toast: vi.fn() } }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: sdk }));
@@ -70,7 +75,7 @@ describe("Team Board custom field draft dismissal", () => {
     options: [{ id: "check", label: "Check", color: "blue" }] };
   const editor = () => root.querySelector<HTMLElement>('.mini-dialog[aria-label="Edit Risk bucket"]');
   const option = () => editor()?.querySelector<HTMLInputElement>('input[aria-label="Option 1 label"]');
-  const open = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Edit Risk bucket"]')!.click());
+  const open = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Edit Risk bucket"]'), "Edit Risk bucket").click());
   const dismiss = (gesture: "Escape" | "backdrop" | "header Close") => act(() => {
     if (gesture === "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     else (gesture === "backdrop" ? editor()?.previousElementSibling as HTMLElement | undefined :
@@ -80,7 +85,7 @@ describe("Team Board custom field draft dismissal", () => {
   it.each(["Escape", "backdrop", "header Close"] as const)("retains an unsent option edit through %s", async gesture => {
     const { put, close } = mount(data({ ...board, fields: [field] }));
     await open();
-    const input = option()!;
+    const input = must(option(), "option input");
     const edit = "  Check with both teams  ";
     await act(() => { input.value = edit; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await dismiss(gesture);
@@ -90,7 +95,7 @@ describe("Team Board custom field draft dismissal", () => {
     expect(close).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
 
-    await act(() => [...editor()!.querySelectorAll("button")].find(button => button.textContent === "Cancel")!.click());
+    await act(() => must([...must(editor(), "editor").querySelectorAll("button")].find(button => button.textContent === "Cancel"), "Cancel").click());
     expect(editor()).toBeNull();
     await open();
     expect(option()?.value).toBe("Check");
@@ -103,7 +108,7 @@ describe("Team Board custom field draft dismissal", () => {
     await dismiss("header Close");
     expect(editor()).toBeNull();
     await open();
-    const name = editor()!.querySelector<HTMLInputElement>("#fe-name")!;
+    const name = must(must(editor(), "editor").querySelector<HTMLInputElement>("#fe-name"), "name input");
     await act(() => { name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
     name.value = "入力中";
     await dismiss("backdrop");
@@ -115,7 +120,7 @@ describe("Team Board custom field draft dismissal", () => {
     expect(close).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
 
-    await act(() => [...editor()!.querySelectorAll("button")].find(button => button.textContent === "Done")!.click());
+    await act(() => must([...must(editor(), "editor").querySelectorAll("button")].find(button => button.textContent === "Done"), "Done").click());
     expect(editor()).toBeNull();
     expect(root.querySelector('button[aria-label="Edit 共同レビュー"]')).not.toBeNull();
     expect(put).not.toHaveBeenCalled();
@@ -200,7 +205,7 @@ it.each(["close", "save", "templates", "clean control"] as const)(
     const { put, close } = mount({
       ...source, can:{ ...source.can, levels:{ org:true, workspace:true, project:true } },
     });
-    const level = root.querySelector<HTMLSelectElement>('select[aria-label="Save changes for"]')!;
+    const level = must(root.querySelector<HTMLSelectElement>('select[aria-label="Save changes for"]'), "save level");
     const choose = (value: "workspace" | "project") => act(() => {
       level.value = value;
       level.dispatchEvent(new Event("change", { bubbles:true }));
@@ -228,7 +233,7 @@ it.each(["close", "save", "templates", "clean control"] as const)(
       return;
     }
 
-    const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]')!;
+    const column = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
     await act(() => { column.value = "New review column label"; column.dispatchEvent(new Event("input", { bubbles:true })); });
     if (action === "clean control") {
       await submit();
@@ -353,6 +358,43 @@ it.each(["Save", "Close"] as const)(
   },
 );
 
+it.each(["before composition repaints", "while the provisional name is visible"] as const)(
+  "waits for the finished shared column name before saving %s", async attempt => {
+    const { put, close, saved } = mount(data(board));
+    const name = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
+    const edit = (value: string) => {
+      name.value = value;
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => edit("Earlier finished name"));
+    const before = footerButton("Save");
+    expect(before.disabled).toBe(false);
+    await act(() => {
+      name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      if (attempt === "before composition repaints") before.click();
+      edit("共同");
+    });
+    if (attempt === "while the provisional name is visible") await act(() => footerButton("Save").click());
+    expect(put).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(footerButton("Save").disabled).toBe(true);
+
+    const final = "共同レビュー";
+    await act(() => {
+      name.value = final;
+      name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(name.value).toBe(final);
+    expect(put).not.toHaveBeenCalled();
+    await act(() => { const commit = footerButton("Save"); commit.click(); commit.click(); });
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+      onboarded: true, columns: [{ id: "review", name: final }, { id: "done", name: "Done" }],
+    });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
 it.each(["Save", "Close"] as const)(
   "keeps the latest Shown on cards draft when the previous %s is activated before repaint", async action => {
     const { put, close, saved } = mount(data({ ...board, fields: [
@@ -443,13 +485,13 @@ it.each(["finished change", "reserved name", "unfinished composition"] as const)
   "stages only the latest valid completed shared field: %s", async scenario => {
     const { put } = mount(data(board));
     const find = (label: string, container: ParentNode) =>
-      [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === label)!;
+      must([...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === label), label);
     await act(() => find("Add field", root).click());
     const dialog = () => root.querySelector<HTMLElement>('[aria-label="Add a field"]');
-    const name = dialog()!.querySelector<HTMLInputElement>("#fe-name")!;
+    const name = must(must(dialog(), "dialog").querySelector<HTMLInputElement>("#fe-name"), "name input");
     const edit = (s: string) => { name.value = s; name.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => edit("Review notes"));
-    const done = find("Add field", dialog()!);
+    const done = find("Add field", must(dialog(), "dialog"));
     const final = "Joint release review";
     await act(() => {
       if (scenario === "unfinished composition") name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -493,11 +535,11 @@ it.each([
       { id: "priority", name: "Priority", type: "text" },
     ] }));
     if (mode.footer === "Save") {
-      const rename = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]')!;
+      const rename = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
       await act(() => { rename.value = "Draft review label"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
     }
     const previous = footerButton(mode.footer);
-    const field = root.querySelector<HTMLButtonElement>(`button[aria-label="${mode.change}"]`)!;
+    const field = must(root.querySelector<HTMLButtonElement>(`button[aria-label="${mode.change}"]`), mode.change);
     expect(previous.disabled).toBe(false);
     expect(field.disabled).toBe(false);
     await act(async () => { field.click(); previous.click(); });

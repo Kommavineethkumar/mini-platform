@@ -17,14 +17,13 @@ const NARROW = 640;
 async function loadMilestones(rows: ProjectRow[]) {
   const ids = rows.filter((r) => r.kind === "project" && r.projectId).map((r) => r.projectId!);
   const out = new Map<string, Milestone[]>();
-  let missing = 0;
   let incomplete = false;
   for (let i = 0; i < ids.length; i += 6) {
     const batch = ids.slice(i, i + 6);
     await Promise.all(batch.map(async (id) => {
-      try { out.set(id, await api.milestones(id)); } catch (e) { incomplete = true; if (api.isMissingRoute(e)) missing++; }
+      // A project-local missing response cannot tell us whether others have milestones.
+      try { out.set(id, await api.milestones(id)); } catch { incomplete = true; }
     }));
-    if (i === 0 && missing === batch.length) break; // an older portal: no milestones anywhere
   }
   return { milestones: out, incomplete };
 }

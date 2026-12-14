@@ -198,10 +198,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const latestBoard = useRef(data);
   latestBoard.current = data;
   const followTask = useCallback((id: string) => {
-    if (id === openIdNow.current || blockFollowing.current?.()) return;
+    if (id === openIdNow.current) return true;
+    if (blockFollowing.current?.()) return false;
     // Presence can arrive before the board read for a teammate's new card.
     const board = latestBoard.current;
-    if (board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) setOpenId(id);
+    if (!board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) return false;
+    setOpenId(id);
+    return true;
   }, [setOpenId]);
   useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
   const presenceRoom = useBoardPresence(!personal, openId);
@@ -388,7 +391,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const read = ++nextBoardRead.current;
     const at = currentInspection.current;
     const epoch = openEpoch.current;
-    const inspect = at?.api === api && !!openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
+    const inspect = at?.api === api && openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
     const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
@@ -580,7 +583,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const t = taskParam((c as { args?: unknown }).args);
     if (t) queueOpen(t, false);
   }), []);
-  useEffect(() => onSidebarActivate(id => queueOpen(id, true)), []);
+  useEffect(() => onSidebarActivate((id) => { queueOpen(id, true); return undefined; }), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
     const { id, sidebar, epoch } = wanted.current;
@@ -637,6 +640,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => window.clearTimeout(t);
   }, [query, taskCount]);
   const effectiveQuery = !query || taskCount < SEARCH_DEBOUNCE_THRESHOLD ? query : debouncedQuery;
+  const searchPending = query !== effectiveQuery;
 
   // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
   const msSel = milestones.find((m) => m.id === msFilter);
@@ -1220,7 +1224,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const wasFiltering = useRef(false);
   const firstCount = useRef(true);
   useEffect(() => {
-    if (!data) return;
+    if (!data || searchPending) return;
     if (firstCount.current) { firstCount.current = false; wasFiltering.current = filtering; return; }
     const t = window.setTimeout(() => {
       if (filtering) say(`${shown.length} of ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} shown`);
@@ -1228,7 +1232,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       wasFiltering.current = filtering;
     }, 500);
     return () => window.clearTimeout(t);
-  }, [shown.length, tasks.length, filtering]);
+  }, [shown.length, tasks.length, filtering, searchPending]);
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
@@ -1320,11 +1324,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
         </div>
-        {viewDiscardHere && <div key={viewDiscardHere.id} class="tb-bar" role="group" aria-label="Switch view with an unsent task">
+        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
           <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
-        </div>}
+        </fieldset>}
         <div class="tb-bar tb-bar2" data-mini-region="search-bar" data-mini-region-label="Search and quick filters">
           <span class="tb-ctl tb-find">
             <Icon name="search" size={13} />
@@ -1345,11 +1349,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <ChipGroup label="Quick filters">
             {QUICK_FILTERS.map((q) => (
-              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
+              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={searchPending ? undefined : counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
             ))}
           </ChipGroup>
           <span class="grow" />
-          {data && filtering && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
+          {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
+          {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
           {data && !personal && <Button size="sm" icon="send" onClick={() => setShareOpen(true)} label="Share the board as filtered with your team">Share snapshot</Button>}
           {data && <IconButton icon="flag" label="Manage milestones" onClick={() => setMsManager({ focus: null })} />}

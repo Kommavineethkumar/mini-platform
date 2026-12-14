@@ -22,15 +22,16 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
     if (tab?.agent) return [];
     const query = text.replace(TAB_SEARCH_PREFIX, "").trim().toLowerCase();
     const terms = query.split(/\s+/);
-    // Rank whole titles before matches split across title and URL. Keep duplicate tabs and format only visible rows.
+    // Rank whole labels or page titles first. Keep duplicate tabs and format only visible rows.
+    const textRank = (value: string) => value === query && query ? 3 : value.startsWith(query) ? 2 : value.includes(query) ? 1 : 0;
     const hits: { tab: Tab; rank: number }[] = [];
     for (const t of tabs) {
       if (t.id === tab?.id) continue;
-      const title = t.title.toLowerCase();
-      let rank = title === query && query ? 3 : title.startsWith(query) ? 2 : title.includes(query) ? 1 : 0;
+      const title = t.title.toLowerCase(), name = t.name?.toLowerCase();
+      let rank = Math.max(textRank(title), name ? textRank(name) : 0);
       if (!rank) {
         const url = t.url.toLowerCase();
-        if (!terms.every(term => title.includes(term) || url.includes(term))) continue;
+        if (!terms.every(term => title.includes(term) || name?.includes(term) || url.includes(term))) continue;
         if (url.includes(query)) rank = 1;
       }
       const i = hits.findIndex(hit => rank > hit.rank || (rank === hit.rank && t.lastActive > hit.tab.lastActive));
@@ -39,7 +40,7 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
       if (hits.length > 8) hits.pop();
     }
     return hits.map(({ tab: t }) => ({
-      kind: "tab", tabId: t.id, title: t.title || displayUrl(t.url), url: t.url, sub: displayHost(t.url), label: "Switch to tab", score: 0,
+      kind: "tab", tabId: t.id, title: t.name || t.title || displayUrl(t.url), url: t.url, sub: displayHost(t.url), label: "Switch to tab", score: 0,
     }));
   }
   if (text.trim()) return suggest(text, { ...source, tabs, currentTab: tab?.id });

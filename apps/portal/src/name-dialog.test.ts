@@ -34,6 +34,30 @@ it("keeps the exact workspace name pending and dispatches only once", async () =
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it.each(["Cancel", "Escape"] as const)("retires a workspace name review immediately on %s", async action => {
+  const submit = vi.fn(async () => true);
+  const { name, onClose } = await mount(submit);
+  name.focus();
+  const create = button("Create workspace");
+  await act(() => {
+    if (action === "Cancel") button("Cancel").click();
+    else name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
+    create.click();
+    name.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+  });
+  expect(submit, "Canceled name dialog must ignore the old Create controls").not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await act(() => render(null, root));
+  const fresh = await mount(submit);
+  await act(() => {
+    fresh.name.value = "Research team";
+    fresh.name.dispatchEvent(new Event("input", { bubbles:true }));
+    button("Create workspace").click();
+  });
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ name: "Research team", slug: "research-team" });
+  await vi.waitFor(() => expect(fresh.onClose).toHaveBeenCalledTimes(1));
+});
+
 it("keeps the reviewed name when the submit result is unconfirmed", async () => {
   const submit = vi.fn(async () => { throw new Error("Missing reply"); });
   const { name, onClose } = await mount(submit);

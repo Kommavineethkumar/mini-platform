@@ -1,7 +1,7 @@
 // Decode and resize images when an attachment or bot picture is selected.
 import {
   BOT_PICTURE_SIDE, COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_BOT_PICTURE_BYTES, MAX_IMAGE_BYTES,
-  MAX_IMAGE_SIDE, isImageType, normType, toBase64, type ImageData, type ImageType,
+  MAX_HEIC_BYTES, MAX_IMAGE_SIDE, isHeic, isImageType, normType, toBase64, type ImageData, type ImageType,
 } from "./images";
 
 async function blobBase64(b: Blob): Promise<string> {
@@ -71,11 +71,27 @@ async function reencode(bmp: ImageBitmap, type: ImageType): Promise<{ blob: Blob
   return best;
 }
 
+/** A HEIC photo: drawn by the system, then always written again as a JPEG (it is never sent or kept as HEIC). */
+async function readHeic(file: Blob): Promise<ImageData> {
+  if (file.size > MAX_HEIC_BYTES) throw new Error(IMAGE_ERRORS.heicTooBig);
+  const bmp = await decode(file);
+  if (!bmp) throw new Error(IMAGE_ERRORS.heic);
+  try {
+    const out = await reencode(bmp, "image/jpeg");
+    if (!out) throw new Error(IMAGE_ERRORS.heic);
+    if (out.blob.size > MAX_IMAGE_BYTES) throw new Error(IMAGE_ERRORS.tooBig);
+    return { mediaType: out.type, data: await blobBase64(out.blob) };
+  } finally {
+    bmp.close?.();
+  }
+}
+
 /**
  * A file the person gave us, ready to send: GIFs as they are (animation would be lost), other images scaled to fit
  * `MAX_IMAGE_SIDE` and re-encoded when they are big. Rejects with plain words when it cannot be sent.
  */
 export async function readImage(file: Blob & { name?: string }): Promise<ImageData> {
+  if (isHeic(file)) return readHeic(file);
   const type = normType(file.type || "");
   if (!isImageType(type)) throw new Error(IMAGE_ERRORS.type);
   const raw = async (): Promise<ImageData> => {

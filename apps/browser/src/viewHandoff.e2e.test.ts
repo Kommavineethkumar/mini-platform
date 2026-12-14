@@ -193,7 +193,7 @@ it("does not tell the shell a missing explicit pop-out tab was moved", async () 
     await w.load();
     expect(w.inits[0]).toMatchObject({ resume: false, handoff: expect.any(String) });
     expect(w.h.stateApplied).toBe(false);
-    expect(kv.has("browser.handoffs." + ME)).toBe(false);
+    expect(kv.has(`browser.handoffs.${ME}`)).toBe(false);
     expect(takePage).not.toHaveBeenCalled();
     expect(tabs.peek().tabs).toEqual([other]);
     expect(owners.peek()).toEqual(beforeOwners);

@@ -370,6 +370,79 @@ describe("organisation board", () => {
     }
   });
 
+  it.each([false, true])("does not reopen an already followed card on unrelated presence after deliberate navigation: %s", async openAnother => {
+    const listeners = new Set<(event: unknown) => void>();
+    let picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const other = { session: "other-window", name: "Another teammate", hue: 10, selection: ["t3"] };
+    let peers = [picked];
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+        workspaceId: "ws_1", projectId: "prj_1", role: "member",
+        label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    function publish(current: typeof peers, joined: typeof peers = [], left: typeof peers = []) {
+      peers = current;
+      for (const notify of [...listeners]) notify({ peers, joined, left });
+    }
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    try {
+      await mount();
+      const select = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const choose = (id: string) => { select().value = id; select().dispatchEvent(new Event("change", { bubbles: true })); };
+      const titleField = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]');
+      const title = () => titleField()?.value;
+      const close = () => must(titleField()?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      await act(() => choose(picked.session));
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      await act(close);
+      await vi.waitFor(() => expect(title()).toBeUndefined());
+      const localTitle = openAnother ? "Ship pricing page" : undefined;
+      if (openAnother) {
+        await act(() => must(host.querySelector<HTMLButtonElement>('[data-task="t3"]')).click());
+        await vi.waitFor(() => expect(title()).toBe(localTitle));
+      }
+
+      const reads = boardCalls;
+      await act(() => publish([picked, other], [other]));
+      await flush();
+      expect(title()).toBe(localTitle);
+      expect(select().value).toBe(picked.session);
+      await act(() => publish([picked], [], [other]));
+      expect(title()).toBe(localTitle);
+
+      picked = { ...picked, selection: ["t2"] };
+      await act(() => publish([picked]));
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      await act(close);
+      await act(() => {
+        picked = { ...picked, selection: [] };
+        publish([picked]);
+        picked = { ...picked, selection: ["t2"] };
+        publish([picked]);
+      });
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      await act(close);
+      await act(() => { choose(""); choose(picked.session); });
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(boardCalls).toBe(reads);
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+      expect(sdk.mini.request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
   it("does not silently resume following a departed teammate on the same session’s return", async () => {
     const listeners = new Set<(event: unknown) => void>();
     const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
@@ -828,7 +901,7 @@ describe("organisation board", () => {
       tasks.push(task);
       const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
       const route = "tasks/t5";
-      const receiptRoute = route + "/completion-receipt?taskRevision=task-1&workflowRevision=rule-1";
+      const receiptRoute = `${route}/completion-receipt?taskRevision=task-1&workflowRevision=rule-1`;
       let recorded = false;
       sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
         if (method === "PATCH" && path === route && reply !== "exact done") {
@@ -980,7 +1053,7 @@ describe("organisation board", () => {
       await mount();
       await act(() => must(button("New task", host), "New task").click());
       const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'), "Quick Add title");
-      const draft = "  " + title + "  ";
+      const draft = `  ${title}  `;
       await type(input, draft);
       const add = must(button("Add task", must(input.closest(".quick"))), "Quick Add action");
       await act(async () => { add.click(); add.click(); });
@@ -1210,6 +1283,39 @@ describe("organisation board", () => {
     await key("?");
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Keyboard shortcuts");
     expect(document.querySelectorAll('[role="dialog"] .kbd').length).toBeGreaterThan(8);
+  });
+
+  it.each(["narrow agenda", "wide timeline"] as const)("uses Team Board keyboard shortcuts on exact dated and unscheduled tasks in the %s", async layout => {
+    const narrow = layout === "narrow agenda";
+    const media = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: narrow } as MediaQueryList);
+    const title = "Release handoff";
+    const notes = "The unscheduled teammate task has this exact checklist";
+    tasks = [
+      mk("scheduled", title, "todo", 0, { due: offset(2), notes: "This is the dated card's checklist" }),
+      mk("unscheduled", title, "todo", 1, { notes }),
+    ];
+    try {
+      await mount();
+      const timeline = must(button("Timeline", host), "the Timeline view");
+      await act(() => timeline.click());
+      const dated = await vi.waitFor(() => must(host.querySelector<HTMLButtonElement>(
+        narrow ? '[data-agenda-task="scheduled"]' : '.tl-pill[data-task="scheduled"]'), "the scheduled task"));
+      const undated = must(host.querySelector<HTMLButtonElement>('[data-unscheduled="unscheduled"]'), "the unscheduled task");
+      timeline.focus();
+
+      await key("j", timeline);
+      expect(document.activeElement).toBe(dated);
+      await key("j", dated);
+      expect(document.activeElement).toBe(undated);
+      await key("k", undated);
+      expect(document.activeElement).toBe(dated);
+      await key("j", dated);
+      expect(document.activeElement).toBe(undated);
+      await key("e", undated);
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(title);
+      expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(notes);
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally { media.mockRestore(); }
   });
 
   it("reloads when a teammate changes a task, and polls slowly while live", async () => {
@@ -1560,7 +1666,25 @@ it("checks the exact sign-off before allowing a reopened plan to be signed again
   expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/sign-off"))).toEqual([]);
 });
 
-describe("unsent original Team Board plan feedback on passive close", () => {
+describe("unsent Team Board plan feedback on passive close", () => {
+  let planVersion: 1 | 2 | 3;
+  const revisedField = (version: 2 | 3) => must(document.querySelector<HTMLTextAreaElement>(
+    version === 2 ? 'textarea[aria-label="Revised plan feedback"]' : 'textarea[aria-label="Version 3 plan feedback"]'));
+  const requestRevised = (version: 2 | 3) => version === 2 ? "Request changes to revised plan" : "Request changes to version 3";
+  async function openRevisedFeedback(id: string, version: 2 | 3) {
+    await previewDone(id);
+    await act(() => must(button("Open Agent text plan")).click());
+    await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+    await act(() => must(button("Open revised plan")).click());
+    if (version === 3) {
+      await vi.waitFor(() => expect(button("Open version 3")?.disabled).toBe(false));
+      await act(() => must(button("Open version 3")).click());
+    }
+    await vi.waitFor(() => expect(button(requestRevised(version))?.disabled).toBe(false));
+    await act(() => must(button(requestRevised(version))).click());
+    return revisedField(version);
+  }
+
   async function openFeedback(id: string) {
     await previewDone(id);
     await act(() => must(button("Open Agent text plan")).click());
@@ -1581,6 +1705,7 @@ describe("unsent original Team Board plan feedback on passive close", () => {
   };
 
   beforeEach(() => {
+    planVersion = 1;
     const workflowRevision = "workflow-feedback";
     reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: workflowRevision, requireExactReview: true };
     tasks = [mk("feedback-a", "Review release", "review", 0), mk("feedback-b", "Review release", "review", 1)];
@@ -1590,13 +1715,33 @@ describe("unsent original Team Board plan feedback on passive close", () => {
       if (method === "GET" && id) {
         const reviewedRevision = (id === "feedback-a" ? "a" : "b").repeat(64);
         if (!tail) return { task: structuredClone(tasks.find(task => task.id === id)), completionReviewedRevision: reviewedRevision,
-          completionAuthority: { workflowRevision, canComplete: true } };
-        if (tail === "/assigned-agent/review-plan") {
-          const output = `Plan for ${id}`;
-          return { taskId: id, workflowRevision, reviewedRevision, supportsChangeRequests: true,
-            plan: { id: `plan-${id}`, digest: createHash("sha256").update(output).digest("hex"), output } };
-        }
-        if (tail?.endsWith("/sign-off") || tail?.endsWith("/request-changes"))
+          completionAuthority: { workflowRevision, canComplete: true },
+          ...(planVersion > 1 ? { assignedPlanCompletion: { status: "awaiting-decision" } } : {}) };
+        const route = "/assigned-agent/review-plan";
+        const record = { taskId: id, workflowRevision, reviewedRevision };
+        const originalId = `plan-${id}`, revisionId = `revision-${id}`;
+        const plan = (planId: string, output: string) => ({ id: planId, output,
+          digest: createHash("sha256").update(output).digest("hex") });
+        const rootPlan = plan(originalId, `Plan for ${id}`);
+        const revisedPlan = plan(revisionId, `Version 2 for ${id}`);
+        const review = { ...record, reviewerId: "u1", recordedAt: 1 };
+        if (tail === route) return { ...record, supportsChangeRequests: true, plan: rootPlan };
+        const originalRoute = `${route}/${originalId}`, revisionRoute = `${originalRoute}/published-revision`;
+        const successorRoute = `${revisionRoute}/${revisionId}/successor`;
+        if (planVersion > 1 && tail === `${originalRoute}/request-changes`) return {
+          kind: "text-plan-changes-requested", receipt: { ...review, resultId: originalId,
+            planDigest: rootPlan.digest, feedback: "Recorded feedback on the original plan." },
+        };
+        if (planVersion > 1 && tail === revisionRoute) return { ...record, originalResultId: originalId, version: 2,
+          publishedAt: 2, supportsRevisionDecision: true, plan: revisedPlan };
+        if (planVersion === 3 && tail === `${revisionRoute}/${revisionId}/decision`) return {
+          kind: "revised-text-plan-decision", version: 2, receipt: { ...review, originalResultId: originalId,
+            draftId: revisionId, planDigest: revisedPlan.digest, decision: "changes-requested", feedback: "Recorded version 2 feedback." },
+        };
+        if (planVersion === 3 && tail === successorRoute) return { ...record, kind: "assigned-plan-published-successor",
+          originalResultId: originalId, version: 3, parentVersion: 2, parentId: revisionId, publishedAt: 3,
+          supportsRevisionDecision: true, plan: plan(`successor-${id}`, `Version 3 for ${id}`) };
+        if (tail?.endsWith("/sign-off") || tail?.endsWith("/request-changes") || tail?.endsWith("/decision"))
           throw new MiniApiError("not_found", "No decision recorded", 404);
       }
       return original(account, method, path, body);
@@ -1648,6 +1793,60 @@ describe("unsent original Team Board plan feedback on passive close", () => {
     await dismiss("backdrop", field);
     expect(review()).toBeNull();
     expectNoWrites();
+  });
+
+  describe.each([2, 3] as const)("published Agent plan version %s", version => {
+    it.each(["Escape", "backdrop", "header close"] as const)("keeps unsent revised feedback after %s", async way => {
+      planVersion = version;
+      await mount();
+      const field = await openRevisedFeedback("feedback-a", version);
+      const text = "  Check the revised rollout.\nKeep the rollback note.  ";
+      await act(() => { field.focus(); field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      const reads = sdk.mini.portal.request.mock.calls.length;
+      const localWrites = sdk.mini.kv.set.mock.calls.length;
+
+      await dismiss(way, field);
+      expect(review(), "the exact review dialog stayed open").not.toBeNull();
+      expect(review()?.textContent).toContain("Discard unsent plan feedback?");
+      expect(revisedField(version)).toBe(field);
+      expect(field.value).toBe(text);
+      await act(() => must(button("Keep editing", must(review()))).click());
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe(text);
+      expect(review()?.textContent).toContain(`Version ${version} for feedback-a`);
+      expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+      expect(sdk.mini.kv.set).toHaveBeenCalledTimes(localWrites);
+      expectNoWrites();
+
+      await dismiss(way, field);
+      await act(() => must(button("Discard draft", must(review()))).click());
+      expect(review()).toBeNull();
+      const decoy = await openRevisedFeedback("feedback-b", version);
+      expect(review()?.textContent).toContain(`Version ${version} for feedback-b`);
+      expect(decoy.value).toBe("");
+      expectNoWrites();
+    });
+
+    it("continues composing revised feedback on passive close and explicit Cancel still discards it", async () => {
+      planVersion = version;
+      await mount();
+      const field = await openRevisedFeedback("feedback-a", version);
+      await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+      await dismiss("backdrop", field);
+      expect(review()).not.toBeNull();
+      expect(revisedField(version)).toBe(field);
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      await act(() => { field.value = "Exact finished feedback"; field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+      await act(() => must(button("Cancel revised decision", must(review()))).click());
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      await act(() => must(button(requestRevised(version), must(review()))).click());
+      const fresh = revisedField(version);
+      expect(fresh.value).toBe("");
+      await dismiss("backdrop", fresh);
+      expect(review()).toBeNull();
+      expectNoWrites();
+    });
   });
 });
 
@@ -2791,3 +2990,34 @@ it.each(["different same-title milestone", "missing milestone", "exact milestone
     }
   },
 );
+
+it.each([
+  { next: "release", shown: ["Write release notes", "Release acceptance"], count: 2 },
+  { next: "No matching task in this workspace", shown: [], count: 0 },
+])("labels the previous results while Team Board settles a replacement search for $next", async ({ next, shown, count }) => {
+  tasks.push(mk("teammate-release", "Release acceptance", "todo", 9));
+  tasks.push(...Array.from({ length: 95 }, (_, i) => mk(`fill-${i}`, `Fixture task ${i}`, "todo", i + 10)));
+  await mount();
+  const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+  search.focus();
+  await type(search, "login");
+  const tally = () => host.querySelector(".tb-count")?.textContent;
+  await vi.waitFor(() => expect(tally()).toBe("1 of 100 tasks"));
+  expect(titles()).toEqual(["Fix login redirect"]);
+  const previousReads = sdk.mini.portal.request.mock.calls.length;
+
+  await type(search, next);
+  expect(host.textContent).toContain("Searching tasks… Showing previous results.");
+  expect(tally()).toBeUndefined();
+  expect(titles()).toEqual(["Fix login redirect"]);
+  expect(document.activeElement).toBe(search);
+
+  await vi.waitFor(() => expect(tally()).toBe(`${count} of 100 tasks`));
+  expect(host.textContent).not.toContain("Searching tasks… Showing previous results.");
+  expect(titles()).toEqual(shown);
+  const live = must(host.querySelector('.tb-sr[aria-live="polite"]'));
+  await vi.waitFor(() => expect(live.textContent).toBe(`${count} of 100 tasks shown`));
+  expect(document.activeElement).toBe(search);
+  expect(sdk.mini.portal.request.mock.calls).toHaveLength(previousReads);
+  expect(sdk.mini.portal.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});

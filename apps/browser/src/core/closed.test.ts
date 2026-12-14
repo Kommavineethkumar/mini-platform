@@ -19,6 +19,22 @@ describe("what is remembered when a tab closes", () => {
     expect(closedEntry(tab({ url: "about:blank" }), groups, undefined, 1)).toBeNull();
     expect(closedEntry(tab({ url: "" }), groups, undefined, 1)).toBeNull();
   });
+  it("round-trips a cleaned custom name without changing the title or requiring it in older entries", () => {
+    const entry = closedEntry(tab({ title: "Page title", name: "  My   research  " }), groups, undefined, 10)!;
+    expect(entry).toMatchObject({ title: "Page title", name: "My research" });
+    const { name: _oldName, ...legacy } = entry;
+    expect(readClosed([entry, legacy, { ...legacy, name: 42 }])).toEqual([entry, legacy, legacy]);
+    expect(closedEntry(tab({ name: "Personal note", private: true }), groups, undefined, 10)).toBeNull();
+    expect(closedEntry(tab({ name: "Agent note", agent: true }), groups, undefined, 10)).toBeNull();
+  });
+  it("round-trips an explicit saved tab engine without adding one to legacy or excluded records", () => {
+    const entry = closedEntry(tab({ engine: "cef" }), groups, undefined, 10)!;
+    expect(entry.engine).toBe("cef");
+    const { engine: _engine, ...legacy } = entry;
+    expect(readClosed([entry, legacy, { ...legacy, engine: null }, { ...legacy, engine: "x".repeat(1000) }])).toEqual([entry, legacy, legacy, legacy]);
+    expect(closedEntry(tab({ private: true, engine: "system" }), groups, undefined, 10)).toBeNull();
+    expect(closedEntry(tab({ agent: true, engine: "system" }), groups, undefined, 10)).toBeNull();
+  });
   it("cuts a very long title", () => {
     expect(closedEntry(tab({ title: "t".repeat(500) }), groups, undefined, 1)!.title).toHaveLength(200);
   });

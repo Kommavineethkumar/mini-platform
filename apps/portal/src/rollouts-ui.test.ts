@@ -397,6 +397,56 @@ it.each([true, false])("recovers a lost pilot reply only when the latest saved r
   }
 });
 
+it("keeps the verified saved pilot report when an earlier background refresh finishes afterward", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let finishEarlier!: () => void;
+  let finishPost!: () => void;
+  let reads = 0, writes = 0;
+  let check: Record<string, unknown> = { revision: 3 };
+  const rows = () => ({ rollouts: [{
+    id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+    portalRequirement: "canvasWorkshopPublicationV1",
+    pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+  }] });
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    expect(account).toBe("fixture");
+    if (method === "POST") {
+      expect(url).toBe("/rollouts/rollout/checks");
+      writes++;
+      await new Promise<void>(resolve => { finishPost = resolve; });
+      check = { ...body, revision: 4 };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    expect(method).toBe("GET");
+    expect(url).toBe(path);
+    const snapshot = rows();
+    if (++reads === 2) await new Promise<void>(resolve => { finishEarlier = resolve; });
+    return snapshot;
+  });
+  const invalidate = () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); };
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(() => button("Submit pilot check").click());
+  await vi.waitFor(() => expect(finishPost).toBeTypeOf("function"));
+  await act(invalidate);
+  await vi.waitFor(() => expect(finishEarlier).toBeTypeOf("function"));
+  await act(() => finishPost());
+  await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+  expect(root.textContent).toContain("App check: Passed");
+  expect(root.querySelector("form")).toBeNull();
+  await act(async () => { finishEarlier(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(root.textContent, "An earlier refresh must not replace the verified saved report").toContain("App check: Passed");
+
+  check = { ...check, revision: 5, ok: false };
+  await act(invalidate);
+  await vi.waitFor(() => expect(root.textContent).toContain("App check: Failed"));
+  expect(reads).toBe(4);
+  expect(writes).toBe(1);
+});
+
 it("retries an unverified pilot report as a read only, even after two immediate clicks", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   let check: Record<string, unknown> = { revision: 3 };
@@ -787,6 +837,50 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
   expect(dialog().textContent).toContain("check 2");
   await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Rollout promoted."));
+  expect(posts()).toHaveLength(1);
+});
+
+it("keeps a confirmed promotion separate from a failed and retried current rollout read", async () => {
+  const rollout = { id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" },
+    toVersion: "2.0.0", stage: "pilot", readyToPromote: true, promotionReview: "reviewed", pilots: [] };
+  const snapshot = { rollouts: [{ ...rollout, stage: "broad", readyToPromote: false, promotionReview: undefined }] };
+  let failRead!: (reason: unknown) => void;
+  const pending = new Promise<never>((_resolve, reject) => { failRead = reject; });
+  let promoted = false, postPromotionReads = 0;
+  fx.request.mockImplementation(async (account, method, target, body) => {
+    expect(account).toBe("fixture");
+    if (target === "/rollouts/fixture/promote") {
+      expect(method).toBe("POST");
+      expect(body).toEqual({ expectedReview: "reviewed" });
+      promoted = true;
+      return { rollout: snapshot.rollouts[0] };
+    }
+    expect(method).toBe("GET");
+    if (target !== path) return { listings: [] };
+    if (!promoted) return { rollouts: [rollout] };
+    return ++postPromotionReads === 1 ? pending : snapshot;
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest", dialog()).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Checking rollouts. Showing the last known pilot reports."));
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toContain("Organisation-wide");
+  expect(postPromotionReads).toBe(1);
+
+  await act(async () => { failRead({ code: "unavailable", status: 503, message: "Portal is temporarily unavailable." }); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Showing the last known rollout state."));
+  expect(root.textContent, "Confirmed promotion must not claim a refresh that has ended").not.toContain("Refreshing the current offer.");
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toContain("Organisation-wide");
+  expect(postPromotionReads).toBe(1);
+
+  await act(async () => { button("Refresh rollouts").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toMatch(/Refreshing the current offer|Checking rollouts|last known rollout state/);
+  expect(postPromotionReads).toBe(2);
   expect(posts()).toHaveLength(1);
 });
 

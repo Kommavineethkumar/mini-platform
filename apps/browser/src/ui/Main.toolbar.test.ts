@@ -321,8 +321,8 @@ it.each(["same visit", "IME draft", "private", "Agent", "left Start", "profile c
         await act(() => { owners.value = { ...originalOwners, [source]: { instance: "another-fixture-pane", at: Date.now() } }; });
         await act(() => { owners.value = originalOwners; });
       } else if (scenario === "switched project and back") {
-        await act(() => { readScope.mockReturnValue({ ...context, project: "other-start-fixture-project" }); contextCallbacks.forEach(update => update()); });
-        await act(() => { readScope.mockReturnValue(context); contextCallbacks.forEach(update => update()); });
+        await act(() => { readScope.mockReturnValue({ ...context, project: "other-start-fixture-project" }); contextCallbacks.forEach(update => { update(); }); });
+        await act(() => { readScope.mockReturnValue(context); contextCallbacks.forEach(update => { update(); }); });
       }
       laterFocus.focus();
       await act(async () => { await activate(source); });
@@ -706,17 +706,17 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   expect(preview).not.toBe(source);
   await call("toolbar.item", { id: "menu:find" });
   const find = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
-  const escape = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
-  await act(() => { must(find()).dispatchEvent(escape()); });
+  const escapeKey = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+  await act(() => { must(find()).dispatchEvent(escapeKey()); });
   expect(find()).toBeNull();
   expect(tabs.peek().activeId).toBe(preview);
 
-  const held = escape({ repeat: key === "held Escape" });
+  const held = escapeKey({ repeat: key === "held Escape" });
   if (key === "legacy composing Escape") Object.defineProperty(held, "keyCode", { value: 229 });
   await act(() => { window.dispatchEvent(held); });
   expect(tabs.peek().activeId).toBe(preview);
   expect(root.querySelector('[aria-label="Link preview"]')).not.toBeNull();
-  await act(() => { window.dispatchEvent(escape()); });
+  await act(() => { window.dispatchEvent(escapeKey()); });
   expect(tabs.peek().activeId).toBe(source);
   expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
 });
@@ -1020,7 +1020,7 @@ it("retains the Add Bookmark draft when another view saves that page first", asy
       name.value = "My unsaved title";
       name.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const saved = { id: "saved-elsewhere", url: url + "/", title: "Teammate’s title", folder: folder.id, addedAt: 1 };
+    const saved = { id: "saved-elsewhere", url: `${url}/`, title: "Teammate’s title", folder: folder.id, addedAt: 1 };
     const latest = { folders: [folder], items: [saved] };
     await mini.kv.set(key, latest);
 

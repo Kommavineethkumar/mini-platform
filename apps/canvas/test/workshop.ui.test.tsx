@@ -2025,6 +2025,37 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.size).toBe(0);
   });
 
+  it("keeps the exact post-vote Workshop copy when another pane updates its sharing status before discard", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("A shared baseline idea");
+    await b.addIdea("A private idea I might need");
+    net.room(WORKSHOP_ROOM).hold(ben.id);
+    await a.click("Open review and vote");
+    await tick(40);
+    await a.click("Close voting");
+    await act(async () => { net.room(WORKSHOP_ROOM).release(ben.id); });
+    await vi.waitFor(() => expect(b.text()).toContain("1 draft of yours was not shared before voting closed"));
+
+    const key = draftKey(must(sessionIn(net)).id, b.room.scope.key, ben.id);
+    const old = await b.kv.get(key) as { id: string; text: string; at: number }[];
+    const fresh = [{ ...must(old[0]), waiting: true }];
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    // A different same-author pane's local completion changes the original idea's known outcome.
+    await b.kv.set(key, fresh);
+    await b.click("Discard");
+    expect(await b.kv.get(key), "discard reviewed before a sharing-status change must not erase the copy").toEqual(fresh);
+    await vi.waitFor(() => expect(b.text()).toContain("The saved ideas changed. Review the current copies before discarding."));
+    expect(b.text()).toContain("Mini could not confirm whether they reached the workshop");
+    const copy = b.host.querySelector<HTMLTextAreaElement>('[aria-label="Ideas with copies on this device"] textarea');
+    expect(copy?.value).toBe("A private idea I might need");
+
+    await b.click("Discard"); // Fresh confirmation targets the now-visible exact local copy.
+    expect(await b.kv.get(key)).toBeUndefined();
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(ideasIn(net)).toEqual(["A shared baseline idea"]);
+  });
+
   it("leaves the reviewed draft editable when the connected Portal cannot publish atomically", async () => {
     const net = relay();
     const board = fakeBoard();

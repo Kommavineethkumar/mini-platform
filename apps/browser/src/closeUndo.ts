@@ -4,14 +4,15 @@
 // blank tab is never kept in recently closed tabs, so its close says nothing and offers no Undo. Closes from the core
 // sidebar answer `undo: UNDO_CLOSE_ACTION` instead, and the shell shows its own toast (ui/shell frame/sidebar/closeUndo.ts).
 // Close unpinned tabs (More menu) closes many tabs as one batch in the same ring and offers ONE Undo for all of them. The ring holds
-// `CLOSED_CAP` records, so one press closes at most that many (the toast says how many are still open).
+// `CLOSED_CAP` records, so one press closes at most that many (the toast says how many are still open). Close duplicate tabs (also in
+// More) does the same for the extra tabs on a page another tab already shows, and shares the guard against two batches at once.
 import { pageTitle } from "./core/url";
 import { quietToast } from "./live";
 import { mini } from "./mini";
 import { tabs } from "./state";
-import { closeTab, closeUnpinnedTabs, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
+import { closeDuplicateTabs, closeTabOutcome, closeUnpinnedTabs, duplicatesToCloseNow, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
 
-export { canCloseUnpinned, UNDO_CLOSE_ACTION } from "./tabActions";
+export { canCloseDuplicateTabs, canCloseUnpinned, UNDO_CLOSE_ACTION } from "./tabActions";
 /** How long the toast's Undo stays up (the tab stays in recently closed tabs much longer). */
 export const CLOSE_UNDO_MS = 10_000;
 
@@ -26,10 +27,15 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return false;
   const words = closedWords(t);
-  const kept = await closeTab(id);
-  if (!kept) return false;
-  const say = deps.toast ?? quietToast;
+  const { account, workspace, project } = mini.context ?? {};
+  const outcome = await closeTabOutcome(id);
   const fail = deps.toastError ?? ((text: string) => mini.ui.toastError(text));
+  if (outcome === "history-unconfirmed" && mini.context?.account === account && mini.context?.workspace === workspace &&
+      mini.context?.project === project && !tabs.peek().tabs.some(row => row.id === id)) {
+    fail(`${words} Browser couldn’t confirm it was saved for reopening.`);
+  }
+  if (outcome !== "remembered") return false;
+  const say = deps.toast ?? quietToast;
   say(words, {
     label: "Undo",
     run: () => {
@@ -43,23 +49,34 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
 
 let closingMany = false;
 
-/**
- * Close this pane's unpinned tabs as one batch and offer one Undo that brings all of them back. Answers whether anything closed.
- * It works out the tabs now, not when the menu was drawn, so a stale row never closes a tab that was pinned since.
- */
-export async function closeUnpinnedWithUndo(deps: { toast?: typeof quietToast; toastError?: (text: string) => void } = {}): Promise<boolean> {
+type CloseDeps = { toast?: typeof quietToast; toastError?: (text: string) => void };
+
+/** One batch close with one toast and one Undo: what to pick, how to close it, and the words for the toast. */
+interface ManyPlan {
+  pick: () => { ids: string[]; left: number };
+  close: (ids: string[]) => ReturnType<typeof closeUnpinnedTabs>;
+  /** Said when `pick` finds nothing. */
+  empty: string;
+  /** What one closed tab is called, singular: “Closed 3 tabs.” */
+  noun: string;
+  /** Said when `left` more tabs qualified than one press can close. */
+  moreWords: (left: number) => string;
+}
+
+/** Pick the tabs now, not when the menu was drawn, close them as one batch, and offer one Undo that brings all of them back. Answers whether anything closed. */
+async function closeManyWithUndo(plan: ManyPlan, deps: CloseDeps): Promise<boolean> {
   if (closingMany) return false;
   const say = deps.toast ?? quietToast;
   const fail = deps.toastError ?? ((text: string) => mini.ui.toastError(text));
-  const { ids, left } = unpinnedToClose();
-  if (!ids.length) { say("Nothing to close."); return false; }
+  const { ids, left } = plan.pick();
+  if (!ids.length) { say(plan.empty); return false; }
   closingMany = true;
   let result: Awaited<ReturnType<typeof closeUnpinnedTabs>> | undefined;
-  try { result = await closeUnpinnedTabs(ids); } catch { result = undefined; } finally { closingMany = false; }
+  try { result = await plan.close(ids); } catch { result = undefined; } finally { closingMany = false; }
   if (!result?.closed.length) { fail("Browser couldn’t close those tabs just now. Nothing was closed."); return false; }
   const { closed, evicted } = result;
-  let words = `Closed ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
-  if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still open.`;
+  let words = `Closed ${closed.length} ${plan.noun}${closed.length === 1 ? "" : "s"}.`;
+  if (left > 0) words += ` ${plan.moreWords(left)}`;
   if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
   say(words, {
     label: "Undo",
@@ -72,3 +89,21 @@ export async function closeUnpinnedWithUndo(deps: { toast?: typeof quietToast; t
   }, CLOSE_UNDO_MS);
   return true;
 }
+
+/**
+ * Close this pane's unpinned tabs as one batch and offer one Undo that brings all of them back. Answers whether anything closed.
+ * It works out the tabs now, not when the menu was drawn, so a stale row never closes a tab that was pinned since.
+ */
+export const closeUnpinnedWithUndo = (deps: CloseDeps = {}): Promise<boolean> => closeManyWithUndo({
+  pick: unpinnedToClose, close: closeUnpinnedTabs, empty: "Nothing to close.", noun: "tab",
+  moreWords: (left) => `${left} more ${left === 1 ? "is" : "are"} still open.`,
+}, deps);
+
+/**
+ * Close the extra tabs on a page another tab already shows, as one batch with one Undo. Answers whether anything closed. The extras are
+ * worked out when the row is pressed, and a tab that changed since stays open (tabActions.ts `closeDuplicateTabs`).
+ */
+export const closeDuplicatesWithUndo = (deps: CloseDeps = {}): Promise<boolean> => closeManyWithUndo({
+  pick: duplicatesToCloseNow, close: closeDuplicateTabs, empty: "No duplicate tabs.", noun: "duplicate tab",
+  moreWords: (left) => `${left} more ${left === 1 ? "duplicate is" : "duplicates are"} still open.`,
+}, deps);

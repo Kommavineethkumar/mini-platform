@@ -1215,6 +1215,62 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
   }
 });
 
+it.each(["current page", "previous page", "outside stage", "moved outside while open"] as const)(
+  "uses only current-page Reader selection for the Notes handoff (%s)", async route => {
+    const reader = session(), original = reader.state;
+    const selection = window.getSelection()!;
+    const path = "docs/fixture.pdf", currentText = "Current page text", quote = "Exact current quotation";
+    const model = buildModel(["Previous page text", currentText].map((str, index) => ({
+      pageNumber:index + 1, width:612, height:792, items:[{ str, width:90, transform:[12, 0, 0, 12, 20, 700] }],
+    })));
+    const page = (number: number, text: string) => {
+      const pane = document.createElement("div");
+      pane.className = "page";
+      pane.dataset.page = String(number);
+      pane.textContent = text;
+      return pane;
+    };
+    const prior = page(1, "Previous page quotation");
+    const current = page(2, quote);
+    // Even a similarly marked fragment outside the stage is not the open PDF.
+    const outside = page(2, "Text outside the PDF");
+    const select = (node: HTMLElement) => {
+      const range = document.createRange();
+      const text = node.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, text.textContent!.length);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    h.send = vi.fn(async () => ({ ok:true }));
+    try {
+      await act(() => { reader.state = { ...original, title:"Long", path, model, pages:2 }; reader.goto(1); });
+      host.querySelector("main .pages")!.append(prior, current);
+      host.append(outside);
+      if (route === "previous page") await act(() => select(prior));
+      await act(() => { reader.goto(2); });
+      if (route !== "previous page") await act(() => select(route === "outside stage" ? outside : current));
+      await act(() => more().click());
+      if (route === "moved outside while open") {
+        expect(saveToNotes().textContent).toContain("Save selection to Notes");
+        await act(() => select(outside));
+      }
+      const wanted = route === "current page" ? quote : currentText;
+      const label = route === "current page" ? "Save selection to Notes" : "Save page to Notes";
+      await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
+      await act(() => saveToNotes().click());
+      expect(h.send).toHaveBeenCalledExactlyOnceWith({
+        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+      });
+    } finally {
+      selection.removeAllRanges();
+      prior.remove(); current.remove(); outside.remove();
+      await act(() => { reader.state = original; reader.observe(149); });
+    }
+  },
+);
+
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
   let finish!: (value: { ok: boolean }) => void;
@@ -1601,6 +1657,54 @@ it.each([
   }
 });
 
+it.each(["page", "reflow"] as const)("does not activate a Reader result from an older query (%s)", async mode => {
+  const reader = session(), original = reader.state;
+  const search = vi.spyOn(reader, "findInPages").mockImplementation(query => ({
+    hits: [query === "oldmatch" ? 2 : 3, 4].map(page => ({ page, ordinal:0, snippet:query })),
+    searched:4, total:4, truncated:false,
+  }));
+  const model = buildModel(["Beginning", "oldmatch", "newmatch", "oldmatch newmatch"].map((str, i) => ({
+    pageNumber:i + 1, width:612, height:792, items:[{ str, width:110, transform:[12, 0, 0, 12, 20, 700] }],
+  })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages:4, extracted:4 };
+      reader.goto(4);
+      if (mode === "reflow") key("r");
+    });
+    expect(view()).toBe(mode);
+    await act(() => { key("f", { ctrlKey:true }); });
+    if (!sidebar()) await pressAll("s");
+    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
+    if (!results) throw new Error("Missing Reader Results tab");
+    await act(() => results.click());
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+    };
+    await act(() => type("oldmatch"));
+    await vi.waitFor(() => expect(hit(2)?.textContent).toContain("oldmatch"));
+    await act(() => { reader.goto(4); });
+    const retired = hit(2)!;
+    await act(() => { type("newmatch"); retired.click(); });
+    expect(sidebar()).not.toBeNull();
+    expect(reader.state.page).toBe(4);
+
+    await vi.waitFor(() => expect(hit(3)?.textContent).toContain("newmatch"));
+    expect(hit(2)).toBeUndefined();
+    await act(() => hit(3)?.click());
+    await vi.waitFor(() => expect(reader.state.page).toBe(3));
+    expect(sidebar()).toBeNull();
+  } finally {
+    search.mockRestore();
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
 it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narrow Reader navigation closes after a choice (%s)", async choice => {
   const reader = session(), original = reader.state;
   const stage = host.querySelector<HTMLElement>("main.stage")!;
@@ -1629,6 +1733,47 @@ it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narr
     expect(reader.state.page).toBe(2);
     expect(sidebar()).toBeNull();
     expect(document.activeElement).toBe(choice === "outside" ? outside : stage);
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
+it.each(["Contents", "Pages"] as const)("ignores a Reader sidebar page choice from the retired PDF (%s)", async choice => {
+  const reader = session(), original = reader.state;
+  const sidebar = () => host.querySelector<HTMLElement>('aside[aria-label="Document navigation"]');
+  const control = (page: number) => choice === "Contents"
+    ? sidebar()?.querySelector<HTMLButtonElement>(".outline button")
+    : sidebar()?.querySelector<HTMLButtonElement>(`.thumbs [role="option"][aria-label="Page ${page}"]`);
+  try {
+    await act(() => {
+      reader.state = { ...original, pages:5, outline:[{ title:"Previous chapter", page:2, level:1, source:"pdf" }] };
+      reader.goto(1);
+      key("s");
+    });
+    if (choice === "Pages") {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Pages");
+      if (!tab) throw new Error("Missing Pages tab");
+      await act(() => tab.click());
+    }
+    const retired = control(2);
+    if (!retired) throw new Error("Missing original Reader sidebar control");
+    const before = reader.gotoSeq;
+    await act(() => {
+      reader.state = { ...reader.state, generation:original.generation + 1, title:"Replacement PDF",
+        outline:[{ title:"Replacement chapter", page:3, level:1, source:"pdf" }] };
+      reader.observe(4);
+      retired.click();
+    });
+    expect(reader.state.page).toBe(4);
+    expect(reader.gotoSeq).toBe(before);
+    expect(sidebar()).not.toBeNull();
+    const current = control(3);
+    if (!current) throw new Error("Missing current Reader sidebar control");
+    if (choice === "Contents") expect(current.textContent).toContain("Replacement chapter");
+    await act(() => current.click());
+    expect(reader.state.page).toBe(3);
+    expect(reader.gotoSeq).toBe(before + 1);
+    expect(sidebar()).toBeNull();
   } finally {
     await act(() => { reader.state = original; reader.observe(149); });
   }
@@ -1687,6 +1832,57 @@ it("steps through every quick Reader Find action in reflow", async () => {
   await act(() => { step(true); step(true); });
   expect(count()).toBe("1 of 3");
   expect(session().state.page).toBe(1);
+});
+
+it("continues Reader Reading view Find from the chosen sidebar result", async () => {
+  const reader = session(), original = reader.state;
+  const model = buildModel([1, 2, 3, 4, 5].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages: 5 };
+      reader.goto(1);
+      key("r");
+    });
+    expect(view()).toBe("reflow");
+    await act(() => { key("f", { ctrlKey: true }); });
+    if (!sidebar()) await pressAll("s");
+    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
+    if (!results) throw new Error("Missing Reader Results tab");
+    await act(() => results.click());
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Missing Find field");
+    await act(() => {
+      field.value = "fixture";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(hit(4)).toBeDefined());
+    const fourth = hit(4)!;
+    await act(() => fourth.click());
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+    expect(sidebar()).toBeNull();
+
+    const step = (previous = false) => field.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true, shiftKey: previous,
+    }));
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(5);
+    expect(count()).toBe("5 of 5");
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(1);
+    expect(count()).toBe("1 of 5");
+    await act(() => { step(true); step(true); });
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
 });
 
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {

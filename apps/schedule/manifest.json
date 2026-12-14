@@ -33,11 +33,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links"
     },
     {
       "id": "notify",
@@ -121,6 +121,36 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.event.join.v1",
+      "title": "Join meeting",
+      "description": "Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. Needs Schedule to be open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Optional. One event to join. Leave it out to join the one starting next."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "joined": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "joined"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     }
   ],
   "widgets": [

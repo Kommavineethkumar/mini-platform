@@ -52,6 +52,54 @@ it("reads git again soon after a tool call finishes in the run going, once for a
   }
 });
 
+it("retries the exact repository read once and replaces its settled error while checking", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let fail = () => {};
+  let settle = () => {};
+  const result = await changes({ n: 0 })();
+  const heldFailure = new Promise<never>((_, reject) => { fail = () => reject(new Error("Still unavailable")); });
+  const heldSuccess = new Promise<typeof result>(resolve => { settle = () => resolve(result); });
+  const caughtFailure = heldFailure.catch(() => {});
+  const gitChanges = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => result)
+    .mockRejectedValueOnce(new Error("Repository unavailable"))
+    .mockReturnValueOnce(heldFailure)
+    .mockReturnValueOnce(heldSuccess);
+  const gitStage = vi.fn(), gitDiscard = vi.fn(), gitCommit = vi.fn();
+  const c = Object.assign(controller(gitChanges), { gitStage, gitDiscard, gitCommit });
+  const header = () => root.querySelector<HTMLButtonElement>('[aria-label="Refresh changes"]')!;
+  const inline = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry changes");
+  try {
+    await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Repository unavailable"));
+    const first = header();
+    await act(() => { first.click(); first.click(); });
+    expect(gitChanges).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Reading the repository");
+    expect(root.querySelector(".ag-change")).toBeNull();
+    await act(async () => { fail(); await caughtFailure; });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Still unavailable"));
+
+    const retry = inline();
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); header().click(); });
+    expect(gitChanges.mock.calls).toEqual(Array.from({ length: 3 }, () => ["unstaged", { repo, base: undefined }]));
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Reading the repository");
+    await act(async () => { settle(); await heldSuccess; });
+    await vi.waitFor(() => expect(root.querySelector(".ag-change")?.textContent).toContain("a.txt"));
+    expect(inline()).toBeUndefined();
+    expect(gitStage).not.toHaveBeenCalled();
+    expect(gitDiscard).not.toHaveBeenCalled();
+    expect(gitCommit).not.toHaveBeenCalled();
+  } finally {
+    fail();
+    settle();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("makes no read after the pane is closed with one still waiting", async () => {
   const calls = { n: 0 };
   const c = controller(changes(calls));

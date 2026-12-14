@@ -123,16 +123,20 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     setDiscard(undefined);
     if (leaveNow) finishLeaving(discard.destination);
   };
-  const statusTarget = useRef({ api, id: milestone?.id });
+  const draftTarget = useRef({ api, id: milestone?.id });
   useLayoutEffect(() => {
     if (!active.current || !milestone || missing || operation.current ||
-        statusTarget.current.api !== api || statusTarget.current.id !== milestone.id) return;
+        draftTarget.current.api !== api || draftTarget.current.id !== milestone.id) return;
     const baseline = initialDraft.current;
     const latest = currentDraft.current;
-    // A refresh updates an untouched status, without making it part of another edit.
-    if (latest.status !== baseline.status || latest.status === milestone.status) return;
-    initialDraft.current = { ...baseline, status: milestone.status };
-    currentDraft.current = { ...latest, status: milestone.status };
+    // Refresh untouched fields together with their baseline so an unrelated edit never resends them.
+    const confirmed: Partial<Pick<typeof draft, "due" | "status">> = {};
+    const due = milestone.dueDate ?? "";
+    if (latest.due === baseline.due && latest.due !== due) confirmed.due = due;
+    if (latest.status === baseline.status && latest.status !== milestone.status) confirmed.status = milestone.status;
+    if (Object.keys(confirmed).length === 0) return;
+    initialDraft.current = { ...baseline, ...confirmed };
+    currentDraft.current = { ...latest, ...confirmed };
     setDraft(currentDraft.current);
   }, [api, milestone, missing, saving, confirmDelete, discard]);
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);

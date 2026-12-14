@@ -12,6 +12,7 @@ import { mini, type Kv } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
 import { livePresent } from "./collab";
 import { clipOps } from "./clip";
+import type { EditConfirmation } from "./edits";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
@@ -44,6 +45,8 @@ export interface NavigationHost {
   setSelection: (ids: ShapeId[]) => void;
   /** Change the board, as one undo step. False when nothing was written (a view-only board). */
   commit: (ops: DocOp[]) => boolean;
+  commitConfirmed(ops: DocOp[]): Promise<EditConfirmation>;
+  skipStillPending(id: ShapeId): boolean;
   zoom: { min: number; max: number };
   /** The copy board this view shows, or null for the shared board. */
   board: string | null;
@@ -155,7 +158,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   const presenting = show !== null || followed !== null;
   const before = useRef<{ viewport: Viewport; selection: ShapeId[] } | null>(null);
   const slide = useRef<PresentState>({ slide: null, index: 0 });
+  const pendingSkips = useRef(new Map<ShapeId, { previous: boolean; settled: boolean }>());
+  const [, redrawSkips] = useState(0);
 
+  useLayoutEffect(() => {
+    for (const [id, pending] of pendingSkips.current) {
+      if (pending.settled && !live.current.skipStillPending(id)) pendingSkips.current.delete(id);
+    }
+  });
   const { doc, tree } = host.layout();
   const order = slideOrder(doc, tree);
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
@@ -246,6 +256,28 @@ export function useNavigation(host: NavigationHost): Navigation {
     h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
     if (still.length) h.setSelection(still);
+  };
+
+  const retirePresentation = () => {
+    pendingSkips.current.clear();
+    resetPresentation();
+  };
+  const setSlideSkipped = (id: ShapeId, skip: boolean) => {
+    const h = live.current, { doc, tree } = h.layout();
+    if (!before.current || h.readOnly || pendingSkips.current.has(id) || !slideOrder(doc, tree).includes(id)) return;
+    const previous = slidesSkipped(doc, [id]).has(id);
+    if (previous === skip) return;
+    const pending = { previous, settled: false };
+    pendingSkips.current.set(id, pending);
+    redrawSkips(n => n + 1);
+    const settle = () => {
+      if (pendingSkips.current.get(id) !== pending) return;
+      pending.settled = true;
+      // The SDK can settle the call while a durable offline queue still owns the optimistic value.
+      if (!live.current.skipStillPending(id)) pendingSkips.current.delete(id);
+      redrawSkips(n => n + 1);
+    };
+    void h.commitConfirmed(toggleSkip(doc, id)).then(settle, settle);
   };
 
   const actions = (): BoardActions => {
@@ -436,6 +468,14 @@ export function useNavigation(host: NavigationHost): Navigation {
       <IconButton icon="play" label="Present frames as slides" disabled={!hasSlides} onClick={() => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); }} />
     </span>
   );
+  const presenterSkipped = slidesSkipped(doc, order);
+  // A skip changes what followers see, not just the checkbox. Hold the last deck until the write settles.
+  const presenterPending = new Set<ShapeId>();
+  for (const [id, { previous, settled }] of pendingSkips.current) {
+    if (settled && !host.skipStillPending(id)) continue;
+    presenterPending.add(id);
+    if (previous) presenterSkipped.add(id); else presenterSkipped.delete(id);
+  }
   const overlay = (
     <>
       {waitingForLink && <div class="chat-note">
@@ -447,12 +487,8 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
-          onSkip={host.readOnly ? undefined : (id, skip) => {
-            const h = live.current, { doc, tree } = h.layout();
-            if (!before.current || h.readOnly || !slideOrder(doc, tree).includes(id) || slidesSkipped(doc, [id]).has(id) === skip) return;
-            h.commit(toggleSkip(doc, id));
-          }}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} from={show.from} onExit={leave}
+          skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}
       {followed && !show && (
@@ -477,5 +513,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, retirePresentation: resetPresentation, toolbar, overlay };
+  return { presenting, openParams, retirePresentation, toolbar, overlay };
 }

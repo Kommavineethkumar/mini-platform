@@ -149,12 +149,25 @@ function NoteView({ n, lit }: { n: ArticleNote; lit: boolean }) {
 
 /** One of your margin notes. Hover or focus it to light up the passage; press it to edit. */
 function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onLight(id: string | null): void; onEdit(id: string): void; onSave(id: string, text: string): Promise<boolean>; onCancel(): void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const saved = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
+  const cancel = () => {
+    restore.current = !!m.note && !!row.current?.contains(document.activeElement);
+    onCancel();
+  };
+  useLayoutEffect(() => {
+    if (m.editing || !restore.current) return;
+    restore.current = false;
+    const active = document.activeElement;
+    if (!active?.isConnected || active === document.body) saved.current?.focus({ preventScroll: true });
+  }, [m.editing]);
   return (
-    <div class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)} onMouseLeave={() => onLight(null)}
+    <div ref={row} class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)} onMouseLeave={() => onLight(null)}
       onFocusIn={() => onLight(m.id)} onFocusOut={() => onLight(null)}>
       {m.editing
-        ? <Thought note={m.note} editing onSave={(t) => onSave(m.id, t)} onCancel={onCancel} label={`Your margin note on “${short(m.quote)}”`} save="Save note" />
-        : <button type="button" class="ts-mine-text" aria-label={`Your note on “${short(m.quote)}”: ${m.note}. Press to edit.`} onClick={() => onEdit(m.id)}>{m.note}</button>}
+        ? <Thought note={m.note} editing onSave={(t) => onSave(m.id, t)} onCancel={cancel} label={`Your margin note on “${short(m.quote)}”`} save="Save note" />
+        : <button ref={saved} type="button" class="ts-mine-text" aria-label={`Your note on “${short(m.quote)}”: ${m.note}. Press to edit.`} onClick={() => onEdit(m.id)}>{m.note}</button>}
     </div>
   );
 }

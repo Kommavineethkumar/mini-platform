@@ -168,6 +168,53 @@ it("shows an unconfirmed linked review check and lets the teammate retry once", 
   expect(go).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("uses the exact saved linked review while a later Inbox read is unavailable (%s)", async same => {
+  const review: NonNullable<OrgNotification["externalReview"]> = {
+    id: "exact-link", taskId: "task-mirror", projectId: "project",
+    source: { id: "fixture-source", provider: "simulator", scope: "fixture/team", status: "active" },
+    item: { kind: "pull_request", number: 2, title: "Fixture review", url: "https://example.test/review", state: "open", author: "fixture", updatedAt: 1 },
+    state: "current", lastSyncedAt: 1, lastCheckAt: null, lastError: null, mirrored: ["state"], miniOwned: ["notes"],
+  };
+  const data = { ...row("Saved mirror"), externalReview: review };
+  const saved = { ...review, item: { ...review.item, state: "merged", updatedAt: 11 }, lastSyncedAt: 12 };
+  const latest = { ...saved, state: "no_access" as const, lastCheckAt: 21 };
+  let failInbox!: (error: Error) => void;
+  let reads = 0;
+  world.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST" && path === "/review-links/exact-link/refresh") {
+      return { link: same ? saved : { ...saved, projectId: "other-project" } };
+    }
+    if (method === "GET" && path === "/orgs/mirror-org/notifications") {
+      if (++reads === 2) return new Promise((_ok, reject) => { failInbox = reject; });
+      return { notifications: [reads === 1 ? data : { ...data, externalReview: latest }] };
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  await mount("mirror-account", "mirror-org");
+  const line = () => need(root.querySelector('[aria-label="Linked review outside Mini"]'), "linked review row");
+  const check = need(line().querySelector("button"), "Check now");
+  await act(async () => { check.click(); check.click(); });
+  await vi.waitFor(() => expect(failInbox).toBeTypeOf("function"));
+  if (same) {
+    expect(line().textContent, "The exact saved mirror is available before the inbox reload").toContain(" · merged · ");
+    expect(line().textContent).toContain("Portal saved this review status");
+    expect(line().textContent).not.toContain("Up to date");
+  } else {
+    expect(line().textContent).toContain(" · open · ");
+    expect(line().textContent).not.toContain("Portal saved this review status");
+  }
+  await act(async () => { failInbox(new Error("Synthetic Inbox read failed")); });
+  await flush();
+  expect(line().textContent).toContain(same ? " · merged · " : " · open · ");
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await vi.waitFor(() => expect(line().textContent).toContain("Mini lost access to fixture/team"));
+  expect(line().textContent).not.toContain("Portal saved this review status");
+  expect(world.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+    ["mirror-account", "POST", "/review-links/exact-link/refresh", {}],
+  ]);
+  expect(reads).toBe(3);
+});
+
 it("opens an unread thread and marks it read once while the reply is pending", async () => {
   const data = row("Queued thread");
   let finish!: () => void;

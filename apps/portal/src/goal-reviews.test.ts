@@ -471,6 +471,65 @@ it.each(["typed","composing","empty"] as const)("protects only unsent Goal Revie
   expect(fresh).not.toHaveBeenCalled();
 });
 
+it.each(["typed", "composing", "empty"] as const)("leaving a Goal Review does not discard feedback without a deliberate choice (%s)", async mode => {
+  const workspace = "support", shareId = "back-draft-fixture";
+  const path = "/workspaces/support/goal-reviews";
+  const label = "Review Pilot · revision 2 · Engineering";
+  request.mockImplementation(async (_account, method, url) => {
+    expect(method).toBe("GET");
+    if (url === path) return { workspaceId: workspace, next: null, reviews: [
+      { shareId, proposalRevision: 2, portfolioName: "Pilot", requesterName: "Engineering", currentProposal: true, decision: null },
+    ] };
+    expect(url).toBe(`${path}/${shareId}`);
+    return { shareId, currentProposal: true, decision: null, decisionBinding: "a".repeat(64),
+      proposal: { portfolio: { name: "Pilot" }, recipient: { id: workspace }, proposalRevision: 2,
+        proposedGoal: "Exact proposed date", changesApplied: false, impact: [] } };
+  });
+  await show(workspace);
+  await click(label);
+  await click("Review request for changes");
+  const note = need(root.querySelector<HTMLTextAreaElement>("textarea"), "feedback input");
+  const reason = "Keep the original launch date.";
+  const goBack = need(button("Back to reviews"), "back to reviews");
+  await act(() => {
+    if (mode === "typed") {
+      note.value = reason;
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (mode === "composing") {
+      note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      note.value = "途中";
+    }
+    goBack.focus();
+    goBack.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+  });
+  if (mode === "empty") {
+    expect(button(label)).toBeDefined();
+    expect(button("Discard feedback and go back")).toBeUndefined();
+  } else {
+    expect(root.querySelector("textarea"), "Back must retain the exact unsent Goal Review feedback").toBe(note);
+    expect(root.textContent).toContain("Your unsent feedback is still here");
+    if (mode === "composing") await act(() => {
+      note.value = reason;
+      note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(note.value).toBe(reason);
+    const stale = need(button("Discard feedback and go back"), "discard option");
+    await act(() => { need(button("Keep editing"), "keep editing").click(); stale.click(); });
+    expect(root.querySelector("textarea")).toBe(note);
+    expect(note.value).toBe(reason);
+    await act(() => { goBack.focus(); goBack.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+    await click("Discard feedback and go back");
+    expect(button(label)).toBeDefined();
+  }
+  expect(document.activeElement).toBe(button(label));
+  expect(request.mock.calls).toEqual([["recipient-fixture", "GET", path], ["recipient-fixture", "GET", `${path}/${shareId}`]]);
+  expect(fresh).not.toHaveBeenCalled();
+  await click(label);
+  await click("Review request for changes");
+  expect(root.querySelector("textarea")?.value).toBe("");
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
 it.each(["lost","acknowledged"] as const)("keeps Goal Review check-only when a response read shows no decision after %s submission", async reply => {
   const account = "recipient-fixture", workspace = "support", shareId = "pending-fixture";
   const path = "/workspaces/support/goal-reviews";

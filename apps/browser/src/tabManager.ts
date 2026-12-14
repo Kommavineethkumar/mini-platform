@@ -382,7 +382,13 @@ export function createTabManager(d: TabManagerDeps): TabManager {
       if (await keepForForm(id)) continue;
       const stillAllowed = () => {
         const v = d.view(), t = findTab(v.tabs.tabs, id);
-        return needed(v) && !!t && t.url === before.url && t.lastActive === before.lastActive &&
+        if (!t) return false;
+        // An explicit idle-sleep preference change applies even while the form or scroll answer is pending.
+        if (reason === "idle") {
+          const minutes = d.settings().sleepAfterMinutes;
+          if (!(minutes > 0 && now() - t.lastActive >= minutes * 60_000)) return false;
+        }
+        return needed(v) && t.url === before.url && t.lastActive === before.lastActive &&
           v.hostVisit?.(id) === hostVisit && discardable(t, v, reason);
       };
       if (!stillAllowed()) continue;

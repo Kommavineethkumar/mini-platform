@@ -6,7 +6,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
-import { EventDialog, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
+import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
+import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
@@ -25,6 +26,7 @@ import {
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 import { remindersOn } from "./reminders";
+import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
@@ -53,6 +55,12 @@ const overlayClient: OverlayClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<never>,
   installed: async () => installedApps(await mini.request<unknown>("GET", APPS_PATH)),
 };
+
+/** Opens the links in an event's notes in Browser, once the person has said yes in the event dialog. */
+const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name, current) => openLinksAsGroup({
+  invoke: (action, input) => mini.call(action, input) as Promise<never>,
+  openView: (o) => mini.ui.openView(o),
+}, urls, name, current);
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
@@ -497,6 +505,15 @@ export function App() {
     return [...people.values()];
   }, [rs.peers, stored]);
 
+  // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
+  // without one, or after a change of scope, never leaves a closure over the old events for the action to use.
+  const joiner = useRef<((id: string | undefined) => Promise<JoinAnswer>) | null>(null);
+  joiner.current = null;
+  useEffect(() => {
+    bindJoiner((id) => (joiner.current ? joiner.current(id) : Promise.resolve(null)));
+    return () => bindJoiner(null);
+  }, []);
+
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
     {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
@@ -700,14 +717,16 @@ export function App() {
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
-  const join = async (o: Occurrence) => {
-    if (o.private || !o.value.live) return;
+  // Answers every press (the buttons ignore the answer; "Join meeting" in joinAction.ts hands it back to the caller).
+  const join = async (o: Occurrence): Promise<JoinAnswer> => {
+    if (o.private || !o.value.live) return { joined: false, message: "This event has no live session to join." };
     const generation = openGen.current;
     const source = roomFor(o.private);
     const workspace = mini.context?.workspace, account = mini.context?.account;
     const inScope = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
       workspace === mini.context?.workspace && account === mini.context?.account;
-    if (joinFlight.current === generation || !inScope()) return;
+    if (joinFlight.current === generation) return { joined: false, message: "Already joining." };
+    if (!inScope()) return { joined: false, message: "The schedule changed. Try again." };
     const reviewed = source?.get(o.eventId);
     const current = () => {
       if (!inScope() || !reviewed?.value.live || reviewed.pending) return false;
@@ -721,15 +740,18 @@ export function App() {
     if (!current() || !latest || latest.repeating !== o.repeating ||
         latest.value.title !== o.value.title || latest.value.kind !== o.value.kind ||
         latest.value.start !== o.value.start || latest.value.end !== o.value.end) {
-      setNotice("This event changed. Review it before joining.");
-      return;
+      setNotice(CHANGED);
+      return { joined: false, message: CHANGED };
     }
     joinFlight.current = generation;
     setJoiningAt({ generation, occurrence: o.id });
     setNotice(null);
     try {
       const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);
-      if (inScope() && !result.ok) setNotice(current() ? result.message : "This event changed. Review it before joining.");
+      if (result.ok) return { joined: true };
+      const message = current() ? result.message : CHANGED;
+      if (inScope()) setNotice(message);
+      return { joined: false, message };
     } finally {
       if (joinFlight.current === generation) {
         joinFlight.current = undefined;
@@ -747,6 +769,22 @@ export function App() {
     }
     event.preventDefault();
     setNotice("This event changed. Review it before joining.");
+  };
+
+  // "Join meeting" (joinAction.ts): from today's start, so an event that has just ended is told apart from one that is unknown.
+  joiner.current = async (id) => {
+    const t = Date.now();
+    const found = pickJoinable(expandEvents(stored, { start: startOfDay(t), end: addDays(startOfDay(t), NEXT_DAYS) }), id, t);
+    if (!("occ" in found)) return { joined: false, message: found.message };
+    return joinOccurrence(found.occ, {
+      join,
+      linkIsCurrent: (o) => {
+        const entry = (o.private ? ps : rs).entries.find((e) => e.id === o.eventId);
+        const current = roomFor(o.private)?.get(o.eventId);
+        return !!current && !current.pending && current.seq === entry?.seq && current.value.link === o.value.link;
+      },
+      openLinks: openMeetingLinks,
+    });
   };
 
   const openItem = (it: OverlayItem) => {
@@ -1045,6 +1083,7 @@ export function App() {
           mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
+          openLinks={openMeetingLinks}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1058,6 +1097,7 @@ export function App() {
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
+          openLinks={openMeetingLinks}
           onClose={() => setOpen(null)}
         />
       )}

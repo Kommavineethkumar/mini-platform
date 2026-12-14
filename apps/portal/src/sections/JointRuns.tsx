@@ -89,6 +89,15 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
   const orderRes = useResource(async () => ({
     requesting, sent: (await api.workOrderHistory.list(account, requesting)).sent,
   }), [account, requesting], !requesting);
+  const retryingOrders = useRef(new Set<string>());
+  const orderError = useRef(orderRes.error);
+  orderError.current = orderRes.error;
+  const retryOrders = async () => {
+    if (closed.current || api.getAccount() !== account || locked || !requesting || currentRequester.current !== requesting ||
+        orderRes.loading || !orderRes.error || orderError.current !== orderRes.error || retryingOrders.current.has(requesting)) return;
+    retryingOrders.current.add(requesting);
+    try { await orderRes.reload(); } finally { retryingOrders.current.delete(requesting); }
+  };
   const orders = !orderRes.loading && !orderRes.error && orderRes.data?.requesting === requesting
     ? orderRes.data.sent.filter(order => order.status === "accepted" && order.from.id === requesting &&
       typeof order.to.id === "string" && !!order.to.id && order.to.id !== requesting) : [];
@@ -135,8 +144,9 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
         <Field label="Expected input tokens" disabled={locked} value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
         <Field label="Expected output tokens" disabled={locked} value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
       </div>
+      {requesting && orderRes.loading && <p role="status">Checking accepted work orders…</p>}
       {requesting && orderRes.error && <div role="alert">Couldn’t verify work orders for this workspace.{" "}
-        <Button size="sm" onClick={() => void orderRes.reload()}>Retry work orders</Button>
+        <Button size="sm" disabled={locked || orderRes.loading} onClick={() => void retryOrders()}>Retry work orders</Button>
       </div>}
       {requesting && !orderRes.loading && !orderRes.error && orderRes.data?.requesting === requesting && !orders.length &&
         <p>No accepted work orders sent by this workspace.</p>}

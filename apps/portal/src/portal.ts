@@ -4,7 +4,7 @@ import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { botLookOf, parseAddress, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, type ExternalReview, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -2241,7 +2241,7 @@ export const openAssignedPlanNotice = async (
   return outcome ? `The reviewer requested changes to version ${version}.\n\n${text}` : text;
 };
 /** Reads a linked external review again from its provider (Prompt 39). Never changes the task. */
-export const refreshExternalReview = (id:string) => req("POST",`/review-links/${enc(id)}/refresh`,{});
+export const refreshExternalReview = (account: string, id: string) => req<{ link?: ExternalReview }>("POST", `/review-links/${enc(id)}/refresh`, {}, account);
 
 // ---------------------------------------------------------------- shared compute pools (Prompt 53)
 

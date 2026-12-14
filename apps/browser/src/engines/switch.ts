@@ -13,6 +13,12 @@ const put = (id: string, request: PendingSwitch) => { pendingSwitches.value = { 
 const drop = (id: string) => { const { [id]: _old, ...rest } = pendingSwitches.value; pendingSwitches.value = rest; };
 export const dismissEngineProgress = (id: string) => { const r = pendingSwitches.value[id]; if (r) put(id, { ...r, dismissed: true }); };
 
+// Failure arrives after an await. Keep UI choices made for that same request in the meantime.
+const markFailed = (id: string, request: PendingSwitch, error: string) => {
+  const latest = pendingSwitches.peek()[id];
+  if (latest?.token === request.token) put(id, { ...latest, phase: "error", error });
+};
+
 const TAB_CHANGED = "The page or tab controls changed. Reopen Engine options.";
 const tabFor = (id: string) => tabs.peek().tabs.find(t => t.id === id);
 const agentDriving = (tab: Tab) => tab.agent && tab.control !== "person";
@@ -43,7 +49,7 @@ export async function requestEngine(tabId: string, engineId: string) {
     if (!engineBusy(engine)) await engineAction({ action: engine.startError ? "repair" : "download", engineId });
     await loadEngines();
     if (keepRequest(tabId, request)) put(tabId, { ...request, dismissed: pendingSwitches.value[tabId]?.dismissed, phase: "download" });
-  } catch (e) { if (keepRequest(tabId, request)) put(tabId, { ...request, phase: "error", error: (e as Error).message }); }
+  } catch (e) { if (keepRequest(tabId, request)) markFailed(tabId, request, (e as Error).message); }
 }
 
 export async function cancelEngineSwitch(tabId: string) {
@@ -85,11 +91,11 @@ async function finishSwitch(id: string, request: PendingSwitch) {
     await reopenTab(id, { engine: request.engineId });
     if (!current(id, request)) return;
     if (engineOfTab(id) === request.engineId) drop(id);
-    else put(id, { ...request, phase: "error", error: "The page could not switch engines. Your original page is still open." });
+    else markFailed(id, request, "The page could not switch engines. Your original page is still open.");
   } catch (e) {
     const latest = pendingSwitches.peek()[id];
     if (latest?.token === request.token && (latest.phase === "switching" || keepRequest(id, request))) {
-      put(id, { ...request, phase: "error", error: (e as Error).message });
+      markFailed(id, request, (e as Error).message);
     }
   }
 }

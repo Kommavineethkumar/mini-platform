@@ -94,6 +94,7 @@ export function Messages() {
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
   const listRead = useRef(0);
+  const [mailPreviewFailed, setMailPreviewFailed] = useState(false);
   const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
   const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
   const activeReadScope = useRef<typeof confirmedReads>();
@@ -104,9 +105,10 @@ export function Messages() {
   const load = useCallback(async () => {
     const read = ++listRead.current;
     try {
-      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => undefined)]);
       if (read !== listRead.current) return;
-      const last = new Map(mail.map((m) => [m.id, m.last]));
+      const last = new Map((mail ?? []).map(m => [m.id, m.last]));
+      setMailPreviewFailed(!mail && list.some(c => c.kind === "mail" && !(c as MailItem).last));
       setConvs(list.map(c => {
         observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
         const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
@@ -127,7 +129,7 @@ export function Messages() {
   const retryingList = retryingScope === confirmedReads;
   const displayedListRead = listRead.current;
   const retryReadyList = async () => {
-    if (state !== "ready" || !error || activeReadScope.current !== confirmedReads ||
+    if (state !== "ready" || (!error && !mailPreviewFailed) || activeReadScope.current !== confirmedReads ||
         retryScope.current === confirmedReads || displayedListRead !== listRead.current) return;
     retryScope.current = confirmedReads;
     setRetryingScope(confirmedReads);
@@ -289,6 +291,12 @@ export function Messages() {
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
       {state === "ready" && error && <div class="msg-note"><ErrorNote error={error} />
         <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>{retryingList ? "Checking conversations…" : "Retry conversations"}</Button>
+      </div>}
+      {state === "ready" && !error && mailPreviewFailed && <div class="msg-note">
+        <p role="status">Mini couldn’t check some mail previews. You can still open your conversations.</p>
+        <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>
+          {retryingList ? "Checking mail previews…" : "Retry mail previews"}
+        </Button>
       </div>}
       {state === "ready" && !error && !shown.length && (
         convs.length

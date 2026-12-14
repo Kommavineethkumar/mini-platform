@@ -350,7 +350,7 @@ describe("a thought beside a highlight", () => {
     }
     expect(involved.querySelector("textarea")).toBeNull();
     const label = action === "Enter" ? "Edit thought" : "Add a thought";
-    const next = must(involved.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    const next = must(involved.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
     expect(document.activeElement === next).toBe(true);
     expect(involved.querySelector(".hl-note")?.textContent).toBe(action === "Enter" ? "A synthetic second thought" : undefined);
   });

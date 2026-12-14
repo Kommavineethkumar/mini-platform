@@ -143,6 +143,44 @@ beforeEach(async () => {
 });
 afterEach(async () => { endPlaceLight(true); gravityLab.set(false); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
 
+it.each(["More", "sidebar"])("does not claim to remember a spot when another Reader pane removed the pin (%s)", async surface => {
+  const path = "papers/paper.pdf";
+  const key = `ws-a|${placesKey("ws-a")}`;
+  await open(path);
+  await press("Pin to the sidebar");
+  await more();
+  expect(item("Remember this spot")).toBeDefined();
+  const peerPlaces = { v: 1, pins: [{ path: "other.pdf", title: "Other pane’s PDF", at: 1 }] };
+  kvHost.data.set(key, peerPlaces);
+  const writes = kvHost.set.mock.calls.length;
+  fx.toasts.length = 0;
+  stub.at = { page: 3, y: 0.5 };
+  const refusal = "This PDF is no longer pinned. Pin it again to remember a spot.";
+
+  if (surface === "More") {
+    await press("Remember this spot");
+    expect(fx.toasts).not.toContainEqual(expect.stringContaining("Mini will bring you back"));
+    expect(host.textContent).toContain(refusal);
+  } else {
+    await expect(command("action", { id: path, action: "spot" })).rejects.toMatchObject({ code: "conflict", message: refusal });
+    expect(fx.toasts).not.toContainEqual(expect.stringContaining("Mini will bring you back"));
+    await more(); // Close the previously opened menu.
+  }
+  expect(kvHost.set.mock.calls).toHaveLength(writes);
+  expect(kept()).toEqual(peerPlaces);
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
+
+  await press("Pin to the sidebar");
+  stub.at = { page: 4, y: 0.2 };
+  await press("Remember this spot");
+  expect(kvHost.set.mock.calls).toHaveLength(writes + 2);
+  expect(kept()?.pins).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path, spot: expect.objectContaining({ page: 4 }) }),
+    peerPlaces.pins[0],
+  ]));
+  expect(fx.toasts).toContainEqual(expect.stringContaining("Mini will bring you back to page 4"));
+}, 30_000);
+
 it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place here"])(
   "does not change a PDF place from a dismissed Reader menu: %s", async label => {
     await open("papers/paper.pdf");

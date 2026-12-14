@@ -407,9 +407,40 @@ export function App() {
     const ids = { shape: nextId(), line: nextId() }, ops = quickAddOps(store.current, from, dir, ids);
     if (ops && commit(ops)) setSelection([ids.shape]);
   };
+  type DuplicateFlight = { ids: ShapeId[]; settled: boolean };
+  const duplicateFlights = useRef(new WeakMap<CanvasRoom, Map<string, DuplicateFlight>>());
   const duplicateSelection = () => {
-    const { ops, ids } = duplicateOps(store.current, selRef.current, nextId);
-    if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+    const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
+    if (!board || !edit || !selected.length) return;
+    if (board.scope.kind === "personal") {
+      const { ops, ids } = duplicateOps(store.current, selected, nextId);
+      if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+      return;
+    }
+    const key = JSON.stringify([epoch, [...selected].sort()]);
+    const flights = duplicateFlights.current.get(board) ?? new Map<string, DuplicateFlight>();
+    for (const [k, prior] of flights) {
+      if (prior.settled && !prior.ids.some(id => board.get(id)?.pending)) flights.delete(k);
+    }
+    if (flights.has(key)) return;
+    const { ops, ids } = duplicateOps(store.current, selected, nextId);
+    if (!ops.length || !fits(ops.length)) return;
+    const ticket = { ids: ops.map(op => op.id), settled: false };
+    flights.set(key, ticket);
+    duplicateFlights.current.set(board, flights);
+    const settle = () => {
+      // A durable offline queue can outlive the returned write promise.
+      ticket.settled = true;
+      if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
+    };
+    void edit.commitConfirmed(ops).then(receipt => {
+      settle();
+      if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
+          selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
+            const entry = board.get(id);
+            return entry && !entry.pending && entry.seq > 0;
+          })) setSelection(ids);
+    }, settle);
   };
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
@@ -601,6 +632,8 @@ export function App() {
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
@@ -889,6 +922,14 @@ export function App() {
   };
   const queueScope = room && reviewIdentity(room.scope);
   const queueEpoch = boardEpoch.current, queueComments = feedback.room;
+  const pinnedCommentCurrent = (shape: ShapeId, frame: ShapeId) => {
+    if (!room || !queueComments || roomRef.current !== room || boardEpoch.current !== queueEpoch ||
+        reviewRooms.current.feedback !== queueComments || queueComments.readOnly ||
+        (room.scope.self?.id ?? "me") !== me.id || (queueComments.scope.self?.id ?? "me") !== me.id ||
+        selRef.current.length !== 1 || selRef.current[0] !== shape) return false;
+    const { doc, tree } = store.current;
+    return doc.has(shape) && frameOf(doc, tree, shape) === frame;
+  };
   const reviewQueueCurrent = () => !!queueScope && !!collab && !!room && !!queueComments &&
     roomBoard === null && copyBoard === null && roomRef.current === room && reviewRooms.current.feedback === queueComments &&
     boardEpoch.current === queueEpoch && room.name === CANVAS_ROOM && queueComments.name === FEEDBACK_ROOM &&
@@ -902,7 +943,7 @@ export function App() {
     })) : [];
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete}
-      confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} textConflicts={textConflicts}
+      confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}

@@ -14,7 +14,7 @@ type Choice = { id: string; label: string };
 export function PartnerResultAttachment({ account, org, author, requestId, recipient, close, readOnly = false }: {
   account: string; org: string; author: string; requestId: string; recipient: string; close: () => void; readOnly?: boolean;
 }) {
-  const [choices, setChoices] = useState<Choice[]>();
+  const [choices, setChoices] = useState<Choice[] | null>();
   const [selected, setSelected] = useState("");
   const selectedNow = useRef("");
   const [preview, setPreview] = useState<api.PartnerResultPreview>();
@@ -31,6 +31,8 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   const [error, setError] = useState("");
   const live = useRef(false);
   const locked = useRef(false);
+  const canRecheckShares = useRef(false);
+  canRecheckShares.current = !readOnly && result === null && (choices === null || choices?.length === 0);
 
   function validArtifact(v: Artifact | null): v is Artifact {
     return !!v && v.recipient === recipient && typeof v.title === "string" && typeof v.kind === "string" &&
@@ -55,16 +57,23 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   }
   async function open(explicitCheck = false) {
     selectedNow.current = "";
+    canRecheckShares.current = false;
     setResult(undefined); setChoices(undefined); setPreview(undefined); setSelected("");
     const saved = receipt(await (readOnly || explicitCheck ? api.checkAttachedPartnerResult(account, org, requestId)
       : api.attachedPartnerResult(account, org, requestId)));
     if (!live.current) return;
     if (saved || readOnly) { setResult(saved); return; }
-    const list = await api.partnerShares(org, account);
-    if (!live.current) return;
     setResult(null);
-    setChoices((list?.shares ?? []).filter(s => s.createdBy.id === author && s.recipient === recipient &&
-      s.state === "live" && s.id).map(s => ({ id: s.id, label: `${s.title} · ${fmtTime(s.createdAt)} · ${s.id}` })));
+    try {
+      const read = () => api.partnerShares(org, account);
+      const list = await (explicitCheck ? api.withFreshPortalReads(read) : read());
+      if (!live.current) return;
+      setChoices(list ? list.shares.filter(s => s.createdBy.id === author && s.recipient === recipient &&
+        s.state === "live" && s.id).map(s => ({ id: s.id, label: `${s.title} · ${fmtTime(s.createdAt)} · ${s.id}` })) : null);
+    } catch (error) {
+      if (live.current) setChoices(null);
+      throw error;
+    }
   }
   useLayoutEffect(() => {
     live.current = true;
@@ -176,7 +185,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
 
     </>}
     {readOnly && result === null && <p role="status">No result has been attached to this agreement.</p>}
-    {!readOnly && result === null && choices && !pending && (choices.length ? <>
+    {!readOnly && result === null && choices !== undefined && !pending && (choices?.length ? <>
       <Select label="Existing partner share" value={selected} disabled={busy}
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
         onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
@@ -185,7 +194,10 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
         <ArtifactDetails artifact={preview} />
         <Button kind="primary" disabled={busy} onClick={() => void action(() => confirm(preview))}>Attach reviewed result</Button>
       </Section>}
-    </> : <p role="status">No live shares you created for this partner are available.</p>)}
+    </> : <>
+      <p role="status">{choices === null ? "Could not check live shares for this partner." : "No live shares you created for this partner are available."}</p>
+      <Button disabled={busy} onClick={() => { if (canRecheckShares.current) void action(() => open(true)); }}>Check available shares</Button>
+    </>)}
     {pending && <Button disabled={busy} onClick={() => void action(() => check(pending))}>Check that the result was attached</Button>}
     {result === undefined && !pending && !busy && <Button onClick={() => void action(() => open(true))}>Retry attachment lookup</Button>}
     <Button onClick={() => { live.current = false; close(); }}>Close result attachment</Button>

@@ -181,7 +181,8 @@ describe("portfolio timeline marker navigation", () => {
   it("does not focus a retained marker after switching portfolios before repaint", async () => {
     data = sameTitleShares();
     listing = [...listing, { id: "pf2", name: "Support", role: "viewer" }];
-    const regular = sdk.mini.portal.request.getMockImplementation()!;
+    const regular = sdk.mini.portal.request.getMockImplementation();
+    if (!regular) throw new Error("missing request mock");
     sdk.mini.portal.request.mockImplementation((account, method, path, body) =>
       path === "portfolios/pf2" ? Promise.resolve({ ...data, portfolio: { ...data.portfolio, id: "pf2", name: "Support" } }) :
       regular(account, method, path, body));

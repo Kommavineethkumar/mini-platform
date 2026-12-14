@@ -110,7 +110,7 @@ it.each(["failed", "succeeded", "moved"] as const)("keeps keyboard place while s
     await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
     const retry = buttonWithText("Retry downloads");
-    const heading = must(document.querySelector('.dl-head [role="heading"]'));
+    const heading = must(document.querySelector('.dl-head h2'));
     retry.focus();
     await act(() => { retry.click(); retry.click(); });
     expect(document.body.textContent).toContain("Loading downloads…");
@@ -255,7 +255,7 @@ it.each(["next", "previous", "heading", "deliberate move"] as const)("keeps keyb
     expect(trigger.isConnected).toBe(false);
     const focus = document.activeElement;
     if (destination === "heading") {
-      expect(focus?.matches(".dl-head span")).toBe(true);
+      expect(focus?.matches(".dl-head h2")).toBe(true);
       expect(focus?.textContent).toBe("Downloads");
     } else {
       expect(focus).toBe(destination === "deliberate move" ? outside : neighbour);
@@ -318,7 +318,7 @@ it.each(["heading", "deliberate move", "unfocused Clear", "Clear still present",
     await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
     await vi.waitFor(() => expect(live.downloads.peek()).toContainEqual(finished));
     const trigger = buttonWithText("Clear");
-    const heading = must(document.querySelector<HTMLElement>('.dl-head [role="heading"]'));
+    const heading = must(document.querySelector<HTMLElement>('.dl-head h2'));
     const outside = root.appendChild(document.createElement("button"));
     const nextControl = buttonWithText("Cancel");
     const priorIntents = vi.mocked(mini.intents.send).mock.calls.length;
@@ -465,8 +465,8 @@ it.each(["surviving row", "newer focus", "moved then left", "last row"] as const
   if (where !== "last row") live.noteDownload({ downloadId: "other", state: "started", suggestedFilename: "other.pdf" }, ctx);
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   const trigger = must(document.querySelector<HTMLButtonElement>('[aria-label="Cancel and remove target.pdf from the list"]'));
-  const neighbour = document.querySelector('[role="group"][aria-label="other.pdf"]');
-  const heading = must(document.querySelector('.dl-head [role="heading"]'));
+  const neighbour = document.querySelector('fieldset.dl-row[aria-label="other.pdf"]');
+  const heading = must(document.querySelector('.dl-head h2'));
   const outside = document.body.appendChild(document.createElement("input"));
   try {
     trigger.focus();

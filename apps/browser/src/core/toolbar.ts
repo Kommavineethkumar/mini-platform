@@ -59,6 +59,8 @@ export interface ToolbarInput {
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
   canCloseUnpinned?: boolean;
+  /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
+  canCloseDuplicates?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -126,6 +128,7 @@ const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_5: ToolbarMenuEntry = { id: "s5", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
 const MENU_CLOSE_UNPINNED: ToolbarMenuEntry = { id: "menu:closeUnpinned", label: "Close unpinned tabs", icon: "x", danger: true };
+const MENU_CLOSE_DUPLICATES: ToolbarMenuEntry = { id: "menu:closeDuplicates", label: "Close duplicate tabs", icon: "x", danger: true };
 const MENU_CLOSE_PRIVATE: ToolbarMenuEntry = { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true };
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
@@ -196,13 +199,13 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   m.push(MENU_FIND);
   if (i.web) {
-    for (let k = 0; k < MENU_PAGE_ENTRIES.length; k++) m.push(MENU_PAGE_ENTRIES[k]!);
+    for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
   if (i.canSnooze) {
-    for (let k = 0; k < MENU_SNOOZE_ENTRIES.length; k++) m.push(MENU_SNOOZE_ENTRIES[k]!);
+    for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
   }
   if (i.snoozed.length) {
     m.push(MENU_SEP_4, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
@@ -214,6 +217,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     }
   }
   if (i.canCloseUnpinned) m.push(MENU_SEP_6, MENU_CLOSE_UNPINNED);
+  if (i.canCloseDuplicates) { if (!i.canCloseUnpinned) m.push(MENU_SEP_6); m.push(MENU_CLOSE_DUPLICATES); }
   if (i.hasPrivateTabs) m.push(MENU_SEP_5, MENU_CLOSE_PRIVATE);
   return m;
 }

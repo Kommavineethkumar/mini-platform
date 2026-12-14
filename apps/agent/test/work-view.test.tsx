@@ -785,6 +785,80 @@ it("keeps unfinished Agent Work reports private until an explicit post", async (
   expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "確認しました", { run: "run_1", hash: "x" });
 });
 
+it("distinguishes last-confirmed waiting and empty bot queues from fresh team work", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const convs = [{ id: "b1", title: "Triage", bot: true }, { id: "b2", title: "Planner", bot: true }];
+  const triage = { id: "b1", title: "Triage", registered: true, tasks: [task()], held: { t1: "An earlier report" } };
+  const planner = { id: "b2", title: "Planner", registered: true, tasks: [] as WorkTask[] };
+  const make = (work: UiState["work"]) => ({ convs, runs: {}, sessions: {}, work } as unknown as UiState);
+  let s = make({ loading: false, team: true, bots: [triage, planner] });
+  const loadWork = vi.fn(async () => {});
+  const workAct = vi.fn();
+  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={s} />, root);
+  const triageRow = () => must(root.querySelector('[aria-label="Triage: work"]'));
+  const plannerRow = () => must(root.querySelector('[aria-label="Planner: work"]'));
+  const pending = () => [...root.querySelectorAll('[role="status"]')].some(node => node.textContent === "Checking team work…");
+  let fail = () => {}, settle = () => {};
+  const interrupted = new Promise<void>(resolve => { fail = resolve; });
+  const subsequent = new Promise<void>(resolve => { settle = resolve; });
+  try {
+    await act(show);
+    expect(triageRow().textContent).toContain("1 waiting for you");
+    expect(plannerRow().textContent).toContain("No open tasks.");
+    expect(root.textContent).not.toContain("Last confirmed:");
+    loadWork.mockClear();
+    const base = must(s.work);
+    const error = "Synthetic team queue failed";
+    loadWork.mockImplementationOnce(async () => {
+      s = make({ ...base, loading: true });
+      show();
+      await interrupted;
+      s = make({ ...base, error });
+      show();
+    });
+    await act(() => must(button(root, "Check now")).click());
+    const assertCached = () => {
+      expect(triageRow().textContent).toContain("Last confirmed: 1 waiting for you");
+      expect(plannerRow().textContent).toContain("Last confirmed: no open tasks.");
+      expect(triageRow().textContent).toContain("Check the release notes");
+      expect(triageRow().textContent).toContain("Takes work");
+      expect(button(root, "Post report")?.disabled).toBe(true);
+    };
+    assertCached();
+    expect(pending()).toBe(true);
+    await act(async () => { fail(); await interrupted; });
+    assertCached();
+    expect(pending()).toBe(false);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(error);
+
+    loadWork.mockImplementationOnce(async () => {
+      s = make({ ...base, loading: true, error });
+      show();
+      await subsequent;
+      const next = task({ id: "t2", title: "Read the new plan", assignee: "bot:usr_me/b2" as BotAddress });
+      s = make({ ...base, bots: [{ ...triage, tasks: [] }, { ...planner, tasks: [next] }] });
+      show();
+    });
+    await act(() => must(button(root, "Check now")).click());
+    assertCached();
+    expect(pending()).toBe(true);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { settle(); await subsequent; });
+    expect(triageRow().textContent).toContain("No open tasks.");
+    expect(plannerRow().textContent).toContain("1 waiting for you");
+    expect(root.textContent).not.toContain("Last confirmed:");
+    expect(pending()).toBe(false);
+    expect(loadWork).toHaveBeenCalledTimes(2);
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    fail();
+    settle();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("retires an Agent Work report as soon as Check now is pressed", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const loadWork = vi.fn(async () => {});

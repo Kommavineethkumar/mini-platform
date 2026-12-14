@@ -102,7 +102,7 @@ export function TimelineView(p: {
               const also = alsoOn(t.id);
               return (
                 <li key={t.id}>
-                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
+                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-task={t.id} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
                     title={also ? `${t.title}. ${also}` : undefined} aria-label={also ? `${t.title}. ${also}` : undefined}>
                     {also && <Icon name="link" size={11} />}<span class="ell">{t.title}</span>
                   </button>
@@ -260,7 +260,7 @@ function Marker({ milestone, offset, onOpen, bare }: { milestone: Milestone; off
 function AgendaTask({ task, also = "", done, today, selected, onOpen }: { task: Task; also?: string; done: boolean; today: string; selected: boolean; onOpen: (t: Task) => void }) {
   const due = dueInfo(task.due, today);
   return (
-    <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-agenda-task={task.id} onClick={() => onOpen(task)}>
+    <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-task={task.id} data-agenda-task={task.id} onClick={() => onOpen(task)}>
       <span class="tl-ag-t">{task.title}</span>
       {also && <span class="t-also tl-also"><Icon name="link" size={11} /> {also}</span>}
       <span class="tl-ag-m">

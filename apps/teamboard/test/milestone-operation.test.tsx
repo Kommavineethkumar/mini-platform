@@ -218,6 +218,62 @@ it.each([
   }
 });
 
+it.each([
+  { update: "moves", due: "2040-04-12" },
+  { update: "clears", due: null },
+  { update: "moves again after a local edit", due: "2040-04-12" },
+])("keeps the milestone target date current when a teammate $update it", async ({ update, due }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Release", dueDate: "2040-04-05", status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { latest = { ...latest, ...patch }; return latest; });
+  const request = vi.fn();
+  const changed = vi.fn();
+  const api = { ...boardApi({ request }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+  const dateInput = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Target date"]'));
+  const edit = (node: HTMLInputElement, value: string) => {
+    node.value = value;
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const submit = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
+  try {
+    await show();
+    const date = dateInput();
+    expect(date.value).toBe("2040-04-05");
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => edit(title, "Coordinate release review"));
+    latest = { ...latest, dueDate: due };
+    await show();
+
+    expect(dateInput()).toBe(date);
+    expect.soft(date.value).toBe(due ?? "");
+    expect(title.value).toBe("Coordinate release review");
+    expect(save).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    if (update === "moves again after a local edit") {
+      await act(() => edit(date, "2040-04-15"));
+      latest = { ...latest, dueDate: "2040-04-19" };
+      await show();
+      expect(date.value).toBe("2040-04-15");
+      await act(() => submit().click());
+      const comparison = must(root.querySelector('[aria-label="Compare target date"]'));
+      expect([...comparison.querySelectorAll("dd")].map(cell => cell.textContent)).toEqual(["2040-04-12", "2040-04-15", "2040-04-19"]);
+      expect(save).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+    } else {
+      await act(() => { const button = submit(); button.click(); button.click(); });
+      expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Coordinate release review" });
+      expect(latest.dueDate).toBe(due);
+      expect(changed).toHaveBeenCalledOnce();
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps the milestone draft when a teammate already changed the same field", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let latest: Milestone = { id: "one", title: "Original title", description: "Original notes", dueDate: null, status: "open" };

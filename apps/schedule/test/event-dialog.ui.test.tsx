@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { EventDialog, type EventDialogProps } from "../src/EventDialog";
 import { draftOf, newDraft } from "../src/form";
 import type { ScheduleEvent } from "../src/model";
+import type { OpenedLinks } from "../src/openLinks";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -294,4 +295,268 @@ it("saving only the title cannot swap attendees with the same display name", asy
     button("Save").click();
   });
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...base, title: "Renamed event" }, "everyone");
+});
+
+// Open the links in an event's notes as one group. `openLinks` is a fake: the real one has its own tests (openLinks.test.ts).
+const LINKS = "Agenda https://agenda.example.com/a\nDoc https://docs.example.com/b and https://docs.example.com/c";
+const URLS = ["https://agenda.example.com/a", "https://docs.example.com/b", "https://docs.example.com/c"];
+const done = (o: Partial<OpenedLinks> = {}): OpenedLinks => ({ opened: 3, failed: 0, grouped: 3, stale: false, ...o });
+type OpenLinks = NonNullable<EventDialogProps["openLinks"]>;
+const withNotes = (notes: string, extra: Record<string, unknown> = {}) =>
+  ({ initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Fixture session", notes, ...extra } }) as Partial<EventDialogProps>;
+const linksButton = () => [...root.querySelectorAll("button")].find(b => /^(Open \d+ links? in a new group|Opening…)$/.test(b.textContent?.trim() ?? ""));
+const notesBox = () => {
+  const box = root.querySelector<HTMLTextAreaElement>("textarea");
+  if (!box) throw new Error("The notes box is not on screen");
+  return box;
+};
+const pressLinks = () => act(() => {
+  const found = linksButton();
+  if (!found) throw new Error("The links button is not on screen");
+  found.click();
+});
+const pressClose = () => act(() => {
+  const found = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  if (!found) throw new Error("The close button is not on screen");
+  found.click();
+});
+const typeNotes = (notes: string) => act(() => { notesBox().value = notes; notesBox().dispatchEvent(new Event("input", { bubbles: true })); });
+const pressEscape = (el: Element | null = title()) => act(() => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+const said = () => [...root.querySelectorAll('[role="status"]')].map(e => e.textContent?.trim()).join(" | ");
+const cancelButtons = () => [...root.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Cancel");
+
+it("shows no links button without a link in the notes, or without the openLinks prop", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  for (const notes of ["Bring your laptop", "Agenda http://localhost/a and https://127.0.0.1/b"]) {
+    await show({ ...withNotes(notes, { link: "https://meet.example.com/room" }), openLinks });
+    expect(linksButton()).toBeUndefined();
+  }
+  await show({ ...withNotes("Join https://meet.example.com/room", { link: "https://meet.example.com/room" }), openLinks });
+  expect(linksButton()).toBeUndefined();
+  await show(withNotes(LINKS), "no-prop");
+  expect(linksButton()).toBeUndefined();
+});
+
+it("says how many links, and follows the notes as they are edited", async () => {
+  await show({ ...withNotes(LINKS), openLinks: vi.fn<OpenLinks>(async () => done()) });
+  expect(linksButton()?.textContent?.trim()).toBe("Open 3 links in a new group");
+  await typeNotes("Only https://agenda.example.com/a here");
+  expect(linksButton()?.textContent?.trim()).toBe("Open 1 link in a new group");
+  await typeNotes("No links now");
+  expect(linksButton()).toBeUndefined();
+});
+
+it("keeps the links button on a read-only event, and disables it while deleting is reviewed or a save runs", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  await show({ ...withNotes(LINKS), mode: "edit", readOnly: true, openLinks });
+  expect(linksButton()).toBeTruthy();
+  const save = gate();
+  const onSave = vi.fn(() => save.pending);
+  await show({ ...withNotes(LINKS), mode: "edit", onSave, onDelete: async () => {}, openLinks }, "editable");
+  expect(linksButton()?.closest("fieldset")?.disabled).toBe(false);
+  await act(() => { button("Delete").click(); });
+  expect(linksButton()?.closest("fieldset")?.disabled).toBe(true);
+  await act(() => { button("Keep it").click(); });
+  expect(linksButton()?.closest("fieldset")?.disabled).toBe(false);
+  try {
+    await act(() => { button("Save").click(); });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(linksButton()?.closest("fieldset")?.disabled).toBe(true);
+  } finally { await act(async () => { save.resolve(); }); }
+});
+
+it("asks which pages first and opens nothing, leaving Cancel and Save alone", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  const onSave = vi.fn(async () => {});
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), openLinks, onSave, onClose });
+  await pressLinks();
+  expect(openLinks).not.toHaveBeenCalled();
+  expect(said()).toBe("Open these 3 pages in Browser? agenda.example.com, docs.example.com");
+  expect(linksButton()).toBeUndefined();
+  expect(cancelButtons()).toHaveLength(1);
+  expect(button("Create event")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Open"));
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("says \"this page\" for one link, names every host, and cuts a very long host from the front", async () => {
+  await show({ ...withNotes("See https://agenda.example.com/a"), openLinks: vi.fn<OpenLinks>(async () => done()) });
+  await pressLinks();
+  expect(said()).toBe("Open this page in Browser? agenda.example.com");
+  const many = ["one", "two", "three", "four", "five", "six"].map(h => `https://${h}.example.com/`).join(" ");
+  await show({ ...withNotes(many), openLinks: vi.fn<OpenLinks>(async () => done()) }, "many");
+  await pressLinks();
+  expect(said()).toBe("Open these 6 pages in Browser? one.example.com, two.example.com, three.example.com, four.example.com, five.example.com, six.example.com");
+  const eight = Array.from({ length: 8 }, (_, i) => `https://h${i}.example.com/`).join(" ");
+  await show({ ...withNotes(eight), openLinks: vi.fn<OpenLinks>(async () => done()) }, "eight");
+  await pressLinks();
+  expect(said()).toBe(`Open these 8 pages in Browser? ${Array.from({ length: 8 }, (_, i) => `h${i}.example.com`).join(", ")}`);
+  // The end of a host says whose site it is, so a long one loses its front, never its end.
+  const spoof = `login.bank.com.${"a".repeat(40)}.evil-site.example`;
+  await show({ ...withNotes(`https://${spoof}/x`), openLinks: vi.fn<OpenLinks>(async () => done()) }, "long");
+  await pressLinks();
+  expect(said()).toBe(`Open this page in Browser? …${spoof.slice(-39)}`);
+  expect(said()).toContain("evil-site.example");
+  expect(said()).not.toContain("login.bank");
+});
+
+it("Not now closes the question, opens nothing and returns focus to the links button", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), openLinks, onClose });
+  await pressLinks();
+  await act(() => { button("Not now").click(); });
+  expect(button("Open")).toBeUndefined();
+  expect(openLinks).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(linksButton());
+});
+
+it("Escape or the close button while the question is open closes only the question", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), openLinks, onClose, protectNewDraft: true });
+  await act(() => { title().value = "Unsent revised title"; title().dispatchEvent(new Event("input", { bubbles: true })); });
+  await pressLinks();
+  await pressEscape();
+  expect(button("Open")).toBeUndefined();
+  expect(button("Keep editing")).toBeUndefined();
+  expect(title().value).toBe("Unsent revised title");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(openLinks).not.toHaveBeenCalled();
+  await pressLinks();
+  await pressClose();
+  expect(button("Open")).toBeUndefined();
+  expect(button("Keep editing")).toBeUndefined();
+  expect(onClose).not.toHaveBeenCalled();
+  await pressEscape();
+  expect(button("Keep editing")).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("Escape while the delete review is up answers the review, not the links question behind it", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), mode: "edit", onSave: async () => {}, onDelete: async () => {}, openLinks, onClose });
+  await pressLinks();
+  await act(() => { button("Delete").click(); });
+  expect(button("Keep it")).toBeTruthy();
+  expect(button("Open")).toBeTruthy();
+  await pressEscape();
+  expect(button("Keep it")).toBeUndefined();
+  expect(button("Open")).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  await pressEscape();
+  expect(button("Open")).toBeUndefined();
+  expect(openLinks).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("Open sends the three pages in order under the title and says what happened", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  const onSave = vi.fn(async () => {});
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), openLinks, onSave, onClose });
+  await pressLinks();
+  await act(async () => { button("Open").click(); });
+  expect(openLinks).toHaveBeenCalledTimes(1);
+  const [urls, name, current] = openLinks.mock.calls[0] ?? [];
+  expect(urls).toEqual(URLS);
+  expect(name).toBe("Fixture session");
+  expect(current?.()).toBe(true);
+  expect(root.querySelector('p.when-said[role="status"]')?.textContent).toBe("Opened 3 tabs in “Fixture session”");
+  expect(linksButton()?.textContent?.trim()).toBe("Open 3 links in a new group");
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(title().value).toBe("Fixture session");
+});
+
+it("groups under Meeting when the event has no title", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done({ opened: 1, grouped: 1 }));
+  await show({ ...withNotes("https://agenda.example.com/a", { title: "" }), openLinks });
+  await pressLinks();
+  await act(async () => { button("Open").click(); });
+  expect(openLinks.mock.calls[0]?.[1]).toBe("Meeting");
+  expect(said()).toBe("Opened 1 tab in “Meeting”");
+});
+
+it("opens exactly the pages that were shown, even if the notes change while asking", async () => {
+  const openLinks = vi.fn<OpenLinks>(async () => done());
+  await show({ ...withNotes(LINKS), openLinks });
+  await pressLinks();
+  await typeNotes(`${LINKS} https://extra.example.com/d`);
+  await act(async () => { button("Open").click(); });
+  expect(openLinks.mock.calls[0]?.[0]).toEqual(URLS);
+});
+
+it("tells a partial or failed result in plain words", async () => {
+  const cases: [Partial<OpenedLinks>, string][] = [
+    [{ opened: 2, failed: 1, grouped: 2 }, "Opened 2 of 3 links. 1 couldn't be opened."],
+    [{ opened: 0, failed: 3, grouped: 0 }, "Couldn't open any of the links. Try again, or open them yourself."],
+    [{ opened: 3, grouped: 0 }, "The links are open, but they couldn't be put in a group."],
+  ];
+  for (const [result, sentence] of cases) {
+    await show({ ...withNotes(LINKS), openLinks: vi.fn<OpenLinks>(async () => done(result)) }, sentence);
+    await pressLinks();
+    await act(async () => { button("Open").click(); });
+    expect(said()).toBe(sentence);
+  }
+});
+
+it("says nothing for a stale result, and stays calm when the request fails", async () => {
+  await show({ ...withNotes(LINKS), openLinks: vi.fn<OpenLinks>(async () => done({ stale: true })) });
+  await pressLinks();
+  await act(async () => { button("Open").click(); });
+  expect(said()).toBe("");
+  await show({ ...withNotes(LINKS), openLinks: vi.fn<OpenLinks>(() => Promise.reject(new Error("boom"))) }, "rejects");
+  await pressLinks();
+  await act(async () => { button("Open").click(); });
+  expect(said()).toBe("Couldn't open the links. Try again, or open them yourself.");
+  expect(linksButton()?.textContent?.trim()).toBe("Open 3 links in a new group");
+});
+
+it("shows Opening… while running and ignores a second press", async () => {
+  const run = gate();
+  const openLinks = vi.fn<OpenLinks>(async () => { await run.pending; return done(); });
+  await show({ ...withNotes(LINKS), openLinks });
+  await pressLinks();
+  await act(() => { button("Open").click(); });
+  expect(linksButton()?.textContent?.trim()).toBe("Opening…");
+  expect(linksButton()?.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(linksButton());
+  await pressLinks();
+  expect(button("Open")).toBeUndefined();
+  expect(openLinks).toHaveBeenCalledTimes(1);
+  await act(async () => { run.resolve(); });
+  await act(async () => {});
+  expect(said()).toBe("Opened 3 tabs in “Fixture session”");
+});
+
+it("closing the dialog while opening stops further tabs and shows nothing on a later dialog", async () => {
+  const run = gate();
+  const openLinks = vi.fn<OpenLinks>(async () => { await run.pending; return done(); });
+  const onClose = vi.fn();
+  await show({ ...withNotes(LINKS), openLinks, onClose });
+  await pressLinks();
+  await act(() => { button("Open").click(); });
+  const current = openLinks.mock.calls[0]?.[2];
+  expect(current?.()).toBe(true);
+  await pressEscape();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(current?.()).toBe(false);
+  await show({ ...withNotes(LINKS), openLinks: vi.fn<OpenLinks>(async () => done()) }, "replacement");
+  await act(async () => { run.resolve(); });
+  expect(said()).toBe("");
+  const second = gate();
+  const later = vi.fn<OpenLinks>(async () => { await second.pending; return done(); });
+  await show({ ...withNotes(LINKS), openLinks: later, onClose }, "again");
+  await pressLinks();
+  await act(() => { button("Open").click(); });
+  const again = later.mock.calls[0]?.[2];
+  await act(() => { button("Cancel").click(); });
+  expect(again?.()).toBe(false);
+  await act(async () => { second.resolve(); });
+  expect(said()).toBe("");
 });

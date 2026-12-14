@@ -5,6 +5,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
+import { meetingLinks, type MeetingLinks } from "./meetingLinks";
+import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
@@ -48,6 +50,8 @@ export interface EventDialogProps {
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
   onDelete?: (which: "one" | "all") => Promise<void>;
   onClose: () => void;
+  /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
+  openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
 }
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -57,8 +61,19 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
   { value: "me", label: <span class="kind-item"><Icon name="lock" size={12} />Only me</span> },
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/**
+ * Every host that will open (meetingLinks keeps at most a handful), each cut to 40 characters from the front: the notes may come
+ * from someone else, and the end of a host is the part that says whose site it is.
+ */
+const hostsLine = (hosts: string[]): string =>
+  hosts.map((h) => (h.length > 40 ? `…${h.slice(-39)}` : h)).join(", ");
+/** What to tell the person once the links ran, or null when the screen has moved on. */
+const linksSaid = (r: OpenedLinks, name: string): string | null =>
+  r.stale ? null
+    : openLinksMessage(r) ?? (r.opened > 0 ? `Opened ${r.opened} ${r.opened === 1 ? "tab" : "tabs"} in “${name}”`
+      : "Couldn't open any of the links. Try again, or open them yourself.");
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -98,6 +113,22 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   }, [confirming, discard]);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  // Opening the links in Browser: ask first, naming the pages. What was asked about is what opens, even if the notes change meanwhile.
+  const links = openLinks ? meetingLinks({ title: draft.title, notes: draft.notes, link: draft.link }) : null;
+  const [asking, setAsking] = useState<MeetingLinks | null>(null);
+  const askingRef = useRef<MeetingLinks | null>(null);
+  const setAskingBoth = (v: MeetingLinks | null) => { askingRef.current = v; setAsking(v); };
+  const [opening, setOpening] = useState(false);
+  const [linksNote, setLinksNote] = useState<string | null>(null);
+  const linksButton = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  useLayoutEffect(() => {
+    const before = wasAsking.current;
+    wasAsking.current = !!asking;
+    if (asking) openButton.current?.focus({ preventScroll: true });
+    else if (before && active.current) linksButton.current?.focus({ preventScroll: true });
+  }, [asking]);
   const patch = (p: Partial<Draft>) => {
     if (writing.current || currentDiscard.current) return;
     const next = { ...currentDraft.current, ...p };
@@ -122,6 +153,10 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   };
   const passiveDismiss = () => {
     if (!active.current || writing.current || composing.current) return;
+    // While the links question is open, Escape and the backdrop answer only that. Once the links are opening there is no question,
+    // so this closes the dialog as usual and the `current` given to openLinks turns false. When the delete review is up the form is
+    // disabled, so the links question is not the one the person is looking at: that press answers the review instead.
+    if (askingRef.current && !reviewingDeletion.current) { setAskingBoth(null); return; }
     const review = currentDiscard.current;
     if (review) { settleDiscard(review, false); return; }
     const opened = openingDraft.current;
@@ -224,6 +259,25 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   };
   const remove = (which: "one" | "all") => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
+  };
+  const askLinks = () => {
+    if (!active.current || opening || !links || links.urls.length === 0) return;
+    setLinksNote(null);
+    setAskingBoth(links);
+  };
+  const runLinks = async () => {
+    const picked = askingRef.current;
+    if (!picked || !openLinks || !active.current) return;
+    setAskingBoth(null);
+    setOpening(true);
+    try {
+      const result = await openLinks(picked.urls, picked.groupName, () => active.current);
+      if (active.current) setLinksNote(linksSaid(result, picked.groupName));
+    } catch {
+      if (active.current) setLinksNote("Couldn't open the links. Try again, or open them yourself.");
+    } finally {
+      if (active.current) setOpening(false);
+    }
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -348,6 +402,19 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             />
           </div>
           <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+          {links && links.urls.length > 0 && !asking && (
+            <button ref={linksButton} type="button" class="btn ghost sm" aria-disabled={opening} onClick={askLinks}>
+              <Icon name="link" size={12} /> {opening ? "Opening…" : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group`}
+            </button>
+          )}
+          {asking && (
+            <section aria-label="Open meeting links">
+              <p role="status">{`Open ${asking.urls.length === 1 ? "this page" : `these ${asking.urls.length} pages`} in Browser? ${hostsLine(asking.hosts)}`}</p>
+              <button ref={openButton} type="button" class="btn" onClick={() => void runLinks()}>Open</button>
+              <button type="button" class="btn ghost" onClick={() => setAskingBoth(null)}>Not now</button>
+            </section>
+          )}
+          {linksNote && <p class="when-said" role="status">{linksNote}</p>}
         </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
         {tried && problem && !titleProblem && !linkProblem && !repeatProblem && <ErrorNote error={problem} />}

@@ -440,7 +440,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
             {resultCheck ? (
               <div>
                 <p>Reload the handoff to review the current step separately.</p>
-                {state.reloadUnavailable && <p role="alert">Mini could not confirm the current handoff step.</p>}
+                {working ? <p role="status">Checking Portal for the current handoff step…</p>
+                  : state.reloadUnavailable && <p role="alert">Mini could not confirm the current handoff step.</p>}
                 <Button disabled={working} onClick={() => void reloadHandoff()}>{working ? "Reloading handoff…" : "Reload handoff"}</Button>
               </div>
             ) : preparation ? (

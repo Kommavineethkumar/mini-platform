@@ -24,6 +24,12 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const levelAllowed = choices.some(choice => choice.value === level);
   const [columns, paintColumns] = useState<Column[]>(board.columns);
   const latestColumns = useRef(columns);
+  const columnComposition = useRef<string>();
+  const [composingColumn, paintColumnComposition] = useState<string>();
+  const setColumnComposition = (id?: string) => {
+    columnComposition.current = id;
+    paintColumnComposition(id);
+  };
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
   const [originalRule] = useState(board.reviewWorkflow);
@@ -52,6 +58,9 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setColumns = (change: (current: Column[]) => Column[]) => {
     if (closed.current || savingNow.current) return;
     latestColumns.current = change(latestColumns.current);
+    if (columnComposition.current !== undefined && !latestColumns.current.some(c => c.id === columnComposition.current)) {
+      setColumnComposition();
+    }
     paintColumns(latestColumns.current);
   };
   const setFields = (change: (current: FieldDef[]) => FieldDef[]) => {
@@ -105,7 +114,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   // An older footer must not save or discard a layout that is still repainting.
   const layoutCurrent = () => columns === latestColumns.current && fields === latestFields.current && cardFields === latestCardFields.current;
   const save = async () => {
-    if (closed.current || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
+    if (closed.current || columnComposition.current !== undefined || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
     if (ruleConflict) {
       setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
@@ -167,7 +176,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
             <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={!levelAllowed || !dirty || hiddenReviewDraft || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={composingColumn !== undefined || !levelAllowed || !dirty || hiddenReviewDraft || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
         <fieldset class="bs" disabled={saving} aria-busy={saving} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
@@ -261,7 +270,16 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 const n = tasksIn(c.id);
                 return (
                   <li key={c.id}>
-                    <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined} onInput={(e) => setColumn(c.id, e.currentTarget.value)} />
+                    <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined}
+                      onInput={(e) => setColumn(c.id, e.currentTarget.value)}
+                      onCompositionStart={() => {
+                        if (!closed.current && !savingNow.current) setColumnComposition(c.id);
+                      }}
+                      onCompositionEnd={(e) => {
+                        if (columnComposition.current !== c.id) return;
+                        setColumn(c.id, e.currentTarget.value);
+                        setColumnComposition();
+                      }} />
                     {n > 0 && <span class="muted num" title={`${n} tasks on this board`}>{n}</span>}
                     <IconButton icon="up" size={13} label={`Move ${c.name || "column"} up`} disabled={i === 0} onClick={() => setColumns((cs) => moveEntry(cs, i, -1))} />
                     <IconButton icon="down" size={13} label={`Move ${c.name || "column"} down`} disabled={i === columns.length - 1} onClick={() => setColumns((cs) => moveEntry(cs, i, 1))} />
@@ -370,7 +388,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
             : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
           if (!step) return;
           const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
-          const current = radios.findIndex(button => button === event.target);
+          const current = radios.indexOf(event.target as HTMLButtonElement);
           if (current < 0) return;
           const next = radios[(current + step + radios.length) % radios.length];
           if (!next) return;

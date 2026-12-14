@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
 import { boot, dispatch, tabs } from "../state";
-import { closeTab, closedCount, reopenClosedTab } from "../tabActions";
+import { closeTab, closedCount, reopenClosedTab, undoCloseTab } from "../tabActions";
 
 import { KV, type TabsState } from "../core/types";
 import { toasts } from "../live";
@@ -142,6 +142,40 @@ it("restores the original pin and remembered spot after closing a pinned tab whi
   await reopenClosedTab();
   expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
 });
+
+it("restores the custom tab name separately from the navigated page title", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_renamed_close";
+  const url = "https://fixture.example/updated";
+  await dispatch({ type: "open", id, url: "https://fixture.example/original", title: "Original title", now: Date.now() });
+  await dispatch({ type: "rename", id, name: "Team checklist" });
+  await dispatch({ type: "update", id, patch: { url, title: "Updated page title" } });
+  expect(await closeTab(id)).toBe(true);
+  expect(tabs.peek().tabs.find(t => t.id === id)).toBeUndefined();
+  const reopened = await reopenClosedTab();
+  expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+  expect(reopened).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+});
+
+it.each([["Reopen", "system"], ["Undo", "cef"], ["Reopen", null]] as const)(
+  "%s keeps the saved tab engine preference %s without inventing a default", async (method, engine) => {
+    await init(); await boot({ wipePrivate: false });
+    const id = "t_reopen_engine_preference";
+    const url = "https://fixture.example/isolated";
+    await dispatch({ type: "open", id, url, title: "Fixture page", now: Date.now() });
+    await dispatch({ type: "update", id, patch: { engine } });
+    expect(await closeTab(id)).toBe(true);
+    const ring = await mini.kv.get(KV.closed) as Array<{ tabId?: string; engine?: string }>;
+    const entry = ring.find(row => row.tabId === id);
+    expect(entry).toBeDefined();
+    if (method === "Undo") expect(await undoCloseTab(id)).toBe(id);
+    else expect(await reopenClosedTab()).toMatchObject({ tabId: id });
+    const restored = tabs.peek().tabs.find(t => t.id === id);
+    expect(restored?.url).toBe(url);
+    expect(restored?.engine).toBe(engine ?? undefined);
+    expect(entry?.engine).toBe(engine ?? undefined);
+  },
+);
 
 it.each(["read", "write", "envelope", "partial"] as const)("keeps the last closed tab recoverable after an unconfirmed %s", async (failure) => {
   await init(); await boot({ wipePrivate: false });

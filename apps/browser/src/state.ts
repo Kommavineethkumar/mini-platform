@@ -118,8 +118,7 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
         !part.tabs.length || part.tabs.length !== sv.tabs.length)) {
       throw new Error("Couldn’t read the complete saved tab shard.");
     }
-    for (let i = 0; i < part.tabs.length; i++) {
-      const t = part.tabs[i]!;
+    for (const t of part.tabs) {
       if (seen.has(t.id)) {
         if (requireCompleteShards) throw new Error("Saved tab shards overlap.");
         continue;
@@ -233,8 +232,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       if (activeId === null) {
         // Single-pass MRU scan (avoids allocating and sorting a 5,000-element array on save).
         let best: Tab | null = null;
-        for (let i = 0; i < publicTabs.length; i++) {
-          const t = publicTabs[i]!;
+        for (const t of publicTabs) {
           if (!t.snoozedUntil && (!best || t.lastActive > best.lastActive)) best = t;
         }
         activeId = best?.id ?? null;
@@ -619,9 +617,11 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     for (let i = 0; i < gone.length; i += 8) {
       const chunk = gone.slice(i, i + 8);
       const results = await Promise.all(chunk.map(async (g) => {
+        const id = g.id;
+        if (!id) return null;
         try {
-          await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id!)}`);
-          return g.id!;
+          await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(id)}`);
+          return id;
         } catch {
           return null;
         }
@@ -802,7 +802,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
 // ---------------------------------------------------------------- snooze
 
 let snoozedSeen = new Map<string, number>();
-const snoozedNow = () => new Map(tabs.value.tabs.filter((t) => t.snoozedUntil).map((t) => [t.id, t.snoozedUntil!] as const));
+const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil ? [[t.id, t.snoozedUntil] as const] : [])));
 
 /**
  * Bring back tabs whose time has come (this view's own check; the headless worker does the same on a schedule so tabs

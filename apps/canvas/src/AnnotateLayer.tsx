@@ -74,6 +74,38 @@ async function appendAnnotation(storage: AnnotateStorage, item: Annotation, curr
   throw new Error("Mini couldn’t confirm this annotation was saved. Queue again to check the same annotation.");
 }
 
+type TrayEdit = { kind: "check"; checked: boolean } | { kind: "remove" };
+async function editAnnotation(storage: AnnotateStorage, reviewed: Annotation, edit: TrayEdit, current: () => boolean) {
+  const { kv, key, workspace } = storage;
+  let legacy = typeof mini.cap !== "function" && !kv.compareExchange;
+  for (let attempt = 0; attempt < 4 && current(); attempt++) {
+    const raw = await kv.get<unknown>(key, workspace);
+    if (!current()) return;
+    const queue = readQueue(raw), stored = raw as { v?: unknown; items?: unknown } | null | undefined;
+    if (stored != null && (stored.v !== 1 || !Array.isArray(stored.items) || stored.items.length !== queue.length)) {
+      throw new Error("This pane could not safely read the saved queue.");
+    }
+    const row = queue.find(item => item.id === reviewed.id);
+    if (!row || row.created !== reviewed.created || row.shape !== reviewed.shape || row.text !== reviewed.text ||
+        (edit.kind === "remove" && row.checked !== reviewed.checked)) {
+      return { queue, changed: true };
+    }
+    if (edit.kind === "check" && row.checked === edit.checked) return { queue, changed: false };
+    const next = edit.kind === "remove" ? removeIds(queue, [row.id])
+      : queue.map(item => item === row ? { ...row, checked: edit.checked } : item);
+    if (legacy) {
+      // A proven older Host has no CAS. Keep its guarded read/write behavior, but never write the pane's old list.
+      await kv.set(key, storedQueue(next), workspace);
+      return { queue: next, changed: false };
+    }
+    const saved = await compareAnnotation(storage, raw, storedQueue(next));
+    if (saved === true) return { queue: next, changed: false };
+    if (saved === UNSUPPORTED_COMPARE) legacy = true;
+    else if (saved !== false) break;
+  }
+  throw new Error(edit.kind === "remove" ? "Mini couldn’t confirm this annotation was removed." : "Mini couldn’t confirm this checkbox was saved.");
+}
+
 type QueueAppend = { item: Annotation; text: string; composerRevision: number };
 
 
@@ -154,6 +186,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const writeRevision = useRef(0);
   const [queueWrite, setQueueWrite] = useState<"pending" | "unconfirmed">();
+  const trayFlight = useRef(false);
+  const [trayWrite, setTrayWrite] = useState<"pending" | "unconfirmed">();
+  const queueStatus = trayWrite ?? queueWrite;
   const mounted = useRef(true);
   const composerRevision = useRef(0);
   const appendFlight = useRef(false);
@@ -212,7 +247,21 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composeFor, trayOpen, answerFor]);
-  const openAnswers = (shape: ShapeId) => { onComposeClose(); setTrayOpen(false); setAnswerFor(answerFor === shape ? null : shape); };
+  const openAnswers = (shape: ShapeId) => {
+    if (composeFor !== null) {
+      // Do not repaint an active IME editor just to announce a blocked action.
+      if (composing.current) return;
+      const text = field.current?.value ?? draft;
+      if (appendFlight.current || text.trim()) {
+        if (text !== draft) setDraft(text);
+        onError("Finish or close your current annotation before opening an answer.");
+        return;
+      }
+    }
+    onComposeClose();
+    setTrayOpen(false);
+    setAnswerFor(answerFor === shape ? null : shape);
+  };
   const openAgent = () => {
     try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }); } catch (e) { onError(`Could not open the Agent: ${explain(e)}`); }
   };
@@ -246,6 +295,30 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
       if (mounted.current) setAppending(false);
     });
   };
+  const saveTrayEdit = (row: Annotation, edit: TrayEdit) => {
+    if (appendFlight.current || trayFlight.current) return;
+    if (!storage || (edit.kind === "check" && !storage.kv.compareExchange)) {
+      if (edit.kind === "remove") setQueue(removeIds(queueRef.current, [row.id]));
+      else if (queueRef.current.find(item => item.id === row.id)?.checked !== edit.checked) setQueue(toggle(queueRef.current, row.id));
+      return;
+    }
+    // Don't replace an earlier unconfirmed legacy queue change with a fresh tray read.
+    if (queueWrite || !loaded.current) return;
+    trayFlight.current = true;
+    setTrayWrite("pending");
+    const attempt = writes.current.then(() => editAnnotation(storage, row, edit, () => mounted.current));
+    writes.current = attempt.catch(() => { /* Keep the exact painted state when the receipt is uncertain. */ });
+    void attempt.then(result => {
+      if (!mounted.current || !result) return;
+      setQueue(result.queue, false);
+      setTrayWrite(undefined);
+      if (result.changed) onError("That annotation changed in another pane. Nothing was changed here.");
+    }, error => {
+      if (!mounted.current) return;
+      setTrayWrite("unconfirmed");
+      onError(explain(error));
+    }).finally(() => { trayFlight.current = false; });
+  };
   const earlierAppend = failedAppend.current?.composerRevision !== composerRevision.current ? failedAppend.current : undefined;
 
   const run = (action: Action) => {
@@ -255,7 +328,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const t = describe(composeFor);
     if (!t) { setDraft(raw); onError("That shape is no longer on the canvas. Your annotation was kept."); return; }
     if (action === "queue") {
-      if (!loaded.current) return;
+      if (!loaded.current || trayFlight.current) return;
       if (storage?.kv.compareExchange) {
         const revision = composerRevision.current, prior = failedAppend.current;
         if (prior && (prior.composerRevision !== revision || prior.text !== raw)) {
@@ -285,7 +358,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   };
 
   const sendChecked = () => {
-    if (appendFlight.current) return;
+    if (appendFlight.current || trayFlight.current) return;
     const picked = queueRef.current.filter((a) => a.checked);
     if (!picked.length) return;
     // A shape still on the canvas is described as it is now; a removed one as it was when queued.
@@ -325,7 +398,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           const label = newest.items.find((i) => i.shape === shape)?.label ?? "this shape";
           return (
             <button key={`sent:${shape}`} type="button" class="annot-sent" data-shape={shape} data-state={newest.state} aria-expanded={answerFor === shape}
-              aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)} onClick={() => openAnswers(shape)}>
+              aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)}
+              onMouseDown={e => { if (composeFor !== null && composing.current) e.preventDefault(); }}
+              onClick={() => openAnswers(shape)}>
               <Icon name={SENT_ICON[newest.state]} size={14} />
             </button>
           );
@@ -357,9 +432,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
               <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
                 <header class="annot-head">
                   <span>{count(queue.length)}</span>
-                  <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending} onClick={sendChecked} />
+                  <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending || trayWrite === "pending"} onClick={sendChecked} />
                 </header>
-                {queueWrite && <p role="status" class="chat-note">{queueWrite === "pending"
+                {queueStatus && <p role="status" class="chat-note">{queueStatus === "pending"
                   ? "Saving this queue on this device…"
                   : "Could not confirm this queue was saved on this device. Copy your text before leaving."}</p>}
                 <ul class="annot-list">
@@ -367,9 +442,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
                     const gone = !describe(a.shape);
                     return (
                       <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
-                        <Checkbox checked={a.checked} disabled={appending} onChange={() => { if (!appendFlight.current) setQueue(toggle(queueRef.current, a.id)); }} label={a.text}
+                        <Checkbox checked={a.checked} disabled={appending || trayWrite === "pending" || (!!storage?.kv.compareExchange && !!queueWrite)} onChange={checked => saveTrayEdit(a, { kind: "check", checked })} label={a.text}
                           sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
-                        <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending} onClick={() => { if (!appendFlight.current) setQueue(removeIds(queueRef.current, [a.id])); }} />
+                        <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending || trayWrite === "pending" || (!!storage && !!queueWrite)} onClick={() => saveTrayEdit(a, { kind: "remove" })} />
                       </li>
                     );
                   })}
@@ -431,7 +506,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           {(appending || appendMessage) && <p class="annot-hint" role="status">{appending ? "Saving this annotation on this device…" : appendMessage}</p>}
           <div class="annot-actions">
             <Button size="sm" kind="ghost" label="Add to the Agent chat" disabled={appending || !draft.trim()} onClick={() => run("chat")}>Add to chat</Button>
-            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={appending || !loaded.current || !draft.trim()} onClick={() => run("queue")}>Queue</Button>
+            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={appending || trayWrite === "pending" || !loaded.current || !draft.trim()} onClick={() => run("queue")}>Queue</Button>
             <Button size="sm" kind="primary" icon="send" label="Send to the Agent now" disabled={appending || !draft.trim()} onClick={() => run("now")}>Send</Button>
           </div>
         </div>

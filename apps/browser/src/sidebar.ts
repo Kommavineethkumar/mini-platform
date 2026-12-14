@@ -285,6 +285,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       else mini.ui.toastError("This page can't be copied as a Markdown link.");
       break;
     }
+    case "copyLinks": await copyAndToast(e.text, `Copied ${e.count} links`, "Couldn't copy the links"); break;
     case "reopenClosedAll": {
       // A published row may outlive the Labs switch; check again before consuming the current history.
       const enabled = () => closedTabsOn.peek();

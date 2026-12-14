@@ -138,6 +138,7 @@ export interface BoardViewProps {
   reorderSelection: (side: "front" | "back") => void;
   request: PortalRequest | undefined;
   confirmInspectGeometry: (ops: DocOp[]) => Promise<EditConfirmation>;
+  pinnedCommentCurrent(shape: ShapeId, frame: ShapeId): boolean;
   reviewFrame: ShapeId | null;
   reviewMod: typeof import("./ReviewPanel") | null;
   reviewOn: boolean;
@@ -210,6 +211,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     commentOnFrame();
   };
   const closeFeedback = () => { commentFocus.current = undefined; setFeedbackOpen(false); };
+  const feedbackCloseRequest = useRef<() => void>();
+  const toggleFeedback = () => {
+    if (!feedbackOpen) setFeedbackOpen(true);
+    else if (feedbackCloseRequest.current) feedbackCloseRequest.current();
+    else closeFeedback();
+  };
   const focusFromComment = (field: HTMLTextAreaElement) => {
     const move = commentFocus.current;
     if (!move || !currentComment(move)) return;
@@ -281,7 +288,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <span class="group">
           {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={startComment}>Comment</Button>}
           {room && (
-            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => { if (feedbackOpen) closeFeedback(); else setFeedbackOpen(true); }}>
+            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}
@@ -434,13 +441,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? frameName(id) : undefined } } : {})}
-            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showFrame(id); else setSelection([]); }} onClose={closeFeedback}
+            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showFrame(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
           <reviewMod.ReviewPanel shown={reviewOpen} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
-            onWriteConfirmed={p.confirmInspectGeometry} frame={reviewFrame} frameName={frameName} me={me}
+            onWriteConfirmed={p.confirmInspectGeometry} pinnedCommentCurrent={p.pinnedCommentCurrent} frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,
               onRetryOpen: unavailable ? undefined : feedback.retry }}

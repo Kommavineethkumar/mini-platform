@@ -11,7 +11,7 @@ export interface AgentStorageRead {
   /** The last read did not work, so what is shown (if anything) may be out of date. */
   failed: boolean;
   /** Read again now. */
-  reload: () => Promise<void>;
+  reload: (stillCurrent?: () => boolean) => Promise<void>;
 }
 
 /** `origin` is the site's origin, or undefined when there is no site to read (a private tab, a page that is not on the web). */
@@ -20,14 +20,14 @@ export function useAgentStorage(origin: string | undefined): AgentStorageRead {
   const [failed, setFailed] = useState(false);
   // Only the newest read may answer, so a slow read of a site left behind never replaces the one now shown.
   const latest = useRef(0);
-  const reload = useCallback(async () => {
-    if (!origin) return;
+  const reload = useCallback(async (stillCurrent: () => boolean = () => true) => {
+    if (!origin || !stillCurrent()) return;
     const n = ++latest.current;
     try {
       const next = await readSiteStorage(origin);
-      if (latest.current === n) { setStore(next); setFailed(false); }
+      if (latest.current === n && stillCurrent()) { setStore(next); setFailed(false); }
     } catch {
-      if (latest.current === n) setFailed(true);
+      if (latest.current === n && stillCurrent()) setFailed(true);
     }
   }, [origin]);
   useEffect(() => {

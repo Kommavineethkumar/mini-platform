@@ -127,6 +127,26 @@ describe("picking the profile for new tabs with the keyboard", () => {
     expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
   });
 
+  it.each(["click", "Enter", "2"] as const)("does not choose a removed rendered profile via %s before repaint", async (method) => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = listbox();
+    await key(list, "ArrowDown");
+    const old = root.querySelector<HTMLElement>("#id-opt-1");
+    expect(old?.textContent).toContain("Acme launch");
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
+    await act(() => {
+      PS.profiles.value = PS.profiles.value.filter(p => p.key !== "prj-acme");
+      if (method === "click") old?.click();
+      else list.dispatchEvent(new KeyboardEvent("keydown", { key: method, bubbles: true }));
+    });
+    expect(chose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(list);
+    await key(list, "End");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
+  });
+
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
@@ -395,6 +415,31 @@ describe("adding a project profile", () => {
     expect(openIn).not.toHaveBeenCalled();
     expect(onMade).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(["failure", "success", "moved"] as const)("preserves keyboard place during project list Retry (%s)", async outcome => {
+    context.account = "first";
+    let finish!: (choices: ProjectChoice[]) => void, fail!: (error: Error) => void;
+    const pending = new Promise<ProjectChoice[]>((resolve, reject) => { finish = resolve; fail = reject; });
+    projectChoices.mockRejectedValueOnce(new Error("Projects unavailable")).mockReturnValueOnce(pending);
+    const retry = () => [...root.querySelectorAll("button")].find(el => el.textContent === "Retry loading projects")!;
+    await show(h(AddProfileDialog, { onClose: vi.fn() }));
+    const first = retry();
+    const close = [...root.querySelectorAll("button")].find(el => el.textContent === "Close")!;
+    try {
+      first.focus();
+      await act(() => { first.click(); first.click(); });
+      expect(projectChoices).toHaveBeenCalledTimes(2);
+      expect(document.activeElement?.textContent).toBe("Loading your projects…");
+      if (outcome === "moved") close.focus();
+      await act(async () => {
+        if (outcome === "success") finish([choice("one", "Available now")]);
+        else fail(new Error("Still unavailable"));
+        await pending.catch(() => undefined);
+      });
+      expect(document.activeElement).toBe(outcome === "moved" ? close : outcome === "success" ? root.querySelector('[aria-label="Available projects"]') : retry());
+      expect(ensureProfile).not.toHaveBeenCalled();
+    } finally { finish([]); }
   });
 
   it("recovers a failed project list in the same review without adding a profile", async () => {

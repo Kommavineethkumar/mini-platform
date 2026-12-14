@@ -154,10 +154,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     return () => { activeCloseReview.current = undefined; };
   }, [chat.identity, kv, workspace, key]);
   useLayoutEffect(() => {
+    if (!input.current) composing.current = false;
     if (closeReview && currentDraft.current !== closeReview.draft) retireCloseReview();
   });
   const requestClose = () => {
-    if (closed.current || writing.current || !live.current) return;
+    // Composition can start before the first input event. Do not treat that editor as clean.
+    if (closed.current || writing.current || !live.current || (composing.current && input.current)) return;
     const current = currentDraft.current;
     if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(); return; }
     const review = { draft: current };
@@ -365,7 +367,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         footer={<>
           <Button onClick={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}>Keep chat open</Button>
           <Button kind="danger" onClick={() => {
-            if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft || !live.current || writing.current) return;
+            if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft ||
+                !live.current || writing.current || composing.current) return;
             retireCloseReview();
             close();
           }}>Discard message and close</Button>
@@ -438,8 +441,21 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
             <textarea ref={input} class="inp" rows={2} aria-label="Message" placeholder="Message, @ to mention" value={draft} disabled={!editable}
               role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls="chat-people"
               aria-activedescendant={active >= 0 ? `chat-person-${active}` : undefined}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={() => { composing.current = false; }}
+              onCompositionStart={() => {
+                composing.current = true;
+                if (activeCloseReview.current) retireCloseReview();
+              }}
+              onCompositionEnd={(e) => {
+                const field = e.currentTarget;
+                if (closed.current || field !== input.current) return;
+                // A close click can beat the trailing input event. Stage the finished field first.
+                if (field.value !== currentDraft.current.text) {
+                  editDraft(field.value);
+                  setRestored(false);
+                  setQuery(null);
+                }
+                composing.current = false;
+              }}
               onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey}
               onClick={(e) => dismissMovedQuery(e.currentTarget)}
               onKeyUp={(e) => { if (!e.isComposing && e.keyCode !== 229) dismissMovedQuery(e.currentTarget); }}

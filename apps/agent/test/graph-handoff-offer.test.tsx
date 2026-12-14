@@ -86,6 +86,48 @@ it("checks a lost response without a second write and only releases after author
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it("retires a previously closed offer while its exact Portal receipt is rechecked", async () => {
+  const f = await fixture();
+  const attempt = "fixture-attempt";
+  await reserveHandoffOffer(f.kv, "graph", "draft", "recipient", attempt);
+  const graph = await dispatchHandoffOffer(f.kv, "graph", "draft", attempt);
+  const withdrawn: OfferReceipt = { id: "offer", orgId: scope.org, projectId: scope.project, runId: attempt, to: { id: "recipient" }, status: "withdrawn" };
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  f.request.mockResolvedValueOnce({ sent: [withdrawn] }).mockReturnValueOnce(held).mockResolvedValueOnce({ sent: [withdrawn] });
+  const saved = vi.fn();
+  const writes = vi.spyOn(f.kv, "compareExchange");
+  const click = async () => act(() => { button("Check Portal")?.click(); });
+  const button = (label: string) => [...panel.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const returning = () => button("Return closed offer to local review");
+  try {
+    await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={graph} onSaved={saved} />, panel));
+    await click();
+    await vi.waitFor(() => expect(returning()).toBeDefined());
+    await click();
+    expect(panel.textContent).toContain("Checking this offer in Portal…");
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+    expect(returning()).toBeUndefined();
+    await act(async () => { refuse(new Error("Fixture receipt unavailable")); await held.catch(() => undefined); });
+    await vi.waitFor(() => expect(panel.textContent).toContain("Fixture receipt unavailable"));
+    expect(returning()).toBeUndefined();
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+
+    await click();
+    await vi.waitFor(() => expect(returning()).toBeDefined());
+    const draft = need(graph.handoffDraft, "dispatching draft");
+    const replacement = { ...graph, handoffDraft: { ...draft, offering: { ...need(draft.offering, "offer"), to: "different-recipient" } } };
+    await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={replacement} onSaved={saved} />, panel));
+    expect(returning()).toBeUndefined();
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+    expect(f.request.mock.calls).toHaveLength(3);
+    expect(f.request.mock.calls.every(call => call[1] === "GET" && call[2] === f.request.mock.calls[0][2])).toBe(true);
+    expect(saved).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(await f.read()).toEqual(graph);
+  } finally { refuse(new Error("Fixture finished")); await held.catch(() => undefined); }
+});
+
 it("refuses a moved project and never sends text from the original run", async () => {
   const f = await fixture();
   await expect(sendGraphHandoff({ ...f.mini, context: { ...ctx, project: "other" } }, f.kv, f.graph, "recipient", copy, () => {})).rejects.toThrow(/original Portal project/);
@@ -223,6 +265,70 @@ it("finds a newly eligible teammate while the parked offer remains open", async 
   expect(panel.querySelector("select option[value=viewer]")).toBeNull();
   expect(panel.querySelector("select")?.value).toBe("");
   expect(f.request.mock.calls.every(([account, method]) => account === ctx.account && method === "GET")).toBe(true);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(await f.read()).toEqual(f.graph);
+});
+
+it("hides an obsolete selected teammate while refreshing or when the check fails without losing the offer draft", async () => {
+  const f = await fixture();
+  const onSaved = vi.fn();
+  const roster = "/projects/project/members";
+  const person = (id: string, name: string) => ({ userId: id, role: "member", name, email: `${id}@fixture.test` });
+  let fail = () => {};
+  const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("Could not read project teammates.")); });
+  const settled = held.catch(() => {});
+  let reads = 0;
+  const request = vi.fn(async (_account: string, method: string, path: string): Promise<unknown> => {
+    if (method !== "GET") throw new Error("Unexpected fixture write");
+    if (path === "/me") return { user: { id: "sender" } };
+    if (path !== roster) throw new Error("Unexpected fixture read");
+    if (++reads === 2) return held;
+    return { members: reads === 1 ? [person("prior", "Earlier teammate")] : [person("fresh", "Current teammate")] };
+  });
+  const mini = { ...f.mini, portal: { request: request as never } };
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  const fields = () => [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  const wording = [copy.task, copy.note, copy.question];
+  await act(() => render(<GraphHandoffOffer mini={mini} store={f.kv} graph={f.graph} onSaved={onSaved} />, panel));
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.querySelector('option[value="prior"]')).not.toBeNull());
+  await act(() => {
+    const select = need(panel.querySelector("select"), "teammate");
+    select.value = "prior";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    fields().forEach((field, i) => { field.value = wording[i]; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  });
+  expect(panel.querySelector("select")?.value).toBe("prior");
+  const recheck = button("Check teammates again");
+  try {
+    await act(() => {
+      const oldReview = button("Review offer");
+      recheck.click();
+      recheck.click();
+      oldReview.click();
+    });
+    expect(reads).toBe(2);
+    expect(panel.textContent).not.toContain("Review for Earlier teammate");
+    expect(panel.querySelector('option[value="prior"]')).toBeNull();
+    expect(panel.querySelector('[role="status"]')?.textContent).toContain("Checking for project teammates");
+    expect(fields().map(field => field.value)).toEqual(wording);
+    expect(button("Review offer").disabled).toBe(true);
+  } finally { await act(async () => { fail(); await settled; }); }
+  await vi.waitFor(() => expect(panel.querySelector('[role="alert"]')?.textContent).toBe("Could not read project teammates."));
+  expect(panel.querySelector("select")).toBeNull();
+  expect(panel.querySelector('[role="status"]')?.textContent ?? "").not.toContain("Checking");
+  expect(fields().map(field => field.value)).toEqual(wording);
+
+  await act(() => button("Check teammates again").click());
+  await vi.waitFor(() => expect(panel.querySelector('option[value="fresh"]')).not.toBeNull());
+  expect(panel.querySelector('option[value="prior"]')).toBeNull();
+  expect(panel.querySelector("select")?.value).toBe("");
+  expect(panel.querySelector('[role="alert"]')).toBeNull();
+  expect(fields().map(field => field.value)).toEqual(wording);
+  expect(button("Review offer").disabled).toBe(true);
+  expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => [
+    [ctx.account, "GET", "/me"], [ctx.account, "GET", roster],
+  ]).flat());
   expect(onSaved).not.toHaveBeenCalled();
   expect(await f.read()).toEqual(f.graph);
 });

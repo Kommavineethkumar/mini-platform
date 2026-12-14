@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -48,24 +48,35 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
 }
 type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen(id: string): void }) {
+type OpenFollowedTask = (id: string) => boolean;
+
+export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
   return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id: string): void }) {
+function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
   const activeRoom = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
+  const handledSelection = useRef<string>();
+  const followSelection = useCallback((id?: string) => {
+    // Presence snapshots also repeat the peer's current selection on unrelated updates.
+    if (id === handledSelection.current) return;
+    // A dirty task or an unloaded target can be retried on a later presence update.
+    handledSelection.current = id && onOpen(id) ? id : undefined;
+  }, [onOpen]);
   const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
   useLayoutEffect(() => {
     activeRoom.current = room;
     // A replacement can have the same scope key without carrying the old room's departure event.
     const session = currentFollow.current;
-    if (session && !room.presence().some(peer => peer.session === session)) {
+    const peer = session ? room.presence().find(peer => peer.session === session) : undefined;
+    if (peer?.selection?.[0] !== handledSelection.current) handledSelection.current = undefined;
+    if (session && !peer) {
       currentFollow.current = "";
       follow("");
       setFollowEnded(true);
@@ -87,13 +98,13 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
         const peer = e.peers.find((p) => p.session === session);
         if (session && !peer && e.left.some(p => p.session === session)) {
           currentFollow.current = "";
+          handledSelection.current = undefined;
           follow("");
           setFollowEnded(true);
         }
-        const id = peer?.selection?.[0];
-        if (id) onOpen(id);
+        if (peer) followSelection(peer.selection?.[0]);
       }),
-    [room, onOpen],
+    [room, followSelection],
   );
   useEffect(
     () =>
@@ -152,10 +163,11 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
           if (activeRoom.current !== room) return;
           const id = e.currentTarget.value;
           currentFollow.current = id;
+          handledSelection.current = undefined;
           follow(id);
           setFollowEnded(false);
           const peer = state.peers.find((p) => p.session === id);
-          if (peer?.selection?.[0]) onOpen(peer.selection[0]);
+          followSelection(peer?.selection?.[0]);
         }}
       >
         <option value="">Follow / watch teammate</option>

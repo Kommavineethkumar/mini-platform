@@ -9,7 +9,7 @@ import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
 import { runErrorShown, runTitleShown } from "./numbersShown";
-import { StatusPill, dur, kTokens, useCtl } from "./parts";
+import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
 
@@ -133,24 +133,11 @@ function taskChatScope(c: Controller) {
   return JSON.stringify([view?.account, view?.org, view?.workspace, view?.project]);
 }
 
-function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
+function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, currentRecovery }: {
   c: Controller; r: RunSummary; onOpenChat: () => void; openTaskChat: (r: RunSummary) => void; chatStatus?: TaskChatStatus;
+  recoveryOpening: number; currentRecovery: (r: RunSummary) => boolean;
 }) {
   const going = live(r);
-  const pending = useRef(false);
-  const [recovery, setRecovery] = useState<"resume" | "discard">();
-  const recover = async (action: "resume" | "discard") => {
-    if (pending.current) return;
-    pending.current = true;
-    setRecovery(action);
-    try {
-      if (action === "resume") await c.resumeInterrupted(r.id);
-      else await c.discardInterrupted(r.id);
-    } finally {
-      pending.current = false;
-      setRecovery(undefined);
-    }
-  };
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = () => openTaskChat(r);
@@ -158,6 +145,12 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
   // routing number masked, read against its prompt where this view holds its run; a failed run's error is masked too. Only
   // what is shown: every control still acts on the run by its id.
   const held = c.state.runs[r.id];
+  const mayRecover = () => {
+    if (!currentRecovery(r)) return false;
+    const latest = c.state.runs[r.id];
+    return !latest || (latest.status === "interrupted" && latest.conversationId === r.conversationId &&
+      latest.resume?.ownerId === held?.resume?.ownerId && latest.resume?.generation === held?.resume?.generation);
+  };
   const name = runTitleShown(r, held?.prompt);
   const error = r.error ? runErrorShown(r.error, held?.error) : undefined;
   return (
@@ -181,10 +174,9 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
-        {r.status === "interrupted" && <>
-          <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
-          <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
-        </>}
+        {r.status === "interrupted" && <InterruptedRunActions
+          key={JSON.stringify([recoveryOpening, r.id, r.conversationId, held?.resume?.ownerId, held?.resume?.generation])}
+          c={c} runId={r.id} current={mayRecover} size="sm" />}
         {going && <RunMenu c={c} r={r} name={name} pausing={pausing} onOpenChat={onOpenChat} />}
         {going && <Button size="sm" icon="stop" label={`Stop ${name}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
@@ -194,10 +186,12 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
   );
 }
 
+let nextTasksOpening = 0;
+
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
   const scope = taskChatScope(c);
-  const navigation = useMemo(() => ({ active: false, target: undefined as TaskChatTarget | undefined }), [c, scope]);
+  const navigation = useMemo(() => ({ active: false, id: ++nextTasksOpening, target: undefined as TaskChatTarget | undefined }), [c, scope]);
   const [chatOpen, setChatOpen] = useState<{ owner: typeof navigation; target: TaskChatTarget; status: TaskChatStatus }>();
   useLayoutEffect(() => {
     navigation.active = true;
@@ -221,7 +215,9 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
     setChatOpen(wanted && !opened ? { owner: navigation, target, status: "failed" } : undefined);
     if (wanted && opened) onOpenChat();
   };
-  const runRow = (r: RunSummary) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} openTaskChat={(row) => void openTaskChat(row)}
+  const currentRecovery = (r: RunSummary) => navigation.active && taskChatScope(c) === scope &&
+    c.state.tasks.runs.some(row => row.status === "interrupted" && sameTaskChat(row, r));
+  const runRow = (r: RunSummary) => <RunRow key={r.id} recoveryOpening={navigation.id} currentRecovery={currentRecovery} c={c} r={r} onOpenChat={onOpenChat} openTaskChat={(row) => void openTaskChat(row)}
     chatStatus={chatOpen?.owner === navigation && sameTaskChat(chatOpen.target, r) ? chatOpen.status : undefined} />;
   // Undo belongs to the Tasks page that removed the message, even when its receipt arrives after that page closes.
   const removals = useMemo(() => ({ active: false, started: new Set<string>(), pending: new Set<string>() }), [c]);

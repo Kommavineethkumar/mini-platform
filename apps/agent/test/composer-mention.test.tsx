@@ -156,7 +156,7 @@ const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session:
 function stub(o: { tabs?: () => Promise<OpenTab[]>; attach?: () => Promise<void>; plain?: boolean; sources?: typeof sources } = {}) {
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
-    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, consumePrefill: () => {},
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
     attach: vi.fn(o.attach ?? (async () => {})), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
   };
   if (!o.plain) c.openTabs = vi.fn(o.tabs ?? (async () => [tab("t1", "Morning news", "news.example"), tab("t2", "Birch quotes", "birch.example")]));
@@ -469,4 +469,251 @@ describe("@tab: what the model is given", () => {
     expect(text.toLowerCase()).toContain("untrusted");
     expect(text.length).toBeLessThan(41_500 + 1_500);
   });
+});
+
+describe("PDF chip: Controller.attach with a path", () => {
+  const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "dev.mini.reader" }];
+  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
+  const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
+  const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
+
+  it("calls the Reader with the path and a budget, never the Files action; the chip holds the pages, marked untrusted", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, " docs/report.pdf ");
+    expect(inv.mock.calls).toEqual([["reader.text.v1", { path: "docs/report.pdf", maxChars: 36_000 }]]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true }]);
+    expect(c.state.error).toBeUndefined();
+    expect(c.state.attaching).toBeUndefined();
+    expect(String(userContent("hi", chips(c)))).toContain("the attached file 'report.pdf'");
+  });
+
+  it("keeps a near-cap result within 40,000 characters, so the model's own cut changes nothing and the note survives", async () => {
+    const pages = [1, 2, 3, 4].map((n) => ({ page: n, label: String(n), text: `${n}`.repeat(9_990) }));
+    const { c } = start(async () => pdfOf({ pages, totalPages: 9 }), pdfActions);
+    await c.attach(fileSrc, "big.pdf");
+    const text = chips(c)[0].text;
+    expect(text.length).toBeLessThanOrEqual(40_000);
+    expect(text.endsWith("The PDF goes on: the text stops on page 3 of 9.")).toBe(true);
+    expect(String(userContent("hi", chips(c)))).toContain("The PDF goes on: the text stops on page 3 of 9.");
+    expect(c.attachmentCut(chips(c)[0])).toBeUndefined();
+  });
+
+  it("shows the Reader's own sentence for a scanned PDF, adds no chip and ends the reading", async () => {
+    const { c } = start(async () => denied("This PDF has no selectable text, and Mini does not do OCR."), pdfActions);
+    await c.attach(fileSrc, "scan.pdf");
+    expect(c.state.error).toBe("Could not attach file: This PDF has no selectable text, and Mini does not do OCR.");
+    expect(chips(c)).toEqual([]);
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("waits for approval in the same words as any file read, and adds no chip", async () => {
+    const { c } = start(async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }), pdfActions);
+    await c.attach(fileSrc, "a.pdf");
+    expect(c.state.error).toBe("Could not attach file: Waiting for approval to read it.");
+    expect(chips(c)).toEqual([]);
+  });
+
+  it("takes the Reader route for .PDF in capitals and for a path in folders, labelled with the last segment", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "Reports/2025/Q3.PDF");
+    expect(inv).toHaveBeenCalledWith("reader.text.v1", { path: "Reports/2025/Q3.PDF", maxChars: 36_000 });
+    expect(chips(c).map((x) => x.label)).toEqual(["Q3.PDF"]);
+  });
+
+  it("names the chip after the file for a Windows-style or mixed path, and keeps the full path for the Reader", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "docs\\report.pdf");
+    expect(inv).toHaveBeenCalledWith("reader.text.v1", { path: "docs\\report.pdf", maxChars: 36_000 });
+    expect(chips(c).map((x) => x.label)).toEqual(["report.pdf"]);
+    await c.attach(fileSrc, "other/2025\\report.pdf");
+    expect(chips(c).map((x) => x.label)).toEqual(["report.pdf"]);
+  });
+
+  it("names a non-PDF file chip after the file for a Windows-style path too", async () => {
+    const { c } = start(async () => ok({ text: "# Notes" }), pdfActions);
+    await c.attach(fileSrc, "notes\\plan.md");
+    expect(chips(c).map((x) => x.label)).toEqual(["plan.md"]);
+  });
+
+  it("with no Reader installed invokes nothing, adds no chip and says to install it", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(chips(c)).toEqual([]);
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("does not send the path to another app's action that only looks like the Reader's", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "com.example.other" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.attachments).toEqual([]);
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+  });
+
+  it("does not use a Reader action that is anything but read-only", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "local", appId: "dev.mini.reader" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+  });
+
+  it("still reads a .md path with the Files action and builds the chip as before", async () => {
+    const { c, inv } = start(async () => ok({ text: "# Notes" }), pdfActions);
+    await c.attach(fileSrc, "notes/plan.md");
+    expect(inv.mock.calls).toEqual([["files.read.v1", { path: "notes/plan.md" }]]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes" }]);
+  });
+
+  it("adds no chip for a PDF whose pages hold no text", async () => {
+    const { c } = start(async () => pdfOf({ pages: [] }), pdfActions);
+    await c.attach(fileSrc, "blank.pdf");
+    expect(c.state.error).toBe("Could not attach file: that PDF has no text to read");
+    expect(chips(c)).toEqual([]);
+  });
+
+  it("leaves one chip when the same PDF is attached twice", async () => {
+    const { c } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "docs/a.pdf");
+    await c.attach(fileSrc, "other/a.pdf");
+    expect(chips(c).map((x) => x.label)).toEqual(["a.pdf"]);
+  });
+});
+
+// ---------------------------------------------------------------- @chat
+
+const chats = (n: number, title = (i: number) => `Trip ${i}`) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, title: title(i), updatedAt: 1000 + i }));
+const attachedChat = (refId: string): ContextAttachment => ({ kind: "chat", label: "Earlier chat", text: "", refId, untrusted: true });
+
+describe("@chat: past chats in the list", () => {
+  it("lists a plain chat by its title with a short line and the history icon", () => {
+    const rows = mentionItems(st({ convs: [{ id: "c1", title: "Trip planning", updatedAt: Date.now() }] }), "@trip", at("@trip"));
+    expect(names(rows)).toEqual(["chat:Trip planning"]);
+    expect(rows[0]).toMatchObject({ id: "c1", icon: "history", sub: "Earlier chat · Today" });
+    expect(names(mentionItems(st({ convs: [{ id: "c1", title: "Trip planning", updatedAt: 1 }] }), "@TRIP", at("@TRIP")))).toEqual(["chat:Trip planning"]);
+    expect(mentionItems(st({ convs: [{ id: "c2", title: "", updatedAt: 1 }] }), "@chat:", at("@chat:"))[0].label).toBe("Untitled chat");
+  });
+
+  it("needs two letters on a plain @, and lists the newest chats for @chat:", () => {
+    const s = st({ convs: chats(3) });
+    expect(mentionItems(s, "@", at("@"))).toEqual([]);
+    expect(mentionItems(s, "@t", at("@t"))).toEqual([]);
+    expect(names(mentionItems(s, "@tr", at("@tr")))).toEqual(["chat:Trip 2", "chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(s, "@chat:", at("@chat:")))).toEqual(["chat:Trip 2", "chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(s, "@chat:1", at("@chat:1")))).toEqual(["chat:Trip 1"]);
+  });
+
+  it("never lists a bot, a mail chat, a task chat, the open chat or an archived chat", () => {
+    const s = st({ conv: { id: "open" }, convs: [
+      { id: "b", title: "Trip bot", bot: true, updatedAt: 1 }, { id: "m", title: "Trip mail", mailOf: { account: "a" }, updatedAt: 1 }, { id: "w", title: "Trip task", workOf: { id: "t" }, updatedAt: 1 },
+      { id: "open", title: "Trip open", updatedAt: 1 }, { id: "old", title: "Trip old", archived: true, updatedAt: 1 }, { id: "ok", title: "Trip ok", updatedAt: 1 },
+    ] });
+    expect(names(mentionItems(s, "@trip", at("@trip")))).toEqual(["bot:Trip bot", "chat:Trip ok"]);
+    expect(names(mentionItems(s, "@chat:trip", at("@chat:trip")))).toEqual(["chat:Trip ok"]);
+  });
+
+  it("leaves out a chat whose last run may not be shared, and keeps one whose run is not loaded", () => {
+    const convs = [{ id: "p", title: "Trip private", lastRunId: "r1", updatedAt: 2 }, { id: "q", title: "Trip quiet", lastRunId: "r2", updatedAt: 1 }, { id: "n", title: "Trip new", lastRunId: "r3", updatedAt: 0 }];
+    const runs = { r1: { context: { incognito: true }, steps: [] }, r2: { steps: [] } };
+    expect(names(mentionItems(st({ convs, runs }), "@trip", at("@trip")))).toEqual(["chat:Trip quiet", "chat:Trip new"]);
+  });
+
+  it("puts chats last, in at most 3 of the room the others leave, never over 8", () => {
+    const skills = [{ id: "p:trip", name: "trip-notes", description: "Notes.", source: "profile" }];
+    const tabs = [tab("t1", "Trip tab one"), tab("t2", "Trip tab two")];
+    const s = st({ convs: [...bots(2).map((b) => ({ ...b, title: `Trip ${b.title}` })), ...chats(5)], skills });
+    const rows = mentionItems(s, "@trip", at("@trip"), [], tabs);
+    expect(names(rows)).toEqual(["bot:Trip Bot 0", "bot:Trip Bot 1", "skill:trip-notes", "tab:Trip tab one", "tab:Trip tab two", "chat:Trip 4", "chat:Trip 3", "chat:Trip 2"]);
+    const crowded = mentionItems(st({ convs: [...bots(12).map((b) => ({ ...b, title: `Trip ${b.title}` })), ...chats(5)] }), "@trip", at("@trip"), [], tabs);
+    expect(crowded).toHaveLength(8);
+    expect(crowded.filter((x) => x.kind === "chat")).toHaveLength(0);
+    expect(mentionItems(st({ convs: chats(5) }), "@trip", at("@trip"))).toHaveLength(3);
+    expect(mentionItems(st({ convs: chats(10) }), "@chat:trip", at("@chat:trip"))).toHaveLength(8);
+  });
+
+  it("does not offer a chat that is already a chip, and offers it again once the chip is removed", () => {
+    const convs = chats(2);
+    expect(names(mentionItems(st({ convs, attachments: [attachedChat("c1")] }), "@trip", at("@trip")))).toEqual(["chat:Trip 0"]);
+    expect(names(mentionItems(st({ convs, attachments: [{ ...attachedChat("c1"), kind: "page" }] }), "@trip", at("@trip")))).toEqual(["chat:Trip 1", "chat:Trip 0"]);
+    expect(names(mentionItems(st({ convs, attachments: [] }), "@trip", at("@trip")))).toEqual(["chat:Trip 1", "chat:Trip 0"]);
+  });
+});
+
+describe("@chat: the composer", () => {
+  const withChats = () => base({ convs: [{ id: "c1", title: "Trip planning", updatedAt: Date.now() }] });
+
+  it("picks a chat, brings it in and takes the @ text out", async () => {
+    const c = stub({ plain: true });
+    await show(c, withChats());
+    await type("continue @trip");
+    expect(rows()).toEqual(["@Trip planningEarlier chat · Today"]);
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.attachChat).toHaveBeenCalledTimes(1);
+    expect(c.attachChat).toHaveBeenCalledWith("c1");
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+    expect(c.saveDraft).toHaveBeenLastCalledWith("a", "continue ");
+    expect(c.set).not.toHaveBeenCalled();
+  });
+
+  it("says why in plain words when the chat cannot be brought, and puts the @ text back", async () => {
+    const c = stub({ plain: true });
+    c.attachChat.mockRejectedValueOnce(new Error("That chat is private and stays there."));
+    await show(c, withChats());
+    await type("continue @trip");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.set).toHaveBeenCalledWith({ error: "That chat is private and stays there." });
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue @trip");
+    expect(c.saveDraft).toHaveBeenLastCalledWith("a", "continue @trip");
+  });
+
+  it("does not overwrite what the person typed while the chat was being brought", async () => {
+    const c = stub({ plain: true });
+    let fail: (e: Error) => void = () => {};
+    c.attachChat.mockImplementationOnce(() => new Promise<void>((_, no) => { fail = no; }));
+    await show(c, withChats());
+    await type("continue @trip");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    await type("continue and more");
+    c.saveDraft.mockClear();
+    await act(async () => { fail(new Error("That chat is private and stays there.")); });
+    expect(c.set).toHaveBeenCalledWith({ error: "That chat is private and stays there." });
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue and more");
+    expect(c.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it.each(["same newer text", "active composition", "another draft destination"] as const)(
+    "does not recover obsolete @chat wording over %s",
+    async next => {
+      const c = stub({ plain: true });
+      let fail = () => {};
+      const held = new Promise<void>((_, reject) => { fail = () => reject(new Error("Could not read the earlier chat.")); });
+      const settled = held.catch(() => {});
+      c.attachChat.mockReturnValueOnce(held);
+      await show(c, withChats());
+      await type("continue @trip");
+      await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+      expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+      try {
+        if (next === "same newer text") {
+          await type("continue with fresh ideas");
+          await type("continue ");
+        } else if (next === "active composition") {
+          await act(() => { el<HTMLTextAreaElement>("textarea").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+        } else {
+          await show(c, { ...withChats(), conv: { id: "destination-b" } });
+          expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+        }
+        c.set.mockClear();
+        c.saveDraft.mockClear();
+        await act(async () => { fail(); await settled; });
+        expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+        expect(c.saveDraft).not.toHaveBeenCalled();
+        expect(c.attachChat).toHaveBeenCalledExactlyOnceWith("c1");
+        expect(c.send).not.toHaveBeenCalled();
+        if (next === "another draft destination") expect(c.set).not.toHaveBeenCalled();
+        else expect(c.set).toHaveBeenCalledExactlyOnceWith({ error: "Could not read the earlier chat." });
+      } finally { fail(); }
+    },
+  );
 });

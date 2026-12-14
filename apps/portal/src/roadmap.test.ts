@@ -102,23 +102,35 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
   }
 });
 
-it("still loads later project milestones when the first batch has mixed read failures", async () => {
+it.each([false, true])("still loads later visible milestones after first-batch failures (all 404: %s)", async allMissing => {
   const root = document.body.appendChild(document.createElement("div"));
   const workspaces = [{ ...tree[0], projects: Array.from({ length: 7 }, (_, n) => ({
     id: `acct/p_${n}`, name: `Project ${n}`, role: "member" as const,
   })) }];
   const all = rollupProjects({ workspaces, tasks: [], meId: "u", today: TODAY, orgAdmin: true });
+  const onOpen = vi.fn();
+  let active = 0, maxActive = 0;
   loadMilestones.mockReset().mockImplementation(async (id: string) => {
+    maxActive = Math.max(maxActive, ++active);
+    await Promise.resolve();
+    active--;
     if (id === "p_6") return [ms("served later", "2026-12-01")];
-    if (id === "p_0") throw { code: "not_found", status: 404, message: "No such route" };
+    if (id === "p_0" || allMissing) throw { code: "not_found", status: 404, message: "Project not found" };
     throw { code: "unavailable", status: 503, message: "Temporarily unavailable" };
   });
   try {
-    await act(() => render(h(Roadmap, { rows: all, today: TODAY, onOpen: vi.fn() }), root));
+    await act(() => render(h(Roadmap, { rows: all, today: TODAY, onOpen }), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
-    expect(loadMilestones).toHaveBeenCalledWith("p_6");
+    expect(loadMilestones.mock.calls, "Project-local 404s must not skip later visible milestones")
+      .toEqual(Array.from({ length: 7 }, (_, n) => [`p_${n}`]));
+    expect(maxActive).toBe(6);
     expect(root.textContent).toContain("Project 6");
-    expect(root.querySelector('[aria-label*="SERVED LATER"]')).not.toBeNull();
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    expect(root.textContent).not.toContain("No project here has a target date");
+    const mark = root.querySelector<HTMLButtonElement>('[aria-label*="SERVED LATER"]');
+    expect(mark).not.toBeNull();
+    await act(() => mark?.click());
+    expect(onOpen.mock.calls).toEqual([["p_6", "milestones"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();

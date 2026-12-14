@@ -288,6 +288,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     try {
       const current = await readExact();
       if (!open.current || !current) return;
+      // An accepted offer cannot become an undecided or declined offer again.
+      if (addressed(offer) && offer.status === "accepted" && (current.status === "offered" || current.status === "declined"))
+        throw new Error("A newer acceptance was already confirmed.");
       decisionGeneration.current++;
       setOffer(current);
       setCheckNeeded(false);
@@ -371,7 +374,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       : offer.status === "accepted" ? "You accepted this review. The task is still in Review."
       : offer.status === "declined" ? "You declined this review."
       : offer.status === "completed" ? "This review has been completed."
+      : offer.status === "withdrawn" ? "This review offer was withdrawn."
+      : offer.status === "expired" ? "This review offer expired."
       : "This offer is no longer active."}</p>
+    {offer.status === "accepted" && <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>}
     {preview && !checkNeeded && offer.status === "offered" && <>
       {savedPreview}
       <p>Accepting assigns you this review. It does not mark the task done.</p>

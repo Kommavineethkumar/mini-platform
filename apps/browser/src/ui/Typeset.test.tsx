@@ -252,6 +252,39 @@ describe("margin notes", () => {
     expect(root.querySelector(".ts-mine textarea")).not.toBeNull();
   });
 
+  it.each(["Escape", "Cancel", "focus moved"] as const)(
+    "keeps the right keyboard place after cancelling a saved margin note (%s)", async path => {
+      const saved = { [article.url]: { ...page, updatedAt: 1, items: [
+        { id: "h1", color: "green", at: 1, note: "The original note.", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] },
+        { id: "h2", color: "pink", at: 2, note: "The other note.", parts: [{ block: 1, start: 0, end: 8, text: "Our life" }] },
+      ] } };
+      kv.m.set(KV.highlights, saved);
+      await show();
+      const note = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>(".ts-mine-text")].find(b => b.textContent === text), text);
+      const original = note("The original note.");
+      const other = note("The other note.");
+      original.focus();
+      await act(() => original.click());
+      const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin note editor");
+      await act(() => { box.value = "Unsaved draft"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+      const cancel = must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Cancel"), "cancel");
+      const write = vi.spyOn(kv, "set");
+      try {
+        await act(() => {
+          if (path === "Escape") {
+            box.focus();
+            box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          } else { cancel.focus(); cancel.click(); }
+          if (path === "focus moved") other.focus();
+        });
+        expect(root.querySelector(".ts-mine textarea")).toBeNull();
+        expect(document.activeElement).toBe(path === "focus moved" ? other : note("The original note."));
+        expect(kv.m.get(KV.highlights)).toEqual(saved);
+        expect(write).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); }
+    },
+  );
+
   it("works with Gathered highlights off, and opens the rail from the corner when it is on", async () => {
     await show();
     expect(byLabel("Show highlights")).toBeNull();
