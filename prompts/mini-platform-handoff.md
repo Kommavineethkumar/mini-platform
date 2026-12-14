@@ -24132,3 +24132,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the same Snoozed row focused and leave its reminder intact when Mini can’t check saved tabs. Offer scoped feedback while the menu and reminder are current. A deliberate retry may wake only that row.
 
 **Verification:** Old More menu did nothing visibly after the failed read; 32 focused tests and scoped TypeScript passed. No native UI or live browser navigation verified.
+
+## Prompt 2820: Label interrupted Agent replies as potentially incomplete before copying
+
+**Status:** Verified on main (e558cf0cf3b5f6c12d6bdf301d4efbfd79850aae). Not deployed.
+
+**Prompt:** Distinguish saved text from an interrupted run from a finished reply before the user copies it. Copy the same bytes and keep normal completed-run behavior, with no change to resuming or discarding runs.
+
+**Verification:** Old interrupted fixture lacked the warning and label; 49 Run Details tests and scoped TypeScript passed. Synthetic clipboard only; no live/native/deployed verification.
+
+## Prompt 2821: Wait for a confirmed Canvas thread reopen before replying
+
+**Status:** Verified on main (7b4ee2b554c66bba7d2b406876777e76768c154b). Not deployed.
+
+**Prompt:** Hold Reply and Send while a shared thread is opening optimistically. Preserve an existing draft and allow one reply after the exact reopen is confirmed, without restricting offline replies to already-confirmed open threads.
+
+**Verification:** Old rendered team fixture enabled premature Reply; 74 focused comment tests and scoped TypeScript passed. The simulated teammate received exactly one reply after confirmation. No native or deployed verification.
+
+## Prompt 2822: Open My Tasks sidebar assignments in the correct project
+
+**Status:** Verified on main (91cee88ee6fa8f1eed1c2940ba7efee3b933385c). Not deployed.
+
+**Prompt:** In the mounted My Tasks pane, open the exact confirmed assignment via its own project context when a Shell sidebar row is activated. Decline stale, reassigned, or ambiguous rows and ask the user to refresh, without extra network calls.
+
+**Verification:** Old fixture omitted required project context. All 86 focused tests and scoped TypeScript passed; one opt-in skipped. Two same-title destinations and refreshed reassignment were tested in the source renderer, not native Shell.
