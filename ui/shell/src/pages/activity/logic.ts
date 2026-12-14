@@ -3,6 +3,8 @@ import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
 import { summaryShown } from "../../state/summaryShown";
+import { numbersMasked } from "../../state/stainNumber";
+import { detailMasked, linesMasked } from "../../state/trustModel";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
 
@@ -107,7 +109,9 @@ export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
     if (q) {
-      const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {}))].join(" ").toLowerCase();
+      // The log as written first, so a person typing a number's full digits still finds its row (shown masked); then the
+      // line and the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six).
+      const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventDetailShown(e)].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -142,6 +146,33 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
 export function eventSummaryShown(e: Pick<ActivityEvent, "kind" | "summary">): string {
   return summaryShown(typeof e.summary === "string" ? e.summary : "");
 }
+
+/**
+ * Round two hundred and sixty-six: the sheet's Detail as it shows it, the log's detail with secrets hidden (`redactSecrets`)
+ * and each card or routing number in a value masked (../../state/trustModel.ts `detailMasked`, as the Requests page's and the
+ * review dialog's Detail are): `"card": "•••• 4242"`. Only for what is shown: the search reads the log as written too, and
+ * Export JSON keeps it as written, since what is exported is the person's own log.
+ */
+export function eventDetailShown(e: Pick<ActivityEvent, "detail">): string {
+  return JSON.stringify(detailMasked(redactSecrets(e.detail ?? {})), null, 2);
+}
+
+/**
+ * Round two hundred and sixty-six: a failed row's "Why it did not work" card as the sheet shows it (Labs: Pre-mended). Its
+ * lead sentence and Details can be the host's or the app's own words from the log, so each card or routing number in them is
+ * masked as the Detail's are; what is safe and what to do are Mini's own words and stay. Pure: the record is not changed.
+ */
+export function whyShown<T extends { happened: string; details?: string }>(w: T): T {
+  return { ...w, happened: numbersMasked(w.happened), ...(w.details === undefined ? {} : { details: linesMasked(w.details) }) };
+}
+
+/**
+ * Round two hundred and sixty-six: a `mini call` line as Show calls shows it, in the list and on the sheet. The line is
+ * written from the action's own input schema as placeholders, never from what the call was given, so it holds a card or
+ * routing number only where an app's own ids or choices do; such a number is masked all the same, as every Activity line is.
+ * Copy still copies the line as written, since it is a command to run and holds nothing the call was given.
+ */
+export const callLineShown = (line: string): string => numbersMasked(line);
 
 /** Plain name for an event kind such as `capability.call`. */
 export function kindLabel(kind: string): string {

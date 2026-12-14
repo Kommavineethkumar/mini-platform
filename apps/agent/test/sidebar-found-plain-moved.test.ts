@@ -204,7 +204,9 @@ describe("a found file moved with a plain mv", () => {
 
   it("reads as gone as before when the text differs, two files match, the new path is not there, or on any doubt", async () => {
     const cases: { name: string; there?: string[]; status?: Ask; diff?: Ask | null; runs?: Record<string, FoundRun> }[] = [
-      { name: "edited after the move", there: ["src/queue-ring.ts"], diff: async () => ({ patch: delPatch("src/queue.ts", QUEUE) + addPatch("src/queue-ring.ts", [...QUEUE, "x"]) }) },
+      // Round two hundred and sixty-four: a file edited after the move is followed now while at least half its text is still
+      // there (sidebar-found-edited-moved.test.ts); one rewritten past that still reads as gone.
+      { name: "rewritten after the move", there: ["src/queue-ring.ts"], diff: async () => ({ patch: delPatch("src/queue.ts", QUEUE) + addPatch("src/queue-ring.ts", ["export const size = 16;", "", "export function pop() {}"]) }) },
       { name: "two untracked copies", there: ["src/queue-ring.ts", "src/copy.ts"], status: async () => ({ files: [...plainMove.files, untrackedRow("src/copy.ts")] }), diff: async () => ({ patch: plainDiff.patch + addPatch("src/copy.ts", QUEUE) }) },
       { name: "the new path is not there", there: [] },
       { name: "no diff here", there: ["src/queue-ring.ts"], diff: null },

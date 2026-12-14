@@ -18,7 +18,7 @@ import { AgentFace } from "./agents/AgentFace";
 import { agentName, fanoutChildId, plainLine } from "./agents/family";
 import { AgentViewContext, familyRootId } from "./agents/view";
 import { LiveDur, useNow } from "./run/RunClock";
-import { NumbersMasked, childMasked, shownMasked } from "./numbersShown";
+import { NumbersMasked, childMasked, shownMasked, summaryMasked } from "./numbersShown";
 
 const money = (usd: number) => (usd > 0 && usd < 0.001 ? "<$0.001" : `$${usd.toFixed(usd >= 1 ? 2 : 3)}`);
 
@@ -99,7 +99,8 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
 export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
   // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), each sub-agent's task, report
   // and last action are too (round two hundred and thirty-nine), in the plan, the cards and Copy summary, before a task is
-  // cut to a title; the lead's own summary is its words, shown as written. The step and its children are unchanged.
+  // cut to a title. Round two hundred and sixty-three: the lead's own summary too (`summaryMasked`), with a number it is still
+  // writing hidden until it is whole; Copy summary copies it as written. The step, its children and the lead's run are unchanged.
   const masked = useContext(NumbersMasked);
   const given = step.children ?? [];
   // Round two hundred and sixty: each last action is read against the member's own run, so a number the engine's cut ran
@@ -181,7 +182,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
             {merged}
           </span>
         </div>
-        <div class="crew-sbody">{summary ? <Markdown text={summary} caret={state.kind === "merging"} /> : <span class="muted">The lead merges what the sub-agents return.</span>}</div>
+        <div class="crew-sbody">{summary ? <Markdown text={masked ? summaryMasked(summary, state.kind === "merging") : summary} caret={state.kind === "merging"} /> : <span class="muted">The lead merges what the sub-agents return.</span>}</div>
         {stats.wallMs > 0 && (
           <dl class="crew-stats num">
             <div><dt>Tokens</dt><dd>{kTokens(stats.tokens)}</dd></div>

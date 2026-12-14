@@ -739,7 +739,8 @@ export function gitFollower(c: Pick<Controller, "mini" | "state"> & { folderTake
     const open = asks.filter((a) => !privateSince(c.state.runs, a.since));
     if (!open.length) return out;
     // Round two hundred and forty-nine: the gone paths go along, so a plain `mv` not yet staged is followed where git still
-    // holds exactly the text the untracked file has (`gitRenames`' `exactMovesOf`).
+    // holds exactly the text the untracked file has (`gitRenames`' `exactMovesOf`), and since round two hundred and sixty-four
+    // where git would guess a similar rename (a file moved and then edited, `plainMovesOf`).
     const renames = await gitRenames(c, open.map((a) => a.path));
     if (!renames?.size) return out;
     for (const { path, since } of open) {

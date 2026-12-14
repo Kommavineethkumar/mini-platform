@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Round two hundred and thirty-nine: a parallel fan-out's child cards, and the crew's plan, cards and Copy summary (Labs:
 // Crew), show a card or routing number masked where the thread, the Inspector and the run inspector mask a step: each
-// child's task, report, last action and error. A fan-out drawn outside them is as before, the lead's own summary is its
-// words, shown as written, and the step and its children (the tasks the sub-agents were sent) are unchanged.
+// child's task, report, last action and error. A fan-out drawn outside them is as before, and the step and its children
+// (the tasks the sub-agents were sent) are unchanged. Round two hundred and sixty-three: the lead's own summary under the
+// crew is shown masked too, and Copy summary still copies it as written.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -143,7 +144,7 @@ async function crew() {
 }
 
 describe("the crew (Labs: Crew)", () => {
-  it("shows each sub-agent's task, report and last action masked in the plan, the cards and Copy summary; the lead's summary as written", async () => {
+  it("shows each sub-agent's task, report and last action masked in the plan, the cards and Copy summary; the lead's summary masked, copied as written", async () => {
     const { c, step } = await crew();
     await act(() => render(<NumbersMasked.Provider value={true}><StepRow step={step} c={c} /></NumbersMasked.Provider>, root));
     const card = must(root.querySelector<HTMLElement>(".crew"), "crew");
@@ -157,10 +158,9 @@ describe("the crew (Labs: Crew)", () => {
     expect(must(members[2]?.querySelector(".crew-msnip")).textContent).toBe("Declined: card •••• 5556");
     for (const m of members) await act(() => must(m.querySelector<HTMLButtonElement>(".crew-mmeta")).click());
     expect(must(members[0]?.querySelector(".crew-mdetail")).textContent).toContain("Pay card •••• 4242 for the ferry");
-    // The lead's summary is its own words, as the thread shows them.
+    // Round two hundred and sixty-three: the lead's summary is shown masked too (it was shown as written until then).
     const said = must(card.querySelector(".crew-sbody")).textContent ?? "";
-    expect(said).toContain(LEAD_SAID);
-    must(card.querySelector(".crew-sbody")).remove();
+    expect(said).toContain("Paid card •••• 4242 as asked.");
     noneShown(card, "crew");
     const copy = must([...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy summary"), "Copy summary");
     await act(async () => { copy.click(); await Promise.resolve(); });

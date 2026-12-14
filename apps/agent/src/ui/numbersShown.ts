@@ -54,6 +54,18 @@ export function piecesMasked(text: string | undefined, cut: { start?: boolean; e
 }
 
 /**
+ * Round two hundred and sixty-three: the crew lead's own summary under the crew (Labs: Crew, CrewCard.tsx), as it is shown
+ * where numbers are masked: each card or routing number in it masked (`numbersMasked`), and while the lead still writes it
+ * (`writing`), the digits of the stretch of digits and separators it ends with hidden too, since a number half written is
+ * not yet one the shared rule finds ("card 4242 4242 42" shows as "card •••• •••• ••"); they show once the next words
+ * arrive and the number is whole. Markdown's marks are left as written. The summary given is never changed.
+ */
+export function summaryMasked(text: string, writing = false): string {
+  const shown = numbersMasked(text);
+  return writing ? edgeHidden(shown, true) : shown;
+}
+
+/**
  * Round two hundred and fifty-one: where in `title` a card or routing number begins that the engine's cut ran through, or -1.
  * The engine names a sub-agent's step by the task it was given, cut at seventy characters (core/loop.ts: "Sub-agent · ", a
  * role's label or "Handed to … · " before it), and the sub-agent's own run by its first sentence, cut on a word and closed
@@ -198,18 +210,64 @@ export function answerMasked(said: string, ask: Step["ask"]): string {
 /** Where the engine cuts a sub-agent's progress line (core/subagents.ts `childProgressLine`). */
 export const PROGRESS_CHARS = 120;
 
+/** The runs a view holds, by id, so a line can be read against a run started below the one it names. */
+export type RunsShown = Readonly<Record<string, Pick<Run, "steps"> | undefined>>;
+
+/** What a line would say before the engine's cuts, and whether a cut the runs at hand cannot undo is still at its end. */
+interface Whole { text: string; cut: boolean }
+
+/** How the engine starts a parallel step's own line while its sub-agents work (core/loop.ts: "1 of 3 done · t1: …"). */
+const PARALLEL_HEAD = /^\d+ of \d+ done · /;
+
+/** How deep a line is read through parallel steps started inside sub-agents. */
+const WHOLE_DEPTH = 8;
+
+/**
+ * Round two hundred and sixty-three: a parallel step's own line ("1 of 3 done · t1: " and the last action of the child that
+ * last moved, core/loop.ts, cut at `PROGRESS_CHARS` with no mark) as the engine would write it now, before that cut: the
+ * child's last action (itself a progress line cut at `PROGRESS_CHARS`) read whole from the child's own run where `runs`
+ * holds it (`lineWhole`). `cut` says a cut is still at its end: the child's run is not at hand and its last action, or the
+ * line itself, is as long as the cut. Undefined for a step that is not a parallel step at work.
+ */
+function parallelWhole(step: Pick<Step, "summary" | "children">, runs: RunsShown | undefined, depth: number): Whole | undefined {
+  const said = step.summary;
+  if (!said || !step.children?.length) return undefined;
+  const head = PARALLEL_HEAD.exec(said)?.[0];
+  if (!head) return undefined;
+  const rest = said.slice(head.length);
+  const kid = step.children.find((k) => typeof k.lastAction === "string" && `${k.id}: ${k.lastAction}`.startsWith(rest));
+  const action = kid?.lastAction;
+  if (!kid || action === undefined) return { text: said, cut: said.length >= PROGRESS_CHARS };
+  const own = depth < WHOLE_DEPTH && kid.subRunId ? lineWhole(runs?.[kid.subRunId], runs, depth + 1) : undefined;
+  const read = own?.text.startsWith(action) ? own : { text: action, cut: action.length >= PROGRESS_CHARS };
+  return { text: `${head}${kid.id}: ${read.text}`, cut: read.cut };
+}
+
+/** A sub-agent's progress line before the engine's cuts: its last tool step's title and line, a parallel step's read whole. */
+function lineWhole(run: Pick<Run, "steps"> | undefined, runs: RunsShown | undefined, depth: number): Whole | undefined {
+  const last = run && Array.isArray(run.steps) ? [...run.steps].reverse().find((x) => x.kind === "tool") : undefined;
+  if (!last) return undefined;
+  const parallel = last.summary ? parallelWhole(last, runs, depth) : undefined;
+  const said = parallel?.text ?? last.summary;
+  return { text: `${last.title}${said ? ` · ${said}` : ""}`.replace(/\s+/g, " "), cut: !!parallel?.cut };
+}
+
 /**
  * Round two hundred and sixty: a sub-agent's progress line as the engine would write it from `run` now, before its cut: its
  * last tool step's title and line, white space collapsed (core/subagents.ts `childProgressLine`, which cuts this at
- * `PROGRESS_CHARS`; a test holds the two alike). Undefined when the run is not loaded or has no tool step yet.
+ * `PROGRESS_CHARS`; a test holds the two alike). Undefined when the run is not loaded or has no tool step yet. Round two
+ * hundred and sixty-three: where that step is a parallel step at work, its own line ("1 of 3 done · t1: …", which the engine
+ * cuts at `PROGRESS_CHARS` too) is read whole, from the child's own run where `runs` holds it.
  */
-export function progressWhole(run: Pick<Run, "steps"> | undefined): string | undefined {
-  const last = run ? [...run.steps].reverse().find((x) => x.kind === "tool") : undefined;
-  return last ? `${last.title}${last.summary ? ` · ${last.summary}` : ""}`.replace(/\s+/g, " ") : undefined;
+export function progressWhole(run: Pick<Run, "steps"> | undefined, runs?: RunsShown): string | undefined {
+  return lineWhole(run, runs, 0)?.text;
 }
 
 /** The stretch of digits and separators a line ends with, and where it starts. */
 const END_RUN = /[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]+$/u;
+
+/** Text that is only digits and separators (or nothing). */
+const END_ONLY = /^[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]*$/u;
 
 /**
  * Round two hundred and sixty: a sub-agent's progress line (core/subagents.ts `childProgressLine`, the step's line while it
@@ -220,23 +278,67 @@ const END_RUN = /[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]+$/u;
  * that (`cutNumberAt`), so a date, a version or an order number cut the same way stays as written; where it is not (the run
  * is not read yet, or has moved on), a line as long as the cut is taken as cut, and the digits of the stretch of digits and
  * separators it ends with are all hidden, unless glued to a letter, as the full output viewer hides a number cut at a page's
- * end (`piecesMasked`). Nothing else is masked here: the caller masks the rest. The line given is never changed.
+ * end (`piecesMasked`). Round two hundred and sixty-three: where the run's last step is a parallel step at work, its own
+ * line is read whole through `runs` (`progressWhole`), and where it still ends in a cut the runs at hand cannot undo, a number
+ * running from this line's end to that cut is taken as cut. Nothing else is masked here: the caller masks the rest. The line
+ * given is never changed.
  */
-export function progressCut(line: string, run?: Pick<Run, "steps">): string | undefined {
+export function progressCut(line: string, run?: Pick<Run, "steps">, runs?: RunsShown): string | undefined {
   if (!/\p{Nd}/u.test(line)) return undefined;
-  const whole = progressWhole(run);
-  let from = -1;
-  if (whole?.startsWith(line)) from = cutNumberAt(line, whole);
-  else if (line.length >= PROGRESS_CHARS) {
+  return digitsCutFrom(line, cutFrom(line, lineWhole(run, runs, 0)));
+}
+
+/** `line` with every digit from `from` on hidden as `•` and closed with "…", or undefined when `from` is -1. */
+const digitsCutFrom = (line: string, from: number): string | undefined =>
+  from < 0 ? undefined : `${`${line.slice(0, from)}${line.slice(from).replace(/\p{Nd}/gu, "•")}`.trimEnd()}…`;
+
+/**
+ * Where in `line`, a line the engine cut at `PROGRESS_CHARS` with no mark, a card or routing number begins that the cut ran
+ * through, or -1. Read against `whole` (what it would say before the cut) where `line` is its start (`cutNumberAt`); where
+ * `whole` itself still ends in a cut the runs at hand cannot undo (round two hundred and sixty-three) and only digits and
+ * separators lie between this line's end and that cut, or where there is no `whole` to read and the line is as long as the
+ * cut, the stretch of digits and separators the line ends with is taken as cut, unless glued to a letter.
+ */
+function cutFrom(line: string, whole: Whole | undefined): number {
+  const endFrom = (): number => {
     const end = END_RUN.exec(line);
     const first = end ? end.index + end[0].search(/\p{Nd}/u) : -1;
-    if (end && first >= end.index && !/\p{L}$/u.test(line.slice(0, first))) from = first;
-  }
-  return from < 0 ? undefined : `${`${line.slice(0, from)}${line.slice(from).replace(/\p{Nd}/gu, "•")}`.trimEnd()}…`;
+    return end && first >= end.index && !/\p{L}$/u.test(line.slice(0, first)) ? first : -1;
+  };
+  if (!whole?.text.startsWith(line)) return line.length >= PROGRESS_CHARS ? endFrom() : -1;
+  const from = cutNumberAt(line, whole.text);
+  return from < 0 && whole.cut && END_ONLY.test(whole.text.slice(line.length)) ? endFrom() : from;
+}
+
+/**
+ * Round two hundred and sixty-three: a parallel step's own line while its sub-agents work ("1 of 2 done · t1: " and the last
+ * action of the child that last moved, core/loop.ts, cut at `PROGRESS_CHARS` with no mark), with the digits that cut left of
+ * a card or routing number hidden and the line closed with "…", or undefined when the cut ran through none. It is read
+ * against the step's own children, each child's last action read whole from its run where `runs` holds it
+ * (`parallelWhole`), so a date or an order number cut the same way stays as written. The step is never changed.
+ */
+export function parallelCut(step: Pick<Step, "summary" | "children">, runs?: RunsShown): string | undefined {
+  const said = step.summary;
+  if (!said || !/\p{Nd}/u.test(said)) return undefined;
+  const whole = parallelWhole(step, runs, 0);
+  return whole ? digitsCutFrom(said, cutFrom(said, whole)) : undefined;
+}
+
+/**
+ * Round two hundred and sixty-three: the line a piece of the Agents list shows while it works with no progress line of its
+ * own yet (a background helper, or a child before its first move), which family.ts writes from its own run's last tool
+ * step ("title: line", made plain): where that step is a parallel step at work whose own line the engine cut through a card
+ * or routing number (`parallelCut`), the same line with those digits hidden, made plain the same way; else undefined.
+ */
+function ownLineCut(preview: string, run: Pick<Run, "steps"> | undefined, runs: RunsShown | undefined): string | undefined {
+  const last = run && Array.isArray(run.steps) ? [...run.steps].reverse().find((x) => x.kind === "tool") : undefined;
+  if (!last?.summary || !last.children?.length || plainLine(`${last.title}: ${last.summary}`) !== preview) return undefined;
+  const cut = parallelCut(last, runs);
+  return cut === undefined ? undefined : plainLine(`${last.title}: ${cut}`);
 }
 
 /** A sub-agent's progress line as it is shown where numbers are masked: `progressCut`, then `mask` (`shownMasked`). */
-export const progressMasked = (line: string, run?: Pick<Run, "steps">, mask: (text: string) => string = shownMasked): string => mask(progressCut(line, run) ?? line);
+export const progressMasked = (line: string, run?: Pick<Run, "steps">, mask: (text: string) => string = shownMasked, runs?: RunsShown): string => mask(progressCut(line, run, runs) ?? line);
 
 /**
  * Round two hundred and thirty-nine: a parallel fan-out's child (or a crew member, Labs: Crew) as its card shows it where
@@ -262,12 +364,15 @@ export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "la
  * (`childMasked`). Its name, ids, state and children are kept; the piece given is never changed, and the task the sub-agent
  * was sent, its report and its run stay as written. `run` is the piece's own run (`runId`), when it is loaded.
  */
-export function agentMasked<T extends { task: string; preview?: string; live?: string }>(node: T, run?: Pick<Run, "steps">): T {
+export function agentMasked<T extends { task: string; preview?: string; live?: string }>(node: T, run?: Pick<Run, "steps">, runs?: RunsShown): T {
   // Round two hundred and sixty: while it works, its preview is the engine's progress line (`live`), cut at 120 characters,
   // so a number the cut ran through is hidden too, read against its own run where it is loaded (`progressCut`), before the
   // line is made plain as the list shows it.
-  const cut = node.preview !== undefined && node.live !== undefined ? progressCut(node.live, run) : undefined;
-  const preview = cut !== undefined ? plainLine(cut) : node.preview;
+  const cut = node.preview !== undefined && node.live !== undefined ? progressCut(node.live, run, runs) : undefined;
+  // Round two hundred and sixty-three: with no progress line yet, a piece working through a parallel step shows that step's
+  // own line, so a number its cut ran through is hidden too, read against the step's children (`ownLineCut`).
+  const own = node.preview !== undefined && node.live === undefined ? ownLineCut(node.preview, run, runs) : undefined;
+  const preview = cut !== undefined ? plainLine(cut) : own ?? node.preview;
   return {
     ...node,
     task: numbersMasked(node.task),

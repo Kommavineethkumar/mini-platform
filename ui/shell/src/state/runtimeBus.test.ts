@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type ShowTab, type Timers } from "./runtimeBus";
+import { KIN_MOVED_MAX, SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseKinMoved, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type KinMovedWord, type ShowTab, type Timers } from "./runtimeBus";
 
 const fakeTimers = () => {
   const once: (() => void)[] = [];
@@ -328,5 +328,62 @@ describe("asking another window to show a tab", () => {
   it("is not offered by the desktop's bus", () => {
     const bus = createDesktopBus({ self: "main", post: () => {} });
     expect(bus.showTab).toBeUndefined();
+  });
+});
+
+// Kin round two hundred and sixty-seven: a window tells the others the renames the person made in Files that it heard, and a
+// window asks the others for theirs; between browser windows only, checked on arrival.
+describe("renames heard in Files, between windows", () => {
+  const move = (o: Partial<KinMovedWord> = {}): KinMovedWord => ({ workspace: "ws-a", from: "src/queue.ts", to: "src/ring.ts", at: 1700, ...o });
+  it("takes a workspace, two different workspace paths and a positive whole time, and nothing else", () => {
+    expect(parseKinMoved([{ ...move(), title: "Queue", url: "https://example.com/" }])).toEqual([move()]);
+    for (const bad of [
+      move({ from: "/etc/passwd" }), move({ to: "../x" }), move({ from: "a//b" }), move({ from: "./a" }), move({ to: "a\nb" }), move({ from: "" }),
+      move({ to: "src/queue.ts" }), move({ at: 0 }), move({ at: -1 }), move({ at: 1.5 }), move({ workspace: "" }), move({ workspace: "w\u0000" }),
+      move({ workspace: "w".repeat(4097) }), move({ from: "a".repeat(4097) }),
+    ]) expect(parseKinMoved([bad])).toEqual([]);
+    expect(parseKinMoved([move(), null, "x", move({ at: 0 }), move({ from: "b.md" })])).toEqual([move(), move({ from: "b.md" })]);
+    expect(parseKinMoved(Array.from({ length: KIN_MOVED_MAX + 5 }, (_, i) => move({ at: i + 1 })))).toHaveLength(KIN_MOVED_MAX);
+    expect(parseKinMoved(move())).toBeNull();
+    expect(parseKinMoved(null)).toBeNull();
+  });
+  it("reaches every other window, or only the one that asked, and drops a bad or forged one", () => {
+    const all: ChannelLike[] = [];
+    const channel = (): ChannelLike => {
+      const ch: ChannelLike = { onmessage: null, postMessage(data) { const copy = JSON.stringify(data); for (const o of all) if (o !== ch) o.onmessage?.({ data: JSON.parse(copy) }); }, close() { all.splice(all.indexOf(ch), 1); } };
+      all.push(ch);
+      return ch;
+    };
+    const got: Record<string, KinMovedWord[][]> = { a: [], b: [], c: [] };
+    const asked: string[] = [];
+    const bus = (n: "a" | "b" | "c") => createBrowserBus({ self: `browser:${n}`, channel: channel(), timers: fakeTimers(), kinMoved: (m) => got[n]?.push(m), kinMovedAsk: (from) => asked.push(`${n}<-${from}`) });
+    const a = bus("a"), b = bus("b"), c = bus("c");
+    a.kinMoved?.([move()]);
+    expect(got).toEqual({ a: [], b: [[move()]], c: [[move()]] });
+    b.askKinMoved?.();
+    expect(asked.sort()).toEqual(["a<-browser:b", "c<-browser:b"]);
+    a.kinMoved?.([move({ at: 2 })], "browser:b");
+    expect(got.b).toHaveLength(2);
+    expect(got.c).toHaveLength(1);
+    // Nothing is said for no move or a bad one, or to a window id that is not one.
+    a.kinMoved?.([]);
+    a.kinMoved?.([move({ from: "../x" })]);
+    a.kinMoved?.([move()], "not a window");
+    all[0]?.postMessage({ t: "kinMoved", from: "browser:a", moves: [move({ to: "/abs" })] });
+    all[0]?.postMessage({ t: "kinMoved", from: "browser:a", moves: "x" });
+    all[0]?.postMessage({ t: "kinMoved", from: "not a window", moves: [move()] });
+    all[0]?.postMessage({ t: "kinMovedAsk", from: "not a window" });
+    expect(got.b).toHaveLength(2);
+    expect(got.c).toHaveLength(1);
+    expect(asked).toHaveLength(2);
+    // A handler that throws does not break the bus.
+    const d = createBrowserBus({ self: "browser:d", channel: channel(), timers: fakeTimers(), kinMoved: () => { throw new Error("no"); }, kinMovedAsk: () => { throw new Error("no"); } });
+    expect(() => { a.kinMoved?.([move()]); a.askKinMoved?.(); }).not.toThrow();
+    for (const x of [a, b, c, d]) x.close();
+  });
+  it("is not offered by the desktop's bus", () => {
+    const bus = createDesktopBus({ self: "main", post: () => {} });
+    expect(bus.kinMoved).toBeUndefined();
+    expect(bus.askKinMoved).toBeUndefined();
   });
 });

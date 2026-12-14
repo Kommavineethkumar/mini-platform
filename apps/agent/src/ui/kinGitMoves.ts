@@ -19,9 +19,17 @@
 // lists exactly that (index unchanged, work tree `D`) and some untracked file, the Agent asks `host.git` `diff` once (the same
 // read-only op the Changes pane uses, with `includeUntracked`) for those paths alone, and follows a gone file to the one
 // untracked file whose text is exactly the text git still holds for it: the test git itself makes for an exact rename when the
-// move is staged (`exactMovesOf`). Never a near match, an empty or binary file, a file too large for git's answer, two gone
-// files with the same text, or two untracked files that both match. The text is compared in memory and dropped; it is never
+// move is staged (`exactMovesOf`). Never a near match (until round two hundred and sixty-four, below), an empty or binary
+// file, a file too large for git's answer, two gone files with the same text, or two untracked files that both match. The text is compared in memory and dropped; it is never
 // kept, sent or logged.
+//
+// Round two hundred and sixty-four (round two hundred and forty-nine's gap, "a file edited after the move still reads as
+// gone"): a person who moves a file and then changes it (`mv src/queue.ts src/ring.ts`, then an edit in the Editor) left no
+// exact match, so the file read as gone, though git itself calls it renamed once the move is staged. For the gone files no
+// exact move pairs, the same diff (no further ask) is read once more for git's own similar-rename guess (`plainMovesOf`): the
+// share of the gone file's text, by line, that the untracked file still holds, over the larger of the two, at git's default of
+// at least half. Only an untracked file with the gone file's extension, only the one that holds the most (never a tie), and
+// never one another gone file also comes closest to or an exact move already took. The text is compared in memory and dropped.
 //
 // Pure apart from `gitRenames`, which asks, with the same doubts as the host check a press makes (no git here, the folder
 // taken back, a refusal, no answer in time, an answer that does not say, the workspace changed meanwhile: null).
@@ -115,6 +123,58 @@ function wholeText(p: PatchFile, kind: "add" | "del"): string | undefined {
   return body.join("\n") + (marks.length ? "" : "\n");
 }
 
+/** The whole texts a `host.git` `diff` answer holds for the `deleted` and `untracked` paths asked about, once each. Pure. */
+interface PatchTexts {
+  /** Each deleted path's whole text, as git holds it. */
+  gone: Map<string, string>;
+  /** Each untracked path's whole text. */
+  there: Map<string, string>;
+  /** A path whose section the answer holds more than once: never paired. */
+  twice: Set<string>;
+}
+
+function patchTexts(diff: unknown, deleted: readonly string[], untracked: readonly string[]): PatchTexts {
+  const out: PatchTexts = { gone: new Map(), there: new Map(), twice: new Set() };
+  const patch = diff && typeof diff === "object" ? (diff as { patch?: unknown }).patch : undefined;
+  if (typeof patch !== "string" || !patch) return out;
+  const del = new Set(deleted);
+  const loose = new Set(untracked);
+  const seen = new Set<string>();
+  for (const p of parsePatch(patch)) {
+    if (seen.has(p.path)) { out.twice.add(p.path); continue; }
+    seen.add(p.path);
+    if (p.oldPath) continue;
+    if (p.deleted && del.has(p.path)) {
+      const t = wholeText(p, "del");
+      if (t !== undefined) out.gone.set(p.path, t);
+    } else if (p.added && loose.has(p.path)) {
+      const t = wholeText(p, "add");
+      if (t !== undefined) out.there.set(p.path, t);
+    }
+  }
+  return out;
+}
+
+/** Whether a move from `from` to `to` is one git could make: two paths, neither the other nor a folder into itself. */
+const twoPlaces = (from: string, to: string): boolean => to !== from && !to.startsWith(`${from}/`) && !from.startsWith(`${to}/`);
+
+/** The exact moves of `texts` (see `exactMovesOf`). Pure. */
+function exactOf({ gone, there, twice }: PatchTexts): Map<string, string> {
+  const out = new Map<string, string>();
+  const byText = new Map<string, string[]>(); // text → untracked paths
+  for (const [p, t] of there) byText.set(t, [...(byText.get(t) ?? []), p]);
+  const texts = new Map<string, number>();
+  for (const t of gone.values()) texts.set(t, (texts.get(t) ?? 0) + 1);
+  for (const [from, t] of gone) {
+    const to = byText.get(t);
+    if (twice.has(from) || texts.get(t) !== 1 || to?.length !== 1) continue;
+    const [dest] = to;
+    if (!dest || twice.has(dest) || !twoPlaces(from, dest)) continue;
+    out.set(from, dest);
+  }
+  return out;
+}
+
 /**
  * Round two hundred and forty-nine: the plain moves a `host.git` `diff` answer shows, from each `deleted` path to the one
  * `untracked` path whose whole text is exactly the text git holds for it (`wholeText`), as git itself pairs an exact rename once
@@ -123,36 +183,68 @@ function wholeText(p: PatchFile, kind: "add" | "del"): string | undefined {
  * empty map. Pure; the text is not kept.
  */
 export function exactMovesOf(diff: unknown, deleted: readonly string[], untracked: readonly string[]): Map<string, string> {
-  const out = new Map<string, string>();
-  const patch = diff && typeof diff === "object" ? (diff as { patch?: unknown }).patch : undefined;
-  if (typeof patch !== "string" || !patch) return out;
-  const del = new Set(deleted);
-  const loose = new Set(untracked);
-  const seen = new Set<string>();
-  const twice = new Set<string>();
-  const gone = new Map<string, string>(); // path → text
-  const there = new Map<string, string[]>(); // text → untracked paths
-  for (const p of parsePatch(patch)) {
-    if (seen.has(p.path)) { twice.add(p.path); continue; }
-    seen.add(p.path);
-    if (p.oldPath) continue;
-    if (p.deleted && del.has(p.path)) {
-      const t = wholeText(p, "del");
-      if (t !== undefined) gone.set(p.path, t);
-    } else if (p.added && loose.has(p.path)) {
-      const t = wholeText(p, "add");
-      if (t !== undefined) there.set(t, [...(there.get(t) ?? []), p.path]);
+  return exactOf(patchTexts(diff, deleted, untracked));
+}
+
+/** Git's default for a similar rename (`-M50%`): at least half of the text is still there. */
+export const NEAR_MOVE_MIN = 0.5;
+
+/** A text's lines, each with its newline (the last may have none). */
+const linesOf = (t: string): string[] => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+/**
+ * Round two hundred and sixty-four: how much of `before` is still in `after`, git's measure for a similar rename read by line:
+ * the characters of the lines they share (each line counted as often as both hold it) over the characters of the larger text,
+ * from 0 (nothing shared, or an empty text) to 1 (the same text). Pure.
+ */
+export function sharedShare(before: string, after: string): number {
+  const most = Math.max(before.length, after.length);
+  if (!before.length || !after.length) return 0;
+  const left = new Map<string, number>();
+  for (const l of linesOf(before)) left.set(l, (left.get(l) ?? 0) + 1);
+  let kept = 0;
+  for (const l of linesOf(after)) {
+    const n = left.get(l) ?? 0;
+    if (n < 1) continue;
+    left.set(l, n - 1);
+    kept += l.length;
+  }
+  return kept / most;
+}
+
+/**
+ * Round two hundred and sixty-four: the plain moves a `host.git` `diff` answer shows, exact or not. First the exact moves
+ * (`exactMovesOf`); then, for each `deleted` path left, git's own similar-rename guess: the one `untracked` path left, with the
+ * same extension, that holds at least `NEAR_MOVE_MIN` of its text (`sharedShare`) and more than any other (a file the person
+ * moved and then edited). Never a tie for the most, an untracked file two deleted files come closest to, a file an exact move
+ * took, a section seen twice, an empty or binary file, the same path or a folder into itself. Read defensively: anything else
+ * gives an empty map. Pure; the text is not kept.
+ */
+export function plainMovesOf(diff: unknown, deleted: readonly string[], untracked: readonly string[]): Map<string, string> {
+  const texts = patchTexts(diff, deleted, untracked);
+  const out = exactOf(texts);
+  const taken = new Set(out.values());
+  const best = new Map<string, string>(); // deleted path → the untracked path closest to it
+  const chosen = new Map<string, number>(); // untracked path → how many deleted paths it is closest to
+  for (const [from, before] of texts.gone) {
+    if (out.has(from) || texts.twice.has(from)) continue;
+    let top = 0;
+    let at: string | undefined;
+    let tie = false;
+    for (const [to, after] of texts.there) {
+      if (taken.has(to) || texts.twice.has(to) || extOf(to) !== extOf(from) || !twoPlaces(from, to)) continue;
+      const share = sharedShare(before, after);
+      if (share < NEAR_MOVE_MIN || share < top) continue;
+      if (share === top) { tie = true; continue; }
+      top = share;
+      at = to;
+      tie = false;
     }
+    if (!at || tie) continue;
+    best.set(from, at);
+    chosen.set(at, (chosen.get(at) ?? 0) + 1);
   }
-  const texts = new Map<string, number>();
-  for (const t of gone.values()) texts.set(t, (texts.get(t) ?? 0) + 1);
-  for (const [from, t] of gone) {
-    const to = there.get(t);
-    if (twice.has(from) || texts.get(t) !== 1 || to?.length !== 1) continue;
-    const [dest] = to;
-    if (!dest || twice.has(dest) || dest === from || dest.startsWith(`${from}/`) || from.startsWith(`${dest}/`)) continue;
-    out.set(from, dest);
-  }
+  for (const [from, to] of best) if (chosen.get(to) === 1) out.set(from, to);
   return out;
 }
 
@@ -175,7 +267,8 @@ export interface GitAsk {
  *
  * Round two hundred and forty-nine: given the `gone` paths, those git records no rename for but lists as deleted in the work
  * tree beside an untracked file (`unstagedOf`) are compared once more, by one `diff` of those paths alone within the same
- * `GIT_RENAMES_MS`, and a plain move is added where the text matches exactly (`exactMovesOf`). Any doubt there (no diff here, the
+ * `GIT_RENAMES_MS`, and a plain move is added where the text matches exactly (`exactMovesOf`), or, since round two hundred and
+ * sixty-four, where git would guess a similar rename (`plainMovesOf`). Any doubt there (no diff here, the
  * folder taken back, a refusal, no answer in time, an odd answer) keeps only the recorded renames; the workspace changed
  * meanwhile gives null. Git is never asked for a diff when nothing gone is listed that way.
  */
@@ -204,7 +297,7 @@ export async function gitRenames(c: GitAsk, gone: readonly string[] = []): Promi
       return renames;
     }
     if (c.mini.context?.workspace !== at) return null;
-    for (const [from, to] of exactMovesOf(df, deleted, untracked)) if (!renames.has(from)) renames.set(from, to);
+    for (const [from, to] of plainMovesOf(df, deleted, untracked)) if (!renames.has(from)) renames.set(from, to);
     return renames;
   } catch {
     return null;
