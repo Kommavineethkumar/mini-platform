@@ -46,10 +46,17 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const deck = useRef<HTMLUListElement>(null);
   const beforeDeck = deck.current;
   const active = beforeDeck?.ownerDocument.activeElement;
-  const focusedSlide = active instanceof HTMLInputElement && beforeDeck?.contains(active) ? active.dataset.slide : undefined;
-  const removingFocus = deckOpen && !follow && focusedSlide !== undefined && !order.some(id => id === focusedSlide);
+  const focusedBox = active instanceof HTMLInputElement && beforeDeck?.contains(active) ? active : undefined;
+  const focusedSlide = focusedBox?.dataset.slide;
+  const currentSlide = order.find(id => id === focusedSlide);
+  const removingFocus = focusedSlide !== undefined && currentSlide === undefined;
+  const disablingFocus = currentSlide !== undefined && !focusedBox?.disabled && skipPending?.has(currentSlide);
   useLayoutEffect(() => {
-    if (!removingFocus || !beforeDeck || beforeDeck !== deck.current || active?.isConnected) return;
+    if (!deckOpen || follow || !beforeDeck || beforeDeck !== deck.current) return;
+    // A shared skip keeps its row but temporarily removes it from keyboard navigation.
+    const retired = (removingFocus && !focusedBox?.isConnected) ||
+      (disablingFocus && focusedBox?.disabled && beforeDeck.contains(focusedBox));
+    if (!retired) return;
     const doc = beforeDeck.ownerDocument;
     if (doc.activeElement === doc.body || doc.activeElement === active) {
       root.current?.querySelector<HTMLButtonElement>('button[aria-label="Slides"]')?.focus({ preventScroll: true });

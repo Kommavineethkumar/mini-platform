@@ -443,6 +443,43 @@ describe("presenting", () => {
     }
   });
 
+  it.each([false, true])("keeps presentation keyboard focus usable while a slide change is pending (outside: %s)", async outside => {
+    const pane = document.body.appendChild(document.createElement("div"));
+    const other = document.body.appendChild(document.createElement("button"));
+    const onSkip = vi.fn(), onSlide = vi.fn();
+    const show = (skipPending: ReadonlySet<ShapeId>, skipped = new Set<ShapeId>()) => act(() => {
+      render(<PresentMode order={[F1, F2]} skipped={skipped} skipPending={skipPending}
+        name={id => id === F1 ? "One" : "Two"} onSlide={onSlide} onExit={() => {}} onSkip={onSkip} />, pane);
+    });
+    try {
+      await show(new Set());
+      const slides = need(pane.querySelector<HTMLButtonElement>('button[aria-label="Slides"]'), "Slides");
+      await act(() => slides.click());
+      const row = need(pane.querySelector<HTMLInputElement>('input[aria-label="Show Two"]'), "second slide checkbox");
+      (outside ? other : row).focus();
+      expect(document.activeElement).toBe(outside ? other : row);
+      onSlide.mockClear();
+
+      // The pending state is what the real navigation controller publishes while waiting for the board.
+      await show(new Set([F2]));
+      expect(row.isConnected && row.disabled && row.checked).toBe(true);
+      expect(pane.textContent).toContain("Waiting for Canvas to confirm");
+      expect(slides.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement, "do not leave focus on the now-disabled focused slide").toBe(outside ? other : slides);
+      expect(onSlide).not.toHaveBeenCalled();
+      expect(onSkip).not.toHaveBeenCalled();
+
+      await show(new Set(), new Set([F2]));
+      expect(row.disabled).toBe(false);
+      expect(row.checked).toBe(false);
+      expect(document.activeElement).toBe(outside ? other : slides);
+      expect(onSkip).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, pane));
+      pane.remove(); other.remove();
+    }
+  });
+
   it("shows someone who cannot edit which frames are skipped, without letting them change it", async () => {
     const onSkipless = document.createElement("div");
     document.body.append(onSkipless);
