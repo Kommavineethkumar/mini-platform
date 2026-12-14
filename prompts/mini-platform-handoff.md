@@ -22656,3 +22656,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Label the explicitly selected older run and do not imply it is the latest. Only show the existing latest switch when those exact details are available.
 
 **Verification:** One intended failure, 27 rendered tests and Agent TypeScript passed. No extra fetch, navigation or run.
+
+## Prompt 2636: Files clears stale retry warnings after the same folder recovers
+
+**Status:** Verified on main (6816b4adad3e14f7463f8ace2633e70020ffc454). Not deployed.
+
+**Prompt:** Clear an old Retry folder warning only when an existing background refresh confirms the same folder in the same workspace. Keep unrelated errors and incomplete replies unchanged.
+
+**Verification:** Two intended offline failures; 142 focused tests and Files TypeScript passed. No extra reads or actual file-system use.
