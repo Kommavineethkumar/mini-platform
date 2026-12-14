@@ -23420,3 +23420,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a person changes the embedded Reader appearance before its startup read finishes, keep their deliberate choice. Leave the usual load unchanged if there has been no edit.
 
 **Verification:** One old-source regression visibly reverted Dark to the earlier Sepia setting. All 71 focused offline tests and Browser TypeScript passed. Display continuity only; no native, cross-pane or disk persistence claim.
+
+## Prompt 2731: Portal: keep selected recipients when Backspace repeats
+
+**Status:** Verified on main (4d0d2a14a50aa549d34d1d5d727235070c7995d8). Not deployed.
+
+**Prompt:** After held Backspace clears a recipient query, ignore repeat events over the empty field. Let a deliberate fresh Backspace remove one selected recipient.
+
+**Verification:** Old offline regression removed both selected recipients. All 43 focused tests and Portal TypeScript passed; one opt-in skipped. The regression created and sent nothing; no native key repeat verified.
