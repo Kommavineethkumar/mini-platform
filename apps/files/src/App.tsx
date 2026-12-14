@@ -158,7 +158,7 @@ export function App() {
   const currentDraft = useRef("");
   const editText = useRef<HTMLTextAreaElement>(null);
   const composingFile = useRef<HTMLTextAreaElement | null>(null);
-  const fileTextComposing = (): boolean => !!composingFile.current && composingFile.current === editText.current;
+  const fileTextComposing = useCallback((): boolean => !!composingFile.current && composingFile.current === editText.current, []);
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const openedWorkspace = useRef<string>();
@@ -289,11 +289,19 @@ export function App() {
     setError(""); setEntries([]); setPath("");
     setNoFolder(noFolderView({ workspace, reason, hadFolder }));
   }
+  const deferWhileComposing = useCallback(() => {
+    if (!fileTextComposing()) return false;
+    mini.ui.toast("Finish composing your text, then try again.");
+    return true;
+  }, [fileTextComposing]);
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
-  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
+  const guard = useCallback((action: () => void) => {
+    if (deferWhileComposing()) return;
+    if (dirtyRef.current) setPendingNav(action); else action();
+  }, [deferWhileComposing, setPendingNav]);
   // `quiet`: a re-read after an outside change. Keep unrelated errors and avoid flashing busy or adding a new error.
   const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
-    if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
+    if (!force && (dirtyRef.current || fileTextComposing())) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
     const workspace = mini.context?.workspace;
     const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
@@ -322,7 +330,7 @@ export function App() {
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
   const openFile = useCallback(async (file: string, force = false, focusAfterRetry = false) => {
-    if (!force && dirtyRef.current) { guard(() => void openFile(file, true, focusAfterRetry)); return; }
+    if (!force && (dirtyRef.current || fileTextComposing())) { guard(() => void openFile(file, true, focusAfterRetry)); return; }
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     unconfirmedPreview.current = { request, workspace };
@@ -703,7 +711,11 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
-  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); } };
+  const cancelEdit = () => {
+    if (deferWhileComposing()) return;
+    if (dirtyRef.current) setPendingNav(() => {});
+    else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); }
+  };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);

@@ -1550,6 +1550,39 @@ describe("Checkpoints rewind", () => {
   );
 
 
+  it.each(["another file", "Cancel"] as const)("keeps an unfinished composition when activating %s", async action => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["README.md", "other.md"].map(path => ({
+      path, name: path, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false,
+    })) });
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+    const activate = () => click(action === "Cancel" ? byText("Cancel") : host.querySelector('[role="option"][title="other.md"]'));
+    await act(() => {
+      editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      editor.value = "# 途中";
+    });
+    await activate();
+    expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
+    expect(editor.value).toBe("# 途中");
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+    await act(() => {
+      editor.value = "# 完成した下書き";
+      editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: editor.value }));
+    });
+    await activate();
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    await click(byText("Keep editing"));
+    expect(editor.value).toBe("# 完成した下書き");
+    await activate();
+    await click(byText("Discard changes"));
+    expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBeNull();
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual(action === "Cancel" ? [] : [["other.md"]]);
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  });
+
   it.each([false, true])("keeps the composing editor during a Mini file link (checkpoints: %s)", async checkpoints => {
     await mount();
     await click(byText("Edit"));
