@@ -23428,3 +23428,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After held Backspace clears a recipient query, ignore repeat events over the empty field. Let a deliberate fresh Backspace remove one selected recipient.
 
 **Verification:** Old offline regression removed both selected recipients. All 43 focused tests and Portal TypeScript passed; one opt-in skipped. The regression created and sent nothing; no native key repeat verified.
+
+## Prompt 2732: Files: refresh a pending Recent read after a folder rename
+
+**Status:** Verified on main (c205dbd0e62ff8dca393806f517638460bbd6a77). Not deployed.
+
+**Prompt:** When an exact confirmed same-workspace rename completes, supersede a still-loading Recent snapshot that might contain the old paths and reread the worker’s updated paths. Do not reopen files or mutate history again.
+
+**Verification:** One intended old-source regression lost a recently opened file after a stale startup read. All 220 focused offline tests and Files TypeScript passed. Synthetic worker and UI only.
+
+## Prompt 2733: Schedule: show planned status only for the exact task
+
+**Status:** Verified on main (e0c84accb77751f1011dd69f2462f8e7c6a69410). Not deployed.
+
+**Prompt:** Keep each River task's own due date. Add Planned only for an exact current confirmed task/event receipt, not a matching title. Leave older calendar blocks visible without guessing which task they came from.
+
+**Verification:** Three old-source failures reproduced. 347 Schedule tests and TypeScript passed; one Portal opt-in was skipped. Same-title tasks kept exact due and Open routes. No added requests, saved fields, native or live verification.
