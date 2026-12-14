@@ -54,6 +54,58 @@ it("lets the sender check whether a teammate accepted an outstanding offer", asy
   ]);
 });
 
+it.each([
+  ["withdrawn", "The review offer was withdrawn."],
+  ["expired", "This review offer expired."],
+] as const)("lets the accepted offer's author check if it is now %s", async (terminal, label) => {
+  const route = "/tasks/task/review-coverage";
+  const accepted = "Backup teammate accepted coverage for this review.";
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  let status: CoverageOffer["status"] | "held" = "held";
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET") throw new Error("The check must not send or change an offer");
+    if (path === route) return { reviewCoverage: 2, offer: { ...offer, status: "accepted" } };
+    if (path !== `${route}/offer`) throw new Error("Unexpected route");
+    return status === "held" ? held : { offer: { ...offer, status } };
+  });
+  const storage: CoverageReceiptStore = { read: vi.fn().mockResolvedValue(undefined), save: vi.fn(), clear: vi.fn() };
+  await mount({ request: request as PortalClient["request"] }, "lead", task, "rule", {
+    reviewer: "lead", people: [{ id: "backup", name: "Backup teammate", email: "backup@fixture.test", role: "member" }],
+  }, storage);
+  await vi.waitFor(() => expect(root.textContent).toContain(accepted));
+  expect(request.mock.calls).toEqual([["GET", route]]);
+  const check = find("Check review offer");
+  expect(check?.disabled, "the author can check the accepted offer without reopening").toBe(false);
+  await act(() => { check?.click(); check?.click(); });
+  expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`]]);
+  expect(find("Check review offer")?.disabled).toBe(true);
+  expect(root.textContent).toContain(accepted);
+
+  await act(() => refuse(new Error("Temporary read refusal")));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not check this offer."));
+  expect(root.textContent).toContain(accepted);
+
+  for (const earlier of ["offered", "declined"] as const) {
+    status = earlier;
+    await click("Check review offer");
+    await vi.waitFor(() => expect(find("Check review offer")?.disabled).toBe(false));
+    expect(root.textContent).toContain(accepted);
+    expect(root.textContent).not.toContain(earlier === "offered" ? "Waiting for Backup teammate" : "Backup teammate declined");
+  }
+
+  status = terminal;
+  await click("Check review offer");
+  await vi.waitFor(() => expect(root.textContent).toContain(label));
+  expect(root.textContent).not.toContain(accepted);
+  expect(root.textContent).not.toContain("Could not check this offer.");
+  expect(find("Withdraw offer")).toBeUndefined();
+  expect(find("Check review offer")).toBeUndefined();
+  expect(request.mock.calls).toEqual([["GET", route], ...Array.from({ length: 4 }, () => ["GET", `${route}/offer`])]);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("shows an exact decline to the sender with writable=%s", async writable => {
   const request = vi.fn(async (method: string, path: string) => {
     if (method !== "GET") throw new Error("Unexpected write");

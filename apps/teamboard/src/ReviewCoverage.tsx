@@ -289,7 +289,8 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       const current = await readExact();
       if (!open.current || !current) return;
       // An accepted offer cannot become an undecided or declined offer again.
-      if (addressed(offer) && offer.status === "accepted" && (current.status === "offered" || current.status === "declined"))
+      if (offer?.status === "accepted" && (offer.offeredBy === meId || offer.offeredTo === meId) &&
+          (current.status === "offered" || current.status === "declined"))
         throw new Error("A newer acceptance was already confirmed.");
       decisionGeneration.current++;
       setOffer(current);
@@ -341,14 +342,17 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
       {declined && <p role="status">{declined} declined this review offer.</p>}
+      {offer?.status === "expired" && offer.offeredBy === meId && <p role="status">This review offer expired.</p>}
+      {offer?.status === "withdrawn" && (offer.offeredBy === meId || (canOffer && candidates.length > 0)) &&
+        <p role="status">The review offer was withdrawn.</p>}
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`
           : `${named?.name ?? "The teammate"} accepted coverage for this review.`}</p>
-        {(awaiting || checkNeeded) && <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>}
+        {(awaiting || checkNeeded || activeOffer.offeredBy === meId) &&
+          <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>}
         {!checkNeeded && (activeOffer.offeredBy === meId || manage) &&
           <Button size="sm" disabled={busy || !writable} onClick={withdraw}>Withdraw offer</Button>}
       </> : canOffer && candidates.length > 0 && <>
-          {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review
             <select class="inp" value={recipientId} disabled={busy || !canSend} onChange={e => {
               if (!open.current || pending.current) return;
