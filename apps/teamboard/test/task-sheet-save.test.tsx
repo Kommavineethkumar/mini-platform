@@ -6,7 +6,7 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Comment, Task } from "../src/core";
+import type { Comment, Milestone, Task } from "../src/core";
 const portal = vi.hoisted(() => ({ request: vi.fn() }));
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
@@ -594,7 +594,7 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
-async function sharedTitleFixture(writable = true) {
+async function sharedTitleFixture(writable = true, milestones: Milestone[] = []) {
   const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const board = await seed.board();
   const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
@@ -611,9 +611,9 @@ async function sharedTitleFixture(writable = true) {
     if (patch.notes !== undefined && patch.base?.notes !== current.notes && patch.notes !== current.notes) {
       throw new Error("A teammate changed notes. Review the latest task before saving.");
     }
-    const { title, notes, due, labels } = patch;
+    const { title, notes, due, labels, milestoneId } = patch;
     current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due,
-      labels: labels ?? current.labels };
+      labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
     return current;
   });
   const api = {
@@ -627,7 +627,7 @@ async function sharedTitleFixture(writable = true) {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
       projectId: first.projectId }, can: { ...board.can, write: writable }, tasks: [current] };
-    return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]}
+    return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
   return { first, show, updateTask, saved, closed, current: () => current,
@@ -877,6 +877,40 @@ it.each([
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
+
+it.each(["Save", "Close"] as const)(
+  "keeps the exact shared task milestone chosen just before %s", async action => {
+    const milestones: Milestone[] = ["first-release", "second-release"].map(id => ({ id, title: "Release", dueDate: null, status: "open" }));
+    const fx = await sharedTitleFixture(true, milestones);
+    await fx.show();
+    const select = must(root.querySelector<HTMLSelectElement>("#ts-ms"));
+    expect(select.value).toBe("");
+    if (action === "Save") await act(() => editTaskText(fx.notes(), "My release checklist"));
+    const previous = must(button(action));
+    expect(previous.disabled).toBe(false);
+
+    await act(async () => {
+      select.value = "second-release";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      previous.click();
+    });
+    expect(fx.updateTask).not.toHaveBeenCalled();
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(select.value).toBe("second-release");
+
+    if (action === "Close") {
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => must(button("Keep editing")).click());
+      expect(select.value).toBe("second-release");
+    }
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, {
+      base: fx.first, milestoneId: "second-release", ...(action === "Save" ? { notes: "My release checklist" } : {}),
+    });
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fx.first.id, milestoneId: "second-release" }));
+    expect(fx.closed).toHaveBeenCalledOnce();
+  },
+);
 
 it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"] as const)(
   "keeps or closes the ordinary shared title draft after a %s receipt", async receipt => {

@@ -116,7 +116,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     });
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
-    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due && currentLabels.current === labels;
+    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due &&
+    currentLabels.current === labels && currentMilestone.current === milestoneId;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -170,7 +171,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [labels, paintLabels] = useState(task.labels.join(", "));
   const currentLabels = useRef(labels);
   const setLabels = (value: string) => { currentLabels.current = value; paintLabels(value); };
-  const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
+  const [milestoneId, paintMilestoneId] = useState(task.milestoneId ?? "");
+  const currentMilestone = useRef(milestoneId);
+  const setMilestoneId = (value: string) => { currentMilestone.current = value; paintMilestoneId(value); };
   const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
   const [forceRefused, setForceRefused] = useState(false);
