@@ -231,7 +231,7 @@ it.each(["wording", "work selection"] as const)("keeps newer goal draft %s when 
   }
 });
 
-it.each(["return", "keep", "empty"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
+it.each(["return", "keep", "empty", "composing"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
   const recipient = { id:"peer", name:"Peer team" };
   const orders = ["first-work", "second-work"].map(id => ({ workOrderId:id, label:id, status:"queued", recipient }));
   const rootPath = "portfolios/first";
@@ -270,6 +270,31 @@ it.each(["return", "keep", "empty"] as const)("opens a recorded goal without los
         must(choices()[1], "second work order").click();
       });
     }
+    const finalized = action === "composing" ? "  設計レビューを完了する  " : "  My unsent next goal  ";
+    if (action === "composing") {
+      const input = must(field(), "goal draft");
+      const open = must(button("Open latest proposal"), "Open latest proposal");
+      const prior = fx.request.mock.calls.length;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.value = "せっけい";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        open.click();
+      });
+      expect.soft(fx.request).toHaveBeenCalledTimes(prior);
+      expect.soft(field() === input, "the current goal composer must stay mounted").toBe(true);
+      expect.soft(open.disabled).toBe(true);
+      if (!input.isConnected || fx.request.mock.calls.length !== prior) return;
+      expect(input.value).toBe("せっけい");
+      await act(() => {
+        input.value = finalized;
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(field()?.value).toBe(finalized);
+      expect(open.disabled).toBe(false);
+      expect(fx.request).toHaveBeenCalledTimes(prior);
+    }
     await act(() => must(button("Open latest proposal"), "Open latest proposal button").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Not shared"));
     expect(root.textContent).toContain("Proposal revision 3 recorded: Previously recorded goal");
@@ -277,7 +302,7 @@ it.each(["return", "keep", "empty"] as const)("opens a recorded goal without los
     const before = fx.request.mock.calls.length;
     expect(fx.request.mock.calls.filter(([, , path]) => path === `${proposalPath}/latest`)).toHaveLength(1);
 
-    if (action === "return") {
+    if (action === "return" || action === "composing") {
       expect(button("Return to goal draft")).toBeTruthy();
       await act(() => must(button("Return to goal draft"), "Return to goal draft button").click());
     } else {
@@ -291,7 +316,7 @@ it.each(["return", "keep", "empty"] as const)("opens a recorded goal without los
     if (action === "empty") expect(onClose).toHaveBeenCalledOnce();
     else {
       expect(onClose).not.toHaveBeenCalled();
-      expect(field()?.value).toBe("  My unsent next goal  ");
+      expect(field()?.value).toBe(finalized);
       expect(choices().map(option => option.checked)).toEqual([false, true]);
       expect(root.textContent).not.toContain("Previously recorded goal");
     }

@@ -188,6 +188,20 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     leave();
   };
 
+  const openLatest = () => {
+    if (composing.current) return;
+    void run(async () => {
+      const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
+      checkScope();
+      if (answer?.proposal === null) throw new Error("No goal proposal has been recorded for this workspace.");
+      const saved = answer?.proposal;
+      if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
+          !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
+          !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
+      setResult({ kind:"existing", proposal:saved });
+    });
+  };
+
   const returnToDraft = () => {
     if (!current() || lock.current || discardReview.current || result?.kind !== "existing") return;
     setResult(shown => shown === result ? undefined : shown);
@@ -247,16 +261,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
         <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
       </> : ready && <>
-        <Button disabled={busy} onClick={() => void run(async () => {
-          const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
-          checkScope();
-          if (answer?.proposal === null) throw new Error("No goal proposal has been recorded for this workspace.");
-          const saved = answer?.proposal;
-          if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
-              !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
-              !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
-          setResult({ kind:"existing", proposal:saved });
-        })}>Open latest proposal</Button>
+        <Button disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
           onCompositionEnd={(e) => {
             if (e.target instanceof HTMLTextAreaElement) changeText(e.target.value);
