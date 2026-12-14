@@ -24388,3 +24388,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate moves a shape to a different frame, keep its original private unsent Inspect comment available to copy without moving or posting it. Do not expose a pending submission as an unsent draft; restore normal editing if the shape returns.
 
 **Verification:** Old two-editor fixture hid the original draft. All 40 focused rendered tests and scoped TypeScript passed; zero comment writes. No native or deployed check.
+
+## Prompt 2852: Confirm the exact Board template was applied before reporting success
+
+**Status:** Verified on main (342d925b09b3a686d7702a092a46170b2e8d385a). Not deployed.
+
+**Prompt:** Require the live apply receipt to name the exact chosen template, application level and Portal scope. For preview-only or missing receipts, keep setup open and ask the user to check Board Settings. Do not reread or automatically reapply.
+
+**Verification:** Two old rendered cases incorrectly reported success. All 103 focused tests and scoped TypeScript passed, with exact project/workspace/organization controls. No real Portal changes or native/deployed test.
+
+## Prompt 2853: Distinguish recreating a missing file from overwriting an existing one
+
+**Status:** Verified on main (9b33c74164471a25d8c1a992bba1a3cedfc19640). Not deployed.
+
+**Prompt:** Use the verified Files checkpoint comparison to explain whether Restore recreates a missing file or checkpoints and replaces an existing one. Recreating a missing file must not overwrite a file that appears later. Keep the existing restore mechanism unchanged.
+
+**Verification:** Old rendered dialog promised to checkpoint a missing file. All 208 focused tests and scoped TypeScript passed on post-#350 inputs, including an empty-existing-file control. No actual file restore or deployment.
+
+## Prompt 2854: Keep keyboard navigation on the same Portal Roadmap milestone
+
+**Status:** Verified on main (669e565022a72bcd1303c6dd840c3fab08fa5e06). Not deployed.
+
+**Prompt:** After a teammate date change reorders Roadmap marks, keep focus and the tab stop on the same project/milestone identity. Start arrow navigation from the actual focused mark, without capturing keys from ordinary project title controls.
+
+**Verification:** Old fixture moved the tab stop off the focused milestone; 13 focused tests and scoped TypeScript passed on 173 exact inputs. No native keyboard, write, or deployed verification.
