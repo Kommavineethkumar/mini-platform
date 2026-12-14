@@ -117,6 +117,43 @@ describe("the full output viewer", () => {
     await vi.waitFor(() => expect(document.querySelector(".out-text")?.textContent).toBe(`${pad}card •••• •••• •••• 4242 end\nnext line`));
   });
 
+  it("announces an unfinished output search and its retry until the saved read resolves", async () => {
+    const output = "first line\nneedle in the saved output";
+    let fail!: (why: Error) => void;
+    let finish!: (text: string) => void;
+    const first = new Promise<string>((_, reject) => { fail = reject; });
+    const retryRead = new Promise<string>(resolve => { finish = resolve; });
+    const read = vi.fn().mockResolvedValueOnce(output).mockReturnValueOnce(first).mockReturnValueOnce(retryRead);
+    const kv = { get: async <T,>() => await read() as T, set: vi.fn(async () => {}) };
+    await act(() => render(<OutputViewer store={kv} outputRef="out:r1:status" title="Status" onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(sheetOf().querySelector(".out-text")?.textContent).toBe(output));
+    const search = must(sheetOf().querySelector<HTMLInputElement>('input[type="search"]'));
+    const status = () => sheetOf().querySelector('.out-search [role="status"]')?.textContent;
+    try {
+      await type(search, "needle");
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      expect(status()).toBe("Searching saved output…");
+      await act(() => { fail(new Error("fixture read unavailable")); });
+      await vi.waitFor(() => expect(sheetOf().textContent).toContain("Search failed."));
+      expect(status()).toBe("");
+
+      const retry = must(sheetOf().querySelector<HTMLButtonElement>('button[aria-label="Retry search"]'));
+      await act(() => { retry.focus(); retry.click(); });
+      expect(document.activeElement).toBe(search);
+      expect(search.value).toBe("needle");
+      expect(status()).toBe("Searching saved output…");
+      expect(sheetOf().textContent).not.toContain("Search failed.");
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+      expect(status()).toBe("Searching saved output…");
+      await act(() => { finish(output); });
+      await vi.waitFor(() => expect(status()).toBe("1 of 1"));
+      expect(kv.set).not.toHaveBeenCalled();
+    } finally {
+      if (read.mock.calls.length > 1) { fail(new Error("fixture finished")); await first.catch(() => undefined); }
+      finish(output);
+    }
+  });
+
   it("masks the matching lines of a search, also a long line's window cut at both ends; the search reads the stored output", async () => {
     const long = `${"a".repeat(300)} 4242 4242 4242 4242 needle ${"4111 1111 1111 1111 ".repeat(20)}`;
     const text = `first\npaid card 4242 4242 4242 4242 needle\n${long}\nrouting 021000021 needle here`;

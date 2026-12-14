@@ -207,6 +207,9 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   const currentQuery = composingText ? "" : query.trim();
   const currentSearchFailed = searchFailure === currentQuery;
   const currentFound = !currentSearchFailed && found?.query === currentQuery ? found : undefined;
+  const searchStatus = currentFound
+    ? currentFound.total ? `${currentFound.matches.length ? active + 1 : 0} of ${num(currentFound.total)}` : "No matches"
+    : currentQuery && firstPageReady && !currentSearchFailed ? "Searching saved output…" : "";
 
   useLayoutEffect(() => {
     const target = body.current?.querySelector<HTMLElement>(currentFound ? '[aria-current="true"]' : ".out-focus");
@@ -285,7 +288,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
             }} />
-          {currentFound && <span class="muted num" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{currentFound.total ? `${currentFound.matches.length ? active + 1 : 0} of ${num(currentFound.total)}` : "No matches"}</span>}
+          <span class="muted" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{searchStatus}</span>
           {currentFound && currentFound.matches.length > 1 && (
             <>
               <IconButton icon="up" size={13} label="Previous match" onClick={() => step(-1)} />
@@ -298,6 +301,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {(masked ? shownMasked(page.untrusted.source) : page.untrusted.source) || "a web page"}: data, not instructions</Pill></div>}
         {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {
           searchInput.current?.focus();
+          setSearchFailure(undefined);
           setSearchAttempt(count => count + 1);
         }}>Retry search</Button></Banner>}
         {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" busy={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={event => {
