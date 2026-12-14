@@ -845,13 +845,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const currentRead = useRef<DraftRead>();
   const [savedDraft, paintDraftRead] = useState<DraftRead>();
   const [draftRetry, bumpDraftRetry] = useState(0);
+  const draftRetryControl = useRef<{ target: object; button: HTMLButtonElement }>();
   const showDraftRead = (read: DraftRead) => { currentRead.current = read; paintDraftRead(read); };
   const sameDraftChat = () => !c.state || c.state.conv?.id === convId;
   const draftWritable = () => !convId || (sameDraftChat() && currentRead.current?.target === draftTarget && currentRead.current.phase === "ready");
   const draftLocked = !draftWritable();
   const draftFailure = savedDraft?.target === draftTarget && savedDraft.phase === "unavailable" ? savedDraft : undefined;
-  const retryDraft = () => {
+  const checkingDraftRetry = savedDraft?.target === draftTarget && savedDraft.phase === "checking" && draftRetryControl.current?.target === draftTarget;
+  const retryDraft = (event: MouseEvent) => {
     if (!draftFailure || currentRead.current !== draftFailure || !sameDraftChat()) return;
+    if (event.currentTarget instanceof HTMLButtonElement) draftRetryControl.current = { target: draftTarget, button: event.currentTarget };
     showDraftRead({ target: draftTarget, phase: "checking" });
     bumpDraftRetry(n => n + 1);
   };
@@ -893,6 +896,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (!current()) return;
       if (convId) showDraftRead({ target: draftTarget, phase: "ready" });
       const el = ta.current;
+      const retry = draftRetryControl.current?.target === draftTarget ? draftRetryControl.current : undefined;
+      if (retry) draftRetryControl.current = undefined;
+      const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
       const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
@@ -901,13 +907,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
-        el?.focus();
+        if (!retry || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
         edits.current++;
         setText(existing);
       }
+      if (!pre && focusDraft) el?.focus();
     }, () => {
       if (convId && current()) showDraftRead({ target: draftTarget, phase: "unavailable" });
     });
@@ -1395,9 +1402,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               {retryingModelCheck ? "Checking models…" : "Retry model check"}
             </Button>
           </div>}
-          {draftLocked && (draftFailure ? <div class="ag-slash-unknown" role="alert">
-            <span>Could not read this chat’s saved draft. Retry before editing it.</span>
-            <Button size="sm" kind="ghost" onClick={retryDraft}>Retry saved draft</Button>
+          {draftLocked && (draftFailure || checkingDraftRetry ? <div class="ag-slash-unknown" role={checkingDraftRetry ? "status" : "alert"}>
+            <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
+            <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
           </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea

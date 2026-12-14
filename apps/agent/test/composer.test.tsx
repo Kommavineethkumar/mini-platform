@@ -70,6 +70,43 @@ describe("composer drafts", () => {
     expect(saved).toBe("stored draft\n\nhand-off");
   });
 
+  it.each(["retry", "outside"] as const)("keeps keyboard focus intentional when a failed saved-draft handoff recovers (%s)", async (focus) => {
+    let release = (_: string) => {};
+    const pending = new Promise<string>(resolve => { release = resolve; });
+    const read = vi.fn(() => pending).mockRejectedValueOnce(new Error("synthetic draft unavailable"));
+    const saveDraft = vi.fn();
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: read, saveDraft, send: vi.fn(), consumePrefill: vi.fn(),
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+      const retry = await vi.waitFor(() => {
+        const control = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry saved draft");
+        expect(control).toBeTruthy();
+        return control!;
+      });
+      expect(retry).toBeTruthy();
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      expect(read).toHaveBeenCalledTimes(2);
+      if (focus === "outside") outside.focus();
+      else {
+        expect(retry.isConnected).toBe(true);
+        expect(retry.getAttribute("aria-busy")).toBe("true");
+        expect(document.activeElement).toBe(retry);
+      }
+      await act(async () => { release("stored draft"); await pending; });
+      const input = root.querySelector("textarea")!;
+      expect(input.value).toBe("stored draft\n\nhand-off");
+      expect(document.activeElement).toBe(focus === "retry" ? input : outside);
+      expect(saveDraft).toHaveBeenCalledExactlyOnceWith("a", input.value);
+      expect(c.send).not.toHaveBeenCalled();
+    } finally { release(""); outside.remove(); }
+  });
+
   it("does not restore a stale draft after the user clears text while it loads", async () => {
     let resolveDraft!: (value: string) => void;
     const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
