@@ -81,6 +81,44 @@ describe("a failed save in Files", () => {
     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Old draft", contentHash("# Welcome"));
   });
 
+  it.each(["refused", "unconfirmed"] as const)("keeps a new Files draft clear of an earlier save failure (%s)", async outcome => {
+    act(() => premended.setPremended(true));
+    let finish!: (reply: { path: string; bytes: number; revision: string }) => void;
+    let refuse!: (error: Error) => void;
+    const held = new Promise<{ path: string; bytes: number; revision: string }>((resolve, reject) => {
+      finish = resolve;
+      refuse = reject;
+    });
+    apiMocks.write.mockReturnValueOnce(held);
+    try {
+      await editAndSave("# Discarded draft");
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+      await press("Cancel");
+      await press("Discard changes");
+      await press("Edit");
+      const draft = root.querySelector<HTMLTextAreaElement>("textarea")!;
+      await act(() => {
+        draft.value = "# New draft";
+        draft.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        if (outcome === "refused") refuse(coded("conflict", "Earlier save was refused"));
+        else finish({ path: "unconfirmed.md", bytes: 0, revision: "" });
+        await held.catch(() => {});
+      });
+      expect(root.querySelector(".preview-column .files-save-fail, .preview-column .error-note")).toBeNull();
+      expect(draft.value).toBe("# New draft");
+      expect(button("Save file")?.disabled).toBe(false);
+      expect(apiMocks.checkpoints).not.toHaveBeenCalledWith("README.md");
+      expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Discarded draft", contentHash("# Welcome"));
+    } finally {
+      await act(async () => {
+        finish({ path: "unconfirmed.md", bytes: 0, revision: "" });
+        await held.catch(() => {});
+      });
+    }
+  });
+
   it("with the lab on, a full disk is the three-part card, names the checkpoint and compares the possibly incomplete copy without resaving", async () => {
     act(() => premended.setPremended(true));
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });

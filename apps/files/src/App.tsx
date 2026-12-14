@@ -1056,11 +1056,13 @@ export function App() {
     setSaveFail(null);
     try {
       const saved = await api.write(selection, text, openedRevision);
-      if (!canReport()) return;
       if (saved?.path !== selection || saved.revision !== contentHash(text) || saved.bytes !== new TextEncoder().encode(text).byteLength) {
-        setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
+        if (editOpening.current === submittedOpening && canReport()) {
+          setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
+        }
         return;
       }
+      if (!canReport()) return;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const composing = fileTextComposing();
@@ -1076,7 +1078,8 @@ export function App() {
       mini.ui.toast(composing ? "Earlier edit saved. Finish composing in the editor."
         : newerTyping ? "Earlier edit saved. Newer typing is still unsaved." : saved.checkpointId ? "Saved with a checkpoint" : "File saved");
     } catch (e) {
-      if (!canReport()) return;
+      // A later edit of the same preview is not the draft whose save failed.
+      if (editOpening.current !== submittedOpening || !canReport()) return;
       const text = explain(e);
       setSaveError(text);
       if (premendedOn()) {
