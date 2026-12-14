@@ -502,6 +502,17 @@ impl Native {
                 }
             });
 
+        // macOS ends a background page's web content process to take its memory back (and one can crash). Without a
+        // word the page stays a blank rectangle; `loadError` lets the Browser show its note with a way to reload.
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_on_web_content_process_terminate_handler({
+            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
+            move || {
+                reg.set_loading(&id, false);
+                em.emit("loadError", json!({ "crashed": true, "reason": "crashed", "error": "This page stopped. Reload to bring it back." }));
+            }
+        });
+
         #[cfg(target_os = "macos")]
         let builder = if app_id == "dev.mini.browser" {
             builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)

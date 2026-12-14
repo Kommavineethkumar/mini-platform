@@ -2636,6 +2636,14 @@ mod tests {
     }
 
     #[test]
+    fn every_native_page_reports_its_process_ending() {
+        // A page whose web content process ends must say so, or it stays a blank rectangle with no way to reload.
+        let pages = include_str!("native/pages.rs");
+        assert_eq!(pages.matches(".with_on_web_content_process_terminate_handler(").count(), 1, "the page builder");
+        assert!(pages.contains(r#"em.emit("loadError", json!({ "crashed": true"#), "the ending must reach the Browser as loadError");
+    }
+
+    #[test]
     fn memory_pressure_at_warning_or_worse_lets_a_hidden_palette_go_at_once() {
         let t0 = Instant::now();
         let mut idle = AuxIdle::default();
