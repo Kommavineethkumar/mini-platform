@@ -22272,3 +22272,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show that recent PDFs are being checked during the current request, including a deliberate Retry. Only that workspace’s accepted result can settle it. Preserve confirmed empty, normal typed-path opens, and the existing read and retry behavior.
 
 **Verification:** Three intended baseline failures; all 113 related offline tests and Reader TypeScript passed. No actual PDF access, new reads, native test or deployment.
+
+## Prompt 2588: Keep focus on Schedule’s shared milestone refresh
+
+**Status:** Verified on main (9406b8034c8619d92e0961a3a4c909f106a68a2a). Not deployed.
+
+**Prompt:** Keep the same Show or Refresh button focused while the exact selected Portfolio read is pending. Mark it busy and unavailable to repeat requests, then keep focus when the accepted milestone dates appear. Preserve scope changes and the existing reads.
+
+**Verification:** The old rendered worker seam lost focus and detached the button. 330 offline Schedule tests in America/New_York and TypeScript passed; one Portal opt-in skipped. No live service, native test or deployment.
