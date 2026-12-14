@@ -109,6 +109,12 @@ export const isTyping = (t: HTMLElement | null): boolean => !!t && (t.tagName ==
 const dialogOpen = (): boolean =>
   typeof document !== "undefined" && [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !el.closest(".canvas-cmd") && !el.querySelector(".canvas-cmd"));
 
+function afterDialog(wake: () => void): () => void {
+  const watcher = new MutationObserver(() => { if (!dialogOpen()) wake(); });
+  watcher.observe(document.body, { childList: true, subtree: true, attributeFilter: ["aria-modal"] });
+  return () => watcher.disconnect();
+}
+
 /** A link without a place is local to where it arrives, not wherever a slow device check finishes. */
 function linkAt(params: unknown, here: LinkPlace | null): LinkTarget | null {
   const target = linkOfParams(params);
@@ -325,9 +331,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!linkIsHere(arrived, h.place())) { setArrived(null); h.toast(LINK_ELSEWHERE); return; }
     if (dialogOpen()) {
       h.toast(LINK_HELD);
-      const seen = new MutationObserver(() => { if (!dialogOpen()) setDialogs((n) => n + 1); });
-      seen.observe(document.body, { childList: true, subtree: true });
-      return () => seen.disconnect();
+      return afterDialog(() => setDialogs(n => n + 1));
     }
     setArrived(null);
     setMenuOpen(false);
@@ -350,11 +354,16 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
     if (live.current.boardOffline && needsLiveLink(found)) return;
+    // A link deferred for reconnect can outlive the interaction it arrived in.
+    if (dialogOpen()) {
+      live.current.toast(LINK_HELD);
+      return afterDialog(() => setDialogs(n => n + 1));
+    }
     setPending(null);
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board, host.boardOffline, doc]);
+  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;

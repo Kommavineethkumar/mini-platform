@@ -1104,6 +1104,44 @@ describe("Canvas in a team workspace", () => {
     } finally { net.release("usr_me"); net.status("live"); }
   });
 
+
+  it("keeps a reconnecting teammate link behind a newly opened Workshop draft review", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect({ text: "Existing shape" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => net.status("offline"));
+    await waitFor(() => expect(host.querySelector(".bar")?.textContent).toContain("Offline"));
+    net.hold("usr_me");
+    try {
+      await asha.update("asha1:2", rect({ x: 300, text: "Teammate's linked shape" }));
+      const writes = [net.log.length, net.room(WORKSHOP_ROOM).log.length];
+      const params = must(linkParams(["asha1:2"]));
+      await act(() => { for (const receive of mocks.commands) receive({ name: "view.params", args: params }); });
+      expect(host.textContent).toContain("Waiting to check this Canvas link after reconnecting.");
+
+      await click(button("Workshop"));
+      const title = () => host.querySelector<HTMLInputElement>("aside.workshop .wk-form input");
+      await waitFor(() => expect(title()).toBeTruthy());
+      const local = "Unpublished workshop I am reviewing";
+      await act(() => { const editor = must(title()); editor.value = local; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+      await click(button("Close workshop"));
+      await waitFor(() => expect(host.querySelector('[aria-modal="true"]')).toBeTruthy());
+
+      await act(() => { net.release("usr_me"); net.status("live"); });
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 2 shapes"));
+      expect(canvas().getAttribute("aria-label"), "the now-loaded link must not select behind the review").toBe("Canvas with 2 shapes");
+      expect(host.textContent).toContain("The link opens when this dialog is closed.");
+      expect(title()?.value).toBe(local);
+
+      await click(button("Keep workshop open"));
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected"));
+      expect(title()?.value).toBe(local);
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:2"]));
+      expect(host.textContent).not.toContain(LINK_GONE);
+      expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
+    } finally { net.release("usr_me"); net.status("live"); }
+  });
   it("a view-only role sees the canvas but has no tools and sends nothing", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
