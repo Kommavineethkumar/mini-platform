@@ -18,14 +18,16 @@ const ledgerMoney = (m?: number | null) => m == null ? "unknown" : (m / 1_000_00
 export function JointRuns() {
   const s = useSession();
   const org = bare(s.org.id);
-  return <JointRunsView key={JSON.stringify([s.account,s.me.user.id,org])} account={s.account} person={s.me.user.id} org={org} />;
+  return <JointRunsView key={JSON.stringify([s.account,s.me.user.id,org])} account={s.account} person={s.me.user.id} org={org} reviewId={s.nav.params.jointRun} />;
 }
 
-function JointRunsView({ account, person, org }: { account: string; person: string; org: string }) {
+function JointRunsView({ account, person, org, reviewId }: { account: string; person: string; org: string; reviewId?: string }) {
   const proposal = useJointProposal({ account, person, org });
   const res = useResource(() => api.jointRuns(account, org), [account, org]);
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org, account), [account, org]);
   const [starting, setStarting] = useState(false);
+  const reviewMatches = reviewId && !res.loading && !res.error ? res.data?.filter(r => r.id === reviewId) : undefined;
+  const selectedRun = reviewMatches?.length === 1 ? reviewMatches[0] : undefined;
   if (api.getAccount() !== account) return null;
   return (
     <Page>
@@ -42,8 +44,16 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
       {starting && <Propose account={account} roster={wsRes} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
+      {reviewMatches && !selectedRun && <p role="status">The run selected in Approvals is not in the current list.</p>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
-        {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{list.map((r) => <Run key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />)}</div>}
+        {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+          {(selectedRun ? [selectedRun, ...list.filter(r => r !== selectedRun)] : list).map(r =>
+            <div key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} role={r === selectedRun ? "region" : undefined}
+              aria-label={r === selectedRun ? "Selected joint run review" : undefined}>
+              {r === selectedRun && <p class="muted">Selected in Approvals</p>}
+              <Run account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />
+            </div>)}
+        </div>}
       </Async>
     </Page>
   );

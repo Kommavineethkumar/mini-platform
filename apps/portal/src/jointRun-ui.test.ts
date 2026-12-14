@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Gateway } from "./sections/Gateway";
 import { JointRuns } from "./sections/JointRuns";
+import { JointRows } from "./sections/ApprovalsQueue";
+import type { JointRun } from "./jointRun";
 import { setAccount, clearPortalGetCache } from "./portal";
 import { PortalError } from "./host";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
@@ -17,8 +19,8 @@ type Kv = Awaited<ReturnType<Host["appKv"]>>;
 const fixtures: Fixture[] = [];
 type Reply = { jointRun?: { events: { kind: string; by: string }[] }; jointRuns?: { settlementReview?: unknown }[] };
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), get: vi.fn(), saved: new Map<string, unknown>(), context: { workspace: "joint-fixture" }, device: {} as { kv?: Kv }, account: "requester", org: "org", person: "asker" }));
-vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, me: { user: { id: fx.person } }, role: "member", isOperator: false, nameOf: (id: string) => id }) }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), get: vi.fn(), saved: new Map<string, unknown>(), context: { workspace: "joint-fixture" }, device: {} as { kv?: Kv }, account: "requester", org: "org", person: "asker", reviewId: undefined as string | undefined, go: vi.fn() }));
+vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, me: { user: { id: fx.person } }, role: "member", nav:{ params:{ jointRun:fx.reviewId } }, go:fx.go, isOperator: false, nameOf: (id: string) => id }) }));
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request }, kv: {
   get: async (key: string, workspace: string) => { await fx.get(key, workspace); return fx.device.kv ? fx.device.kv.get(key, workspace) : fx.saved.get(workspace + key); },
   compareExchange: async (key: string, before: unknown, after: unknown, workspace: string) => {
@@ -34,7 +36,7 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => {
   render(null, root); clearPortalGetCache(); fx.request.mockReset(); fx.get.mockReset(); fx.saved.clear(); setAccount("");
-  fx.device.kv = undefined; fx.context.workspace = "joint-fixture";
+  fx.device.kv = undefined; fx.context.workspace = "joint-fixture"; fx.reviewId=undefined; fx.go.mockReset();
   await Promise.all(fixtures.splice(0).map(fixture => fixture.close()));
 });
 const show = async (account = "requester", org = "org", person = "asker") => {
@@ -576,4 +578,49 @@ it("retires a held roster retry when the proposal account and organisation chang
     expect(fx.saved.size).toBe(0);
     expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   } finally { finish(old); }
+});
+
+const proposalForSelection = (id: string, sponsor: string): JointRun => ({
+  id, state:"proposed", workOrder:{ id:"shared-work-order" }, requestingWorkspace:{ id:"request", name:"Requesting" },
+  producingWorkspace:{ id:"produce", name:"Producing" }, sponsorWorkspace:{ id:sponsor, name:sponsor },
+  roles:{ requester:false, sponsor:false, producer:true }, funded:false, attempts:[], events:[],
+});
+
+it("keeps the exact selected Joint Run when following its Approvals row", async () => {
+  const other = proposalForSelection("other-run", "Original sponsor");
+  const target = proposalForSelection("selected-run", "Reviewed sponsor");
+  await act(() => render(h(JointRows, { list:[other,target] }), root));
+  const options = root.querySelectorAll("li");
+  await act(() => need(options[1]?.firstElementChild as HTMLElement | null, "selected approval row").click());
+  expect(fx.go, "Approvals must hand off the exact joint run ID").toHaveBeenCalledExactlyOnceWith("jointruns", { jointRun:"selected-run" });
+  fx.reviewId = fx.go.mock.calls[0]![1].jointRun;
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    return path.endsWith("/workspaces") ? { workspaces:[] } : { jointRuns:[other,target] };
+  });
+  await show();
+  const selected = () => root.querySelector('[aria-label="Selected joint run review"]');
+  await vi.waitFor(() => expect(selected()?.textContent).toContain("Reviewed sponsor pays"));
+  expect(selected()?.textContent).not.toContain("Original sponsor");
+  expect(root.textContent).toContain("Original sponsor pays");
+  expect(root.textContent!.indexOf("Reviewed sponsor pays")).toBeLessThan(root.textContent!.indexOf("Original sponsor pays"));
+  expect(fx.request.mock.calls.filter(([, , path]) => path.endsWith("/joint-runs"))).toHaveLength(1);
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+it.each(["missing","failed"] as const)("does not select a neighboring Joint Run when the exact target is %s", async state => {
+  fx.reviewId = "not-in-fixture";
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/workspaces")) return { workspaces:[] };
+    if (state === "failed") throw { code:"unavailable", status:503, message:"Current joint runs could not be loaded." };
+    return { jointRuns:[proposalForSelection("other-run", "Other sponsor")] };
+  });
+  await show();
+  const notListed = "The run selected in Approvals is not in the current list.";
+  await vi.waitFor(() => expect(root.textContent).toContain(state === "failed" ? "Current joint runs could not be loaded." : notListed));
+  expect(root.querySelector('[aria-label="Selected joint run review"]')).toBeNull();
+  if (state === "failed") expect(root.textContent).not.toContain(notListed);
+  else expect(root.textContent).toContain("Other sponsor pays");
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });

@@ -125,7 +125,7 @@ export function JointRows({ list }: { list: JointRun[] }) {
     <ul class="pt-queue-list" role="list" aria-label="Runs with partners">
       {list.map((r) => (
         <li key={r.id}>
-          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Runs with partners page" />
+          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns", { jointRun: r.id })} tip="Review this run on the Runs with partners page" />
         </li>
       ))}
     </ul>
