@@ -2325,6 +2325,75 @@ describe("a facilitated workshop", () => {
     } finally { release(); }
   });
 
+  it("keeps an alternate private Workshop decision through publication in another pane", async () => {
+    const net = relay(), room = net.room(WORKSHOP_ROOM), driver = room.driver;
+    let release!: () => void, held = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(room, "driver").mockImplementation(ctx => {
+      const connection = driver(ctx);
+      return { ...connection, send: async ops => {
+        if (ops.some(op => op.op === "set" && (op.value as Session).stage === "published")) {
+          held++;
+          await gate;
+        }
+        return connection.send(ops);
+      } };
+    });
+    const { a, b, board } = await startWorkshop(net);
+    const idea = "Review onboarding";
+    await b.addIdea(idea);
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual([idea]));
+    await b.click(`Vote for: ${idea}`);
+    await a.click("Close voting");
+
+    const other = await join(net, "admin", asha, board.request);
+    const rationale = "  Private reasoning\nwith exact spacing  ", task = "  An alternate follow-up  ";
+    const publishedTask = "Write the reviewed onboarding copy";
+    await a.type('section[aria-labelledby="wk-decide"] textarea', rationale);
+    await a.type('input[aria-label="Follow-up 1 title"]', task);
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await other.type('input[aria-label="Follow-up 1 title"]', publishedTask);
+    await other.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+
+    const privateCopy = (pane: typeof a) => pane.host.querySelector('[aria-label="Your unpublished decision draft"]');
+    const exactCopy = () => {
+      const copy = must(privateCopy(a), "private decision recovery");
+      expect(copy.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private decision rationale"]')?.value).toBe(rationale);
+      expect(copy.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private follow-up 1 title"]')?.value).toBe(task);
+      expect([...copy.querySelectorAll("textarea")].every(el => el.readOnly)).toBe(true);
+      expect(copy.querySelector("button")).toBeNull();
+    };
+    try {
+      await other.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(held).toBe(1));
+      await vi.waitFor(() => expect(a.text()).toContain('started publishing "Review onboarding"'));
+      exactCopy();
+      expect(privateCopy(other)).toBeNull();
+      expect(privateCopy(b)).toBeNull();
+      await act(() => release());
+      await vi.waitFor(() => expect(a.text()).toContain("Published to Teamboard"));
+      exactCopy();
+      expect(privateCopy(other)).toBeNull();
+      expect(privateCopy(b)).toBeNull();
+
+      const writes = room.log.length;
+      await a.click("Close workshop");
+      expect(a.onClose).not.toHaveBeenCalled();
+      expect(a.text()).toContain("Close without keeping your decision draft?");
+      await a.click("Keep workshop open");
+      exactCopy();
+      expect(room.log).toHaveLength(writes);
+      expect(board.writes()).toBe(1);
+      expect(board.checks()).toBe(0);
+      expect(board.tasks.map(item => item.title)).toEqual([publishedTask, idea]);
+      await other.type('input[placeholder="Which onboarding fix do we ship first?"]', "Next workshop");
+      await other.click("Start a new workshop");
+      await vi.waitFor(() => expect(a.text()).toContain("Next workshop"));
+      expect(privateCopy(a)).toBeNull();
+    } finally { release(); }
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);

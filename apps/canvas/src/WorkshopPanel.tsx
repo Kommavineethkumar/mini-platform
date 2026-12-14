@@ -4,7 +4,7 @@
 // Whoever starts a workshop facilitates it: only their own writes move it on or publish it (workshop.ts ignores a
 // stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
 // along and are told why they cannot add or vote.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
 import { Button, Dialog, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
@@ -51,7 +51,16 @@ export const canStart = (room: WorkshopRoom | null) => !!room && room.capabiliti
 export const canFacilitate = (room: WorkshopRoom | null, session: Session | null, me: Person) =>
   canStart(room) && !!session && session.facilitator.id === me.id;
 
-type DecisionCloseDraft = { room: WorkshopRoom; session: string };
+type DecisionFields = { idea: string; title: string; rationale: string; review: string; rows: FollowUpRow[] };
+type DecisionCloseDraft = { room: WorkshopRoom; session: string; fields: DecisionFields };
+
+const matchesDecision = (form: DecisionFields, saved: Decision) =>
+  form.idea === saved.idea && form.title.trim() === saved.title && form.rationale.trim() === saved.rationale &&
+  (form.review || null) === saved.review && form.rows.length === saved.followUps.length &&
+  form.rows.every((row, i) => {
+    const task = saved.followUps[i];
+    return row.title.trim() === task.title && row.assignee === task.assignee.id && (row.due || null) === task.due;
+  });
 export function WorkshopPanel(p: WorkshopProps) {
   return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
 }
@@ -90,7 +99,8 @@ function WorkshopPane(p: WorkshopProps) {
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
   const unfinishedTitle = useRef<HTMLInputElement>(null);
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
-  const unfinishedDecision = useRef<DecisionCloseDraft>();
+  // This pane alone keeps the form after Decide unmounts, for the exact open workshop and author.
+  const unfinishedDecision = useMemo<{ current?: DecisionCloseDraft }>(() => ({}), [room, session?.id, me.id]);
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
   type CloseReview = { room: WorkshopRoom; session: string | undefined; title: string | undefined; after: () => void } &
@@ -105,11 +115,15 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const currentDecisionDraft = () => {
     const draft = unfinishedDecision.current;
-    if (!draft || room !== draft.room || session?.id !== draft.session || session.stage !== "decide") return undefined;
-    const row = room.get(sessionId(session.facilitator.id));
-    if (!row || (!row.pending && ownSession(row)?.publication?.state === "publishing")) return undefined;
+    if (!draft || room !== draft.room || session?.id !== draft.session || room.scope.self?.id !== me.id) return undefined;
+    const row = room.get(sessionId(me.id)), actual = row && ownSession(row);
+    if (actual?.id !== draft.session || (actual.stage !== "decide" && actual.stage !== "published")) return undefined;
+    if (!row?.pending && actual.decision && actual.publication && matchesDecision(draft.fields, actual.decision)) return undefined;
     return draft;
   };
+  const publishingDraft = session?.publication && currentDecisionDraft();
+  const recoverDecision = publishingDraft && session?.decision && !matchesDecision(publishingDraft.fields, session.decision)
+    ? publishingDraft : undefined;
   const titleForClose = () => {
     if (starting.current || waitingForStart) return undefined;
     const field = unfinishedTitle.current;
@@ -243,6 +257,7 @@ function WorkshopPane(p: WorkshopProps) {
                   state.status !== "access-removed" && state.status !== "closed" &&
                   <SavedBallot isOpen={isOpen} session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
+              {recoverDecision && <DecisionDraftCopy fields={recoverDecision.fields} session={session} people={p.people} />}
               {session.stage === "decide" && (facilitator
                 ? <Decide isOpen={() => isOpen() && !closeIntent.current} unfinishedDecision={unfinishedDecision} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
@@ -813,16 +828,45 @@ function BallotReceipt(p: { isOpen(): boolean; room: WorkshopRoom; me: string; w
 interface FollowUpRow { title: string; assignee: string; due: string }
 const blankRow = (): FollowUpRow => ({ title: "", assignee: "", due: "" });
 
+function DecisionDraftCopy({ fields, session, people }: { fields: DecisionFields; session: Session; people: readonly Person[] }) {
+  const idea = session.results?.find(row => row.idea === fields.idea);
+  return <section class="wk-section" aria-label="Your unpublished decision draft">
+    <h3>Your unpublished decision draft</h3>
+    <p class="chat-note">This pane’s draft differs from the shared decision. You can copy it before closing Workshop.</p>
+    {idea && <p class="chat-note">Chosen idea: {idea.text}</p>}
+    <label class="wk-field">Private decision title
+      <textarea class="inp" aria-label="Private decision title" value={fields.title} readOnly rows={2} />
+    </label>
+    {fields.rationale && <label class="wk-field">Private decision rationale
+      <textarea class="inp" aria-label="Private decision rationale" value={fields.rationale} readOnly rows={2} />
+    </label>}
+    {fields.review && <p class="chat-note">Review date: {fields.review}</p>}
+    {fields.rows.map((task, i) => (task.title || task.assignee || task.due) && <div key={i}>
+      <label class="wk-field">{`Private follow-up ${i + 1} title`}
+        <textarea class="inp" aria-label={`Private follow-up ${i + 1} title`} value={task.title} readOnly rows={2} />
+      </label>
+      {(task.assignee || task.due) && <p class="chat-note">{[
+        task.assignee && `Owner: ${people.find(person => person.id === task.assignee)?.name ?? "Teammate no longer listed"}`,
+        task.due && `Due: ${task.due}`,
+      ].filter(Boolean).join(" · ")}</p>}
+    </div>)}
+  </section>;
+}
+
 /** The facilitator's last step: pick the decision, name its owners, publish. A started publication can be retried. */
-function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionCloseDraft | undefined }; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
+function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: DecisionCloseDraft }; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const results = s.results ?? [];
   const saved = s.decision;
-  const [idea, setIdea] = useState(saved?.idea ?? results[0]?.idea ?? "");
-  const [title, setTitle] = useState(saved?.title ?? (results[0]?.text.slice(0, LIMITS.task) ?? ""));
-  const [rationale, setRationale] = useState(saved?.rationale ?? "");
-  const [review, setReview] = useState(saved?.review ?? "");
-  const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
+  const [fields, setFields] = useState<DecisionFields>(() => ({
+    idea: saved?.idea ?? results[0]?.idea ?? "",
+    title: saved?.title ?? (results[0]?.text.slice(0, LIMITS.task) ?? ""),
+    rationale: saved?.rationale ?? "",
+    review: saved?.review ?? "",
+    rows: saved ? saved.followUps.map(f => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()],
+  }));
+  const fieldNow = useRef(fields);
+  const { idea, title, rationale, review, rows } = fields;
   const [busy, setBusy] = useState(false);
   const [checkingReceipt, setCheckingReceipt] = useState(false);
   const receiptCheck = useRef<{ cancellable: boolean; controller: AbortController }>();
@@ -867,21 +911,19 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionC
 
   const sending = useRef(false);
   const draftRevision = useRef(0);
-  const ownDraft = useRef<DecisionCloseDraft>();
-  useLayoutEffect(() => () => {
-    if (p.unfinishedDecision.current === ownDraft.current) p.unfinishedDecision.current = undefined;
-  }, [p.unfinishedDecision, p.room, s.id]);
-  const markDraft = () => {
+  const markDraft = (next = fieldNow.current) => {
     draftRevision.current++;
-    p.unfinishedDecision.current = ownDraft.current = { room: p.room, session: s.id };
+    p.unfinishedDecision.current = { room: p.room, session: s.id, fields: next };
   };
   const composingDraft = useRef(false);
   const freezing = useRef(false);
   const [freezingDraft, setFreezingDraft] = useState(false);
-  const editDraft = (edit: () => void) => {
+  const editDraft = (change: (form: DecisionFields) => Partial<DecisionFields>) => {
     if (freezing.current) return;
-    markDraft();
-    edit();
+    const next = { ...fieldNow.current, ...change(fieldNow.current) };
+    fieldNow.current = next;
+    markDraft(next);
+    setFields(next);
   };
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
@@ -976,7 +1018,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionC
     }
   };
 
-  const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(() => setRows((current) => current.map((r, k) => (k === i ? { ...r, ...patch } : r))));
+  const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(form => ({ rows: form.rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
   if (pending && saved) {
     return (
       <section ref={publishingPanel} class="wk-section" aria-labelledby="wk-decide">
@@ -1006,12 +1048,12 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionC
           <legend>Chosen idea</legend>
           {results.map((r) => (
             <Radio key={r.idea} name="wk-idea" checked={idea === r.idea} label={`${r.text} (${plural(r.votes, "vote")})`}
-              onChange={() => editDraft(() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); })} />
+              onChange={() => editDraft(form => ({ idea: r.idea, title: !form.title || results.some(x => x.text.slice(0, LIMITS.task) === form.title) ? r.text.slice(0, LIMITS.task) : form.title }))} />
           ))}
         </fieldset>
-        <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => setRationale(e.currentTarget.value))} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => setReview(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ title: e.currentTarget.value }))} /></label>
+        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
+        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ review: e.currentTarget.value }))} /></label>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
@@ -1022,10 +1064,10 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionC
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
               <input class="inp" type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
-              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(() => setRows((current) => current.filter((_, k) => k !== i)))} />}
+              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(form => ({ rows: form.rows.filter((_, k) => k !== i) }))} />}
             </section>
           ))}
-          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" class="flush" onClick={() => editDraft(() => setRows((current) => [...current, blankRow()]))}>Add follow-up</Button>}
+          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" class="flush" onClick={() => editDraft(form => ({ rows: [...form.rows, blankRow()] }))}>Add follow-up</Button>}
         </fieldset>
         {problem && <p class="chat-note" role="note">{problem}</p>}
         <Button type="submit" kind="primary" size="sm" disabled={busy || !!problem}>{busy ? "Publishing…" : "Publish decision and tasks"}</Button>
