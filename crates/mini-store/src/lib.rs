@@ -72,7 +72,18 @@ pub fn path_within(folder: &str, path: &str) -> bool {
 }
 
 fn db_err(e: rusqlite::Error) -> MiniError {
-    MiniError::new(ErrorCode::Internal, format!("storage error: {e}"))
+    // A full or read-only disk is something a person can fix, so say so in plain words.
+    match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DiskFull) => MiniError::new(
+            ErrorCode::Internal,
+            "Mini could not save because the disk is full. Free some space and try again.",
+        ),
+        Some(rusqlite::ErrorCode::ReadOnly) => MiniError::new(
+            ErrorCode::Internal,
+            "Mini could not save because its data folder is read-only.",
+        ),
+        _ => MiniError::new(ErrorCode::Internal, format!("storage error: {e}")),
+    }
 }
 fn json_err(e: serde_json::Error) -> MiniError {
     MiniError::new(ErrorCode::Internal, format!("stored data is corrupt: {e}"))
@@ -3808,6 +3819,34 @@ mod tests {
     use super::*;
     use mini_contract::{new_id, Decision, RequestKind, Risk};
     use serde_json::json;
+
+    fn sqlite_failure(code: std::os::raw::c_int) -> rusqlite::Error {
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)
+    }
+
+    #[test]
+    fn disk_full_and_read_only_errors_use_plain_words() {
+        let full = db_err(sqlite_failure(rusqlite::ffi::SQLITE_FULL));
+        assert_eq!(full.code, ErrorCode::Internal);
+        assert_eq!(
+            full.message,
+            "Mini could not save because the disk is full. Free some space and try again."
+        );
+        let read_only = db_err(sqlite_failure(rusqlite::ffi::SQLITE_READONLY));
+        assert_eq!(read_only.code, ErrorCode::Internal);
+        assert_eq!(
+            read_only.message,
+            "Mini could not save because its data folder is read-only."
+        );
+    }
+
+    #[test]
+    fn other_storage_errors_keep_the_storage_error_text() {
+        let corrupt = db_err(sqlite_failure(rusqlite::ffi::SQLITE_CORRUPT));
+        assert!(corrupt.message.starts_with("storage error"));
+        let busy = db_err(sqlite_failure(rusqlite::ffi::SQLITE_BUSY));
+        assert!(busy.message.starts_with("storage error"));
+    }
 
     thread_local! {
         /// `PRAGMA secure_delete` on the writer as `migrate` began, on this thread.
