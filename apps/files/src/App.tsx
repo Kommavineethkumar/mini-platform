@@ -213,6 +213,11 @@ export function App() {
   const restoreFlight = useRef(false);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const focusPreviewOnReveal = useRef(false);
+  const showFilePreview = useCallback((focus: boolean) => {
+    focusPreviewOnReveal.current = focus;
+    setShowPreview(true);
+  }, []);
   const [pendingNav, paintPendingNav] = useState<{ run: () => void; workspace?: string } | null>(null);
   const currentPendingNav = useRef<typeof pendingNav>(null);
   const editActionEpoch = useRef(0);
@@ -337,14 +342,14 @@ export function App() {
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
-  const openFile = useCallback(async (file: string, force = false, focusAfterRetry = false) => {
-    if (!force && (dirtyRef.current || fileTextComposing())) { guard(() => void openFile(file, true, focusAfterRetry)); return; }
+  const openFile = useCallback(async (file: string, force = false, focus?: "retry" | "preview") => {
+    if (!force && (dirtyRef.current || fileTextComposing())) { guard(() => void openFile(file, true, focus)); return; }
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     unconfirmedPreview.current = { request, workspace };
     closeDiskReview();
     setPreviewError(undefined);
-    setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError("");
+    setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); showFilePreview(focus === "preview"); setEdit(false); setError("");
     try {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
@@ -354,7 +359,7 @@ export function App() {
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
       // Keep focus in the preview when its focused recovery panel unmounts.
       const pane = previewPane.current;
-      if (focusAfterRetry && pane && previewBody.current?.contains(pane.ownerDocument.activeElement)) pane.focus({ preventScroll: true });
+      if (focus === "retry" && pane && previewBody.current?.contains(pane.ownerDocument.activeElement)) pane.focus({ preventScroll: true });
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
@@ -363,7 +368,7 @@ export function App() {
       if (reason) { setSelection(null); void showNoFolder(reason); }
       else setPreviewError({ file, workspace, request, message: explain(e) });
     }
-  }, [guard, closeDiskReview, setEdit]);
+  }, [guard, closeDiskReview, setEdit, showFilePreview]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
   const openFirstFile = useCallback((items: FileEntry[]) => {
     const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
@@ -666,11 +671,16 @@ export function App() {
     if (focus === "filter") focusFilter();
     else (listRef.current ?? filterRef.current)?.focus({ preventScroll: true });
   }, [showPreview, focusFilter]);
+  useLayoutEffect(() => {
+    if (!showPreview || !focusPreviewOnReveal.current) return;
+    focusPreviewOnReveal.current = false;
+    if (narrow) previewPane.current?.focus({ preventScroll: true });
+  }, [showPreview, narrow]);
   const listLoading = busy && (searching || !entries.length);
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
   const renderedListing = settledListing.current;
   const renderedPreview = previewRequest.current;
-  const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
+  const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }, focusPreview = false) => {
     if (!searching && (!renderedListing || renderedListing !== settledListing.current || renderedListing.entries !== entries ||
         renderedListing.workspace !== mini.context?.workspace)) return;
     if ((searching && (folderListing.current || searchWorkspace !== mini.context?.workspace)) || composingSearch.current || currentQuery.current !== queryState) return;
@@ -689,10 +699,10 @@ export function App() {
     if (narrow && !showPreview && edit && preview && dirtyRef.current && entry.path === selection &&
         mounted.current && renderedPreview === previewRequest.current && renderedEditEpoch === editActionEpoch.current &&
         openedWorkspace.current !== undefined && openedWorkspace.current === mini.context?.workspace && !currentPendingNav.current) {
-      setShowPreview(true);
+      showFilePreview(focusPreview);
       return;
     }
-    void openFile(entry.path);
+    void openFile(entry.path, false, focusPreview ? "preview" : undefined);
   };
   const goBack = () => { void loadFolder(parent(path)); };
   const checkpointView = previewRequest.current;
@@ -1155,7 +1165,7 @@ export function App() {
       next?.scrollIntoView?.({ block: "nearest" });
     } else if (event.key === "Enter" && current) {
       const row = shown.find(item => item.path === current);
-      if (row) { event.preventDefault(); selectEntry(row); }
+      if (row) { event.preventDefault(); selectEntry(row, narrow && !showPreview); }
     } else if (event.key === "Escape" && query) setQuery("");
     else if (event.key === "Escape" && narrow && showPreview) setShowPreview(false);
   };
@@ -1219,7 +1229,7 @@ export function App() {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
         action={{ label: "Retry preview", icon: "refresh", onClick: () => {
-          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file, false, true);
+          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file, false, "retry");
         } }} />;
     }
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;

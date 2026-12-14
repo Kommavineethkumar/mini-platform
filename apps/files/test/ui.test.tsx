@@ -218,6 +218,7 @@ describe("Files view", () => {
     await key("Enter");
     expect(host.querySelector(".preview-path")?.textContent).toBe("b.md");
     expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="File preview"]'));
     expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["b.md"]]);
     expect(apiMocks.write.mock.calls).toHaveLength(writes);
   });
