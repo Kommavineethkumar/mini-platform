@@ -212,6 +212,36 @@ it("says so when the member is in no workspace", async () => {
   await findText("No workspaces yet");
 });
 
+it.each([false, true])("leaves workspace membership unconfirmed while its directory refresh is pending or fails (%s)", async hasAvailable => {
+  const cached = hasAvailable ? [ws("available", "Available workshop")] : [];
+  const empty = hasAvailable ? "You are not a member of any workspace yet." : "No workspaces yet";
+  const firstTeam = ws("product", "Your first team", "member");
+  let fail!: (error: unknown) => void;
+  const pending = new Promise<never>((_resolve, reject) => { fail = reject; });
+  const directory = vi.fn().mockResolvedValueOnce({ workspaces: cached }).mockReturnValueOnce(pending)
+    .mockResolvedValueOnce({ workspaces: [firstTeam, ...cached] });
+  state.directoryRead = directory;
+  mount();
+  await findText(empty);
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(2));
+  try {
+    expect(root.textContent, "Do not infer no membership from the earlier directory").not.toContain(empty);
+    expect(root.textContent).toContain("Checking which workspaces you belong to");
+    if (hasAvailable) expect(root.textContent).toContain("Available workshop");
+  } finally {
+    await act(async () => { fail({ status: 503, message: "Synthetic directory unavailable" }); await pending.catch(() => {}); });
+  }
+  await findText("Could not confirm which workspaces you belong to");
+  expect(root.textContent).not.toContain(empty);
+  if (hasAvailable) expect(root.textContent).toContain("Available workshop");
+  click("Try again");
+  await findText("Your first team");
+  expect(root.textContent).not.toContain("Could not confirm which workspaces you belong to");
+  expect(directory).toHaveBeenCalledTimes(3);
+  expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
+});
+
 it("keeps the working view for organisation admins", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin")];
