@@ -381,6 +381,19 @@ describe("a team workspace", () => {
         expect(row().getAttribute("aria-label")).toContain(unread);
         await visibility();
         expect(read).toHaveBeenCalledTimes(attempts);
+        if (mode === "new teammate message") {
+          const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+          Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+          const scroll = (top: number) => act(() => { log.scrollTop = top; log.dispatchEvent(new Event("scroll")); });
+          await scroll(300);
+          const retry = need(btn("Retry read mark"));
+          expect(retry.disabled).toBe(true);
+          await click(retry);
+          expect(read).toHaveBeenCalledTimes(attempts);
+          await scroll(800);
+          expect(retry.disabled).toBe(false);
+          expect(read).toHaveBeenCalledTimes(attempts);
+        }
         read.mockReturnValueOnce(confirmed);
         await act(() => { const retry = need(btn("Retry read mark")); retry.click(); retry.click(); });
         expect(read).toHaveBeenCalledTimes(attempts + 1);
@@ -1468,3 +1481,40 @@ it("does not make an acknowledged Team Board message unread again when an older 
     hidden.mockRestore();
   }
 });
+
+it.each(["reading earlier messages", "following latest"] as const)(
+  "acknowledges new Team Board Inbox messages only when visible: %s", async (mode) => {
+    seedTeam();
+    await mount(TEAM);
+    const row = () => need(host.querySelector<HTMLButtonElement>('[data-conversation="c1"]'));
+    await click(row());
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+    const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+    let height = 1000;
+    Object.defineProperties(log, { scrollHeight: { get: () => height }, clientHeight: { value: 200 } });
+    const scroll = (top: number) => act(() => { log.scrollTop = top; log.dispatchEvent(new Event("scroll")); });
+    await scroll(mode === "reading earlier messages" ? 300 : 800);
+    height = 1200;
+    const latest = msg("c1", 4, PRIYA, "New review is ready", 5_000);
+    await act(async () => {
+      for (const callback of fake.host.get("portal.message.created") ?? []) {
+        callback({ account: "acct", orgId: "org1", data: { conversation: "c1", seq: 4, message: latest } });
+      }
+      sdk.emitMsg("c1", latest);
+    });
+    expect(log.textContent).toContain("New review is ready");
+    if (mode === "reading earlier messages") {
+      expect(log.scrollTop).toBe(300);
+      expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+      expect(row().getAttribute("aria-label")).toContain("1 unread");
+      await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+      await scroll(1000);
+    }
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }, { conversation: "c1", seq: 4 }]);
+    await vi.waitFor(() => expect(row().getAttribute("data-unread")).toBeNull());
+    await scroll(1000);
+    expect(fake.read).toHaveLength(2);
+    expect(fake.sent).toEqual([]);
+  },
+);

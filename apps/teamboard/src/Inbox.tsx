@@ -505,6 +505,8 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const olderFlight = useRef<{ handle: ConversationHandle }>();
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [followingLatest, setFollowingLatest] = useState(true);
+  const nearLatest = (el: HTMLDivElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -571,9 +573,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
     const el = log.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) {
+      el.scrollTop = el.scrollHeight;
+      setFollowingLatest(nearLatest(el));
+    }
   }, [items.length, status]);
-  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
   // A visible message is not yet a confirmed read mark.
@@ -582,7 +586,9 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const [readMarkFailed, setReadMarkFailed] = useState(false);
   const mark = async (retry = false) => {
     const h = handle.current;
-    if (!h || !conv || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
+    const el = log.current;
+    if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
+        latest <= readSeq || document.visibilityState === "hidden") return;
     const scope = readMark.current?.handle === h ? readMark.current
       : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
@@ -607,6 +613,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
+
+  const onScroll = () => {
+    const el = log.current;
+    if (!el) return;
+    stick.current = nearLatest(el);
+    setFollowingLatest(stick.current);
+    if (stick.current) void mark();
+  };
 
   const send = async (body: string, subject?: string) => {
     const h = handle.current;
@@ -643,7 +657,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
       </header>
       {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
-        Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button>
+        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={() => void mark(true)}>Retry read mark</Button>
       </div>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
