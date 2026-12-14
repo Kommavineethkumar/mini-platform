@@ -890,10 +890,11 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
             <>
-              {agentsRun && run && agentsRun.id !== run.id && (
+              {agentsRun && runId && agentsRun.id !== runId && (
                 <div class="ag-agents-earlier" role="note">
                   <span>Sub-agents of an earlier run.</span>
-                  <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
+                  {run ? <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
+                    : <span>The latest run’s details aren’t available.</span>}
                 </div>
               )}
               <AgentsPanel key={agentsRun?.id} c={c} s={s} run={agentsRun} />
