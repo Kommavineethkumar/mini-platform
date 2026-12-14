@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, reviewedDownload } from "../live";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
 import { blockFor } from "../orgPolicy";
@@ -20,6 +20,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   const retrying = retryingDownloads.value;
+  const retryingViews = new Set(retrying.values());
   const live = useRef(true);
   const reading = useRef(false);
   const cancelFocus = useRef<{ id: string; row: Element; trigger: HTMLButtonElement }>();
@@ -138,6 +139,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     const tabId = d.tabId;
     const tab = tabs.peek().tabs.find(t => t.id === tabId);
     const page = tabId ? pages.peek()[tabId] : undefined;
+    if (page?.wvId && retryPendingInView(page.wvId)) return;
     const trigger = event.currentTarget;
     let restore: typeof dismissFocus.current;
     if (trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
@@ -213,7 +215,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
-            {retryable && <Button size="sm" kind="ghost" disabled={retrying.includes(d.id)} onClick={(e) => retryFrom(d, e)}>{retrying.includes(d.id) ? "Trying again…" : "Try again"}</Button>}
+            {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}

@@ -189,7 +189,9 @@ export async function openDownloadInReader(d: Download): Promise<void> {
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
-export const retryingDownloads = signal<string[]>([]);
+/** Pending row -> webview. Distinct retries cannot both tell the same page to navigate. */
+export const retryingDownloads = signal<ReadonlyMap<string, string>>(new Map());
+export const retryPendingInView = (wvId: string): boolean => [...retryingDownloads.peek().values()].includes(wvId);
 
 /**
  * Try again for a failed row: send the same address to the page that started it, as a click on a link in that page would. The
@@ -207,8 +209,8 @@ export async function retryDownload(
   const current = downloads.value.find(row => row.id === d.id);
   const wvId = page?.wvId;
   if (!current || !wvId || !canRetry(current, tab, page) || current.url !== d.url || current.startedAt !== d.startedAt ||
-      blockFor(current.url, { agent: false }) || retryingDownloads.value.includes(d.id)) return "skipped";
-  retryingDownloads.value = [...retryingDownloads.value, d.id];
+      blockFor(current.url, { agent: false }) || retryingDownloads.peek().has(d.id) || retryPendingInView(wvId)) return "skipped";
+  retryingDownloads.value = new Map(retryingDownloads.peek()).set(d.id, wvId);
   try {
     beforeSend?.();
     await wv.navigate(wvId, current.url);
@@ -219,7 +221,11 @@ export async function retryDownload(
     // Never the address or the engine's words: both can carry what the page put there.
     quietToast("Couldn’t start that download again.");
     return "refused";
-  } finally { retryingDownloads.value = retryingDownloads.value.filter(id => id !== d.id); }
+  } finally {
+    const next = new Map(retryingDownloads.peek());
+    next.delete(d.id);
+    retryingDownloads.value = next;
+  }
 }
 
 // Some older records have no URL. They still need an identifiable row and a real transfer state.

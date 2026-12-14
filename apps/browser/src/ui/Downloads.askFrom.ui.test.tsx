@@ -248,7 +248,7 @@ describe("Try again on a failed download", () => {
     control.mockClear(); kvSet.mockClear(); pageLeftBy.mockReset();
     orgPolicy.value = NO_POLICY;
     live.toasts.value = [];
-    live.retryingDownloads.value = [];
+    live.retryingDownloads.value = new Map();
   });
 
   it("shows Try again only on a retryable failed row", async () => {
@@ -332,7 +332,47 @@ describe("Try again on a failed download", () => {
     expect(navigate).toHaveBeenCalledTimes(1);
     await act(async () => { gate.release({ navigated: true }); });
     expect(live.downloads.value).toEqual([]);
-    expect(live.retryingDownloads.value).toEqual([]);
+    expect(live.retryingDownloads.value.size).toBe(0);
+  });
+
+  it("keeps a second row from starting a competing retry in the same view", async () => {
+    const first = hold();
+    const a = failedRow("a.zip"), b = failedRow("b.zip");
+    navigate.mockReturnValueOnce(first.done);
+    live.downloads.value = [a, b];
+    await mount();
+    const [aRetry, bRetry] = buttons();
+    try {
+      await act(() => { aRetry!.click(); bRetry!.click(); });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("w1", a.url);
+      expect(live.downloads.peek()).toEqual([a, b]);
+      expect((buttons()[1] as HTMLButtonElement).disabled).toBe(true);
+      expect(await live.retryDownload(b, onTab, onPage)).toBe("skipped");
+      await act(async () => first.release({ navigated: true }));
+      expect(live.downloads.peek()).toEqual([b]);
+      expect((buttons()[0] as HTMLButtonElement).disabled).toBe(false);
+      await press(buttons()[0]);
+      expect(navigate.mock.calls).toEqual([["w1", a.url], ["w1", b.url]]);
+    } finally { first.release({ navigated: true }); }
+  });
+
+  it("lets failed rows from independent views each retry once", async () => {
+    const [first, second] = [hold(), hold()];
+    const a = failedRow("a.zip");
+    const b = failedRow("b.zip", { tabId: "t2", wvId: "w2" });
+    tabsState.value = { tabs: [onTab, { ...onTab, id: "t2" }] };
+    pagesState.value = { t1: onPage, t2: { ...onPage, wvId: "w2" } };
+    navigate.mockReturnValueOnce(first.done).mockReturnValueOnce(second.done);
+    live.downloads.value = [a, b];
+    await mount();
+    try {
+      await press(buttons()[0]);
+      expect((buttons()[1] as HTMLButtonElement).disabled).toBe(false);
+      await press(buttons()[1]);
+      expect(navigate.mock.calls).toEqual([["w1", a.url], ["w2", b.url]]);
+      await act(async () => { first.release(); second.release(); });
+      expect(live.downloads.peek()).toEqual([]);
+    } finally { first.release(); second.release(); }
   });
 
   it("keeps the row and says so when the engine refuses", async () => {
