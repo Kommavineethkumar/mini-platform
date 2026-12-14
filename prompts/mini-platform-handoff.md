@@ -22792,3 +22792,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Say that no sections are available offline rather than saying nobody wrote a brief. Keep confirmed empty and cached nonempty states; show the latest readable sections on reconnect.
 
 **Verification:** One intended offline false-empty failure; 81 active tests and Notes TypeScript passed. Four existing skips; no real provider or shared writes.
+
+## Prompt 2653: Agent Inspector separates unavailable plan details from no plan
+
+**Status:** Verified on main (1d00b3550216e820b0f9366e919e63a94b42d9d5). Not deployed.
+
+**Prompt:** If the current chat references a saved plan but details can’t be shown, say so instead of offering to start a new plan. Keep truly empty and failed-read retry behavior.
+
+**Verification:** One intended wrong empty status; 19 offline tests and Agent TypeScript passed. No run or mode change.
