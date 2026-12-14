@@ -137,6 +137,44 @@ describe("Replay: one timeline of the chat's steps", () => {
     expect(calls.filter((x) => x.step === "r1:p")).toHaveLength(1);
   });
 
+  it("scrubs with one pointer until that gesture loses capture", async () => {
+    const c = conv();
+    const cuts: WorldCut[] = [];
+    const src = { replayWorld: (cv: Conversation, cut: WorldCut) => { cuts.push(cut); return worldAt(store(), cv, runs, cut); } };
+    let turn = 1;
+    const draw = () => render(<ReplayWorld c={src} conv={c} runs={runs} turn={turn} allSteps={steps} onTurn={(t) => { turn = t; draw(); }} />, root);
+    await act(draw);
+    await settle();
+    const track = slider();
+    vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 60, 10));
+    const capture = vi.fn();
+    Object.defineProperty(track, "setPointerCapture", { value: capture });
+    const point = async (type: string, pointerId: number, clientX: number) => {
+      await act(() => { track.dispatchEvent(new PointerEvent(type, { pointerId, clientX, button: 0, pointerType: "touch" })); });
+      await settle();
+    };
+
+    await point("pointerdown", 1, 20);
+    expect(cuts.at(-1)).toMatchObject({ step: "r2:w1" });
+    const beforeSecond = cuts.length;
+    await point("pointerdown", 2, 50);
+    await point("pointermove", 2, 60);
+    await point("pointerup", 2, 60);
+    expect(cuts).toHaveLength(beforeSecond);
+    expect(capture.mock.calls).toEqual([[1]]);
+
+    await point("pointermove", 1, 40);
+    expect(cuts.at(-1)).toMatchObject({ step: "r3:w1" });
+    await point("lostpointercapture", 1, 40);
+    const afterLoss = cuts.length;
+    await point("pointermove", 1, 60);
+    expect(cuts).toHaveLength(afterLoss);
+
+    await point("pointerdown", 3, 60);
+    expect(cuts.at(-1)).toMatchObject({ step: "r3:c1" });
+    expect(capture.mock.calls).toEqual([[1], [3]]);
+  });
+
   it("follows the turn scrubber: a new turn puts the timeline at its last step", async () => {
     const c = conv();
     const src = { replayWorld: (cv: Conversation, cut: WorldCut) => worldAt(store(), cv, runs, cut) };

@@ -51,13 +51,13 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
     pick(last <= 0 ? 0 : Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * last));
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag.current !== null) return;
     drag.current = e.pointerId;
     try { track.current?.setPointerCapture(e.pointerId); } catch { /* not supported */ }
     fromPointer(e);
   };
   const onPointerMove = (e: PointerEvent) => { if (drag.current === e.pointerId) fromPointer(e); };
-  const onPointerUp = (e: PointerEvent) => { if (drag.current === e.pointerId) drag.current = null; };
+  const endDrag = (e: PointerEvent) => { if (drag.current === e.pointerId) drag.current = null; };
 
   // Round two hundred and thirty: the lines name each step with a card or routing number masked, before its title is cut.
   const named = steps.map((s) => ({ ...s, title: shownMasked(s.title) }));
@@ -70,7 +70,7 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
       <b>Scrub the steps</b>
       <div ref={track} role="slider" tabIndex={0} class="mk-rewind-track ag-replay-steps-track" aria-label="Steps of this chat"
         aria-valuemin={at < 0 ? 0 : 1} aria-valuemax={steps.length} aria-valuenow={at + 1} aria-valuetext={timelineValueText(named, at)}
-        onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+        onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
         <span class="mk-rewind-rail" aria-hidden="true" />
         <span class="mk-rewind-fill" aria-hidden="true" style={{ transform: `scaleX(${fill})` }} />
         {steps.map((s, i) => {
