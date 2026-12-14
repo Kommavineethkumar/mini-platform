@@ -82,3 +82,29 @@ it("uses the latest workspace name and short name before repaint", async () => {
   });
   expect(submit).toHaveBeenCalledExactlyOnceWith({ name: "Research team", slug: "my-link" });
 });
+
+
+it.each(["name", "slug"] as const)("waits for the finished workspace %s before creating it", async field => {
+  const submit = vi.fn(async () => false);
+  const { name } = await mount(submit);
+  const slug = root.querySelectorAll<HTMLInputElement>("input")[1]!;
+  const input = field === "name" ? name : slug;
+  const save = button("Create workspace");
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = field === "name" ? "Partial team" : "partial-link";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(submit, "unfinished workspace identities must not be submitted").not.toHaveBeenCalled();
+  expect(save.disabled).toBe(true);
+  await act(() => {
+    input.value = field === "name" ? "共同 Design team" : "FINAL-LINK";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(submit).not.toHaveBeenCalled();
+  await act(() => { save.click(); save.click(); });
+  expect(submit).toHaveBeenCalledExactlyOnceWith(field === "name"
+    ? { name: "共同 Design team", slug: "design-team" } : { name: "Design team", slug: "final-link" });
+});

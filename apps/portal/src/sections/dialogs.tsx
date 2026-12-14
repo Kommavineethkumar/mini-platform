@@ -13,11 +13,39 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const submitting = useRef(false);
+  type TextField = "name" | "slug";
+  const composition = useRef(new Set<TextField>());
+  const [unfinished, setUnfinished] = useState(false);
+  const edit = (field: TextField, value: string) => {
+    if (!active.current || submitting.current) return;
+    if (field === "name") {
+      draft.current.name = value; setName(value);
+      if (!draft.current.slugTouched) { draft.current.slug = slugify(value); setSlug(draft.current.slug); }
+    } else {
+      draft.current.slug = value.toLowerCase();
+      draft.current.slugTouched = true;
+      setSlug(draft.current.slug);
+    }
+    setErr("");
+  };
+  const entry = (field: TextField) => ({
+    onInput: (value: string) => { if (!composition.current.has(field)) edit(field, value); },
+    onCompositionStart: () => {
+      if (!active.current || submitting.current) return;
+      composition.current.add(field);
+      setUnfinished(true);
+    },
+    onCompositionEnd: (value: string) => {
+      if (!composition.current.delete(field)) return;
+      edit(field, value);
+      setUnfinished(composition.current.size > 0);
+    },
+  });
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const dismiss = () => { if (!submitting.current) onClose(); };
   const submit = async () => {
-    if (submitting.current) return;
+    if (!active.current || submitting.current || composition.current.size > 0) return;
     const n = draft.current.name.trim();
     const sl = (draft.current.slug || slugify(n)).trim();
     if (!n) { setErr("Give it a name."); return; }
@@ -36,9 +64,9 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
     }
   };
   return (
-    <Dialog title={title} sub={sub} width={460} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || !name.trim()} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</Button></>}>
-      <Field label="Name" value={name} disabled={busy} autoFocus onEnter={() => void submit()} onInput={(v) => { if (submitting.current) return; draft.current.name = v; setName(v); setErr(""); if (!draft.current.slugTouched) { draft.current.slug = slugify(v); setSlug(draft.current.slug); } }} />
-      {withSlug && <Field label="Short name" mono value={slug} disabled={busy} hint="Used in links. Lowercase letters, numbers and dashes." onInput={(v) => { if (submitting.current) return; draft.current.slug = v.toLowerCase(); draft.current.slugTouched = true; setSlug(draft.current.slug); setErr(""); }} />}
+    <Dialog title={title} sub={sub} width={460} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || !name.trim()} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</Button></>}>
+      <Field label="Name" value={name} disabled={busy} autoFocus onEnter={() => void submit()} {...entry("name")} />
+      {withSlug && <Field label="Short name" mono value={slug} disabled={busy} hint="Used in links. Lowercase letters, numbers and dashes." {...entry("slug")} />}
       {err && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
