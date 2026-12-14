@@ -966,6 +966,8 @@ export function App() {
     pagesHandle.current?.showMark?.(g.page);
     observePage(g.page);
   }, [pf.go]);
+  const currentFindResult = () => !!query && !findComposition.current && layers.current.findOpen &&
+    findRef.current?.value.trim() === query && session.state.status === "ready" && s.generation === session.state.generation;
   const stepFind = (dir: 1 | -1) => {
     if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
@@ -1411,8 +1413,8 @@ export function App() {
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
           ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
-              onHit={(h) => { pf.pick(h); narrowClose(); }} />
-          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
+              onHit={(h) => { if (currentFindResult() && pf.pick(h)) narrowClose(); }} />
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { if (currentFindResult()) { jumpHit(h); narrowClose(); } }} />
       )}
       {visibleReviewTools && (ReviewPanel ? (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."

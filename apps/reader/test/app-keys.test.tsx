@@ -1657,6 +1657,54 @@ it.each([
   }
 });
 
+it.each(["page", "reflow"] as const)("does not activate a Reader result from an older query (%s)", async mode => {
+  const reader = session(), original = reader.state;
+  const search = vi.spyOn(reader, "findInPages").mockImplementation(query => ({
+    hits: [query === "oldmatch" ? 2 : 3, 4].map(page => ({ page, ordinal:0, snippet:query })),
+    searched:4, total:4, truncated:false,
+  }));
+  const model = buildModel(["Beginning", "oldmatch", "newmatch", "oldmatch newmatch"].map((str, i) => ({
+    pageNumber:i + 1, width:612, height:792, items:[{ str, width:110, transform:[12, 0, 0, 12, 20, 700] }],
+  })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages:4, extracted:4 };
+      reader.goto(4);
+      if (mode === "reflow") key("r");
+    });
+    expect(view()).toBe(mode);
+    await act(() => { key("f", { ctrlKey:true }); });
+    if (!sidebar()) await pressAll("s");
+    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
+    if (!results) throw new Error("Missing Reader Results tab");
+    await act(() => results.click());
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+    };
+    await act(() => type("oldmatch"));
+    await vi.waitFor(() => expect(hit(2)?.textContent).toContain("oldmatch"));
+    await act(() => { reader.goto(4); });
+    const retired = hit(2)!;
+    await act(() => { type("newmatch"); retired.click(); });
+    expect(sidebar()).not.toBeNull();
+    expect(reader.state.page).toBe(4);
+
+    await vi.waitFor(() => expect(hit(3)?.textContent).toContain("newmatch"));
+    expect(hit(2)).toBeUndefined();
+    await act(() => hit(3)?.click());
+    await vi.waitFor(() => expect(reader.state.page).toBe(3));
+    expect(sidebar()).toBeNull();
+  } finally {
+    search.mockRestore();
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
 it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narrow Reader navigation closes after a choice (%s)", async choice => {
   const reader = session(), original = reader.state;
   const stage = host.querySelector<HTMLElement>("main.stage")!;
