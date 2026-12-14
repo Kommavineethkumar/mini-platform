@@ -28678,3 +28678,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie a displayed project-link profile choice to its original continuous workspace visit. A transition retires the old review, even if the user returns before a setup reply. Explain how to reopen it, do not open a tab from the stale review or repeat or undo setup already issued, and preserve fresh explicit choices.
 
 **Verification:** Two old-source stale opens reproduced. Candidate passed 85 offline checks and Browser TypeScript using fake contexts and profiles only.
+
+## Prompt 3387: Preserve Canvas Workshop focus when a teammate starts a round
+
+**Status:** Verified on main (c5b21c9e8bc9bfadeae8aebcff7f876d9e6df3e2). Not deployed.
+
+**Prompt:** When a confirmed teammate round retires the exact focused Earlier outcomes control, focus only the surviving disclosure for the same readable room and generation. Never redirect to a same-title replacement or interfere with newer external focus. No I/O or selection changes.
+
+**Verification:** Old focus fell to body; candidate passed 110 offline tests and Canvas TypeScript (five opt-ins skipped). No native or live run.
