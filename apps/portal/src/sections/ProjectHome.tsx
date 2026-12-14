@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
+import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -191,7 +192,13 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
     try {
       await wrap(() => run(
         { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
-        () => api.pinSnapshot(org, id, on),
+        async () => {
+          try { return await api.pinSnapshot(org, id, on, row.projectId ?? ""); }
+          catch (error) {
+            if (toPortalError(error).code === "pin_unconfirmed" && pinsWritable.current) await onChanged();
+            throw error;
+          }
+        },
         () => { choose(""); return onChanged(); },
       ));
     } finally { writing.current = false; }

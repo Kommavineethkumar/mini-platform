@@ -1792,9 +1792,15 @@ export const task = async (id: string): Promise<OrgTask> => { const r: any = awa
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
   req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
 /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */
-export const pinSnapshot = async (o: string, id: string, pinned: boolean) => {
-  const r: any = await req("POST", `/orgs/${enc(o)}/snapshots/${enc(id)}/pin`, { pinned });
-  return { snapshot: (r?.snapshot ?? r) as SnapshotMeta, changed: !!r?.changed };
+export const pinSnapshot = async (o: string, id: string, pinned: boolean, project: string) => {
+  const r = await req<{ snapshot?: SnapshotMeta; changed?: boolean }>("POST", `/orgs/${enc(o)}/snapshots/${enc(id)}/pin`, { pinned });
+  const snapshot = r?.snapshot;
+  if (!snapshot || snapshot.id !== id || !project || bare(snapshot.projectId) !== bare(project) ||
+      typeof r.changed !== "boolean" ||
+      (pinned ? !Number.isSafeInteger(snapshot.pinnedAt) || (snapshot.pinnedAt ?? 0) <= 0 : snapshot.pinnedAt !== null)) {
+    throw toPortalError({ code: "pin_unconfirmed", message: "Portal did not confirm the pin change. Check the latest pinned evidence." });
+  }
+  return { snapshot, changed: r.changed };
 };
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");

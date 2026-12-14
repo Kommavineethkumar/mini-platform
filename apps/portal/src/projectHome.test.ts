@@ -6,11 +6,12 @@ import { HOME_LIMIT, canPin, isReviewColumn, pinCandidates, projectHome, reviewN
 import type { OrgTask, SnapshotMeta } from "./types";
 
 import { setAccount } from "./portal";
+import { ToastHost } from "./kitx";
 import { ProjectHome } from "./sections/ProjectHome";
 import { rollupProjects } from "./projects";
 
-const { read, pin, fresh, go, session } = vi.hoisted(() => ({
-  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
+const { read, pin, fresh, pinReply, go, session } = vi.hoisted(() => ({
+  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), pinReply: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
 }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
@@ -21,7 +22,7 @@ vi.mock("./portal", async original => ({
 vi.mock("./session", () => ({ useSession: () => ({ account: session.account, org: { id: "fixture" }, me: { user: { id: session.actor } }, go }) }));
 vi.mock("./host", async original => {
   const actual = await original<typeof import("./host")>();
-  return { ...actual, mini: { request: fresh } };
+  return { ...actual, mini: { request: fresh, portal: { request: pinReply } } };
 });
 beforeEach(() => {
   session.account = "fixture-account"; session.actor = "u_me";
@@ -184,12 +185,50 @@ it("pins the latest picked evidence once when selection and Pin happen before re
     const choose = (id: string) => { pick.value = id; pick.dispatchEvent(new Event("change", { bubbles: true })); };
     await act(() => choose("earlier"));
     await act(() => { choose("latest"); submit.click(); submit.click(); });
-    expect(pin).toHaveBeenCalledExactlyOnceWith("fixture", "latest", true);
+    expect(pin).toHaveBeenCalledExactlyOnceWith("fixture", "latest", true, "p");
   } finally {
     await act(() => render(null, root));
     root.remove();
     read.mockReset();
     pin.mockReset();
+  }
+});
+
+it.each(["missing-change", "wrong-snapshot"] as const)("does not show a false pin receipt after a %s reply", async scenario => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const entry = snap({ id: "evidence", title: "Launch proof", authorName: "Fixture teammate" });
+  read.mockReset().mockResolvedValueOnce([entry]).mockResolvedValue([{ ...entry, pinnedAt: 22 }]);
+  pin.mockImplementation((await vi.importActual<typeof import("./portal")>("./portal")).pinSnapshot);
+  pinReply.mockReset().mockResolvedValue(scenario === "missing-change" ? { snapshot: { ...entry, pinnedAt: 22 } } :
+    { snapshot: { ...entry, id: "different", pinnedAt: 22 }, changed: true });
+  try {
+    await act(() => render(h("div", {}, h(ProjectHome, { row: row!, tasks: [], today: TODAY }), h(ToastHost, {})), root));
+    await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
+    await act(() => {
+      const select = root.querySelector("select")!;
+      select.value = "evidence";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => {
+      for (const dismiss of [...root.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Dismiss")) dismiss.click();
+    });
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin")!;
+    await act(() => { button.click(); button.click(); });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(root.textContent, "withholds a false pin confirmation").toContain("Portal did not confirm the pin change.");
+    expect(root.textContent).not.toContain("Already pinned.");
+    expect(root.textContent).not.toContain("Pinned to the project home.");
+    expect(root.querySelector('[aria-label="Open Launch proof in Shared"]')).not.toBeNull();
+    expect(pinReply).toHaveBeenCalledExactlyOnceWith("fixture-account", "POST", "/orgs/fixture/snapshots/evidence/pin", { pinned: true });
+  } finally {
+    for (const dismiss of [...root.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent?.trim() === "Dismiss")) dismiss.click();
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset(); pin.mockReset(); pinReply.mockReset();
   }
 });
 
