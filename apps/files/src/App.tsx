@@ -1148,7 +1148,8 @@ export function App() {
       const row = shown[index];
       if (!row) return;
       pointAtRow({ rows: shown, path: row.path });
-      if (row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
+      // A wide preview can follow the cursor; a narrow preview would hide the list before the user can keep exploring.
+      if (!narrow && row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
       const next = listRef.current?.ownerDocument.getElementById(rowId(index));
       if (focused) next?.focus({ preventScroll: true });
       next?.scrollIntoView?.({ block: "nearest" });
