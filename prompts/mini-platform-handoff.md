@@ -22128,3 +22128,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For an explicit non-admin workspace link, keep the exact requested selection. If the accepted directory omits it, say it isn’t in the current list, without inferring an access decision. Keep Back and deliberate row choices available; don’t silently select or read a sibling.
 
 **Verification:** Both member and guest rendered cases failed on baseline. 41 offline tests and scoped Portal TypeScript passed, including held and failed directory reads and manual selection. No live service, native test or deployment.
+
+## Prompt 2570: Keep keyboard focus after refreshing a shared Notes comparison
+
+**Status:** Verified on main (0205d39dc80cd7fa3fe487d4007ab3d74de5e09a). Not deployed.
+
+**Prompt:** When a focused Compare latest action actually accepts the exact newer comparison and removes that control, focus the existing Close comparison button. Don’t override newer outside focus or move it for passive or unfocused updates. Leave the comparison reads unchanged.
+
+**Verification:** The focused baseline lost focus to the page body. 58 offline collaboration tests and Notes TypeScript passed, including two synthetic members and unmodified network/storage fixtures. No deployed, native or real network action.
