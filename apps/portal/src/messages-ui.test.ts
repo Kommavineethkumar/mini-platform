@@ -844,6 +844,25 @@ describe("members and links", () => {
     expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
   });
 
+  it("lets a reader continue a bounded search for a real linked message in older history", async () => {
+    world.messages.c1 = Array.from({ length: 1055 }, (_, i) => stored("c1", i + 1));
+    world.convs[0].head = 1055;
+    const olderReads = () => world.calls.filter(([kind, id, since, limit]) => kind === "history" && id === "c1" && since !== undefined && limit !== 1);
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(olderReads()).toHaveLength(20);
+    expect(root.querySelector(".msg-item[data-highlight]")).toBeNull();
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(root.textContent).toContain("Earlier messages remain to be checked.");
+    const next = button(/^Continue linked message search$/);
+    await act(() => { next.click(); next.click(); });
+    await settle();
+    expect(olderReads()).toHaveLength(21);
+    expect(olderReads().at(-1)).toEqual(["history", "c1", 0, 5]);
+    expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
+    expect(root.textContent).not.toContain("Earlier messages remain to be checked.");
+    expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
+  });
+
   it("does not show a late linked-message warning after leaving its conversation", async () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
