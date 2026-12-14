@@ -1710,6 +1710,46 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     }
   });
 
+  it("keeps an unconfirmed bookmark name draft while filtering to other bookmarks", async () => {
+    await seed();
+    const before = structuredClone(saved());
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    void held.catch(() => {});
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(() => held);
+    const draft = "  Ferry notes for Friday  ";
+    const editor = () => q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]');
+    try {
+      await act(() => must(byLabel("Rename bookmark Ferry timetable")).click());
+      const field = must(editor());
+      await typeIn(field, draft);
+      await key_(field, "Enter");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+
+      const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+      await act(() => search.focus());
+      await typeIn(search, "Team docs");
+      expect(byLabel("Rename bookmark Team docs")).not.toBeNull();
+      expect(editor() === field).toBe(true);
+      expect(field.value).toBe(draft);
+      expect(document.activeElement === search).toBe(true);
+
+      await act(async () => { refuse(new Error("Synthetic rename reply unavailable")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t confirm"));
+      await typeIn(search, "");
+      expect(editor() === field).toBe(true);
+      expect(field.value).toBe(draft);
+      expect(field.readOnly).toBe(true);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(saved()).toEqual(before);
+      await act(() => must(btn("Discard draft")).click());
+      expect(editor()).toBeNull();
+    } finally {
+      refuse(new Error("Cleanup"));
+      write.mockRestore();
+    }
+  });
+
   it("does not attach an older unconfirmed rename to a newer inline editor", async () => {
     await seed();
     let refuse!: (error: Error) => void;

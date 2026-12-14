@@ -821,6 +821,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
     return words.every(w => title.includes(w) || url.includes(w));
   }), [b.items, folder, words]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
+  // The inline field owns the exact draft and an in-flight write. Filters can hide the bookmark, not unmount its editor.
+  const editingBookmark = renaming?.kind === "bookmark" && currentRename(renaming)
+    ? b.items.find((item) => item.id === renaming.id)
+    : undefined;
+  const retainedDraft = editingBookmark && !shownItems.some((item) => item.id === editingBookmark.id) ? editingBookmark : undefined;
+  const visibleRows = retainedDraft ? [...shownItems, retainedDraft] : shownItems;
   const bookmarkList = useRef<HTMLDivElement>(null);
   const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
   useLayoutEffect(() => {
@@ -1004,19 +1010,19 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           {!items.length && !readStatus && (words.length
             ? <Empty icon="search" title="No matching bookmarks" sub="Try fewer words." />
             : <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />)}
-          {shownItems.map((x) => (
+          {visibleRows.map((x) => (
             <div class="hist-row" key={x.id}>
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
-                ? renameInput(renaming)
+                ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
                   <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
-              {b.folders.length > 0 && (
+              {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
-              <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
+              {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />}
             </div>
           ))}
           {items.length > shownItems.length && (
