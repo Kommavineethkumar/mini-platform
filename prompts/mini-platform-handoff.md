@@ -27166,3 +27166,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Route the topbar action through the same current-file Rewind opener as the Files button. Only show workspace snapshots when no file is selected; opening the list never restores or writes a checkpoint.
 
 **Verification:** Actual registered action in rendered synthetic fixture: intended wrong-scope red, 174 passing, scoped TypeScript passed. No real file actions.
+
+## Prompt 3198: Portal keeps a confirmed Pilot check result over an older refresh
+
+**Status:** Verified on main (a28313a769f8f57189d51016848fb48db392b888). Not deployed.
+
+**Prompt:** After independently confirming the exact saved report, prevent an older in-flight list response from replacing it. Newer legitimate refreshes must still work. Do not resend the original report or change ordinary cache and resource defaults.
+
+**Verification:** Baseline exact result reverted to Not reported. 41 rendered tests passed, one live opt-in skipped, scoped TypeScript passed. No real rollout.
+
+## Prompt 3199: Agent waits for current Portal status before offering Return
+
+**Status:** Verified on main (f58c8ba2fdd261bafd5eb800a39259eb64adc2cb). Not deployed.
+
+**Prompt:** When a sender checks a parked teammate offer, retire the old terminal state and Return control until the exact current attempt and recipient are confirmed. Preserve the return action's own revalidation; no retry, send, or write during Check.
+
+**Verification:** Stale status reproduced on old code; 16 synthetic rendered tests passed, one opt-in skipped, scoped Agent TypeScript passed. No real offer or return.
+
+## Prompt 3200: Keep a dismissed Browser engine banner closed after a delayed failure
+
+**Status:** Verified on main (775f1c64f6d89761ec45ace749c8a2069b736978). Not deployed.
+
+**Prompt:** Carry the dismissal flag through preparing, warming and reopening failures for the same request. Preserve the exact inline error and explicit Retry in Engine options; do not automatically retry, warm, or reopen.
+
+**Verification:** Three old failures reproduced, 112 offline tests passed across three suites, scoped Browser TypeScript passed. Mock engine only, not a native run.
