@@ -22368,3 +22368,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep keyboard focus on the replacement Hide or Show suggestions button only if the original button had focus and focus has not moved. Preserve the current search and do not navigate.
 
 **Verification:** Both toggle directions reproduced before the fix. 153 offline rendered tests plus Browser TypeScript passed; native Mini address-bar click-away remains untested.
+
+## Prompt 2600: Team Board announces the current filtered total after teammate updates
+
+**Status:** Verified on main (ceadeb4d0009d14cce5aa6805272cb2166ea30a8). Not deployed.
+
+**Prompt:** Keep the screen-reader count synchronized when teammates add a task that does not match the current search. Preserve the search, results and focus.
+
+**Verification:** One intended offline failure; 58 focused tests and Team Board TypeScript passed. Two live opt-ins and one unrelated baseline fixture were excluded. No native screen reader tested.
