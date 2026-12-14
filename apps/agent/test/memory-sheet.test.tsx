@@ -121,25 +121,38 @@ describe("the Memory sheet's Files and History tabs", () => {
     } finally { download.mockRestore(); }
   });
 
-  it("adds one reviewed Memory note and does not clear later typing on confirmation", async () => {
+  it("adds the latest visible Memory note once and does not clear later typing on confirmation", async () => {
     const { c, ui } = make();
     let finish!: (ok: boolean) => void;
     c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     await show(ui);
     const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
-    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
-    await type("First synthetic preference");
+    const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Earlier synthetic preference"));
     try {
       await act(() => {
+        type("First synthetic preference");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         button("Add")!.click();
       });
       expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
-      await type("New private draft");
+      await act(() => type("New private draft"));
       await act(async () => { finish(true); });
       expect(field.value).toBe("New private draft");
       expect(button("Add")?.disabled).toBe(false);
     } finally { await act(async () => { finish?.(false); }); }
+  });
+
+
+  it("does not add earlier words when the new Memory note is cleared before paint", async () => {
+    const { c, ui } = make();
+    await show(ui);
+    const field = must(root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]'));
+    const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Do not save these words"));
+    await act(() => { type(""); button("Add")!.click(); });
+    expect(field.value).toBe("");
+    expect(c.addMemory).not.toHaveBeenCalled();
   });
 
   it("saves the latest visible Memory edit once and keeps newer text in that editor", async () => {

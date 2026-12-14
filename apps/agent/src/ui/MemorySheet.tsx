@@ -315,6 +315,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
   const [note, setNote] = useState("");
+  const noteText = useRef("");
   const noteRevision = useRef(0);
   const savingNote = useRef(false);
   const [adding, setAdding] = useState(false);
@@ -390,12 +391,16 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const sheetRoom = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
   const addHint = sheetRoom ? `One short line, kept in ${sheetRoom.name ?? "this room"}. Passwords and keys are refused.` : "One short line. Passwords and keys are refused.";
   const add = async () => {
-    if (!note.trim() || savingNote.current) return;
+    const text = noteText.current;
+    if (!text.trim() || savingNote.current) return;
     const revision = noteRevision.current;
     savingNote.current = true;
     setAdding(true);
     try {
-      if (await c.addMemory(note, { type, scope }) && noteRevision.current === revision) setNote("");
+      if (await c.addMemory(text, { type, scope }) && noteRevision.current === revision) {
+        noteText.current = "";
+        setNote("");
+      }
     } finally {
       savingNote.current = false;
       setAdding(false);
@@ -458,7 +463,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
-          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
+          <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
