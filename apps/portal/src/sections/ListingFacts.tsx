@@ -1,8 +1,8 @@
 // What a reviewer reads before deciding a listing: the portal's scan of the package and the capabilities its manifest
 // asks for. Shared by Catalog's review sheet and the Approvals queue. The portal does not sign packages, so there is no
 // signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
-import { useEffect, useState } from "preact/hooks";
-import { Chip, Icon } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Chip, Icon } from "@mini/kit";
 import * as api from "../portal";
 import { sizeWords, versionChanges, type ChangeKind, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
@@ -54,19 +54,40 @@ const CHANGE_WORD: Record<ChangeKind, string> = { added: "Added", removed: "Remo
  * BLD-15: what changed since the version before, from the two manifests the portal keeps (permissions, actions, widgets, views)
  * and the size. The portal keeps no files, so there is no line diff of the code.
  */
-export function ChangesCard({ listing, load = api.packageVersions }: { listing: Pick<Listing, "packageId" | "version" | "capabilities" | "size">; load?: typeof api.packageVersions }) {
+type ChangesCardProps = { listing: Pick<Listing, "packageId" | "version" | "capabilities" | "size">; load?: typeof api.packageVersions };
+export function ChangesCard(props: ChangesCardProps) {
+  return <ListingVersionChanges key={JSON.stringify([props.listing.packageId, props.listing.version])} {...props} />;
+}
+
+function ListingVersionChanges({ listing, load = api.packageVersions }: ChangesCardProps) {
   const [state, setState] = useState<VersionChanges | "loading" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const retryFor = useRef<number>();
   useEffect(() => {
     let live = true;
+    const read = () => load(listing.packageId);
+    const request = attempt === 0 ? read() : api.withFreshPortalReads(read);
+    request.then(vs => { if (live) setState(versionChanges(listing, vs)); }, () => {
+      if (!live) return;
+      retryFor.current = attempt;
+      setState("failed");
+    });
+    return () => { live = false; retryFor.current = undefined; };
+  }, [attempt]);
+  const retry = () => {
+    if (retryFor.current !== attempt) return;
+    retryFor.current = undefined;
     setState("loading");
-    load(listing.packageId).then((vs) => { if (live) setState(versionChanges(listing, vs)); }, () => { if (live) setState("failed"); });
-    return () => { live = false; };
-  }, [listing.packageId, listing.version]);
+    setAttempt(attempt + 1);
+  };
   return (
     <section class="pt-facts-card" aria-label="Changes from the version before">
       <div class="cap">{typeof state === "object" && state.from ? `Changes from ${state.from}` : "Changes"}</div>
       {state === "loading" ? <div class="muted pt-facts-small" role="status">Reading the version before…</div>
-        : state === "failed" ? <div class="muted pt-facts-small">The versions of this app could not be read, so there is nothing to compare.</div>
+        : state === "failed" ? <div class="muted pt-facts-small">
+          <p role="status">The versions of this app could not be read. The comparison is unverified.</p>
+          <Button size="sm" onClick={retry}>Retry version comparison</Button>
+        </div>
         : !state.from ? <div class="muted pt-facts-small">No earlier version of this app is visible to you here, so everything it asks for is new.</div>
         : (
           <>

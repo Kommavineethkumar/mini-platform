@@ -1,5 +1,9 @@
+// @vitest-environment happy-dom
 // BLD-15 and BLD-16: what changed since the version before, read from the two manifests, and the note on one's own submission.
-import { describe, expect, it } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
+import { ChangesCard } from "./sections/ListingFacts";
 import { compareVersions, manifestChanges, ownSubmissionNote, previousVersion, sizeWords, versionChanges } from "./listingChanges";
 import type { PackageVersion } from "./types";
 
@@ -70,4 +74,34 @@ describe("ownSubmissionNote", () => {
     expect(ownSubmissionNote({ requestedBy: "u_other" }, "u_me")).toBeNull();
     expect(ownSubmissionNote({ requestedBy: "u_me" }, undefined)).toBeNull();
   });
+});
+
+
+it("recovers a temporarily unreadable manifest comparison in the current listing review", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const listing = { packageId: "fixture.notes", version: "2.0.0", capabilities: [], size: 2000 };
+  const versions = [v("1.0.0", { capabilities: [] }), v("2.0.0", { capabilities: [{ id: "notify" }] }, 2000)];
+  let release!: (value: typeof versions) => void;
+  const pending = new Promise<typeof versions>(resolve => { release = resolve; });
+  const load = vi.fn().mockRejectedValueOnce(new Error("Fixture manifest read interrupted")).mockReturnValueOnce(pending);
+  try {
+    await act(() => render(h(ChangesCard, { listing, load }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("The versions of this app could not be read"));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry version comparison");
+    expect(retry, "unavailable comparison can be retried directly").toBeDefined();
+    expect(root.textContent).not.toContain("No earlier version");
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(load.mock.calls).toEqual([["fixture.notes"], ["fixture.notes"]]);
+    expect(root.textContent).toContain("Reading the version before");
+    await act(async () => { release(versions); await pending; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Changes from 1.0.0"));
+    expect(root.textContent).toContain("notify");
+    expect(root.textContent).not.toContain("The versions of this app could not be read");
+    await act(() => retry?.click());
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    release(versions);
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
