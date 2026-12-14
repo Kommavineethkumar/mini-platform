@@ -22472,3 +22472,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep thumbnails as native named buttons and preserve preview choice and Escape focus return. Preserve the existing horizontal layout and scroll snap.
 
 **Verification:** One intended old-DOM failure; 24 focused tests and full Shell TypeScript passed. Native screen reader and visual layout not verified.
+
+## Prompt 2613: Portal Home offers Retry when it cannot confirm starter apps
+
+**Status:** Verified on main (b2d922321a63db78723f939170daf757766b3859). Not deployed.
+
+**Prompt:** Distinguish malformed onboarding data from a confirmed empty list. Keep known response formats, scope and explicit retry; never launch or grant anything on readback.
+
+**Verification:** Two intended offline failures; 18 focused tests and scoped TypeScript passed. No live accounts, writes or launches.
