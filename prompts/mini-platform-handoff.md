@@ -26428,3 +26428,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before closing Print or reading bytes for Save a copy, check the exact live PDF opening and dialog. A stale fallback must not read a replacement PDF; the fresh fallback still uses that current document and filename.
 
 **Verification:** Old rendered fallback issued an unexpected replacement bytes read; no old real download shown. 153 focused tests and independent Reader TypeScript passed. No native print or download.
+
+## Prompt 3106: Verify the Browser–Dashboard new-tab widget across independent app updates
+
+**Status:** Proposed acceptance test only. No package, install, or deployment has been verified.
+
+**Why now:** Source currently declares Browser 1.7.0 and Dashboard 1.4.0, but the checked-in catalog still lists Browser 1.6.0 and Dashboard 1.3.0. The recorded Dashboard 1.3.0 manifest does not provide `dashboard.widgets.read.v1`. This is a repository mismatch, not evidence about the signed archives that users receive.
+
+**Prompt:** On an existing disposable Host, verify the exact signed or served Browser and Dashboard archives against their catalog hashes, inner manifest versions, and provider action. Keep the Host version and build fingerprint fixed. Start with the candidate Browser and old Dashboard: a normal new tab must remain usable without a widget. Upgrade Dashboard alone through the normal trusted Library path. Open it on the same workspace, render and save one named fixture widget, and prove that exact widget appears in a normal Browser new tab after the cached empty lookup expires. Verify the fixture is absent in a Private tab and a separate synthetic workspace with no saved widget. Record the installed versions, hashes, workspace, action outcome, and unchanged Host fingerprint. If exact archives or a disposable installed Host are unavailable, record the blocker without a production install, rebuilt Host, or availability claim.
+
+**Acceptance:** One mixed-version negative control, one exact post-upgrade positive control, two scope controls, and a receipt identifying the installed archives and unchanged Host. Do not count this as verified until those installed checks run.
