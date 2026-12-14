@@ -227,6 +227,44 @@ it.each([
   expect(tabs.peek().tabs.filter((t) => t.id === "a2")).toHaveLength(1);
 });
 
+it.each(["before", "during"] as const)("a tab moved into a different group %s the history write stays open", async (when) => {
+  await open("a1", on(PAGE, "a1")); await open("a2", on(PAGE, "a2")); await open("a3", on(PAGE, "a3"));
+  await open("b1", on(OTHER, "b1")); await open("b2", on(OTHER, "b2")); await open("front");
+  await dispatch({ type: "createGroup", id: "gr1", name: "First review", tabId: "a1" },
+    { type: "setGroup", id: "a2", group: "gr1" }, { type: "createGroup", id: "gr2", name: "Second review", tabId: "a3" });
+  let release = () => {};
+  let entered = Promise.resolve();
+  if (when === "during") {
+    let atWrite = () => {};
+    entered = new Promise<void>(resolve => { atWrite = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const realSet = mini.kv.set.bind(mini.kv);
+    let gate = true;
+    vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => {
+      if (gate && key === KV.closed) { gate = false; atWrite(); await hold; }
+      return realSet(key, value);
+    });
+  }
+
+  const say = hooks();
+  const pressed = closeDuplicatesWithUndo(say);
+  try {
+    await entered;
+    await dispatch({ type: "setGroup", id: "a1", group: "gr2" });
+  } finally { release(); }
+  expect(await pressed).toBe(true);
+
+  expect(ids()).toEqual(["a1", "a2", "a3", "b2", "front"]);
+  expect(tabs.peek().tabs.find(row => row.id === "a1")?.group).toBe("gr2");
+  expect(ringHas("a1")).toBe(false);
+  expect(ringHas("a2")).toBe(false);
+  expect(ringHas("b1")).toBe(true);
+  expect(firstToast(say)[0]).toBe("Closed 1 duplicate tab.");
+  (firstToast(say)[1] as { run(): void }).run();
+  await vi.waitFor(() => expect(ids()).toContain("b1"));
+  expect(ids().filter(id => id === "a1")).toHaveLength(1);
+});
+
 it("a picked tab that goes to another address between the press and the write stays open and is not in the ring", async () => {
   // a1 would be an extra copy of the page it moves to (c is newer), so only the address check keeps it from closing with an old address.
   await open("a1", on(PAGE, "a1")); await open("a2", on(PAGE, "a2")); await open("b1", on(OTHER, "b1")); await open("b2", on(OTHER, "b2"));

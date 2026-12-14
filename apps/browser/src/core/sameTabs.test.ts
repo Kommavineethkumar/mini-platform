@@ -38,6 +38,22 @@ describe("finding tabs on the same page", () => {
     expect(canCloseDuplicates(s.tabs, null)).toBe(false);
   });
 
+  it("does not match tabs in distinct work groups even when they have the same name", () => {
+    let s = build([["a", PAGE, 1], ["b", PAGE, 2], ["loose", PAGE, 3]]);
+    s = r(s, { type: "createGroup", id: "support", name: "Research", tabId: "a" });
+    s = r(s, { type: "createGroup", id: "eng", name: "Research", tabId: "b" });
+    expect(canCloseDuplicates(s.tabs, "loose")).toBe(false);
+    expect(ids(s, "loose")).toEqual([]);
+  });
+
+  it("closes extra tabs from the same work group while preserving that group's last copy", () => {
+    let s = build([["a", PAGE, 1], ["b", PAGE, 2], ["loose", PAGE, 3]]);
+    s = r(s, { type: "createGroup", id: "support", name: "Research", tabId: "a" });
+    s = r(s, { type: "setGroup", id: "b", group: "support" });
+    expect(canCloseDuplicates(s.tabs, "loose")).toBe(true);
+    expect(ids(s, "loose")).toEqual(["a"]);
+  });
+
   it("keeps the active tab even when it is the oldest", () => {
     const s = build([["a", PAGE, 1], ["b", PAGE, 20], ["c", PAGE, 30]]);
     expect(ids(s, "a")).toEqual(["b", "c"]);
@@ -62,7 +78,7 @@ describe("finding tabs on the same page", () => {
     expect(ids(build([["a", PAGE, 5], ["b", PAGE, 5]]), null)).toEqual(["b"]);
   });
 
-  it("keeps a renamed tab, because Undo does not bring the name back", () => {
+  it("keeps a deliberately renamed tab", () => {
     const s = build([["a", PAGE, 1, { name: "Work" }], ["b", PAGE, 2], ["c", PAGE, 3]]);
     // the renamed tab is the one kept, even though it is the oldest; the unrenamed twins go
     expect(ids(s, null)).toEqual(["b", "c"]);

@@ -21,12 +21,13 @@ function pageKey(t: Tab): string | null {
   if (typeof raw !== "string") return null;
   const page = normalisePageUrl(raw);
   if (page === null) return null;
-  return `${t.profile ?? ""}\n${t.engine ?? ""}\n${page}${routing(raw.trim())}`;
+  // The same page kept under two group IDs serves two separate workstreams.
+  return `${t.profile ?? ""}\n${t.engine ?? ""}\n${t.group ?? ""}\n${page}${routing(raw.trim())}`;
 }
 
 const used = (t: Tab): number => (Number.isFinite(t.lastActive) ? t.lastActive : 0);
 
-/** The tabs of one page to close. Kept: the tab in front, pinned tabs, renamed tabs (Undo does not bring a name back) and the tabs a copy was made from; if none of those, the most recently used. */
+/** The tabs of one page to close. Kept: the tab in front, pinned tabs, deliberately renamed tabs and the tabs a copy was made from; if none of those, the most recently used. */
 function extras(group: readonly Tab[], activeId: string | null, sources: ReadonlySet<string>): Tab[] {
   if (group.length < 2) return [];
   const kept = group.filter((t) => t.id === activeId || t.pinned || (typeof t.name === "string" && t.name.trim() !== "") || sources.has(t.id));
@@ -58,7 +59,7 @@ const forkSources = (tabs: readonly Tab[]): Set<string> => {
 
 const activeIsPrivate = (tabs: readonly Tab[], activeId: string | null): boolean => !!activeId && tabs.some((t) => t.id === activeId && t.private);
 
-/** Tabs to close so each page stays open once, oldest first. Nothing while a private tab is in front (as "Close unpinned tabs"). */
+/** Tabs to close so each page stays open in its group (or outside groups), oldest first. Nothing while a private tab is in front (as "Close unpinned tabs"). */
 export function duplicatesToClose(tabs: readonly Tab[], activeId: string | null, eligible?: (t: Tab) => boolean): DuplicatePick {
   if (activeIsPrivate(tabs, activeId)) return { ids: [], left: 0 };
   const sources = forkSources(tabs);

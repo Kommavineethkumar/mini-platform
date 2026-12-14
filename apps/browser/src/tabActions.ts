@@ -312,13 +312,14 @@ export function canCloseDuplicateTabs(): boolean {
 }
 
 /**
- * Close duplicate tabs: a tab stays open if it was pinned, renamed, snoozed, used or brought to the front, or moved to another address
- * since it was picked, or if no other tab shows its page any more (the batch's own tabs do not count as gone).
+ * Close duplicate tabs: a tab stays open if it was pinned, renamed, snoozed, regrouped, used or brought to the front, or moved to another address
+ * since it was picked, or if no other tab shows its page in the same group (the batch's own tabs do not count as gone).
  */
 export const closeDuplicateTabs = (ids: readonly string[]) => {
   const mine = new Set(ids);
   return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent
     && !(typeof cur.name === "string" && cur.name.trim() !== "") && cur.url === was.url && cur.lastActive === was.lastActive
+    && (cur.group ?? null) === (was.group ?? null)
     && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));
 };
 
