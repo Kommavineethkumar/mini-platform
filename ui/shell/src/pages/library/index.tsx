@@ -31,7 +31,7 @@ import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
-import { activeContext } from "../../state/store";
+import { activeContext, appInventoryRefresh } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdatesList } from "./UpdatesList";
 import { UpdateStatus } from "./UpdateStatus";
@@ -96,6 +96,17 @@ export function LibraryPage(props: PageProps) {
   const p = props.params ?? {};
   const sub = typeof p.sub === "string" ? p.sub : "";
   const [tab, setTab] = useState<LibTab>(((p.tab as string) || (["apps", "installed", "updates"].includes(sub) ? sub : "apps")) as LibTab);
+  const inventoryRead = tab === "installed" ? appInventoryRefresh.value : undefined;
+  const inventory = inventoryRead && contextKey(inventoryRead.context) === ctxKey ? inventoryRead : undefined;
+  const retryingInventory = useRef<typeof inventory>();
+  const retryInventory = () => {
+    if (inventory?.kind !== "unavailable" || appInventoryRefresh.peek() !== inventory ||
+        contextKey(activeContext.peek()) !== ctxKey || retryingInventory.current === inventory) return;
+    retryingInventory.current = inventory;
+    void apps.reload().finally(() => {
+      if (retryingInventory.current === inventory) retryingInventory.current = undefined;
+    });
+  };
   const [scope, setScope] = useState("all");
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
@@ -206,14 +217,19 @@ export function LibraryPage(props: PageProps) {
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
-  const installedEmpty = <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
+  const installedEmpty = inventory ? null : <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
       return (
         <>
+          {inventory?.kind === "checking" && <p role="status">Checking installed apps…</p>}
+          {inventory?.kind === "unavailable" && <div role="status">
+            <p>Mini couldn’t check installed apps.{installedAll.length ? " Showing the last checked list." : ""}</p>
+            <Button size="sm" onClick={retryInventory}>Check installed apps again</Button>
+          </div>}
           {catalog.error && <div role="status">
-            <p>Mini could not check the catalogue. Installed apps are still listed below.</p>
+            <p>Mini could not check the catalogue.{installedApps.length ? " Installed apps are still listed below." : ""}</p>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
           </div>}
           <ErrorNote error={toggle.error} />
@@ -225,7 +241,7 @@ export function LibraryPage(props: PageProps) {
           {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} preview={growPreview} counting={usageInfo.value?.enabled !== false}
             onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
-          <Table rows={installedApps}
+          (installedApps.length > 0 || !inventory) && <Table rows={installedApps}
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
@@ -282,7 +298,7 @@ export function LibraryPage(props: PageProps) {
         <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
-            { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },
+            { value: "installed", label: `Installed${apps.data && !inventory ? ` · ${installedAll.length}` : ""}` },
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
           ]} />
           <span style={{ flex: 1 }} />
