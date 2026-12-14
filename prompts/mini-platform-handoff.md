@@ -25704,3 +25704,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If shared queue reading fails and no active run is listed, show that the queue is unknown rather than claiming Nothing is running. Preserve confirmed-empty and recovered-peer states without additional requests.
 
 **Verification:** The old UI showed false idle. Six focused offline tests and Agent TypeScript passed; 14 outside filter. No live providers or service changes.
+
+## Prompt 3016: Browser preserves saved download history when new transfers finish
+
+**Status:** Verified on main (2e49453f11e3496d99d852d145c95c6bd2a43953). Not deployed.
+
+**Prompt:** Merge valid older rows before automatic persistence. If the saved history read fails or is incomplete, keep its bytes untouched and save pending new entries together on a later ordinary completed transfer. Preserve explicit dismissal ordering.
+
+**Verification:** Three regressions failed on old code. 93 focused offline tests and Browser TypeScript passed with one opt-in skipped. No native downloads or cross-process atomicity claim.
+
+## Prompt 3017: Canvas Workshop prompts before discarding a draft from the toolbar
+
+**Status:** Verified on main (95ee092ebb71df7c677bde01a466b72220c8a0e5). Not deployed.
+
+**Prompt:** Use the existing discard review when the Workshop toolbar closes the panel or another panel replaces it. Keep preserves the exact private draft; confirm Discard before closing or switching once. Leave ordinary no-draft closes and room lifecycle behavior unchanged.
+
+**Verification:** Both old toolbar routes silently lost the draft. 249 offline Workshop and collaboration tests passed with eight opt-ins skipped; Canvas TypeScript passed. Synthetic teammate saw no share.
+
+## Prompt 3018: Team Board labels older decision history as last confirmed
+
+**Status:** Verified on main (5cfc6a110bc1be224a7b99146ffc78d85bad075c). Not deployed.
+
+**Prompt:** During the existing post-Record history read or after its failure, preserve the reviewed versions but mark them Last confirmed, not Applies now. Let fresh successful read restore current status and its successor. Keep one Record and existing Retry.
+
+**Verification:** Old rendered test asserted false current state while pending and failed. 204 offline tests and Team Board TypeScript passed; three opt-ins skipped. No service mutation.
