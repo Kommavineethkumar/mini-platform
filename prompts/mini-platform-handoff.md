@@ -26074,3 +26074,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Adjust the viewport anchor only if the same log and exact conversation are still active and the scroll position is unchanged from when the page arrived. A user who scrolled keeps their new position; one who stayed still keeps the original anchor.
 
 **Verification:** Old fixture jumped from 300 to 620. Candidate 138 offline tests passed (one opt-in skipped), plus independent Team Board TypeScript. Synthetic geometry, no native claim.
+
+## Prompt 3062: Files retries the exact search through a quiet folder refresh
+
+**Status:** Verified on main (a77874b82a271a6ec2be37b104789bac12ff6477). Not deployed.
+
+**Prompt:** Allow one explicit retry while a same-folder watcher refresh is pending. Keep foreground folder navigation, composition, and workspace guards. Recovered results remain when the folder refresh settles and do not open files.
+
+**Verification:** Old UI ignored Retry. All 181 focused offline tests and independent Files TypeScript passed. No native or live files.
+
+## Prompt 3063: Agent message rail keeps keyboard previews after pointer interaction
+
+**Status:** Verified on main (e3596697f4b00a0c152387775c57b18f18911881). Not deployed.
+
+**Prompt:** Scope pointer state to the exact message and release it across completion or cancel. A click or cancelled press on the already-focused message must not hide the next keyboard preview. Cancel does not jump.
+
+**Verification:** Two old regressions reproduced; 22 offline tests and independent Agent TypeScript passed. Only render and synthetic input verification.
