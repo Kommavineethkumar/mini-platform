@@ -23338,3 +23338,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep unsent edits to the Team Skill form after incidental backdrop, Escape or header Close; preserve deliberate Cancel, clean close and existing in-flight behavior.
 
 **Verification:** The old rendered case lost exact Markdown. All 33 focused offline tests and Portal TypeScript passed, 6 opt-ins skipped. Reverified after main moved. No skill published, no native or live operation.
+
+## Prompt 2721: Prove first-invite onboarding honors an older available app pin
+
+**Status:** Proposed acceptance test; not run.
+
+**Why:** The current first-use rehearsal publishes only one app version. Its correct result would look the same if onboarding ignored the template pin and always picked the latest release. Existing pin-readiness and digest checks do not prove the ordinary invitee launches the intended older bytes in that case.
+
+**Prompt:** Add an opt-in mode to `tools/e2e/onboarding-template-first-use.e2e.mjs`. In a disposable workspace publish and approve two capability-free archives for the same package ID, with distinct versions, checksums and rendered markers. Pin the older version as required and confirm that the newer approved version is visible to the ordinary invitee. Follow the existing invitation and onboarding UI without calling direct host install or open endpoints. Assert that the installed version and checksum match the older pin and that the app opens its older marker in the exact workspace, never the newer marker. Keep the existing one-version control and outside-workspace check intact.
+
+**Dependencies and acceptance:** Reuse compatible, pinned fixture Host, Portal, Shell and Chromium artifacts and provider-disabled disposable homes. Record both hashes, the invitee-visible newer offer, and exact installed-and-opened evidence. If the releases cannot coexist in a way the ordinary role can see, record that contract blocker rather than claiming pin selection. No native, independently deployed or production verification.
