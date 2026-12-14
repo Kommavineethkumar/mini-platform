@@ -318,7 +318,7 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -525,6 +525,19 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   return { ...settled, tabs: updated };
 }
 
+/**
+ * With "new tabs at the top" on, marks each open that names no place (no `after`, no `group`, not pinned, peek, agent or private)
+ * so it lands under the pinned tabs. Restored tabs, Duplicate, pop-ups and links all pass an explicit `group` or `after`, which is
+ * why they keep their place. The agent's `open` tool is a plain open, so it moves to the top too; that is intended. Returns the
+ * same array when off or when nothing qualifies, and never changes the actions it is given.
+ */
+export function topOpens(actions: TabAction[], on: boolean): TabAction[] {
+  const plain = (a: TabAction): boolean =>
+    a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
+  if (!on || !actions.some(plain)) return actions;
+  return actions.map((a): TabAction => (plain(a) && a.type === "open" ? { ...a, top: true } : a));
+}
+
 function reduce(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "replace":
@@ -596,11 +609,21 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const at = a.after ? findTabIndex(s.tabs, a.after) : -1;
       const src = s.tabs;
       const tabs = src.slice();
+      // Where the new tab landed, so the index hint below never points at the wrong row.
+      let placed: number;
+      // "New tabs at the top": under the pinned tabs, and only for an ordinary tab opened with no place named.
+      const first = at < 0 && a.top && !tab.pinned && !tab.private && !tab.agent && !tab.peek ? tabs.findIndex((t) => !t.pinned) : -1;
       if (at >= 0) {
         tab.group = tab.group ?? tabs[at]!.group ?? null;
         tabs.splice(at + 1, 0, tab);
+        placed = at + 1;
+      } else if (first >= 0) {
+        // A middle insert shifts every later index, so the id index is left to rebuild lazily (as for `after`).
+        tabs.splice(first, 0, tab);
+        placed = first;
       } else {
         tabs.push(tab);
+        placed = tabs.length - 1;
         // O(1) ownership transfer for sequential opens (10,000 tabs in O(N) instead of O(N²)):
         const entry = idIndexCache.get(src);
         if (entry && !entry.shared && entry.owner === src) {
@@ -615,7 +638,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (noGivenArrays.has(src)) noGivenArrays.add(tabs);
       propagateSummaryAppend(src, tabs, tab);
       const activate = a.activate ?? !a.agent;
-      if (activate) setIndexHint(tabs, a.id, at >= 0 ? at + 1 : tabs.length - 1);
+      if (activate) setIndexHint(tabs, a.id, placed);
       return bump(s, { tabs, activeId: activate ? a.id : s.activeId });
     }
     case "close": {

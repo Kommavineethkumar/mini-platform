@@ -166,6 +166,13 @@ export const SEARCH_URLS: Record<SearchEngine, string> = {
   bing: "https://www.bing.com/search?q=",
 };
 
+const SEARCH_NAMES: Record<SearchEngine, string> = { duckduckgo: "DuckDuckGo", google: "Google", bing: "Bing" };
+
+/** The engine's plain name for words on screen, or "the web" when the saved value is not one we know. */
+export function searchName(engine: SearchEngine): string {
+  return Object.hasOwn(SEARCH_NAMES, engine) ? SEARCH_NAMES[engine] : "the web";
+}
+
 export type Parsed =
   | { kind: "empty" }
   | { kind: "url"; url: string }

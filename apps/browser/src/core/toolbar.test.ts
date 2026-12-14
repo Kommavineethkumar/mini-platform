@@ -1,7 +1,7 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
 import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
-import { enterPick, resolveCommit } from "./omnibox";
+import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
@@ -255,6 +255,14 @@ describe("suggestionRows", () => {
     ];
     expect(suggestionRows("ledger", rows, undefined, rows[1]).map((r) => r.enter)).toEqual([undefined, true]);
     expect(suggestionRows("tide", rows, undefined, rows[0]).map((r) => r.enter)).toEqual([true, undefined]);
+  });
+
+  it("the band's search row carries the saved engine's name", () => {
+    const text = "zzz unlikely words";
+    const rows = addressSuggestions(text, null, { tabs: [], history: [], bookmarks: [], engine: "google" });
+    const out = suggestionRows(text, rows);
+    expect(out[out.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
+    expect(must(out[out.length - 1]).url.startsWith("https://www.google.com/search?q=")).toBe(true);
   });
 });
 

@@ -2,11 +2,12 @@
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkHtml, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
-import { searchHistory } from "./core/history";
+import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, tabsReducer } from "./core/tabs";
+import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -74,6 +75,20 @@ function keptLimit(v: unknown, fallback: number, max: number): number {
   return v;
 }
 
+/** The optional `since` / `until` of a history search: a time in epoch milliseconds, or not given. */
+function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined): HistoryWindow {
+  const time = (name: "since" | "until"): number | undefined => {
+    const v = input?.[name];
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new InvalidInput(`${name} must be a time in milliseconds, such as 1700000000000.`);
+    return v;
+  };
+  const since = time("since");
+  const until = time("until");
+  if (since !== undefined && until !== undefined && since > until) throw new InvalidInput("since must not be later than until.");
+  return { since, until };
+}
+
 export default {
   async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
     const s = await get<TabsState>(ctx, KV.tabs);
@@ -85,6 +100,16 @@ export default {
       snoozedUntil: t.snoozedUntil ?? null,
     }));
     return { tabs };
+  },
+
+  /**
+   * The person's tabs and bookmarks as Markdown. Read-only. Private tabs, snoozed tabs and the agent's tabs are not in it. A
+   * bookmark made in a private tab, and the long budget, are only for the person, as in `browser.bookmarks.list.v1`.
+   */
+  async "browser.tabs.export.v1"(_input: unknown, ctx: Ctx) {
+    const person = seesPrivateBookmarks(ctx);
+    const [tabs, bookmarks] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<BookmarksState>(ctx, KV.bookmarks)]);
+    return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT });
   },
 
   /**
@@ -209,10 +234,11 @@ export default {
     return recentPagesWidget(history, bookmarks);
   },
 
-  async "browser.history.search.v1"(input: { q?: string; limit?: number } | undefined, ctx: Ctx) {
+  async "browser.history.search.v1"(input: { q?: string; limit?: number; since?: unknown; until?: unknown } | undefined, ctx: Ctx) {
     const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 25)));
+    const window = historyWindowOf(input);
     const list = (await get<HistoryEntry[]>(ctx, KV.history)) ?? [];
-    return { entries: searchHistory(list, String(input?.q ?? ""), limit) };
+    return { entries: searchHistory(list, String(input?.q ?? ""), limit, undefined, window) };
   },
 
   async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {

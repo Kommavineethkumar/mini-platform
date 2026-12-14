@@ -68,6 +68,23 @@ export function pushClosed(list: readonly ClosedTab[], e: ClosedTab): ClosedTab[
   return [e, ...rest].slice(0, CLOSED_CAP);
 }
 
+/**
+ * Several closes in one step, `entries` oldest first, so the last one is the newest record and comes back in front. Each goes
+ * through `pushClosed`, so the cap and the same-tab rule are the same ones. A batch is no new record shape: it is plain records
+ * plus `ids`, the sidebar ids that name exactly the ones that stayed, so `takeClosedById(list, ids)` is one Undo for all of them.
+ * `kept` are the entries now in the ring (newest first), `dropped` the ones that did not stay, and `evicted` the older records
+ * of `list` that this pushed out. Close only the tabs whose entries are in `kept`, and say so when `evicted` is not empty.
+ */
+export function pushClosedBatch(list: readonly ClosedTab[], entries: readonly ClosedTab[]): { list: ClosedTab[]; ids: string[]; kept: ClosedTab[]; dropped: ClosedTab[]; evicted: ClosedTab[] } {
+  let next: ClosedTab[] = list.slice();
+  for (const e of entries) next = pushClosed(next, e);
+  const batch = new Set(entries), stays = new Set(next);
+  const all = closedIds(next);
+  const kept: ClosedTab[] = [], ids: string[] = [];
+  next.forEach((e, i) => { if (batch.has(e)) { kept.push(e); ids.push(all[i] ?? ""); } });
+  return { list: next, ids, kept, dropped: entries.filter((e) => !stays.has(e)), evicted: list.filter((e) => !stays.has(e)) };
+}
+
 export function popClosed(list: readonly ClosedTab[]): { entry: ClosedTab | null; rest: ClosedTab[] } {
   return { entry: list[0] ?? null, rest: list.slice(1) };
 }

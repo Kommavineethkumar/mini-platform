@@ -85,3 +85,27 @@ export function dialogFromLine(f: DialogFrom): string {
     default: return "Mini couldn't tell which part of the page asked.";
   }
 }
+
+/** A page that raises this many dialogs inside DIALOG_LOOP_WINDOW_MS is offered "Stop this page asking". */
+export const DIALOG_LOOP_COUNT = 3;
+export const DIALOG_LOOP_WINDOW_MS = 30_000;
+/** How many dialog times are kept for one tab. */
+const BURST_KEPT = 10;
+
+/** A leave-page question is never counted: dismissing it means staying, which could trap the tab. */
+export const countsForLoop = (d: DialogKind): boolean => d !== "beforeunload";
+
+/** Dialog times on a tab (only times, never the page's words) with one more at `at`: those inside the window, and whether it is a loop. */
+export function dialogBurst(times: readonly number[], at: number): { times: number[]; looping: boolean } {
+  const kept = [...times.filter((t) => t > at - DIALOG_LOOP_WINDOW_MS && t <= at), at].slice(-BURST_KEPT);
+  return { times: kept, looping: kept.length >= DIALOG_LOOP_COUNT };
+}
+
+/** The web site of an address: only http and https have one here. about:blank, file:, data:, empty and bad addresses give "". */
+export function webOriginOf(url?: string): string {
+  try { const u = new URL(url ?? ""); return u.protocol === "http:" || u.protocol === "https:" ? u.origin : ""; } catch { return ""; }
+}
+
+export const PAGE_LOOP_LINE = "This page keeps asking.";
+export const PAGE_LOOP_BUTTON = "Stop this page asking";
+export const PAGE_STOPPED_TOAST = "This page can't ask again until you leave it.";

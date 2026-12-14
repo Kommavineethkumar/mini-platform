@@ -1,13 +1,13 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, parseUrl, searchUrl, urlKey } from "./url";
+import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
   url: string;
-  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search the web", "Go", "Ask Mini" */
+  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini" */
   label: string;
   /** Secondary text after the title (host, folder, time) */
   sub?: string;
@@ -339,7 +339,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   }
   if (parsed.kind === "search" || parsed.kind === "url") {
     const query = parsed.kind === "search" ? parsed.query : q;
-    extra.push({ kind: "search", title: query, url: searchUrl(query, inp.engine), label: "Search the web", score: -1 });
+    extra.push({ kind: "search", title: query, url: searchUrl(query, inp.engine), label: `Search ${searchName(inp.engine)}`, score: -1 });
   }
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.

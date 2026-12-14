@@ -112,7 +112,10 @@ describe("address bar work", () => {
     const bookmarks = [{ id: "b1", url: "https://docs.rs/p/3?q=3", title: "Docs three", folder: null, addedAt: NOW }];
     let all = "";
     for (const q of ["g", "git", "github.com/tauri", "rust things", "docs.rs/p/3", "page 12", "news", "www.example.com/p/", "zzz", "tauri p1"]) {
-      all += JSON.stringify(suggest(q, { tabs, bookmarks, history: h, engine: "duckduckgo", now: NOW, currentTab: "t1" }));
+      const rows = suggest(q, { tabs, bookmarks, history: h, engine: "duckduckgo", now: NOW, currentTab: "t1" });
+      // The search row now names its engine. The fingerprint is about order and scores, so it reads the
+      // row with the words it had when the fingerprint was recorded; suggest.test.ts checks the new words.
+      all += JSON.stringify(rows.map((r) => (r.kind === "search" && r.label === "Search DuckDuckGo" ? { ...r, label: "Search the web" } : r)));
     }
     const digest = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(all))).toString("hex").slice(0, 16);
     console.log(`[measure] ranking fingerprint ${digest} (${all.length} chars)`);

@@ -107,6 +107,8 @@ export interface Settings {
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
+  /** New tabs opened with no place named go under the pinned tabs instead of at the end. Links opened beside a tab, pop-ups, Duplicate, reopened tabs, peek, private and agent-panel tabs keep their place. */
+  newTabsOnTop: boolean;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
   /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
@@ -148,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxLiveTabs: 8,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
+  newTabsOnTop: false,
   askBeforeEngineSwitch: true,
   pdfLinks: "reader",
   labsHands: false,

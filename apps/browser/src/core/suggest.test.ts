@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { completion, matchScore, suggest } from "./suggest";
-import type { Bookmark, HistoryEntry, Tab } from "./types";
+import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 const day = 86_400_000;
@@ -95,8 +95,40 @@ describe("suggest", () => {
 
   it("always ends with a web search row", () => {
     const rows = suggest("tauri webview memory", base);
-    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search the web" });
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
     expect(rows[rows.length - 1]!.url).toContain("duckduckgo.com/?q=tauri+webview+memory");
+  });
+
+  it("labels the web search row with the engine name", () => {
+    const rows = suggest("tauri webview memory", base);
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
+  });
+
+  it("names Google and Bing on the web search row", () => {
+    const google = suggest("tauri webview memory", { ...base, engine: "google" });
+    expect(google[google.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
+    expect(google.at(-1)?.url.startsWith("https://www.google.com/search?q=")).toBe(true);
+    const bing = suggest("tauri webview memory", { ...base, engine: "bing" });
+    expect(bing[bing.length - 1]).toMatchObject({ kind: "search", label: "Search Bing" });
+  });
+
+  it('says "Search the web" when the saved engine is not one we know', () => {
+    const rows = suggest("tauri webview memory", { ...base, engine: "web" as unknown as SearchEngine });
+    const last = rows.at(-1);
+    expect(last?.kind).toBe("search");
+    expect(last?.label).toBe("Search the web");
+    expect(last?.label).not.toContain("undefined");
+  });
+
+  it("does not read an inherited property as an engine name", () => {
+    const rows = suggest("tauri webview memory", { ...base, engine: "constructor" as unknown as SearchEngine });
+    expect(rows.at(-1)?.label).toBe("Search the web");
+  });
+
+  it("a typed URL still leads with Go and keeps the engine-named search row last", () => {
+    const rows = suggest("example.org", { ...base, tabs: [], history: [], bookmarks: [], engine: "google" });
+    expect(rows[0]).toMatchObject({ kind: "url", label: "Go" });
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
   });
 
   it("offers Go for a typed URL that is not known, and keeps localhost:3000 as a URL", () => {

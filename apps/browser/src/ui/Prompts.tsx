@@ -13,9 +13,9 @@ import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
 import { authFromFor } from "../askAuth";
-import { dialogFromFor } from "../askDialog";
+import { dialogFromFor, dialogLoopFor, stopPageAsking } from "../askDialog";
 import { authFromLines } from "../core/askAuth";
-import { dialogFromLine } from "../core/askDialog";
+import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, prompts, rememberAnswer, settlePrompt } from "../live";
@@ -502,6 +502,8 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
 export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: string }) {
   const words = DIALOG_WORDS[prompt.dialog];
   const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
+  // Fixed at first paint, so the offer does not vanish while the person reads. Never on an agent's tab or a leave-page question.
+  const [looping] = useState(() => !prompt.agent && prompt.dialog !== "beforeunload" && dialogLoopFor(prompt.requestId));
   const [text, setText] = useState(prompt.defaultText);
   const answer = useRef(text);
   useOcclusion(true, "page-dialog");
@@ -518,6 +520,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
+      {looping && <div role="note" style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", color: "var(--muted)", fontSize: "var(--fs-sm)" }}><span>{PAGE_LOOP_LINE}</span><Button size="sm" kind="ghost" onClick={() => stopPageAsking(prompt.tabId, failed("The page didn't get your answer."))}>{PAGE_LOOP_BUTTON}</Button></div>}
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={next => { answer.current = next; setText(next); }} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
   );

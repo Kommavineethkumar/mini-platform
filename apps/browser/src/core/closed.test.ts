@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOSED_CAP, closedEntry, popClosed, pushClosed, readClosed, type ClosedTab } from "./closed";
+import { CLOSED_CAP, closedEntry, closedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosedById, type ClosedTab } from "./closed";
 import { active, allowed, grant, prune, revoke, revokeAll, RUN_IDLE_MS, runKey, SESSION_RUN, touch } from "./access";
 
 const tab = (over: Record<string, unknown> = {}) => ({ url: "https://a.example/x", title: "A", private: false, agent: false, pinned: false, group: null as string | null, ...over });
@@ -125,4 +125,87 @@ it("reads closed mute intent without treating legacy or malformed values as mute
   expect(readClosed([base, { ...base, muted: false }, { ...base, muted: "true" }, { ...base, muted: 1 }]))
     .toEqual([base, base, base, base]);
   expect(readClosed([{ ...base, muted: true }])).toEqual([{ ...base, muted: true }]);
+});
+
+describe("a batch of closes", () => {
+  const rec = (i: number, over: Partial<ClosedTab> = {}): ClosedTab => ({ url: `https://b${i}.example/`, title: `B${i}`, closedAt: 1000 + i, tabId: `b${i}`, ...over });
+  const run = (from: number, n: number) => Array.from({ length: n }, (_, i) => rec(from + i));
+
+  it("goes on top of older closes, newest record first, in the order given", () => {
+    const older = run(0, 2), batch = run(10, 3);
+    const out = pushClosedBatch(older, batch);
+    expect(out.list.map((e) => e.tabId)).toEqual(["b12", "b11", "b10", "b0", "b1"]);
+    expect(out.kept.map((e) => e.tabId)).toEqual(["b12", "b11", "b10"]);
+    expect(out.dropped).toEqual([]);
+    expect(out.evicted).toEqual([]);
+  });
+
+  it("is brought back whole by one Undo, and only the batch", () => {
+    const older = run(0, 10), batch = run(100, 5);
+    const out = pushClosedBatch(older, batch);
+    const { taken, rest } = takeClosedById(out.list, out.ids);
+    expect(out.ids).toHaveLength(5);
+    expect(taken).toHaveLength(5);
+    expect(taken).toEqual(out.kept);
+    expect(new Set(taken)).toEqual(new Set(batch));
+    expect(rest).toEqual(older);
+  });
+
+  it("keeps two tabs with the same address in one batch, with different ids", () => {
+    const a = rec(1, { url: "https://same.example/", closedAt: 5, tabId: "one" });
+    const b = rec(2, { url: "https://same.example/", closedAt: 5, tabId: "two" });
+    const out = pushClosedBatch([], [a, b]);
+    expect(out.dropped).toEqual([]);
+    expect(out.kept).toHaveLength(2);
+    expect(new Set(out.ids).size).toBe(2);
+  });
+
+  it("names what a batch pushed past the cap", () => {
+    const older = run(0, 18), batch = run(100, 5);
+    const out = pushClosedBatch(older, batch);
+    expect(out.list).toHaveLength(CLOSED_CAP);
+    expect(out.kept).toHaveLength(5);
+    expect(out.evicted).toEqual(older.slice(-3));
+    expect(out.ids).toHaveLength(5);
+    expect(takeClosedById(out.list, out.ids).taken).toEqual(out.kept);
+  });
+
+  it("reports an entry that does not stay as dropped, not named", () => {
+    const batch = run(100, CLOSED_CAP + 2);
+    const out = pushClosedBatch([], batch);
+    expect(out.list).toHaveLength(CLOSED_CAP);
+    expect(out.dropped).toEqual(batch.slice(0, 2));
+    expect(out.kept).toHaveLength(CLOSED_CAP);
+    expect(out.ids).toHaveLength(CLOSED_CAP);
+    expect(takeClosedById(out.list, out.ids).taken).toEqual(out.kept);
+  });
+
+  it("reports a repeat of the same tab in one batch as dropped", () => {
+    const first = rec(1, { tabId: undefined }), again = { ...first, closedAt: first.closedAt + 1 };
+    const out = pushClosedBatch([], [first, again]);
+    expect(out.kept).toEqual([again]);
+    expect(out.dropped).toEqual([first]);
+    expect(out.ids).toHaveLength(1);
+  });
+
+  it("changes nothing and names nothing when the batch is empty", () => {
+    const older = run(0, 3);
+    const out = pushClosedBatch(older, []);
+    expect(out).toEqual({ list: older, ids: [], kept: [], dropped: [], evicted: [] });
+  });
+
+  it("does not change the list it was given", () => {
+    const older = Object.freeze(run(0, 3).map((e) => Object.freeze(e)));
+    const batch = Object.freeze(run(10, 2).map((e) => Object.freeze(e)));
+    expect(pushClosedBatch(older, batch).list).toHaveLength(5);
+    expect(older).toHaveLength(3);
+  });
+
+  it("reads back from storage with the same ids", () => {
+    const out = pushClosedBatch(run(0, 4), run(10, 3));
+    const back = readClosed(out.list);
+    expect(back.map((e) => e.url)).toEqual(out.list.map((e) => e.url));
+    expect(closedIds(back)).toEqual(closedIds(out.list));
+    expect(takeClosedById(back, out.ids).taken).toHaveLength(3);
+  });
 });

@@ -140,3 +140,45 @@ it.each([
   const titled = updateTitle(both, first, "First document");
   expect(titled.map(row => row.title)).toEqual(["First document", "Other document"]);
 });
+
+describe("searchHistory date window", () => {
+  const one: HistoryEntry = { url: "https://a.example/one", title: "Flight one", visitedAt: 100, by: "you" };
+  const two: HistoryEntry = { url: "https://a.example/two", title: "Hotel two", visitedAt: 200, by: "agent" };
+  const three: HistoryEntry = { url: "https://a.example/three", title: "Flight three", visitedAt: 300, by: "you" };
+  const four: HistoryEntry = { url: "https://a.example/four", title: "Flight four", visitedAt: 400, by: "agent" };
+  const rows: HistoryEntry[] = [one, two, three, four];
+  const times = (list: HistoryEntry[]) => list.map((h) => h.visitedAt);
+
+  it("keeps only visits on or after since", () => {
+    expect(times(searchHistory(rows, "", 25, undefined, { since: 200 }))).toEqual([400, 300, 200]);
+  });
+
+  it("keeps only visits on or before until", () => {
+    expect(times(searchHistory(rows, "", 25, undefined, { until: 300 }))).toEqual([300, 200, 100]);
+  });
+
+  it("since and until together give an inclusive window", () => {
+    expect(times(searchHistory(rows, "", 25, undefined, { since: 200, until: 300 }))).toEqual([300, 200]);
+  });
+
+  it("a window with nothing in it returns an empty list", () => {
+    expect(searchHistory(rows, "", 25, undefined, { since: 500 })).toEqual([]);
+  });
+
+  it("window combines with the query words, the you/agent filter and the limit", () => {
+    expect(times(searchHistory(rows, "flight", 25, undefined, { since: 200 }))).toEqual([400, 300]);
+    expect(times(searchHistory(rows, "", 25, "agent", { since: 150, until: 450 }))).toEqual([400, 200]);
+    // The limit counts only visits inside the window.
+    expect(times(searchHistory(rows, "flight", 1, undefined, { until: 350 }))).toEqual([300]);
+  });
+
+  it("no window behaves exactly as before", () => {
+    expect(searchHistory(rows, "flight", 2, "you", {})).toEqual(searchHistory(rows, "flight", 2, "you"));
+    expect(searchHistory(rows, "", 25, undefined, { since: undefined, until: undefined })).toEqual(searchHistory(rows, ""));
+  });
+
+  it("does not assume the list is sorted", () => {
+    const shuffled = [three, four, one, two];
+    expect(times(searchHistory(shuffled, "", 25, undefined, { since: 100, until: 200 }))).toEqual([200, 100]);
+  });
+});

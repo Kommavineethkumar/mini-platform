@@ -8,11 +8,13 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 import type { DialogPrompt } from "../core/prompts";
+import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, PAGE_STOPPED_TOAST } from "../core/askDialog";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const tabs = signal({ tabs: [] as unknown[], groups: [] as unknown[], activeId: null as string | null, rev: 0 });
 const wv = { answerDialog: vi.fn(async (..._a: unknown[]) => ({})), answerPermission: vi.fn(async (..._a: unknown[]) => ({})) };
 
-vi.mock("../state", () => ({ settings }));
+vi.mock("../state", () => ({ settings, tabs }));
 vi.mock("../webview", () => ({ wv }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../mini", () => ({
@@ -26,6 +28,7 @@ vi.mock("../mini", () => ({
 const { PageDialog } = await import("./Prompts");
 const Live = await import("../live");
 const D = await import("../askDialog");
+const { mini } = await import("../mini");
 
 const agentTab = { id: "t1", private: false };
 const privateTab = { id: "t9", private: true };
@@ -175,4 +178,206 @@ it.each(["Continue", "Cancel", "already closed"] as const)("ignores a competing 
   else expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, first === "Continue",
     first === "Continue" ? "Fixture response" : undefined);
   expect(Live.prompts.value).toEqual([]);
+});
+
+// Stop a page that keeps raising dialogs: the third alert, confirm or prompt within 30 seconds on a tab the person drives offers
+// "Stop this page asking" (still behind the same Labs switch). Counts are times and origins only, in this view's memory.
+describe("a page that keeps raising dialogs", () => {
+  const SITE = "https://shop.example/cart";
+  const setTabs = (urls: Record<string, string>) => { tabs.value = { ...tabs.value, tabs: Object.entries(urls).map(([id, url]) => ({ id, url })) }; };
+  const own = (n: number, over: Partial<DialogPrompt> = {}): DialogPrompt => dialog({ agent: false, requestId: `own${n}`, at: now + n * 1000, ...over });
+  const raise = (n: number, over: Partial<DialogPrompt> = {}) => { const p = own(n, over); Live.queuePrompt(p); return p; };
+  const note = () => document.querySelector("[role=note]");
+  const stopButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent === PAGE_LOOP_BUTTON);
+  const toastError = mini.ui.toastError as ReturnType<typeof vi.fn>;
+  const queued = (id: string) => Live.prompts.value.some((p) => p.requestId === id);
+  const stop = async () => { await act(async () => { stopButton()?.click(); }); };
+
+  beforeEach(() => { setTabs({ t1: SITE, t2: SITE, t9: SITE }); Live.toasts.value = []; toastError.mockClear(); wv.answerDialog.mockReset(); wv.answerDialog.mockImplementation(async () => ({})); });
+  afterEach(() => { tabs.value = { ...tabs.value, tabs: [] }; });
+
+  it("shows nothing extra for the first and second dialog", async () => {
+    await show(raise(1));
+    expect(note()).toBeNull();
+    expect(stopButton()).toBeUndefined();
+    render(null, root);
+    await show(raise(2));
+    expect(note()).toBeNull();
+    expect(stopButton()).toBeUndefined();
+  });
+
+  it("offers to stop on the third dialog within 30 seconds, and says nothing of the agent", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    expect(note()?.textContent).toContain(PAGE_LOOP_LINE);
+    expect(stopButton()).toBeDefined();
+    expect(line()).toBeNull();
+  });
+
+  it("on an agent's tab keeps the Labs line and offers no button", async () => {
+    const agent = (n: number) => { const p = own(n, { agent: true }); Live.queuePrompt(p); return p; };
+    agent(1); agent(2);
+    await show(agent(3));
+    expect(line()?.textContent).toBe("Mini couldn't tell which part of the page asked.");
+    expect(note()).toBeNull();
+    expect(stopButton()).toBeUndefined();
+  });
+
+  it("offers nothing when the third dialog comes after the window has passed", async () => {
+    raise(1); raise(2);
+    await show(raise(3, { at: now + 2000 + 30_000 }));
+    expect(note()).toBeNull();
+  });
+
+  it("offers nothing on a leave-page question, even a third one", async () => {
+    raise(1, { dialog: "beforeunload" }); raise(2, { dialog: "beforeunload" });
+    await show(raise(3, { dialog: "beforeunload" }));
+    expect(note()).toBeNull();
+    expect(stopButton()).toBeUndefined();
+  });
+
+  it("offers nothing on a private view, nor with the switch off", async () => {
+    raise(1, { tabId: "t9" }); raise(2, { tabId: "t9" });
+    await show(raise(3, { tabId: "t9" }));
+    expect(note()).toBeNull();
+    render(null, root);
+    D.resetAskDialogForTests();
+    D.startAskDialog((tabId) => tabId === privateTab.id);
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    raise(11); raise(12);
+    await show(raise(13));
+    expect(note()).toBeNull();
+  });
+
+  it("counts, mutes and offers nothing on a tab with no web address", async () => {
+    for (const url of ["about:blank", "file:///tmp/a.html", ""]) {
+      setTabs({ t1: url });
+      Live.prompts.value = [];
+      D.resetAskDialogForTests();
+      D.startAskDialog((tabId) => tabId === privateTab.id);
+      raise(1); raise(2);
+      const third = raise(3);
+      await show(third);
+      expect(note()).toBeNull();
+      render(null, root);
+      expect(queued(third.requestId)).toBe(true);
+    }
+  });
+
+  it("stopping answers every waiting dialog on that tab as dismissed, and tells the person once", async () => {
+    raise(1); raise(2);
+    const third = raise(3);
+    const other = raise(4, { tabId: "t2" });
+    await show(third);
+    await stop();
+    expect(wv.answerDialog).toHaveBeenCalledTimes(3);
+    for (const id of ["own1", "own2", "own3"]) expect(wv.answerDialog).toHaveBeenCalledWith("w1", id, false);
+    expect(Live.prompts.value.map((p) => p.requestId)).toEqual([other.requestId]);
+    expect(Live.toasts.value.map((t) => t.text)).toEqual([PAGE_STOPPED_TOAST]);
+  });
+
+  it("stopping leaves a dialog the agent raised on that tab waiting", async () => {
+    raise(1); raise(2);
+    const third = raise(3);
+    const agent = raise(4, { agent: true });
+    await show(third);
+    await stop();
+    expect(wv.answerDialog).toHaveBeenCalledTimes(3);
+    expect(wv.answerDialog).not.toHaveBeenCalledWith("w1", agent.requestId, false);
+    expect(Live.prompts.value.map((p) => p.requestId)).toEqual([agent.requestId]);
+  });
+
+  it("stopping leaves a leave-page question waiting, and a new one on the muted tab still shows", async () => {
+    raise(1); raise(2);
+    const third = raise(3);
+    const leave = raise(4, { dialog: "beforeunload" });
+    await show(third);
+    await stop();
+    expect(wv.answerDialog).toHaveBeenCalledTimes(3);
+    expect(wv.answerDialog).not.toHaveBeenCalledWith("w1", leave.requestId, false);
+    expect(Live.prompts.value.map((p) => p.requestId)).toEqual([leave.requestId]);
+    wv.answerDialog.mockClear();
+    const again = raise(5, { dialog: "beforeunload" });
+    expect(queued(again.requestId)).toBe(true);
+    expect(wv.answerDialog).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the next dialog from the same site without queueing it", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    wv.answerDialog.mockClear();
+    const next = raise(5);
+    expect(queued(next.requestId)).toBe(false);
+    expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", next.requestId, false);
+  });
+
+  it("shows dialogs again once the tab goes to another site", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    setTabs({ t1: "https://other.example/", t2: SITE });
+    const next = raise(5);
+    expect(queued(next.requestId)).toBe(true);
+    render(null, root);
+    await show(next);
+    expect(note()).toBeNull();
+  });
+
+  it("clears the mute when the tab leaves the site even if it comes back with no dialog between", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    setTabs({ t1: "https://other.example/", t2: SITE });
+    setTabs({ t1: SITE, t2: SITE });
+    expect(queued(raise(5).requestId)).toBe(true);
+  });
+
+  it("never mutes another tab", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    expect(queued(raise(5, { tabId: "t2" }).requestId)).toBe(true);
+  });
+
+  it("forgets the mute and the count when the tab closes", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    D.forgetAgentSteps("t1");
+    expect(queued(raise(5).requestId)).toBe(true);
+    Live.prompts.value = [];
+    raise(6);
+    D.forgetAgentSteps("t1");
+    raise(7);
+    render(null, root);
+    await show(raise(8));
+    expect(note()).toBeNull();
+  });
+
+  it("tells the person once, in plain words, when the page did not get the answer", async () => {
+    wv.answerDialog.mockRejectedValue(new Error("page gone"));
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
+  });
+
+  it("forgets the count and the mute when the switch goes off", async () => {
+    raise(1); raise(2);
+    await show(raise(3));
+    await stop();
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
+    expect(queued(raise(5).requestId)).toBe(true);
+    Live.prompts.value = [];
+    raise(6);
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
+    raise(7);
+    render(null, root);
+    await show(raise(8));
+    expect(note()).toBeNull();
+  });
 });

@@ -43,6 +43,68 @@ describe("browser.tabs.list.v1", () => {
   });
 });
 
+describe("browser.tabs.export.v1", () => {
+  const marks: BookmarksState = {
+    folders: [],
+    items: [
+      { id: "m1", url: "https://kept.example/", title: "Kept", folder: null, addedAt: 1 },
+      { id: "m2", url: "https://hidden.example/", title: "Hidden", folder: null, addedAt: 2, private: true },
+    ],
+  } as BookmarksState;
+  const stored = () => ctx({ [KV.tabs]: tabsState, [KV.bookmarks]: marks });
+  const person = { actor: { kind: "user" } } as const;
+  /** About 50,000 characters of Markdown: over the agent budget (20,000), well under the person's (200,000). */
+  const bulky = () => ctx({
+    [KV.tabs]: {
+      rev: 1, activeId: null, groups: [],
+      tabs: Array.from({ length: 400 }, (_, i) => ({
+        id: `t${i}`, url: `https://bulk.example/page-${i}`, title: `Long page title number ${i} ${"word ".repeat(18)}`,
+        group: null, pinned: false, private: false, agent: false, lastActive: i,
+      })),
+    } as TabsState,
+  });
+
+  it("exports open tabs and bookmarks, never private or agent tabs", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, { ...stored(), ...person });
+    expect(out).toMatchObject({ tabs: 1, bookmarks: 2, cut: 0 });
+    expect(out.markdown).toContain("(https://a.example/)");
+    expect(out.markdown).toContain("(https://kept.example/)");
+    expect(out.markdown).not.toContain("secret.example");
+    expect(out.markdown).not.toContain("b.example");
+  });
+  it("leaves a bookmark made in a private tab out for the agent", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, stored());
+    expect(out).toMatchObject({ tabs: 1, bookmarks: 1 });
+    expect(out.markdown).not.toContain("hidden.example");
+  });
+  it("treats a user call made inside an agent run as the agent: no private bookmark, smaller budget", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, { ...stored(), actor: { kind: "user" }, task: "run-1" });
+    expect(out.bookmarks).toBe(1);
+    expect(out.markdown).not.toContain("hidden.example");
+    const big = await worker["browser.tabs.export.v1"]({}, { ...bulky(), actor: { kind: "user" }, task: "run-1" });
+    expect(big.cut).toBeGreaterThan(0);
+    expect(big.markdown.length).toBeLessThanOrEqual(20_000);
+  });
+  it("gives the person the large budget and a caller with no actor the small one", async () => {
+    const mine = await worker["browser.tabs.export.v1"]({}, { ...bulky(), ...person });
+    expect(mine.cut).toBe(0);
+    expect(mine.tabs).toBe(400);
+    expect(mine.markdown.length).toBeGreaterThan(20_000);
+    const agent = await worker["browser.tabs.export.v1"]({}, bulky());
+    expect(agent.cut).toBeGreaterThan(0);
+    expect(agent.markdown.length).toBeLessThanOrEqual(20_000);
+  });
+  it("says there is nothing to list with nothing stored", async () => {
+    expect(await worker["browser.tabs.export.v1"]({}, ctx())).toMatchObject({ tabs: 0, bookmarks: 0, cut: 0 });
+  });
+  it("does not change what is stored", async () => {
+    const c = stored();
+    const before = JSON.stringify([...c.kv]);
+    await worker["browser.tabs.export.v1"]({}, c);
+    expect(JSON.stringify([...c.kv])).toBe(before);
+  });
+});
+
 describe("browser.history.search.v1", () => {
   const history: HistoryEntry[] = Array.from({ length: 60 }, (_, i) => ({ url: `https://s.example/p${i}`, title: i % 2 ? "Odd page" : "Even page", visitedAt: i, by: i % 5 === 0 ? "agent" : "you" }));
   it("searches newest first and honours limit", async () => {
@@ -52,6 +114,46 @@ describe("browser.history.search.v1", () => {
   it("defaults the limit and caps it", async () => {
     expect((await worker["browser.history.search.v1"]({}, ctx({ [KV.history]: history }))).entries).toHaveLength(25);
     expect((await worker["browser.history.search.v1"]({ limit: 9999 }, ctx({ [KV.history]: history }))).entries).toHaveLength(60);
+  });
+  it("since and until narrow the answer", async () => {
+    const out = await worker["browser.history.search.v1"]({ since: 10, until: 14 }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([14, 13, 12, 11, 10]);
+  });
+  it("a window works together with q and limit", async () => {
+    const out = await worker["browser.history.search.v1"]({ q: "even", since: 10, until: 20, limit: 2 }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([20, 18]);
+  });
+  it("null since/until are treated as not given", async () => {
+    const out = await worker["browser.history.search.v1"]({ q: "even", limit: 3, since: null, until: null }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([58, 56, 54]);
+  });
+  it.each([["since", "yesterday"], ["since", -1], ["since", NaN], ["since", Infinity], ["until", "tomorrow"], ["until", -5], ["until", NaN], ["until", Infinity]])(
+    "rejects %s = %s with invalid_input",
+    async (field, value) => {
+      const c = ctx({ [KV.history]: history });
+      const err = await worker["browser.history.search.v1"]({ [field]: value }, c).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: "invalid_input" });
+      expect((err as Error).message).toContain(field);
+    },
+  );
+  it("rejects since later than until with invalid_input and a plain sentence", async () => {
+    const err = await worker["browser.history.search.v1"]({ since: 20, until: 10 }, ctx({ [KV.history]: history })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "invalid_input" });
+    expect((err as Error).message).toBe("since must not be later than until.");
+  });
+  it("visits outside the window stay out of the answer, whatever their address", async () => {
+    const outside: HistoryEntry[] = [
+      { url: "https://secret.example/before", title: "Before the window", visitedAt: 5, by: "you" },
+      { url: "https://secret.example/after", title: "After the window", visitedAt: 5000, by: "you" },
+    ];
+    const stored = { [KV.history]: [...history, ...outside] };
+    const windowed = await worker["browser.history.search.v1"]({ since: 10, until: 14, limit: 200 }, ctx(stored));
+    expect(windowed.entries.map((e) => e.visitedAt)).toEqual([14, 13, 12, 11, 10]);
+    expect(JSON.stringify(windowed)).not.toContain("secret.example");
+    // Without the window the same rows do come back, so the check above is about the window.
+    const open = await worker["browser.history.search.v1"]({ limit: 200 }, ctx(stored));
+    expect(JSON.stringify(open)).toContain("secret.example/after");
+    expect(open.entries).toHaveLength(62);
   });
 });
 

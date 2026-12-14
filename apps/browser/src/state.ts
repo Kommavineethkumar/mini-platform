@@ -6,7 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, type TabAction } from "./core/tabs";
+import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, topOpens, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
 import { loadIcons } from "./icons";
@@ -40,6 +40,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
+  if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
   if (raw.pdfLinks === "reader" || raw.pdfLinks === "ask" || raw.pdfLinks === "keep") s.pdfLinks = raw.pdfLinks;
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
@@ -310,7 +311,8 @@ const tabSaves = saveBatcher<TabAction, TabsState>({
  * is stored. A dispatch of only cosmetic actions that nobody waits on is stored within `TAB_SAVE_DEBOUNCE_MS`, with
  * whatever else is dispatched meanwhile; awaiting it (or `.then`) stores it at once.
  */
-export function dispatch(...actions: TabAction[]): Promise<TabsState> {
+export function dispatch(...given: TabAction[]): Promise<TabsState> {
+  const actions = topOpens(given, settings.peek().newTabsOnTop);
   const local = tabs.peek();
   if (!pendingTabs.length) settledTabs = local;
   pendingTabs.push(actions);
