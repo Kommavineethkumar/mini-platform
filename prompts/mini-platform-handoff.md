@@ -28478,3 +28478,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Key Agent Mail refresh to current bot identities, not the size of the roster. Hide removed bots even if their earlier reads finish late, wait for current rows before showing totals, and do not reload on reordering. Keep existing read coalescing and never dispatch a mail action.
 
 **Verification:** Old renderer showed the removed bot subject. Candidate passed 20 focused offline Mail tests and Agent TypeScript with synthetic bots only.
+
+## Prompt 3362: Preserve keyboard focus when retrying Browser Bookmarks
+
+**Status:** Verified on main (2da98dfa68d6eaa76c9dd3ae36e7d926b8218f28). Not deployed.
+
+**Prompt:** Before the focused Retry bookmarks button disappears, transfer focus to the persistent Bookmarks heading without adding a Tab stop. Leave Search or any other current focus alone, and dispatch just the existing one read without modifying records.
+
+**Verification:** Two old-source focus regressions; 174 offline tests and Browser TypeScript passed. Rendered fixture only, not native URL click-away.
+
+## Prompt 3363: Remove only the reviewed copy of a Canvas Workshop draft
+
+**Status:** Verified on main (61d653a7051f38190748f6f93bfd47988e15211a). Not deployed.
+
+**Prompt:** In Workshop collecting, compare the exact displayed private draft when removing it. A newer wording or unresolved sharing receipt must preserve the current copy and refresh the view. One deliberate removal of an unchanged private draft must not touch unrelated drafts or shared state.
+
+**Verification:** Two old-source stale clicks removed the newer copy. Candidate passed 109 offline tests and Canvas TypeScript (five opt-ins skipped), with zero stale private writes and zero shared writes.
+
+## Prompt 3364: Keep Team Board goal drafts open while composing
+
+**Status:** Verified on main (c9f9b63133d465c25ae5dc2982664ff550ab8366). Not deployed.
+
+**Prompt:** Do not let Open latest proposal read or replace a goal draft during active text composition, including before the control repaints. After composition finishes an explicit Open can read the exact saved proposal, and Return preserves the finalized draft and selected work order. No automatic reads or writes.
+
+**Verification:** The old same-turn click read latest and removed the composing editor. Candidate passed 29 focused offline tests and Team Board TypeScript.
