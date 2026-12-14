@@ -387,6 +387,61 @@ describe("milestones", () => {
     expect(mutations()).toEqual([]);
   });
 
+  it.each(["title", "required field", "composition"] as const)("keeps the original Quick Add column with an unfinished %s", async draft => {
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
+      const value = await impl(account, method, path, body);
+      return method === "GET" && /\/board$/.test(path)
+        ? { ...value, board: { ...value.board, fields: [{ id:"customer", name:"Customer", type:"text", required:true }] } }
+        : value;
+    });
+    await mount();
+    const draftInput = (column: string) => host.querySelector<HTMLInputElement>(`input[aria-label="New task in ${column}"]`);
+    await click(byLabel("Add a task to To do", host));
+    const title = must(draftInput("To do"));
+    const customer = must(host.querySelector<HTMLInputElement>('[id="qa-To_do-customer"]'));
+    const rawTitle = draft === "title" ? "  Plan with my teammate  " : "";
+    const rawCustomer = draft === "required field" ? "  Acme research  " : "";
+    await type(title, rawTitle);
+    await type(customer, rawCustomer);
+    tasks.push(mk("teammate-new", "New card from a teammate", "doing", 3));
+    await click(byLabel("Refresh board", host));
+    expect(titles()).toContain("New card from a teammate");
+
+    const target = must(byLabel("Add a task to Doing", host));
+    target.focus();
+    if (draft === "composition") await act(() => {
+      title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles:true }));
+    });
+    const requests = seen().length;
+    await click(target);
+    expect(draftInput("To do"), "the original Quick Add stays mounted").toBe(title);
+    expect(draftInput("Doing")).toBeNull();
+    expect(customer.value).toBe(rawCustomer);
+    expect(title.value).toBe(rawTitle);
+    if (draft !== "composition") expect(document.activeElement).toBe(title);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Done before adding in another column.");
+    expect(seen()).toHaveLength(requests);
+
+    if (draft === "composition") {
+      await act(() => {
+        title.value = "設計レビュー";
+        title.dispatchEvent(new CompositionEvent("compositionend", { bubbles:true }));
+      });
+      expect(title.value).toBe("設計レビュー");
+    }
+    await click(button("Done", must(title.parentElement)));
+    await click(target);
+    expect(draftInput("To do")).toBeNull();
+    expect(must(draftInput("Doing")).value).toBe("");
+
+    await click(byLabel("Add a task to Review", host));
+    expect(draftInput("Doing")).toBeNull();
+    expect(must(draftInput("Review")).value).toBe("");
+    expect(seen()).toHaveLength(requests);
+    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+  });
+
   it("does not click Add task through an unfinished Quick Add title", async () => {
     await mount();
     await click(byLabel("Add a task to To do", host));

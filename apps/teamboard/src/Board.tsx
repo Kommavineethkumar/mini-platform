@@ -499,7 +499,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
     say("Wait for the task creation to finish before switching.");
     return true;
   };
-  const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
+  const startAdding = (column: string) => {
+    if (keepPendingAdd()) return;
+    const draft = adding !== null && adding !== column ? quickAddDraft.current?.() : undefined;
+    if (draft) {
+      mini.ui.toast("Finish this task draft or choose Done before adding in another column.");
+      if (draft !== "composing") draft.input?.focus({ preventScroll: true });
+      return;
+    }
+    setAdding(column);
+  };
   const switchView = (v: ViewMode) => {
     setView(v);
     if (prefsRead.pending) prefsRead.pending.view = v;
