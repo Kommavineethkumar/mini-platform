@@ -355,6 +355,62 @@ describe("a thought beside a highlight", () => {
     expect(involved.querySelector(".hl-note")?.textContent).toBe(action === "Enter" ? "A synthetic second thought" : undefined);
   });
 
+  it.each(["typed draft", "same-turn composition"] as const)("does not replace the current highlight thought with another row (%s)", async (kind) => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");
+    const first = must(card(0), "first highlight");
+    const second = must(card(1), "second highlight");
+    const firstAdd = must(first.querySelector<HTMLButtonElement>('[aria-label="Add a thought"]'), "first Add");
+    const secondAdd = must(second.querySelector<HTMLButtonElement>('[aria-label="Add a thought"]'), "second Add");
+    await act(() => { firstAdd.click(); }); await settle();
+    const draft = must(first.querySelector("textarea"), "first thought draft");
+    const words = kind === "typed draft" ? "An unsaved first thought." : "中";
+    const saved = structuredClone(kv.m.get(KV.highlights));
+    const write = vi.spyOn(kv, "set");
+    try {
+      if (kind === "typed draft") {
+        await typeInto(draft, words);
+        await act(() => { secondAdd.focus(); secondAdd.click(); });
+      } else {
+        await act(() => {
+          draft.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          secondAdd.click();
+          draft.value = words;
+          draft.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+        });
+      }
+      await settle();
+      expect(first.querySelector("textarea") === draft).toBe(true);
+      expect(draft.value).toBe(words);
+      expect(second.querySelector("textarea")).toBeNull();
+      expect(root.querySelector(".hl-thought-blocked")?.textContent).toContain("Save or cancel your thought before editing another.");
+      expect(document.activeElement === (kind === "typed draft" ? secondAdd : draft)).toBe(true);
+      expect(kv.m.get(KV.highlights)).toEqual(saved);
+      expect(write).not.toHaveBeenCalled();
+      expect(openedPages).toEqual([]);
+      expect(sent).toEqual([]);
+
+      if (kind === "typed draft") {
+        await key(draft, "Enter");
+        expect(first.querySelector(".hl-note")?.textContent).toBe(words);
+        expect(write).toHaveBeenCalledOnce();
+        const edit = must(first.querySelector<HTMLButtonElement>('[aria-label="Edit thought"]'), "Edit saved first thought");
+        await act(() => { edit.click(); }); await settle();
+        expect(first.querySelector("textarea")?.value).toBe(words);
+      } else {
+        await act(() => { draft.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+      }
+      const cancel = must([...first.querySelectorAll("button")].find(b => b.textContent === "Cancel"), "Cancel thought");
+      await act(() => { cancel.click(); }); await settle();
+      expect(first.querySelector("textarea")).toBeNull();
+      expect(root.textContent).not.toContain("Save or cancel your thought before editing another.");
+      await act(() => { secondAdd.click(); }); await settle();
+      expect(second.querySelector("textarea")?.value).toBe("");
+      expect(write).toHaveBeenCalledTimes(kind === "typed draft" ? 1 : 0);
+    } finally { write.mockRestore(); }
+  });
+
   it("keeps deliberate newer focus when a thought save finishes", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");

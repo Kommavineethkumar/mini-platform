@@ -348,11 +348,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const [q, setQ] = useState("");
   const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
-  const [readingBlocked, setReadingBlocked] = useState(false);
+  const [blockedEdit, setBlockedEdit] = useState<"view" | "thought">();
   const setEditing = (review: typeof editing) => {
     activeEdit.current = review;
     paintEditing(review);
-    setReadingBlocked(false);
+    setBlockedEdit(undefined);
   };
   useEffect(() => { if (editing && !items.some((h) => h.id === editing.id)) setEditing(null); }, [items, editing]);
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
@@ -488,7 +488,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           // Switching views would unmount the thought and discard its local text, including unfinished composition.
           const review = activeEdit.current;
           if (review && review.scope === activeRailScope.current) {
-            if (v !== view) setReadingBlocked(true);
+            if (v !== view) setBlockedEdit("view");
             return;
           }
           setView(v);
@@ -496,7 +496,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           setConfirmClear();
         }} items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
         <div aria-live="polite" aria-atomic="true">
-          {readingBlocked && editing?.scope === railScope && <p class="hl-empty">Save or cancel your thought before switching views.</p>}
+          {blockedEdit === "view" && editing?.scope === railScope && <p class="hl-empty">Save or cancel your thought before switching views.</p>}
         </div>
       </div>}
       {view === "page" && <>
@@ -515,10 +515,21 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
               <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
+              {editing?.id === h.id && editing.scope === railScope &&
+                <div class="hl-thought-blocked" aria-live="polite" aria-atomic="true">
+                  {blockedEdit === "thought" && <p class="hl-empty">Save or cancel your thought before editing another.</p>}
+                </div>}
               {editing?.id !== h.id && <div class="hl-acts">
-                <span class="hl-thought-action"><IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={(e) => setEditing({
-                  id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope,
-                })} /></span>
+                <span class="hl-thought-action"><IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={(e) => {
+                  if (activeRailScope.current !== railScope || workspace !== mini.context?.workspace) return;
+                  const review = activeEdit.current;
+                  // The editor owns unsaved text, including composing input. Do not replace it with another row.
+                  if (review?.scope === railScope) {
+                    if (review.id !== h.id) setBlockedEdit("thought");
+                    return;
+                  }
+                  setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope });
+                }} /></span>
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
