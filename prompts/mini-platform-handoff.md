@@ -22360,3 +22360,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Run Details, distinguish an attempt still running from a saved attempt whose end wasn't recorded. Keep recorded timings and outcome badges unchanged.
 
 **Verification:** Two intended offline failures before the fix; 13 rendered Attempts, Trace and timing tests plus Agent TypeScript passed. No live provider or native testing.
+
+## Prompt 2599: Browser New Tab keeps keyboard focus when toggling suggestions
+
+**Status:** Verified on main (263ca903b0bd6f94caca07b86728a144b925f0da). Not deployed.
+
+**Prompt:** Keep keyboard focus on the replacement Hide or Show suggestions button only if the original button had focus and focus has not moved. Preserve the current search and do not navigate.
+
+**Verification:** Both toggle directions reproduced before the fix. 153 offline rendered tests plus Browser TypeScript passed; native Mini address-bar click-away remains untested.
