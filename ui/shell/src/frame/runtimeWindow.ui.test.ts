@@ -20,7 +20,7 @@ const mk = (id: string, name: string): InstalledApp => ({
 }) as unknown as InstalledApp;
 const item = (appId: string, n: string): ViewItem => ({ id: `v_${n}`, appId, viewId: "main", slot: "pane" }) as ViewItem;
 
-type Mods = { store: typeof import("../state/store"); RuntimeWindow: typeof import("./PopWindow")["RuntimeWindow"]; sw: typeof import("./RuntimeSwitcher") };
+type Mods = { store: typeof import("../state/store"); RuntimeWindow: typeof import("./PopWindow")["RuntimeWindow"]; sw: typeof import("./RuntimeSwitcher"); frames: typeof import("../state/frames") };
 let m: Mods;
 const posted: Record<string, any>[] = [];
 
@@ -35,7 +35,7 @@ beforeAll(async () => {
   vi.spyOn(client.api, "settings").mockResolvedValue({ sort: "recent" } as never);
   const store = await import("../state/store");
   store.apps.value = [mk("dev.test.app", "Test app"), mk("dev.test.two", "Second")];
-  m = { store, RuntimeWindow: (await import("./PopWindow")).RuntimeWindow, sw: await import("./RuntimeSwitcher") };
+  m = { store, RuntimeWindow: (await import("./PopWindow")).RuntimeWindow, sw: await import("./RuntimeSwitcher"), frames: await import("../state/frames") };
 });
 
 let root: HTMLElement | null = null;
@@ -43,6 +43,10 @@ afterEach(() => {
   act(() => { m.sw.closeRuntimeSwitcher(); });
   if (root) { act(() => render(null, root!)); root.remove(); root = null; }
   m.store.peerWindows.value = []; m.store.focusedId.value = null; posted.length = 0;
+  // A view that leaves the layout is parked and its frame stays alive (state/frames.ts, a module-wide lifecycle), and that
+  // parked frame would mint tokens in a later test. Empty the layout first so the views park, then forget them.
+  m.store.layout.value = { mode: 1, items: [] };
+  m.frames.parked.value = [];
 });
 
 async function show(items: ViewItem[]) {

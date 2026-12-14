@@ -46,6 +46,8 @@ beforeEach(() => {
   vi.spyOn(api, "refreshAccount").mockResolvedValue({} as never);
   vi.spyOn(api, "setActive").mockImplementation(async (c) => { srv.active = c as never; return c; });
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body?: { name: string }) => {
+    // Reads (the required-apps check that follows setup) are not part of creating a team, so they are neither recorded nor allowed to change the portal.
+    if (method === "GET") return {};
     srv.calls.push(`${method} ${path}`);
     if (srv.down) throw unreachable();
     if (path === "orgs") {

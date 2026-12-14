@@ -22,14 +22,14 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string): Promise<{ path: string; from: string; trackingIncomplete?: true }> => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, uiActions: new Map<string, () => Promise<{ focused: boolean }>>(), command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, uiActions: new Map<string, () => Promise<{ focused: boolean }>>(), command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, get slot() { return sdkMocks.slot; } }, on: (event: string, fn: typeof sdkMocks.command) => {
   if (event === "context") { sdkMocks.contextChanged = fn ? () => fn({ name: "context" }) : undefined; return () => { sdkMocks.contextChanged = undefined; }; }
   sdkMocks.command = fn; return () => { sdkMocks.command = undefined; };
 }, handle: (action: string, handler: () => Promise<{ focused: boolean }>) => {
   sdkMocks.uiActions.set(action, handler);
   return () => { if (sdkMocks.uiActions.get(action) === handler) sdkMocks.uiActions.delete(action); };
-}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast, toastError: sdkMocks.toastError }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -2473,6 +2473,7 @@ describe("Checkpoints rewind", () => {
     "keeps the Files PDF preview and one uncertain result separate from a missing app: %s",
     async scenario => {
       sdkMocks.toast.mockClear();
+      sdkMocks.toastError.mockClear();
       sdkMocks.send.mockClear();
       if (scenario === "legacy handler error") sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
       if (scenario === "timeout") sdkMocks.send.mockRejectedValueOnce(Object.assign(new Error("Synthetic shell timed out"), { code: "timeout" }));
@@ -2490,7 +2491,8 @@ describe("Checkpoints rewind", () => {
       expect(sdkMocks.send).toHaveBeenCalledTimes(expectedActions.length);
       expect(sdkMocks.send).toHaveBeenNthCalledWith(1, primary);
       if (expectedActions.length === 2) expect(sdkMocks.send).toHaveBeenNthCalledWith(2, { intent: "open.pdf", data: { path: WORKSPACE + "/sample.pdf" } });
-      expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith("Couldn’t confirm the PDF opened. Check Reader before trying again.");
+      expect(sdkMocks.toastError).toHaveBeenCalledExactlyOnceWith("Couldn’t confirm the PDF opened. Check Reader before trying again.");
+      expect(sdkMocks.toast).not.toHaveBeenCalled();
       expect(host.querySelector('[aria-label="PDF document"]')).toBe(preview);
       expect(apiMocks.read).toHaveBeenCalledTimes(readCount);
 
@@ -2498,7 +2500,7 @@ describe("Checkpoints rewind", () => {
       await vi.waitFor(() => expect(open().disabled).toBe(false));
       expect(sdkMocks.send).toHaveBeenCalledTimes(expectedActions.length + 1);
       expect(sdkMocks.send).toHaveBeenLastCalledWith(primary);
-      expect(sdkMocks.toast).toHaveBeenCalledTimes(1);
+      expect(sdkMocks.toastError).toHaveBeenCalledTimes(1);
     },
   );
 

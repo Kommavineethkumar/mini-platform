@@ -228,20 +228,28 @@ describe("Library update accuracy", () => {
 
   it("hides a cached update after a failed refresh and does not bring it back once withdrawn", async () => {
     const offer = entry("Calendar", { version:"1.1.0", installed:true, updateAvailable:true });
-    const read = vi.spyOn(api, "catalogWithStatus")
-      .mockResolvedValueOnce({ ...verified, entries:[offer] })
-      .mockRejectedValueOnce(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." }))
-      .mockResolvedValueOnce(verified);
+    // The cold-start local preview (localOnly) is a separate, deliberate read; script and count only the live reads.
+    const live = [
+      () => Promise.resolve({ ...verified, entries:[offer] }),
+      () => Promise.reject(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." })),
+      () => Promise.resolve(verified),
+    ];
+    const spy = vi.spyOn(api, "catalogWithStatus").mockImplementation((options) => {
+      if (options?.localOnly) return Promise.resolve({ ...verified, entries:[] });
+      const next = live.shift();
+      return next ? next() : Promise.reject(new Error("Unexpected extra live catalogue read"));
+    });
+    const liveReads = () => spy.mock.calls.filter(([options]) => !options?.localOnly).length;
     const install = vi.spyOn(api, "updateApp");
     await show();
     expect(root.querySelector('[aria-label="Update Calendar"]')).not.toBeNull();
     await act(async () => { catalogVersion.value += 1; });
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(liveReads()).toBe(2);
     await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check for updates"));
     expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
     expect(root.textContent).not.toContain("Everything is up to date");
     await click("Try again");
-    expect(read).toHaveBeenCalledTimes(3);
+    expect(liveReads()).toBe(3);
     expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
     expect(root.textContent).toContain("Everything is up to date");
     expect(install).not.toHaveBeenCalled();

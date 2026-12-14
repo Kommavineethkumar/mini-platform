@@ -1290,7 +1290,7 @@ export function App() {
         : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
       if (!current()) return;
       if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
-      else if (outcome === "unconfirmed") mini.ui.toast("Couldn’t confirm the PDF opened. Check Reader before trying again.");
+      else if (outcome === "unconfirmed") mini.ui.toastError("Couldn’t confirm the PDF opened. Check Reader before trying again.");
       else if (outcome === "pending") mini.ui.toast("Opening this PDF needs approval in Requests.");
       else if (outcome === "denied") mini.ui.toast("The request to open this PDF was declined.");
     } finally {

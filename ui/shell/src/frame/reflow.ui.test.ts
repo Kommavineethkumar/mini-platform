@@ -20,7 +20,10 @@ describe("panes reflow below the width their columns need", () => {
 
   it("measures the stage instead of guessing from the window width", () => {
     expect(panes).toMatch(/columnsFit\(stageW, l\.mode\)/);
-    expect(panes).toMatch(/new ResizeObserver\(\(entries\) => \{ const w = entries\[entries.length - 1\]\?\.contentRect\.width/);
+    // The observer body may span lines; it must read the last entry's content width and apply it to the stage.
+    expect(panes).toMatch(
+      /new ResizeObserver\(\(entries\) => \{\s*const w = entries\[entries\.length - 1\]\?\.contentRect\.width;[\s\S]*?applyStageWidth\(el, w\)/,
+    );
     expect(panes).not.toMatch(/matchMedia\([^)]*max-width/);
   });
 

@@ -91,6 +91,8 @@ const BUILT: Record<string, string[]> = {
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
   accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity"],
+  // TrustLedger sets this id only on the main page (`id={forApp ? undefined : "trust"}`), so the literal scan cannot see it.
+  agent: ["trust"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
