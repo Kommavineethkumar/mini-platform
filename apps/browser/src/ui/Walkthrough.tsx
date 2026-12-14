@@ -867,6 +867,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode} placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
+        {busy && canConnect() && <p role="status">Connecting to the walkthrough…</p>}
         {savedReadFailed && <div>
           <p role="alert">Couldn’t load your saved walkthrough from this device.</p>
           <Button disabled={savedBusy || busy} onClick={() => retrySavedRead.current?.()}>Retry saved walkthrough</Button>

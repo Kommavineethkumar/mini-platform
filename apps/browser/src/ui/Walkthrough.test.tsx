@@ -2249,12 +2249,16 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   await type("Start a walkthrough", "One walkthrough only");
   await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
   openRoom.mockReturnValue(held);
+  const connecting = () => [...root.querySelectorAll('[role="status"]')]
+    .find(el => el.textContent === "Connecting to the walkthrough…");
+  expect(connecting()).toBeUndefined();
   try {
     await act(() => {
       press(firstAction);
       press(firstAction === "Start" ? "Join" : "Start");
     });
     expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(connecting()).toBeDefined();
     expect(presentRoom).not.toHaveBeenCalled();
     expect(follow).not.toHaveBeenCalled();
   } finally {
@@ -2265,6 +2269,7 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   expect(root.querySelector<HTMLInputElement>('input[placeholder="Walkthrough title"]')?.value).toBe("One walkthrough only");
   expect(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]')?.value).toBe("walkthrough:walkthrough-abc/u-asha");
   expect(root.textContent).toContain("Fixture refused the connection.");
+  expect(connecting()).toBeUndefined();
   expect(walkthroughOn()).toBe(false);
   await act(async () => { press(firstAction); });
   await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
@@ -2272,4 +2277,5 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   expect(firstAction === "Start" ? presentRoom : follow).toHaveBeenCalledTimes(1);
   expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
   await rerender();
+  expect(connecting()).toBeUndefined();
 });
