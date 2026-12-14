@@ -300,3 +300,39 @@ it.each(["list", "detail"] as const)("drops a benign held %s read across a revie
     expect(pin).not.toHaveBeenCalled();
   } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
 });
+
+it.each([false, true])("does not describe a cached empty evidence read as current during refresh or error (already shared: %s)", async shared => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  });
+  if (!row) throw new Error("Missing project fixture");
+  const root = document.body.appendChild(document.createElement("div"));
+  let fail!: (cause: Error) => void;
+  const held = new Promise<SnapshotMeta[]>((_resolve, reject) => { fail = reject; });
+  const refreshed = snap({ id: "newly-pinned", title: "Teammate evidence", authorName: "Fixture teammate", pinnedAt: 4 });
+  read.mockReset().mockResolvedValueOnce(shared ? [snap({})] : []).mockReturnValueOnce(held).mockResolvedValueOnce([refreshed]);
+  const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Pinned evidence");
+  const empty = shared ? "Nothing pinned yet" : "Nothing has been shared";
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(section()?.textContent).toContain(empty));
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+    expect(section()?.querySelector('[role="status"]')?.textContent).toBe("Checking pinned evidence…");
+    expect(section()?.textContent).not.toContain(empty);
+    await act(async () => { fail(new Error("Fixture evidence read failed")); await held.catch(() => undefined); });
+    expect(section()?.textContent).toContain("Fixture evidence read failed");
+    expect(section()?.textContent).not.toContain(empty);
+    const retry = [...(section()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
+    if (!retry) throw new Error("Missing evidence retry");
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(section()?.textContent).toContain("Teammate evidence"));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(pin).not.toHaveBeenCalled();
+  } finally {
+    fail(new Error("fixture closed"));
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+  }
+});
