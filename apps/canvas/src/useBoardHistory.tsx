@@ -146,6 +146,9 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   type CopyAttempt = { view: NonNullable<typeof view>; generation: number; pending: boolean };
   const [copyAttempt, setCopyAttempt] = useState<CopyAttempt | null>(null);
   const activeCopy = useRef<CopyAttempt | null>(null);
+  type RestoreAttempt = { generation: number; status: "pending" | "unconfirmed" };
+  const restoreAttempts = useRef(new WeakMap<CanvasRoom, RestoreAttempt>());
+  const [, repaintRestore] = useState(0);
   const paintCopy = (attempt: CopyAttempt | null) => { activeCopy.current = attempt; setCopyAttempt(attempt); };
   useLayoutEffect(() => () => { activeView.current = null; }, []);
   const close = () => { activeView.current = null; setView(null); };
@@ -205,6 +208,10 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const reviewedGeneration = boardGeneration.current;
   const historyGeneration = useRef(0);
   const copyEpoch = historyGeneration.current;
+  const restoreForBoard = () => {
+    const attempt = board && restoreAttempts.current.get(board);
+    return attempt?.generation === reviewedGeneration ? attempt.status : null;
+  };
   const restoreReviewGeneration = useRef(0);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
   const connectionAllowsRestore = () => !board || board.scope.kind === "personal" ||
@@ -229,6 +236,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   useLayoutEffect(() => board?.subscribe("replaced", () => {
     // Replacement can keep the same room handle and identical shape IDs.
     boardGeneration.current++;
+    restoreAttempts.current.delete(board);
     close();
   }), [board]);
   useEffect(() => {
@@ -307,7 +315,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     const sameView = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
     const current = () => sameView() && connectionAllowsRestore() && restoreReviewGeneration.current === restoreEpoch;
-    if (!room || !current() || copyForView(activeCopy.current)) return;
+    if (!board || !room || !current() || copyForView(activeCopy.current) || restoreForBoard()) return;
     const h = live.current;
     const target = readTimeline(room.entries()).docAt(id);
     if (!target) { h.toast("That moment is no longer in the history."); return; }
@@ -318,7 +326,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       if (current()) h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`);
       return;
     }
-    if (!current()) return;
+    if (!current() || copyForView(activeCopy.current) || restoreForBoard()) return;
     const now = h.doc();
     if (restoreOps(before, now).length) {
       h.toast("Nothing was restored: the board changed while saving its current state. Review it before restoring again.");
@@ -335,7 +343,16 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
       return;
     }
-    const restored = await h.commitConfirmed(ops);
+    // Only a dispatched restore survives closing this History view. A backup in flight still cancels on Close.
+    const attempt: RestoreAttempt = { generation: reviewedGeneration, status: "pending" };
+    restoreAttempts.current.set(board, attempt);
+    repaintRestore(n => n + 1);
+    let restored: EditConfirmation = "unconfirmed";
+    try { restored = await h.commitConfirmed(ops); } catch { /* A missing receipt must not enable a second restore. */ }
+    if (restoreAttempts.current.get(board) !== attempt) return;
+    if (restored === "unconfirmed") attempt.status = "unconfirmed";
+    else restoreAttempts.current.delete(board);
+    repaintRestore(n => n + 1);
     if (!sameView()) return;
     if (restored === "not-started") { h.toast("The board could not be restored."); return; }
     if (restored === "unconfirmed") {
@@ -350,7 +367,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     const h = live.current;
     if (!room || !view || activeView.current !== view || h.room !== view.board ||
         h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration || historyGeneration.current !== copyEpoch ||
-        copyForView(activeCopy.current)) return;
+        copyForView(activeCopy.current) || restoreForBoard()) return;
     const past = readTimeline(room.entries()).docAt(id);
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
@@ -376,7 +393,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      restoreBlocked={!connectionAllowsRestore()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
+      restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, show, close, toolbar, overlay };
 }

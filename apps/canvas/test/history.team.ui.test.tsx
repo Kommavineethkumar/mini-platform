@@ -60,6 +60,8 @@ function person(scope: CollabScope) {
   document.body.append(el);
   let room: CanvasRoom | undefined;
   let historyRoom: CollabRoom<Moment, never> | undefined;
+  let bound = fakeCollab(scope, net);
+  const scopeListeners = new Set<(scope: CollabScope) => void>();
   const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
   /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
   const pointer = async (type: string, wx: number, wy: number) => {
@@ -71,18 +73,30 @@ function person(scope: CollabScope) {
   const me = {
     /** Opens their Canvas, keeping hold of the board's room as their Canvas has it. */
     async open() {
-      const c = fakeCollab(scope, net);
-      const open = c.collab.room;
-      const collab: MiniCollab = { ...c.collab, room: (async (name: string, opts?: never) => { const r = await open(name, opts); if (name === "canvas") room = r as unknown as CanvasRoom; if (name === HISTORY_ROOM) historyRoom = r as unknown as CollabRoom<Moment, never>; return r; }) as MiniCollab["room"] };
+      const collab: MiniCollab = {
+        ...bound.collab,
+        scope: () => bound.collab.scope(),
+        onScope(fn) { scopeListeners.add(fn); return () => { scopeListeners.delete(fn); }; },
+        room: (async (name: string, opts?: never) => {
+          const r = await bound.collab.room(name, opts);
+          if (name === "canvas") room = r as unknown as CanvasRoom;
+          if (name === HISTORY_ROOM) historyRoom = r as unknown as CollabRoom<Moment, never>;
+          return r;
+        }) as MiniCollab["room"],
+      };
       mocks.collab = collab;
       await act(async () => { render(<App />, el); });
       await tick(40);
+    },
+    async switchTo(next: CollabScope, relayNet: ReturnType<typeof relay>) {
+      await act(() => { bound = fakeCollab(next, relayNet); for (const listener of scopeListeners) listener(next); });
+      await vi.waitFor(() => expect(historyRoom?.scope.key).toBe(next.key));
     },
     close() { render(null, el); el.remove(); },
     button,
     onReplaced(fn: () => void) { if (!room) throw new Error("no room is open"); return room.subscribe("replaced", fn); },
     onHistoryReplaced(fn: () => void) { if (!historyRoom) throw new Error("no Canvas history room is open"); return historyRoom.subscribe("replaced", fn); },
-    async pickHistoryShape(x: number, y: number) {
+    async pickHistoryShape(x: number, y: number, disabled = false) {
       const history = el.querySelector('section[aria-label="Board history"] canvas');
       if (!history) throw new Error("no history canvas");
       const at = { clientX: x + 40, clientY: y + 40, button: 0, bubbles: true };
@@ -90,7 +104,7 @@ function person(scope: CollabScope) {
         history.dispatchEvent(new MouseEvent("pointerdown", at));
         history.dispatchEvent(new MouseEvent("pointerup", at));
       });
-      await vi.waitFor(() => expect(button("Copy 1 to board")?.disabled).toBe(false));
+      await vi.waitFor(() => expect(button("Copy 1 to board")?.disabled).toBe(disabled));
     },
     /** The ids on the board as this person's Canvas has it. */
     ids: () => { if (!room) throw new Error("no room is open"); return room.entries().map((e) => e.id as ShapeId).sort(); },
@@ -718,6 +732,78 @@ describe("restoring with two editors on the board", () => {
       }
       expect(requests).toBe(1);
     } finally { release(); }
+  });
+
+  it.each(["confirmed", "queued", "another board"] as const)("does not offer a competing History write after reopening during a dispatched restore (%s)", async outcome => {
+    const open = net.driver;
+    let release!: () => void, requests = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.room === "canvas" && ctx.scope.self?.id === ASHA.id && ops.some(op => op.op === "del")) {
+          requests++;
+          await gate;
+          if (outcome === "queued") return { head: net.log.at(-1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return driver.send(ops);
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const original = mine.ids();
+    const history = () => document.querySelector('section[aria-label="Board history"]');
+    const restore = () => asha.button("Restore this moment");
+    let nextBoard, nextPast;
+    try {
+      await asha.click("Board history");
+      await asha.scrub(0);
+      await asha.click("Restore this moment");
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(requests).toBe(1));
+      await asha.click("Close history");
+      expect(history()).toBeNull();
+      if (outcome === "another board") {
+        const firstScope = teamScope("member", ASHA);
+        if (firstScope.kind !== "workspace") throw new Error("expected a workspace");
+        const ids = { account: firstScope.account, orgId: firstScope.orgId, workspaceId: "ws_history_unblocked" };
+        const next = { ...firstScope, ...ids, key: collabScopeKey("workspace", ids) };
+        const nextNet = relay(), peer = fakeCollab({ ...next, self: ME }, nextNet);
+        const box: BoxShape = { kind: "rect", parent: { id: "root", pos: "a" }, x: 10, y: 20, w: 120, h: 80, rot: 0, fill: "accent", stroke: "accent" };
+        const id = "next:1" as ShapeId;
+        nextBoard = await peer.collab.room<BoxShape, never>("canvas");
+        nextPast = await peer.collab.room<Moment, never>(HISTORY_ROOM);
+        await nextBoard.update(id, { ...box, w: 200 });
+        expect(await recordNow(nextPast, new Map([[id, box]]), { by: [ME.name], client: "seed", limits: L })).toBe("recorded");
+        await asha.switchTo(next, nextNet);
+      }
+      await asha.click("Board history");
+      await asha.scrub(outcome === "another board" ? 0 : 1);
+      const reopened = history();
+      expect(reopened).not.toBeNull();
+      const same = outcome !== "another board";
+      expect(restore()?.disabled, "only another view of the exact same board must keep the previous restore gate").toBe(same);
+      await asha.pickHistoryShape(70, 60, same);
+      expect(reopened?.textContent?.includes("Waiting for the board to confirm the restore")).toBe(same);
+      expect(asha.button("Close history")?.disabled).toBe(false);
+      expect(mine.ids()).toEqual(original);
+      await act(() => release());
+      if (outcome === "queued") {
+        await vi.waitFor(() => expect(reopened?.textContent).toContain("Mini could not confirm the whole restore"));
+        expect(restore()?.disabled).toBe(true);
+        expect(asha.button("Copy 1 to board")?.disabled).toBe(true);
+      } else {
+        await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
+        await vi.waitFor(() => expect(restore()?.disabled).toBe(false));
+        expect(asha.button("Copy 1 to board")?.disabled).toBe(false);
+      }
+      expect(history()).toBe(reopened);
+      expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
+      expect(requests).toBe(1);
+    } finally { release(); nextBoard?.close(); nextPast?.close(); }
   });
 
   it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
