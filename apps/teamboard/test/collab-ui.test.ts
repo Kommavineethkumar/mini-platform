@@ -1212,6 +1212,39 @@ describe("organisation board", () => {
     expect(document.querySelectorAll('[role="dialog"] .kbd').length).toBeGreaterThan(8);
   });
 
+  it.each(["narrow agenda", "wide timeline"] as const)("uses Team Board keyboard shortcuts on exact dated and unscheduled tasks in the %s", async layout => {
+    const narrow = layout === "narrow agenda";
+    const media = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: narrow } as MediaQueryList);
+    const title = "Release handoff";
+    const notes = "The unscheduled teammate task has this exact checklist";
+    tasks = [
+      mk("scheduled", title, "todo", 0, { due: offset(2), notes: "This is the dated card's checklist" }),
+      mk("unscheduled", title, "todo", 1, { notes }),
+    ];
+    try {
+      await mount();
+      const timeline = must(button("Timeline", host), "the Timeline view");
+      await act(() => timeline.click());
+      const dated = await vi.waitFor(() => must(host.querySelector<HTMLButtonElement>(
+        narrow ? '[data-agenda-task="scheduled"]' : '.tl-pill[data-task="scheduled"]'), "the scheduled task"));
+      const undated = must(host.querySelector<HTMLButtonElement>('[data-unscheduled="unscheduled"]'), "the unscheduled task");
+      timeline.focus();
+
+      await key("j", timeline);
+      expect(document.activeElement).toBe(dated);
+      await key("j", dated);
+      expect(document.activeElement).toBe(undated);
+      await key("k", undated);
+      expect(document.activeElement).toBe(dated);
+      await key("j", dated);
+      expect(document.activeElement).toBe(undated);
+      await key("e", undated);
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(title);
+      expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(notes);
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally { media.mockRestore(); }
+  });
+
   it("reloads when a teammate changes a task, and polls slowly while live", async () => {
     await mount();
     const before = boardCalls;
