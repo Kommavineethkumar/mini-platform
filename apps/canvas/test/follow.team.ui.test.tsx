@@ -327,6 +327,30 @@ describe("following a presenter", () => {
     expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board.");
   });
 
+  it.each(["another offer", "board fallback", "outside focus"] as const)(
+    "keeps keyboard focus when an unfollowed teammate stops presenting (%s)", async situation => {
+      await mount("member");
+      await shows(asha, { slide: F1, index: 0 });
+      if (situation === "another offer") await shows(ben, { slide: F2, index: 1 });
+      const row = (name: string) => [...el.querySelectorAll<HTMLElement>(".canvas-follow li")].find(li => li.textContent?.includes(`${name} is presenting`));
+      const follow = row("Asha")?.querySelector<HTMLButtonElement>("button");
+      const canvas = el.querySelector<HTMLCanvasElement>(".stage canvas");
+      if (!follow || !canvas) throw new Error("Missing live offer or board");
+      const outside = document.body.appendChild(document.createElement("button"));
+      const writes = net.log.length;
+      try {
+        follow.focus();
+        expect(document.activeElement).toBe(follow);
+        if (situation === "outside focus") outside.focus();
+        await shows(asha, null);
+        expect(follow.isConnected).toBe(false);
+        expect(document.activeElement).toBe(situation === "another offer" ? row("Ben") : situation === "board fallback" ? canvas : outside);
+        expect(view()).toBeNull();
+        expect(net.log.length).toBe(writes);
+      } finally { outside.remove(); }
+    },
+  );
+
   it("offers two people presenting at once, each on their own line", async () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });

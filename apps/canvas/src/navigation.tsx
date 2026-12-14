@@ -6,7 +6,7 @@
 // (sdk/types/shellKeys.ts, SHELL_KEYS), so the Canvas's menu opens on Mod+J, and on "/" while the board has focus.
 // Links. A link is view params (links.ts): the shell hands them over as `mini.view.params` and `view.params`.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
@@ -413,6 +413,22 @@ export function useNavigation(host: NavigationHost): Navigation {
   }, [presentingNow]);
   const offered = presenting || host.boardOffline ? [] : presenters.filter((p) => !dismissed.includes(p.session));
 
+  // A teammate can withdraw the offer currently under the keyboard. Recover focus, not the old action.
+  const offers = useRef<HTMLUListElement>(null);
+  const previousOffers = offers.current;
+  const active = previousOffers?.ownerDocument.activeElement;
+  const activeRow = active && previousOffers?.contains(active) ? active.closest("li") : null;
+  const offerIndex = activeRow && previousOffers ? [...previousOffers.children].indexOf(activeRow) : -1;
+  useLayoutEffect(() => {
+    if (presenting || menuOpen || !active || active.isConnected || offerIndex < 0) return;
+    const doc = active.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== active) return;
+    const rows = offers.current?.querySelectorAll<HTMLLIElement>("li");
+    const fallback = rows?.[Math.min(offerIndex, rows.length - 1)] ??
+      live.current.stage()?.querySelector<HTMLCanvasElement>("canvas:not([hidden])");
+    fallback?.focus({ preventScroll: true });
+  });
+
   const hasSlides = order.length > 0;
   const toolbar = (
     <span class="group">
@@ -448,9 +464,9 @@ export function useNavigation(host: NavigationHost): Navigation {
       )}
       {/* Who is presenting, one line each: beside the board, never over it, and nothing waits on an answer. */}
       {offered.length > 0 && (
-        <ul class="canvas-follow" role="status" aria-label="Presentations">
+        <ul ref={offers} class="canvas-follow" role="status" aria-label="Presentations">
           {offered.map((p) => (
-            <li key={p.session}>
+            <li key={p.session} tabIndex={-1}>
               <span class="canvas-follow-who">{p.name} is presenting</span>
               <Button size="sm" kind="ghost" onClick={() => follow(p)}>Follow</Button>
               <IconButton icon="x" label={`Dismiss: ${p.name} is presenting`} onClick={() => setDismissed((was) => [...was, p.session])} />
