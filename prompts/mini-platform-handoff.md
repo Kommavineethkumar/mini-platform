@@ -23684,3 +23684,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Rehearse the mapped assignee and a teammate on the imported task. The teammate replies to the exact comment; the assignee reopens it from My Tasks and sees the authored threaded reply without replay. Keep the source and same-title decoy untouched.
 
 **Verification:** Both disposable two-Portal modes passed, with one root comment and one parent-linked reply in threaded mode. 45 focused offline tests passed, two opt-ins skipped, TypeScript and Node syntax passed. Current source-rendered Team Board used previously verified compatible Portal binary bytes with unknown exact build-source provenance. Test only; not installed, native, or deployed.
+
+## Prompt 2764: Agent: keep saved-output search ready while the first page recovers
+
+**Status:** Verified on main (a0adb7f1890f72a110a005bdf5dba79d5e533a3e). Not deployed.
+
+**Prompt:** Keep the typed search terms and explain the wait rather than showing unusable results before the first page loads. Resume automatically after Retry; a later-page failure must not block search.
+
+**Verification:** The old synthetic UI showed an unusable 1 of 1 count. 26 focused tests and Agent TypeScript passed. No model, live, native, or deployment test.
+
+## Prompt 2765: Files: show recovery immediately after a confirmed save failure
+
+**Status:** Verified on main (5f198b9ccf59b2908073b35359c63e5d1fc6bc47). Not deployed.
+
+**Prompt:** Report the confirmed failed write without waiting for an optional checkpoint read. Keep the unsaved edits available for Compare with disk. Show checkpoint recovery only after an exact read for the same failure.
+
+**Verification:** The old rendered fixture stayed on Saving while the checkpoint reply was held. All 189 focused offline tests and Files TypeScript passed. No real files, native app, or deployment used.
+
+## Prompt 2766: Portal: check current project check-ins after a lost post reply
+
+**Status:** Verified on main (7165b2e12cf1e8a9c83d5d8560e6fdd2e64ea7cf). Not deployed.
+
+**Prompt:** Fetch the exact project's recent posts without using the ordinary cached list after an unconfirmed post. Keep the draft, make clear that the list is not a receipt, and do not repost automatically.
+
+**Verification:** Old code consulted the cached initial list. 25 focused tests and Portal TypeScript passed, one opt-in skipped. A synthetic lost reply produced one post and a fresh project read; not live, native, or deployed.
