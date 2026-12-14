@@ -198,10 +198,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const latestBoard = useRef(data);
   latestBoard.current = data;
   const followTask = useCallback((id: string) => {
-    if (id === openIdNow.current || blockFollowing.current?.()) return;
+    if (id === openIdNow.current) return true;
+    if (blockFollowing.current?.()) return false;
     // Presence can arrive before the board read for a teammate's new card.
     const board = latestBoard.current;
-    if (board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) setOpenId(id);
+    if (!board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) return false;
+    setOpenId(id);
+    return true;
   }, [setOpenId]);
   useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
   const presenceRoom = useBoardPresence(!personal, openId);

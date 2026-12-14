@@ -370,6 +370,79 @@ describe("organisation board", () => {
     }
   });
 
+  it.each([false, true])("does not reopen an already followed card on unrelated presence after deliberate navigation: %s", async openAnother => {
+    const listeners = new Set<(event: unknown) => void>();
+    let picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const other = { session: "other-window", name: "Another teammate", hue: 10, selection: ["t3"] };
+    let peers = [picked];
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+        workspaceId: "ws_1", projectId: "prj_1", role: "member",
+        label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    function publish(current: typeof peers, joined: typeof peers = [], left: typeof peers = []) {
+      peers = current;
+      for (const notify of [...listeners]) notify({ peers, joined, left });
+    }
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    try {
+      await mount();
+      const select = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const choose = (id: string) => { select().value = id; select().dispatchEvent(new Event("change", { bubbles: true })); };
+      const titleField = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]');
+      const title = () => titleField()?.value;
+      const close = () => must(titleField()?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      await act(() => choose(picked.session));
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      await act(close);
+      await vi.waitFor(() => expect(title()).toBeUndefined());
+      const localTitle = openAnother ? "Ship pricing page" : undefined;
+      if (openAnother) {
+        await act(() => must(host.querySelector<HTMLButtonElement>('[data-task="t3"]')).click());
+        await vi.waitFor(() => expect(title()).toBe(localTitle));
+      }
+
+      const reads = boardCalls;
+      await act(() => publish([picked, other], [other]));
+      await flush();
+      expect(title()).toBe(localTitle);
+      expect(select().value).toBe(picked.session);
+      await act(() => publish([picked], [], [other]));
+      expect(title()).toBe(localTitle);
+
+      picked = { ...picked, selection: ["t2"] };
+      await act(() => publish([picked]));
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      await act(close);
+      await act(() => {
+        picked = { ...picked, selection: [] };
+        publish([picked]);
+        picked = { ...picked, selection: ["t2"] };
+        publish([picked]);
+      });
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      await act(close);
+      await act(() => { choose(""); choose(picked.session); });
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(boardCalls).toBe(reads);
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+      expect(sdk.mini.request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
   it("does not silently resume following a departed teammate on the same session’s return", async () => {
     const listeners = new Set<(event: unknown) => void>();
     const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
