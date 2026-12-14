@@ -27014,3 +27014,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block stale or interim blocker selection during input-method composition. Resume exact search on composition completion, keep transport unchanged, and do not let an older request clear the new search.
 
 **Verification:** 165 focused tests and Team Board TypeScript passed; one opt-in skipped. Same-turn and rendered interim selections reproduced unwanted adds before the fix. No native IME check.
+
+## Prompt 3179: Reader does not overwrite malformed saved progress on open
+
+**Status:** Verified on main (b7cb6c7aa8445fc8eb5b638eacb61a06078c6651). Not deployed.
+
+**Prompt:** Open safely when the stored page or count is invalid, and do not implicitly save the fallback as new progress on close. Preserve valid positions, explicit navigation and pending position handling.
+
+**Verification:** 105 focused tests and Reader TypeScript passed. Zero/fractional pages and impossible counts reproduced unwanted writes on old code; valid page and rotation still restore.
+
+## Prompt 3180: Portal name dialog cannot submit after Cancel or Escape
+
+**Status:** Verified on main (edf081e9333de0982abbf9e9c9057dbdce3c2b83). Not deployed.
+
+**Prompt:** Retire the exact create or rename dialog immediately when dismissed. Ignore a stale click or Enter even before removal, and allow a fresh dialog to submit the latest name and slug once.
+
+**Verification:** Seven scoped tests and Portal TypeScript passed; one live opt-in skipped. Both old dismissal regressions failed before the fix. No real project or workspace operation.
+
+## Prompt 3181: Agent Replay labels the last confirmed disk comparison during reread
+
+**Status:** Verified on main (a86f826139314d57826e54a6ee330e186a1f5156). Not deployed.
+
+**Prompt:** While rechecking the same saved snapshot, retain the previous confirmed summary and timestamp without showing its old diff. A fresh result replaces it; a failed read clears it.
+
+**Verification:** 12 focused offline Replay tests and Agent TypeScript passed. Held read showed the old result as historical, then handled refusal and fresh comparison without a tool or model invocation.
