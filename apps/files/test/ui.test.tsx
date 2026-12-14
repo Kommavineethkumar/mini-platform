@@ -1280,6 +1280,42 @@ describe("Checkpoints rewind", () => {
   });
 
 
+  it("keeps saved Recent files when the startup read arrives after a folder rename", async () => {
+    const { ctx, calls } = fakeCtx({ "notes/review.md": "Review", "notes/other.md": "Not opened" });
+    await worker["files.read.v1"]({ path: "notes/review.md" }, ctx);
+    const snapshot = async () => {
+      const result = await worker["files.widget.recent.v1"]({}, ctx);
+      return { items: result.items as { id: string }[] };
+    };
+    const old = await snapshot();
+    expect(old.items[0]?.id).toBe("notes/review.md");
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const before = apiMocks.recent.mock.calls.length;
+    apiMocks.recent.mockImplementationOnce(async () => { await pending; return old; }).mockImplementationOnce(snapshot);
+    apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
+    for (const path of ["", "notes", "plans"]) apiMocks.list.mockImplementationOnce(async () => {
+      const result = await worker["files.list.v1"]({ path, includeHidden: true }, ctx);
+      return { ...result, entries: result.entries.map(entry => ({ ...entry, mtime: entry.mtime ?? 0 })) };
+    });
+    const row = (path: string) => host.querySelector(`[role="option"][title="${path}"]`);
+    await mount();
+    await click(row("notes"));
+    await vi.waitFor(() => expect(row("notes/review.md")).not.toBeNull());
+    await click(host.querySelector('[aria-label="Rename folder"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, "plans");
+    await click(byText("Rename"));
+    await vi.waitFor(() => expect(row("plans/review.md")).not.toBeNull());
+    expect((await snapshot()).items[0]?.id).toBe("plans/review.md");
+    await click(byText("Recent"));
+    await act(async () => { release(); await pending; });
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Checking saved recent files"));
+    expect(row("plans/review.md")).not.toBeNull();
+    expect(row("plans/other.md")).toBeNull();
+    expect(apiMocks.recent.mock.calls).toHaveLength(before + 2);
+    expect(calls.filter(call => call.capability === "host.fs" && call.op === "rename")).toHaveLength(1);
+  });
+
   it.each(["clean preview", "open draft"] as const)("retains both recently opened files when their folder is renamed with a %s", async mode => {
     const original = "workshop-notes", moved = "planning-notes";
     const first = "01-agenda.md", active = "02-summary.md", unopened = "03-unopened.md";
