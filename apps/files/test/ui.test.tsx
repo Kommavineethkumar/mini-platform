@@ -1718,6 +1718,35 @@ describe("Checkpoints rewind", () => {
     },
   );
 
+  it.each(["loaded", "loading"] as const)("releases the old %s Rewind when an ordinary file link opens", async state => {
+    await mount();
+    const old = { checkpoints: [{ ...CPS[0]!, path: "README.md", label: "Old file checkpoint" }] };
+    let release!: (reply: typeof old) => void;
+    const hold = new Promise<typeof old>(resolve => { release = resolve; });
+    if (state === "loading") apiMocks.checkpoints.mockReturnValueOnce(hold);
+    else apiMocks.checkpoints.mockResolvedValueOnce(old);
+    try {
+      const before = {
+        history: apiMocks.checkpoints.mock.calls.length, reads: apiMocks.read.mock.calls.length,
+        writes: apiMocks.write.mock.calls.length, restores: apiMocks.restore.mock.calls.length,
+      };
+      await click(host.querySelector('[aria-label="Open checkpoints"]'));
+      const history = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+      const beforeLink = state === "loading" ? "Reading checkpoints" : "Old file checkpoint";
+      await vi.waitFor(() => expect(history()?.textContent).toContain(beforeLink));
+      const path = "workshop/notes.md";
+      await act(() => { sdkMocks.command?.({ name: "view.params", args: { path } }); });
+      expect(host.querySelector(".preview-path")?.textContent).toBe(path);
+      expect(history()).toBeNull();
+      await act(async () => { release(old); await hold; });
+      expect(history()).toBeNull();
+      expect(apiMocks.read.mock.calls.slice(before.reads)).toEqual([[path]]);
+      expect(apiMocks.checkpoints.mock.calls.slice(before.history)).toEqual([["README.md"]]);
+      expect(apiMocks.write.mock.calls).toHaveLength(before.writes);
+      expect(apiMocks.restore.mock.calls).toHaveLength(before.restores);
+    } finally { release(old); }
+  });
+
   it("opens a Mini file link from an untouched editor", async () => {
     await mount();
     await click(byText("Edit"));

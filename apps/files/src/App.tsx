@@ -573,9 +573,10 @@ export function App() {
         try {
           const file = normalizePath(next.path);
           guard(() => {
+            // Retire the previous file's history only after this navigation is accepted.
+            closeCheckpoints();
             void loadFolder(parent(file), true);
             void openFile(file, true);
-            // A saved checkpoint link belongs to the accepted file navigation, not the draft still on screen.
             if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(file); }
           });
         } catch (e) { setError(explain(e)); }
