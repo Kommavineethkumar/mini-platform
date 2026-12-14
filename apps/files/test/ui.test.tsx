@@ -584,6 +584,69 @@ describe("Checkpoints rewind", () => {
     } finally { sdkMocks.currentWorkspace = workspace; }
   });
 
+  it.each(["Control", "Meta", "composition", "name dialog", "wide"] as const)(
+    "focuses the visible Files filter from the existing search shortcut (%s)",
+    async route => {
+      sdkMocks.slot = route === "wide" ? "full-page" : "sidebar-panel";
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+        { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      ] });
+      const file = () => host.querySelector('[role="option"][title="README.md"]');
+      const listHidden = () => host.querySelector(".file-column")?.classList.contains("hidden-narrow");
+      const previewHidden = () => host.querySelector(".preview-column")?.classList.contains("hidden-narrow");
+      const chord = async (target: HTMLElement) => {
+        const event = new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true, ctrlKey: route !== "Meta", metaKey: route === "Meta" });
+        await act(() => { target.dispatchEvent(event); });
+        return event;
+      };
+
+      await mount();
+      if (route !== "wide") await click(file());
+      await click(byText("Edit"));
+      const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+      const field = host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]')!;
+      await type(editor, "# Fictional unsaved draft");
+      editor.focus();
+      expect(listHidden()).toBe(route !== "wide");
+      expect(previewHidden()).toBe(false);
+      const calls = () => [apiMocks.list.mock.calls.length, apiMocks.read.mock.calls.length, apiMocks.search.mock.calls.length, apiMocks.write.mock.calls.length];
+      const before = calls();
+
+      if (route === "composition") {
+        await act(() => { editor.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+        expect((await chord(editor)).defaultPrevented).toBe(false);
+        expect(listHidden()).toBe(true);
+        expect(document.activeElement).toBe(editor);
+        await act(() => { editor.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+      }
+      if (route === "name dialog") {
+        await click(host.querySelector('[aria-label="Rename file"]'));
+        const dialog = host.querySelector('[aria-modal="true"]');
+        const name = dialog?.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+        if (!dialog || !name) throw new Error("Missing the file rename dialog");
+        name.focus();
+        expect((await chord(name)).defaultPrevented).toBe(false);
+        expect(listHidden()).toBe(true);
+        expect(document.activeElement).toBe(name);
+        await click([...dialog.querySelectorAll("button")].find(button => button.textContent === "Cancel"));
+        expect(host.contains(dialog)).toBe(false);
+        editor.focus();
+      }
+      expect((await chord(editor)).defaultPrevented).toBe(true);
+      expect(listHidden()).toBe(false);
+      expect(previewHidden()).toBe(route !== "wide");
+      expect(document.activeElement).toBe(field);
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe("# Fictional unsaved draft");
+
+      if (route !== "wide") await click(file());
+      expect(previewHidden()).toBe(false);
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe("# Fictional unsaved draft");
+      expect(calls()).toEqual(before);
+    },
+  );
+
   it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
     const initial = { path: "", entries: [
       { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },

@@ -609,17 +609,20 @@ export function App() {
   }, [entries, filter, recentSet, searching, result]);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
-  const focusFilesOnReturn = useRef(false);
-  const backToFiles = () => {
+  const focusFilesOnReturn = useRef<"list" | "filter">();
+  const focusFilter = useCallback(() => { filterRef.current?.focus(); filterRef.current?.select(); }, []);
+  const backToFiles = useCallback((focus: "list" | "filter") => {
     if (!showPreview) return;
-    focusFilesOnReturn.current = true;
+    focusFilesOnReturn.current = focus;
     setShowPreview(false);
-  };
-  useLayoutEffect(() => {
-    if (showPreview || !focusFilesOnReturn.current) return;
-    focusFilesOnReturn.current = false;
-    (listRef.current ?? filterRef.current)?.focus({ preventScroll: true });
   }, [showPreview]);
+  useLayoutEffect(() => {
+    const focus = focusFilesOnReturn.current;
+    if (showPreview || !focus) return;
+    focusFilesOnReturn.current = undefined;
+    if (focus === "filter") focusFilter();
+    else (listRef.current ?? filterRef.current)?.focus({ preventScroll: true });
+  }, [showPreview, focusFilter]);
   const listLoading = busy && (searching || !entries.length);
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
   const renderedListing = settledListing.current;
@@ -1084,13 +1087,20 @@ export function App() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") { event.preventDefault(); filterRef.current?.focus(); filterRef.current?.select(); }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
+        if (narrow && showPreview) {
+          // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
+          if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
+          event.preventDefault();
+          backToFiles("filter");
+        } else { event.preventDefault(); focusFilter(); }
+      }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [checkpointOpen, openCheckpoints]);
+  }, [checkpointOpen, openCheckpoints, narrow, showPreview, backToFiles, focusFilter]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string, request: number, workspace: string | undefined) => {
@@ -1240,7 +1250,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={backToFiles} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }
