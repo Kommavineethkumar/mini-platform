@@ -24452,3 +24452,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the latest finished invite text even when Join is triggered before repaint. Do not start a room connection while invite text composition is in progress.
 
 **Verification:** Rendered tests reproduced stale room/presenter on same-turn paste then Enter or Join, and on Join during composition. Fixed path opens only the exact finished room and follows its presenter once; 117 focused tests and Browser TypeScript passed, one host test skipped. No native or deployed result.
+
+## Prompt 2860: Reader: protect private review drafts while local save is in progress
+
+**Status:** Verified on main (3b6b1c486bc86564c4c249bb061a8b8de13a794c). Not deployed.
+
+**Prompt:** When a reviewer keeps a comment on this device, keep the panel open while local storage is answering and show saving status. If the save is refused, leave the exact comment editable and restore the normal close/discard options.
+
+**Verification:** Rendered regressions cover X and Escape while storage is pending; original closed early in both, candidate preserves the comment after refusal. 141 focused tests, Reader TypeScript, two opt-in cases skipped. Offline fixture, not installed or deployed.
+
+## Prompt 2861: Portal App Settings: keep other staged edits when Reset refresh needs a retry
+
+**Status:** Verified on main (a50e0f21d61692b640561c7128cb19ffc6729139). Not deployed.
+
+**Prompt:** After resetting one setting to inherited, preserve other staged edits in the exact settings scope when the refresh temporarily fails. Hide unverified controls, make Retry read-only, and clear retained edits on a terminal failure or loss of write permission.
+
+**Verification:** Rendered reset-then-read-failure reproduced dropping a staged JSON setting. With the fix an explicit successful reload restores the staged value and never repeats the Reset PUT. 21 focused tests and TypeScript passed, one opt-in skipped. This does not promise retention of unstaged raw input or deployed coverage.
+
+## Prompt 2862: Agent Memory: save the note text just typed
+
+**Status:** Verified on main (25d0cb8d14a9b9ca1d85ea2c482375567c37d339). Not deployed.
+
+**Prompt:** For an existing Memory note, Save or Enter must use the latest input even before repaint. Suppress duplicate submits and keep edits typed after the save began private in the editor.
+
+**Verification:** The old rendered test submitted the earlier text on a same-turn edit/save. The candidate sends the exact reviewed text once and leaves newer input untouched. 28 focused UI tests and scoped TypeScript passed. No controller, policy, provider or access changes.
