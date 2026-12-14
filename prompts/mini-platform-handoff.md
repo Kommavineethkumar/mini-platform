@@ -22112,3 +22112,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** First implementation slice of #2562. From Catalog’s Templates tab, an administrator can deliberately check the existing published settings read for the exact selected workspace. Separate source labels from the unsaved draft. Don’t infer install eligibility, the cause of Required status, or the installed package.
 
 **Verification:** The actual Catalog renderer covered inherited, override and listing-only rows; a clicked check performed one scoped no-store GET, and the held response was discarded on a workspace or actor change. 24 affected offline tests and Portal TypeScript passed. No live Portal, installed client, or deployment; independent requirement provenance is outside this slice.
+
+## Prompt 2568: Don’t mark a past date as Today on a capped Team Board Timeline
+
+**Status:** Verified on main (b639570afca06eb27dd41e6f95bda19989d25c5b). Not deployed.
+
+**Prompt:** When the existing 52-week display range excludes today, omit the marker and show that today is outside the displayed dates. Keep every displayed week label, the exact in-range boundary, tasks/milestones and narrow Agenda unchanged.
+
+**Verification:** Two intended baseline failures covered a clamped model offset and false rendered marker. 37 focused offline tests and Team Board TypeScript passed. No actual task changes, native test or deployment.
