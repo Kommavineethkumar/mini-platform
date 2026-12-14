@@ -24644,3 +24644,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a shelf row disappears while focused, release only the stale focus hold so new downloads can settle normally. Keep holding when keyboard focus or the pointer really remains inside.
 
 **Verification:** Rendered timing regression focuses an expanded shelf control, removes that row, and verifies a second download settles without collapsing the shelf. 35 focused tests and TypeScript passed. Native focus and live downloads not verified.
+
+## Prompt 2884: Reader: keep your only private comment draft if older Portal cannot confirm it
+
+**Status:** Verified on main (5a511538e1b6ec1987a6fa99b554b4f32cf286a1). Not deployed.
+
+**Prompt:** Before clearing a pending local comment, require a response identifying a saved note with the expected revision, content hash and page, even on older Portal versions without request IDs. On a mismatch retain the private draft and do not retry automatically.
+
+**Verification:** Rendered tests for missing note and wrong page both lost the saved draft on original code. Patched tests keep the exact private copy and perform only the initial synthetic POST; valid older receipt still works. 145 focused tests and TypeScript passed, two opt-in skipped. No deployed or native verification.
+
+## Prompt 2885: Portal Project Sheet: save only the milestone fields you changed
+
+**Status:** Verified on main (2cdb18c7e526073108397273ba53254a2de17b7f). Not deployed.
+
+**Prompt:** Send only milestone fields changed from the opening draft. Preserve a teammate’s updates to untouched fields; clearing a field deliberately remains explicit. Don’t write unchanged drafts or change the existing same-field conflict behavior.
+
+**Verification:** Rendered rename and deliberate description-clear fixtures preserve a teammate’s other field, date and status while issuing one exact mocked patch. 27 focused tests and TypeScript passed, one opt-in skipped. No live deployment or mutation.
