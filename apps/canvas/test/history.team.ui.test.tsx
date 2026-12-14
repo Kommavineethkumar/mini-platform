@@ -28,7 +28,7 @@ import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { FEEDBACK_ROOM, newThread } from "../src/feedback";
+import { FEEDBACK_ROOM, newThread, resolution, type Note } from "../src/feedback";
 import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
 import { recordNow, WATCH_MS } from "../src/useBoardHistory";
@@ -1009,6 +1009,59 @@ it("can discard a private unplaced draft for a removed frame without writing to 
     expect(call).toHaveBeenCalledTimes(2);
     expect(observed()).toEqual(beforeDiscard);
   } finally { comments.close(); board.close(); }
+});
+
+it("keeps a newly resolved Canvas thread quiet while next-version placement completes", async () => {
+  mocks.settings = { labsReviewRound: true };
+  const call = vi.fn(async (action: string) => {
+    if (action !== "agent.ask.v1") throw new Error("Unexpected fixture action: " + action);
+    return { text: JSON.stringify({ summary: "Made two revisions", shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
+      answers: [{ comment: "c1", done: true, note: "Added Hello" }, { comment: "c2", done: true, note: "Made spacing clearer" }] }) };
+  });
+  mocks.call = call;
+  const peer = fakeCollab(teamScope("member", ME), net).collab;
+  const board = await peer.room("canvas"), comments = await peer.room<Note, never>(FEEDBACK_ROOM);
+  const frame = "seed:1" as ShapeId, closed = "t:aaaaaaaaaaaa", open = "t:bbbbbbbbbbbb";
+  const versions = net.room(VERSIONS_ROOM);
+  try {
+    await board.update(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 300, h: 250,
+      rot: 0, fill: "neutral", stroke: "none", text: "Sign up" }, { ifSeq: 0 });
+    await comments.update(closed, newThread(frame, ME, "Add a greeting", Date.now()), { ifSeq: 0 });
+    await comments.update(open, newThread(frame, ME, "Review the spacing", Date.now() + 1), { ifSeq: 0 });
+    const asha = await join(teamScope("member", ASHA)), mine = await join(teamScope("member", ME));
+    await asha.selectAll();
+    await asha.click("Inspect");
+    await vi.waitFor(() => expect(asha.button("Draft next version")?.disabled).toBe(false));
+    await asha.click("Draft next version");
+    await vi.waitFor(() => expect(asha.button("Place beside Sign up")?.disabled).toBe(false));
+
+    versions.pause();
+    await asha.click("Place beside Sign up");
+    await vi.waitFor(() => expect(versions.waiting).toBe(1));
+    const placed = mine.ids();
+    expect(placed).toHaveLength(3);
+    const original = comments.get(closed);
+    if (!original || original.value.kind !== "thread") throw new Error("Missing reviewed thread");
+    const resolved = { ...original.value, ...resolution(ME, Date.now()) };
+    await act(async () => { await comments.update(closed, resolved, { ifSeq: original.seq }); });
+    const confirmed = comments.get(closed);
+    expect(confirmed?.value).toEqual(resolved);
+    expect(comments.entries()).toHaveLength(2);
+    await act(() => versions.resume());
+    await vi.waitFor(() => expect(comments.entries().some(row => row.value.kind === "reply" && row.value.thread === open)).toBe(true));
+    const replies = comments.entries().filter(row => row.value.kind === "reply");
+    expect(replies.map(row => row.value), "a closed original must not receive a new automated completion reply").toMatchObject([
+      { kind: "reply", thread: open, text: "Done in “Sign up · v2”: Made spacing clearer" },
+    ]);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.seq).toBeGreaterThan(0);
+    expect(comments.get(closed)).toEqual(confirmed);
+    expect(mine.ids()).toEqual(placed);
+    expect(versions.log).toHaveLength(1);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("The version is on this board.");
+    expect(document.body.textContent).toContain("Skipped 1 comment receipt because the original thread was already resolved.");
+  } finally { versions.resume(); comments.close(); board.close(); }
 });
 
 it.each(["complete", "partial", "record refused", "source removed", "target removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
