@@ -22488,3 +22488,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a pending message only for the original held visit while Mini checks the replacement Personal tab. Preserve existing confirmation, duplicate-click guard and close ordering.
 
 **Verification:** Three intended failures and 57 focused tests plus Browser TypeScript passed after replaying against the updated Browser core. No native profile, navigation or address-bar verification.
+
+## Prompt 2615: Team Board clears a review choice when a teammate removes that decision
+
+**Status:** Verified on main (1960bc3d27cf7cb5597e1ecdc60c1bac648e6450). Not deployed.
+
+**Prompt:** Disable Record review and require a fresh choice if the selected decision disappears. Preserve a same-ID rename, and do not silently select a same-title decision or a reappearing row.
+
+**Verification:** Intended baseline failure, 93 offline tests and Team Board TypeScript passed; one opt-in skipped. No real decision recorded.
