@@ -693,6 +693,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const workspace = bare(task.workspaceId), project = bare(task.projectId);
     if (!workspace) throw new Error("Mini could not verify the board for this mention.");
     if (workspace === bare(ctx.workspace) && project === bare(ctx.project)) {
+      // The Board may have caught up while the exact task lookup was pending.
+      const current = latestBoard.current;
+      if (current?.board.id === task.boardId && bare(current.board.workspaceId) === workspace &&
+          bare(current.board.projectId) === project && current.tasks.some(row => row.id === id &&
+            row.boardId === task.boardId && bare(row.workspaceId) === workspace && bare(row.projectId) === project)) {
+        setOpenId(id);
+        return true;
+      }
       throw new Error("Refresh this board before opening the mentioned task.");
     }
     mini.ui.openView({ view: "main", params: { task: id }, context: {

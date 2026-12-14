@@ -2228,6 +2228,75 @@ it("keeps a task draft and leaves another task's mention unread until deliberate
   expect(mark).toHaveBeenCalledTimes(1);
 });
 
+it.each(["present", "removed"] as const)("uses the latest confirmed board when a mentioned teammate task is %s after lookup", async state => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const target = mk("newly-mentioned", "Write release notes", "todo", 8, { notes: "Exact teammate task" });
+  const mention = { id: "mention-new", kind: "task", taskId: target.id, body: "Can you review my new task?",
+    actor: { id: "another-user", name: "Teammate" } };
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const lookup = vi.fn(), mark = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path === "tasks/newly-mentioned") {
+      lookup();
+      await held;
+      return { task: { ...target, orgId: "org_1" } };
+    }
+    if (method === "GET" && path === "orgs/org_1/notifications") {
+      return { notifications: [{ ...mention, ...(mark.mock.calls.length ? { readAt: 20 } : {}) }] };
+    }
+    if (method === "POST" && path === "orgs/org_1/notifications/mention-new/read") { mark(); return {}; }
+    return initial(account, method, path, body);
+  });
+  const request = must(sdk.mini.request.getMockImplementation());
+  sdk.mini.request.mockImplementation(async (method, path, body, options) => {
+    if (path !== "/api/v1/portal/acct/projects/prj_1/board") return request(method, path, body, options);
+    expect([method, body, options]).toEqual(["GET", undefined, { cache: "no-store" }]);
+    return initial("acct", "GET", "projects/prj_1/board");
+  });
+  await mount();
+  const card = () => host.querySelector('[data-task="newly-mentioned"]');
+  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'));
+  const taskNotes = () => host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value;
+  try {
+    expect(card()).toBeNull();
+    await act(() => must(host.querySelector<HTMLElement>('[data-task="t1"]')).click());
+    await vi.waitFor(() => expect(taskNotes()).toBe("Bounces to sign-in"));
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
+    await act(() => must(button("Open task", details)).click());
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(mark).not.toHaveBeenCalled();
+
+    const reads = boardCalls;
+    tasks.push(target);
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(card()).not.toBeNull());
+    if (state === "removed") {
+      tasks = tasks.filter(task => task !== target);
+      await act(() => refresh.click());
+      await vi.waitFor(() => expect(card()).toBeNull());
+    }
+    await act(async () => { release(); await held; });
+    await flush();
+
+    if (state === "present") {
+      expect(taskNotes()).toBe("Exact teammate task");
+      expect(mark).toHaveBeenCalledTimes(1);
+      expect(details.textContent).not.toContain("Unread");
+    } else {
+      expect(taskNotes()).toBe("Bounces to sign-in");
+      expect(mark).not.toHaveBeenCalled();
+      expect(details.textContent).toContain("Unread");
+      expect(details.textContent).toContain("Refresh this board");
+    }
+    expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(boardCalls).toBe(reads + (state === "present" ? 1 : 2));
+  } finally { release(); sdk.mini.request.mockImplementation(request); }
+});
+
 it("keeps an off-board mention unread after requesting the exact board route", async () => {
   const initial = must(sdk.mini.portal.request.getMockImplementation());
   const remote = { ...mk("other-card", "Release checklist", "todo", 1, { workspaceId: "ws_2", projectId: "prj_2" }), orgId: "org_1" };
