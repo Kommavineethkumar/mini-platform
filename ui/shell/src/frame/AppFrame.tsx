@@ -714,6 +714,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "webview.bounds.clear":
+          // Hiding an unrelated background tab must not cancel the active
+          // page's staged commit or return it to iframe-driven resizing.
+          if (msg.pageId && msg.pageId !== (activePageInset?.pageId ?? lastPostedBounds?.id)) break;
           cancelSlideBounds();
           activePageInset = null;
           lastPredictedAt = 0;

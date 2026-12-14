@@ -2,6 +2,26 @@
 use super::*;
 
 impl Native {
+    /// WebKit and the CEF sibling present independently. A one-point snapshot
+    /// requests a public after-screen-updates callback only when uncovering
+    /// the sidebar. Discard the image and release the wait on errors too.
+    #[cfg(target_os = "macos")]
+    pub fn after_shell_update(&self, win: &str, done: impl Fn() + 'static) {
+        use objc2_foundation::{MainThreadMarker, NSError, NSPoint, NSRect, NSSize};
+        use objc2_web_kit::WKSnapshotConfiguration;
+        let (Some(window), Some(mtm)) = (self.windows.get(win), MainThreadMarker::new()) else {
+            return done();
+        };
+        let wk = window.main.webview();
+        let callback = block2::RcBlock::new(move |_: *mut objc2_app_kit::NSImage, _: *mut NSError| done());
+        unsafe {
+            let config = WKSnapshotConfiguration::new(mtm);
+            config.setRect(NSRect::new(NSPoint::new(0., 0.), NSSize::new(1., 1.)));
+            config.setAfterScreenUpdates(true);
+            wk.takeSnapshotWithConfiguration_completionHandler(Some(&config), &callback);
+        }
+    }
+
     // ------------------------------------------------------------ occlusion (CONTRACT § 5), per window
 
     /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped

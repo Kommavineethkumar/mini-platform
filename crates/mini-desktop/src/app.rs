@@ -1000,6 +1000,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             if id.starts_with("cef_") {
                                 let wb = native.to_window_bounds(&win, bounds);
                                 cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0), phase);
+                                #[cfg(target_os = "macos")]
+                                if phase == crate::ipc::PagePlacement::Prepare {
+                                    if let Some(ticket) = cef_views.prepare_reveal(&id, wb) {
+                                        let tx = proxy.clone();
+                                        native.after_shell_update(&win, move || {
+                                            let cmd = crate::cef_surface::CefUiCmd::ShellPainted { id: id.clone(), ticket };
+                                            let _ = tx.send_event(UserEvent::CefCmd(cmd));
+                                        });
+                                    }
+                                }
                             } else {
                                 native.place_from_ipc(&win, &id, &view_instance, bounds, radius);
                             }

@@ -120,6 +120,7 @@ it.each([
   };
   const place = (left: number) => notifyPlaced(item.id, { left, top: 48, right: 1200, bottom: 698 });
   place(99);
+  await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
   if (deferred) {
     const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
     await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1101, h: 650 } });

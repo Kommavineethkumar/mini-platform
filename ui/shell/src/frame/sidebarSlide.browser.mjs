@@ -87,6 +87,7 @@ try {
             failures.push({ step, i, left, previous, native });
           if (shell.classList.contains("sb-sliding") && left !== previous.left) {
             if (rendered.w !== startWidth) failures.push({ step, i, startWidth, rendered });
+            await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
             // A resize observer can report the new width with the previous origin.
             await frame.handler({ type: "webview.bounds", pageId: "cef_test",
               bounds: { x: previous.left, y: top, w: right - left, h: bottom - top } });
@@ -130,6 +131,7 @@ try {
           await new Promise(requestAnimationFrame);
           frames++;
           const pane = box(".main");
+          if (!tick) await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
           const expected = tick < 2 ? before : pane.left;
           if (prepared?.x !== pane.left || prepared.x + prepared.w !== right)
             failures.push({ step: "prepare", i, tick, prepared, left: pane.left });

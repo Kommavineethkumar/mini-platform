@@ -14,12 +14,58 @@ pub(super) fn normalized(width: u32, height: u32, [x, y, w, h]: [i32; 4]) -> Opt
     Some([x as f64 / sw, y as f64 / sh, w as f64 / sw, h as f64 / sh])
 }
 
+/// Host origin and trailing anchor in host coordinates. Negative positions
+/// are possible when a pane is partially outside the window.
+pub(super) fn horizontal_host(left: f64, width: f64) -> (f64, f64) {
+    (left.min(0.0), left.max(0.0) + width)
+}
+
 /// Sample one source pixel per display pixel about the midpoint. CALayer
 /// extends edge pixels outside the unit rect when the viewport grows. Only
 /// full-width surfaces can use that extension without sampling side bars.
 fn centered(source_width: f64, viewport_width: f64) -> [f64; 4] {
     let span = viewport_width / source_width;
     [(1.0 - span) * 0.5, 0.0, span, 1.0]
+}
+
+/// A narrowing Instant move uncovers part of the shell. Wait for both
+/// its WebKit update and the matching commit, in either order. Each new
+/// preparation replaces the ticket, even when it repeats the same width.
+#[derive(Default)]
+pub(super) struct Reveal {
+    ticket: u64,
+    waiting: Option<(f64, f64, f64, f64)>,
+    commit: Option<f64>,
+}
+
+impl Reveal {
+    pub(super) fn cancel(&mut self) {
+        self.waiting = None;
+        self.commit = None;
+    }
+
+    pub(super) fn prepare(&mut self, bounds: (f64, f64, f64, f64)) -> u64 {
+        self.ticket = self.ticket.wrapping_add(1);
+        self.waiting = Some(bounds);
+        self.commit = None;
+        self.ticket
+    }
+
+    pub(super) fn defer(&mut self, bounds: (f64, f64, f64, f64), radius: f64) -> bool {
+        if self.waiting != Some(bounds) {
+            self.cancel();
+            return false;
+        }
+        self.commit = Some(radius);
+        true
+    }
+
+    pub(super) fn painted(&mut self, ticket: u64) -> Option<((f64, f64, f64, f64), f64)> {
+        if ticket != self.ticket {
+            return None;
+        }
+        self.waiting.take().zip(self.commit.take())
+    }
 }
 
 /// Hold at most one complete target frame between an Instant request and
@@ -79,11 +125,9 @@ impl Presentation {
         viewport: f64,
         now: std::time::Instant,
     ) -> Option<[f64; 4]> {
-        // A late complete frame for the previous viewport must not replace
-        // an already committed target frame after a rapid reversal.
-        if self
-            .source_width
-            .is_some_and(|w| (w - viewport).abs() < 1.0)
+        // Reject intermediate widths even before the first target frame.
+        // A slide can reverse faster than Chromium completes its old resize.
+        if self.source_width.is_some()
             && (source - viewport).abs() >= 1.0
             && self
                 .resized_at
@@ -113,6 +157,54 @@ impl Presentation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_stays_fixed_and_page_and_pointer_share_the_same_origin() {
+        for right in [550.0, 1097.0, 1437.0, 1797.0, 2013.0] {
+            for step in (0..=640).chain((0..=640).rev()) {
+                let x = step as f64 / 2.0;
+                let width = right - x;
+                let (origin, anchor) = horizontal_host(x, width);
+                assert_eq!((origin, anchor), (0.0, right));
+                let left = anchor - width;
+                assert_eq!(left, x - origin);
+                assert_eq!(right - origin - left, width);
+            }
+        }
+        assert_eq!(horizontal_host(-20.0, 650.0), (-20.0, 650.0));
+    }
+
+    #[test]
+    fn instant_requires_both_signals_and_discards_obsolete_reveals() {
+        let mut gate = Reveal::default();
+        let narrow = (320., 48., 1477., 900.);
+        let wide = (3., 48., 1794., 900.);
+        let first = gate.prepare(narrow);
+        assert!(gate.defer(narrow, 12.));
+        let second = gate.prepare(narrow);
+        assert_eq!(gate.painted(first), None);
+        assert!(gate.defer(narrow, 10.));
+        assert_eq!(gate.painted(second), Some((narrow, 10.)));
+        assert_eq!(gate.painted(second), None);
+        let early = gate.prepare(narrow);
+        assert_eq!(gate.painted(early), None);
+        assert!(!gate.defer(narrow, 0.));
+        let reversed = gate.prepare(narrow);
+        assert!(gate.defer(narrow, 0.));
+        assert!(!gate.defer(wide, 0.));
+        assert_eq!(gate.painted(reversed), None);
+    }
+
+    #[test]
+    fn a_late_intermediate_width_cannot_replace_the_held_page() {
+        let now = std::time::Instant::now();
+        let full = [0., 0., 1., 1.];
+        let mut page = Presentation::default();
+        assert_eq!(page.frame(full, 1794., 1794., now), Some(full));
+        page.resize(1477., now);
+        assert_eq!(page.frame(full, 1600., 1477., now), None);
+        assert_eq!(page.resize(1794., now), Some(full));
+    }
 
     #[test]
     fn instant_keeps_only_the_latest_matching_capture_and_releases_on_cancel() {

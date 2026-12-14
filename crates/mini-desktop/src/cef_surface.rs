@@ -6,7 +6,7 @@
 //! * Looks up the live GPU `IOSurfaceRef` with `IOSurfaceLookupFromMachPort` (falling back to `IOSurfaceLookup`)
 //!   and assigns it directly to a native `CALayer.contents` inside an actionless `CATransaction` using a stack-allocated
 //!   drain buffer — zero JPEG, zero base64, zero CPU pixel copy, zero per-frame heap allocation, locked 120Hz ProMotion.
-//! * Mounts a layer-backed `MiniCefView` (`NSView` subclass) at the exact flipped AppKit `Bounds` over the shell
+//! * Anchors the page at its trailing edge inside a transparent `MiniCefView` over the shell
 //!   webview, forwarding native 120Hz trackpad/mouse/keyboard/backspace/shortcut `NSEvent`s via lock-free main-thread
 //!   lookup and 32-byte zero-allocation binary packets directly to `MiniCefHelper`'s Unix socket.
 
@@ -111,6 +111,8 @@ pub(crate) const fn classify_cmd_shortcut(ch_lower: u16, shift: bool, alt: bool,
 
 /// Main-thread commands for CEF native surfaces.
 pub(crate) enum CefUiCmd {
+    #[cfg(target_os = "macos")]
+    ShellPainted { id: String, ticket: u64 },
     Create {
         id: String,
         page_key: u64,
@@ -352,13 +354,15 @@ pub(crate) mod mac_impl {
 
     struct ActiveView {
         preparing: Option<super::crop::Preparation<PendingFrame>>,
-        ptr: usize,
+        layer: Retained<AnyObject>,
+        width: f64,
         presentation: super::crop::Presentation,
     }
 
     impl ActiveView {
-        fn present(&mut self, layer: &AnyObject, frame: PendingFrame, viewport: f64) {
-            let Some([x, y, w, h]) = self.presentation.frame(frame.crop, frame.width, viewport, std::time::Instant::now()) else { return };
+        fn present(&mut self, frame: PendingFrame) {
+            let layer = &*self.layer;
+            let Some([x, y, w, h]) = self.presentation.frame(frame.crop, frame.width, self.width, std::time::Instant::now()) else { return };
             let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
             unsafe {
                 let _: () = msg_send![layer, setContentsRect: rect];
@@ -374,8 +378,11 @@ pub(crate) mod mac_impl {
     /// Latest unpresented GPU `IOSurfaceRef` per `page_key` — coalesces bursts so stale frames are immediately
     /// released and at most one main-queue drain is scheduled at any instant.
     static LATEST_FRAMES: OnceLock<Mutex<HashMap<u64, PendingFrame>>> = OnceLock::new();
-    /// Active `MiniCefView` pointers by `page_key` (mutated & read strictly on the main thread).
-    static ACTIVE_VIEWS: OnceLock<Mutex<HashMap<u64, ActiveView>>> = OnceLock::new();
+    // AppKit layers never leave the main thread. Keep their ownership here
+    // so a queued Mach frame can never dereference a removed view.
+    thread_local! {
+        static ACTIVE_VIEWS: RefCell<HashMap<u64, ActiveView>> = RefCell::new(HashMap::new());
+    }
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
     static VISIBLE_RECTS: OnceLock<Mutex<HashMap<String, (String, (f64, f64, f64, f64))>>> = OnceLock::new();
     static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
@@ -383,9 +390,6 @@ pub(crate) mod mac_impl {
 
     fn latest_frames() -> &'static Mutex<HashMap<u64, PendingFrame>> {
         LATEST_FRAMES.get_or_init(|| Mutex::new(HashMap::new()))
-    }
-    fn active_views() -> &'static Mutex<HashMap<u64, ActiveView>> {
-        ACTIVE_VIEWS.get_or_init(|| Mutex::new(HashMap::new()))
     }
     fn visible_rects_map() -> &'static Mutex<HashMap<String, (String, (f64, f64, f64, f64))>> {
         VISIBLE_RECTS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -424,33 +428,28 @@ pub(crate) mod mac_impl {
         }
         objc2_quartz_core::CATransaction::begin();
         objc2_quartz_core::CATransaction::setDisableActions(true);
-        let mut views = active_views().lock().unwrap_or_else(|e| e.into_inner());
-        let mut present = |(page_key, frame): (u64, PendingFrame)| {
-            let Some(active) = views.get_mut(&page_key) else { return };
-            if let Some(pending) = &mut active.preparing {
-                if !pending.expired(std::time::Instant::now()) {
-                    let (width, crop) = (frame.width, frame.crop);
-                    pending.receive(frame, width, crop);
-                    return;
+        ACTIVE_VIEWS.with_borrow_mut(|views| {
+            let mut present = |(page_key, frame): (u64, PendingFrame)| {
+                let Some(active) = views.get_mut(&page_key) else { return };
+                if let Some(pending) = &mut active.preparing {
+                    if !pending.expired(std::time::Instant::now()) {
+                        let (width, crop) = (frame.width, frame.crop);
+                        pending.receive(frame, width, crop);
+                        return;
+                    }
+                    active.preparing = None;
                 }
-                active.preparing = None;
-            }
-            unsafe {
-                let view = active.ptr as *const NSView;
-                let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
-                if let Some(layer) = layer {
-                    active.present(&layer, frame, (*view).bounds().size.width);
-                }
-            }
-        };
-        for item in stack_buf.into_iter().take(count).flatten() {
-            present(item);
-        }
-        if let Some(extra) = overflow {
-            for item in extra {
+                active.present(frame);
+            };
+            for item in stack_buf.into_iter().take(count).flatten() {
                 present(item);
             }
-        }
+            if let Some(extra) = overflow {
+                for item in extra {
+                    present(item);
+                }
+            }
+        });
         objc2_quartz_core::CATransaction::commit();
     }
 
@@ -531,6 +530,8 @@ pub(crate) mod mac_impl {
     struct ViewTarget {
         page_key: u64,
         tx: Sender<CefTxMsg>,
+        left: f64,
+        hovering: bool,
         rem_x: f64,
         rem_y: f64,
         last_ctx_x: i32,
@@ -543,13 +544,26 @@ pub(crate) mod mac_impl {
     }
     static CEF_VIEW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 
+    fn page_left(view: &NSView) -> f64 {
+        LOCAL_TARGETS.with_borrow(|m| m.get(&(view as *const NSView as usize)).map_or(0.0, |t| t.left))
+    }
+
+    // The transparent portion of the stationary host belongs to the sidebar
+    // or another pane. AppKit passes hitTest: a point in parent coordinates.
+    unsafe extern "C-unwind" fn hit_test(this: &NSView, _cmd: Sel, point: NSPoint) -> *mut NSView {
+        if point.x < this.frame().origin.x + page_left(this) {
+            return std::ptr::null_mut();
+        }
+        msg_send![super(this, class!(NSView)), hitTest: point]
+    }
+
     #[inline(always)]
     unsafe fn local_xy(this: &NSView, event: &NSEvent) -> (i32, i32) {
         let win_pt: NSPoint = msg_send![event, locationInWindow];
         let pt: NSPoint = msg_send![this, convertPoint: win_pt, fromView: std::ptr::null::<AnyObject>()];
         let bounds: NSRect = this.bounds();
         let y = if this.isFlipped() { pt.y } else { bounds.size.height - pt.y };
-        (pt.x.round() as i32, y.round() as i32)
+        ((pt.x - page_left(this)).round() as i32, y.round() as i32)
     }
 
     #[inline(always)]
@@ -690,11 +704,26 @@ pub(crate) mod mac_impl {
     }
     unsafe extern "C-unwind" fn on_mouse_moved(this: &NSView, _sel: Sel, event: *mut NSEvent) {
         let Some(event) = event.as_ref() else { return };
-        send_mouse(this, event, 0, 0, 0);
+        let (x, y) = local_xy(this, event);
+        // NSTrackingInVisibleRect covers the transparent host too. Send one
+        // leave at the page edge and ignore motion over adjacent panes.
+        let inside = x >= 0;
+        let was_inside = LOCAL_TARGETS.with_borrow_mut(|targets| {
+            targets.get_mut(&(this as *const NSView as usize))
+                .is_some_and(|t| std::mem::replace(&mut t.hovering, inside))
+        });
+        if inside || was_inside {
+            let flags: usize = msg_send![event, modifierFlags];
+            send_bin_for_view(this, CEF_BIN_MOUSE, 0, u8::from(!inside), x, y, 0, 0, cef_modifiers(flags, false));
+        }
     }
     unsafe extern "C-unwind" fn on_mouse_exited(this: &NSView, _sel: Sel, event: *mut NSEvent) {
         let Some(event) = event.as_ref() else { return };
-        send_mouse(this, event, 0, 1, 0);
+        let was_inside = LOCAL_TARGETS.with_borrow_mut(|targets| {
+            targets.get_mut(&(this as *const NSView as usize))
+                .is_some_and(|t| std::mem::take(&mut t.hovering))
+        });
+        if was_inside { send_mouse(this, event, 0, 1, 0); }
     }
 
     // Native NSMenu action targets
@@ -826,6 +855,7 @@ pub(crate) mod mac_impl {
         CEF_VIEW_CLASS.get_or_init(|| {
             let mut b = ClassBuilder::new(c"MiniCefView", class!(NSView)).expect("MiniCefView class");
             unsafe {
+                b.add_method(sel!(hitTest:), hit_test as unsafe extern "C-unwind" fn(_, _, _) -> _);
                 b.add_method(sel!(acceptsFirstResponder), accepts_first_responder as unsafe extern "C-unwind" fn(_, _) -> _);
                 b.add_method(sel!(becomeFirstResponder), become_first_responder as unsafe extern "C-unwind" fn(_, _) -> _);
                 b.add_method(sel!(resignFirstResponder), resign_first_responder as unsafe extern "C-unwind" fn(_, _) -> _);
@@ -855,6 +885,7 @@ pub(crate) mod mac_impl {
     }
 
     struct MountedSurface {
+        reveal: super::crop::Reveal,
         view: Retained<NSView>,
         page_key: u64,
         window: String,
@@ -882,31 +913,66 @@ pub(crate) mod mac_impl {
             }
         }
 
+        // AppKit only manages the transparent host. During a sidebar toggle
+        // its frame is constant. The page layer has a right-edge anchor, so
+        // changing its width cannot move the trailing edge even by one tick.
+        fn host_frame(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+            let (origin, anchor) = super::crop::horizontal_host(x, w);
+            NSRect::new(NSPoint::new(origin, y), NSSize::new(anchor, h))
+        }
+
+        unsafe fn layout_page(layer: &AnyObject, host: NSRect, width: f64) {
+            let size = NSSize::new(width, host.size.height);
+            let _: () = msg_send![layer, setPosition: NSPoint::new(host.size.width, 0.0)];
+            let _: () = msg_send![layer, setBounds: NSRect::new(NSPoint::new(0.0, 0.0), size)];
+        }
+
         fn apply_bounds(s: &MountedSurface, bounds: (f64, f64, f64, f64), radius: f64) {
             let Some(parent) = (unsafe { s.view.superview() }) else { return };
             let (x, y, bw, bh) = appkit_rect(bounds, parent.bounds().size.height, parent.isFlipped());
             objc2_quartz_core::CATransaction::begin();
             objc2_quartz_core::CATransaction::setDisableActions(true);
-            let width_changed = s.view.bounds().size.width != bw;
-            s.view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(bw, bh)));
-            unsafe {
-                let layer: Option<Retained<AnyObject>> = msg_send![&*s.view, layer];
-                if let Some(layer) = layer {
-                    let _: () = msg_send![&*layer, setCornerRadius: radius];
-                    let mut views = active_views().lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(active) = views.get_mut(&s.page_key) {
-                        let staged = active.preparing.take().and_then(|pending| pending.finish(bw));
-                        let fallback = width_changed.then(|| active.presentation.resize(bw, std::time::Instant::now())).flatten();
-                        if let Some(frame) = staged {
-                            active.present(&layer, frame, bw);
-                        } else if let Some([u, v, w, h]) = fallback {
-                            let rect = NSRect::new(NSPoint::new(u, v), NSSize::new(w, h));
-                            let _: () = msg_send![&*layer, setContentsRect: rect];
-                        }
+            let host = Self::host_frame(x, y, bw, bh);
+            if s.view.frame() != host {
+                s.view.setFrame(host);
+            }
+            LOCAL_TARGETS.with_borrow_mut(|targets| {
+                if let Some(t) = targets.get_mut(&((&*s.view as *const NSView) as usize)) {
+                    t.left = x - host.origin.x;
+                }
+            });
+            ACTIVE_VIEWS.with_borrow_mut(|views| {
+                let Some(active) = views.get_mut(&s.page_key) else { return };
+                let width_changed = active.width != bw;
+                active.width = bw;
+                let staged = active.preparing.take().and_then(|pending| pending.finish(bw));
+                let fallback = width_changed.then(|| active.presentation.resize(bw, std::time::Instant::now())).flatten();
+                unsafe {
+                    let layer = &*active.layer;
+                    Self::layout_page(layer, host, bw);
+                    let _: () = msg_send![layer, setCornerRadius: radius];
+                    if let Some(frame) = staged {
+                        active.present(frame);
+                    } else if let Some([u, v, w, h]) = fallback {
+                        let rect = NSRect::new(NSPoint::new(u, v), NSSize::new(w, h));
+                        let _: () = msg_send![layer, setContentsRect: rect];
                     }
                 }
-            }
+            });
             objc2_quartz_core::CATransaction::commit();
+        }
+
+        pub fn prepare_reveal(&mut self, id: &str, bounds: (f64, f64, f64, f64)) -> Option<u64> {
+            let s = self.by_id.get_mut(id)?;
+            s.reveal.cancel();
+            (s.visible && bounds.0 > s.bounds.0).then(|| s.reveal.prepare(bounds))
+        }
+
+        fn shell_painted(&mut self, id: &str, ticket: u64) {
+            let Some(s) = self.by_id.get_mut(id) else { return };
+            if let Some((bounds, radius)) = s.reveal.painted(ticket) {
+                self.set_bounds_from_ipc(id, bounds, radius, crate::ipc::PagePlacement::Commit);
+            }
         }
 
         /// Direct IPC fast-path for `ShellIpc::WebviewBounds`: moves/resizes `MiniCefView` and sends a zero-alloc
@@ -915,10 +981,14 @@ pub(crate) mod mac_impl {
             use crate::ipc::PagePlacement;
             let Some(s) = self.by_id.get_mut(id) else { return };
             if phase == PagePlacement::Prepare {
-                if let Some(active) = active_views().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&s.page_key) {
-                    active.preparing = Some(super::crop::Preparation::new(bounds.2, std::time::Instant::now()));
-                }
+                ACTIVE_VIEWS.with_borrow_mut(|views| {
+                    if let Some(active) = views.get_mut(&s.page_key) {
+                        active.preparing = Some(super::crop::Preparation::new(bounds.2, std::time::Instant::now()));
+                    }
+                });
             } else {
+                if phase == PagePlacement::Commit && s.reveal.defer(bounds, radius) { return; }
+                s.reveal.cancel();
                 s.bounds = bounds;
                 Self::apply_bounds(s, bounds, radius);
                 Self::sync_visible_rect(id, s);
@@ -937,6 +1007,7 @@ pub(crate) mod mac_impl {
 
         pub fn handle_cmd(&mut self, cmd: CefUiCmd, win: Option<std::rc::Rc<Window>>) {
             match cmd {
+                CefUiCmd::ShellPainted { id, ticket } => self.shell_painted(&id, ticket),
                 CefUiCmd::Create { id, page_key, window, bounds, visible, scale, input_tx } => {
                     let Some(w) = win.as_deref() else { return };
                     let Some(ns_win) = ns_window_of(w) else { return };
@@ -945,16 +1016,20 @@ pub(crate) mod mac_impl {
                     let cls = cef_view_class();
                     let view: Retained<NSView> = unsafe {
                         let alloc: *mut AnyObject = msg_send![cls, alloc];
-                        let init: *mut NSView = msg_send![alloc, initWithFrame: NSRect::new(NSPoint::new(x, y), NSSize::new(bw, bh))];
+                        let init: *mut NSView = msg_send![alloc, initWithFrame: Self::host_frame(x, y, bw, bh)];
                         Retained::from_raw(init).expect("MiniCefView init")
                     };
                     view.setIdentifier(Some(ns_string!(crate::lift::PAGE_ID)));
-                    unsafe {
+                    let page_layer = unsafe {
                         // Host our own layer. An AppKit-created backing layer can
                         // redraw its contents independently when setFrame resizes it.
                         let layer: Retained<AnyObject> = msg_send![class!(CALayer), new];
-                        let _: () = msg_send![&*view, setLayer: &*layer];
+                        let host: Retained<AnyObject> = msg_send![class!(CALayer), new];
+                        let _: () = msg_send![&*view, setLayer: &*host];
                         view.setWantsLayer(true);
+                        let _: () = msg_send![&*layer, setAnchorPoint: NSPoint::new(1.0, 0.0)];
+                        Self::layout_page(&layer, view.frame(), bw);
+                        let _: () = msg_send![&*host, addSublayer: &*layer];
                         let _: () = msg_send![&*layer, setOpaque: true];
                         let _: () = msg_send![&*layer, setMasksToBounds: true];
                         let _: () = msg_send![&*layer, setContentsScale: scale];
@@ -973,7 +1048,8 @@ pub(crate) mod mac_impl {
                             let _: () = msg_send![&*view, addTrackingArea: ta];
                             let _: () = msg_send![ta, release];
                         }
-                    }
+                        layer
+                    };
                     view.setHidden(!visible);
                     parent.addSubview(&view);
                     crate::lift::restack_parent(&parent);
@@ -981,11 +1057,14 @@ pub(crate) mod mac_impl {
                     LOCAL_TARGETS.with(|cell| {
                         cell.borrow_mut().insert(
                             view_ptr,
-                            ViewTarget { page_key, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0, last_ctx_x: 0, last_ctx_y: 0 },
+                            ViewTarget { page_key, left: x - view.frame().origin.x, hovering: false, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0, last_ctx_x: 0, last_ctx_y: 0 },
                         );
                     });
-                    active_views().lock().unwrap_or_else(|e| e.into_inner()).insert(page_key, ActiveView { ptr: view_ptr, preparing: None, presentation: Default::default() });
+                    ACTIVE_VIEWS.with_borrow_mut(|views| {
+                        views.insert(page_key, ActiveView { layer: page_layer, width: bw, preparing: None, presentation: Default::default() });
+                    });
                     let surf = MountedSurface {
+                        reveal: Default::default(),
                         view,
                         page_key,
                         window,
@@ -1001,6 +1080,7 @@ pub(crate) mod mac_impl {
                 }
                 CefUiCmd::SetBounds { id, bounds, radius } => {
                     let Some(s) = self.by_id.get_mut(&id) else { return };
+                    s.reveal.cancel();
                     s.bounds = bounds;
                     s.last_w = bounds.2.round().max(1.0) as i32;
                     s.last_h = bounds.3.round().max(1.0) as i32;
@@ -1011,9 +1091,12 @@ pub(crate) mod mac_impl {
                     if let Some(s) = self.by_id.get_mut(&id) {
                         s.visible = visible;
                         if !visible {
-                            if let Some(active) = active_views().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&s.page_key) {
-                                active.preparing = None;
-                            }
+                            s.reveal.cancel();
+                            ACTIVE_VIEWS.with_borrow_mut(|views| {
+                                if let Some(active) = views.get_mut(&s.page_key) {
+                                    active.preparing = None;
+                                }
+                            });
                         }
                         s.view.setHidden(!visible);
                         Self::sync_visible_rect(&id, s);
@@ -1022,7 +1105,7 @@ pub(crate) mod mac_impl {
                 CefUiCmd::Close { id } => {
                     if let Some(s) = self.by_id.remove(&id) {
                         visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                        active_views().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
+                        ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
                         LOCAL_TARGETS.with(|cell| {
                             cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
                         });

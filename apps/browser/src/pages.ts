@@ -1439,7 +1439,7 @@ function hideView(id: string, info: PageInfo): Promise<boolean> {
   sentVis.set(id, false);
   const native = !isOff(info);
   if (native && "clearFastBounds" in miniEnv && typeof miniEnv.clearFastBounds === "function") {
-    miniEnv.clearFastBounds();
+    miniEnv.clearFastBounds(id);
   }
   const hide = async () => {
     // Retry a native hide once. Leave any further recovery to a later visibility change.

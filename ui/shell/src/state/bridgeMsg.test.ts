@@ -146,6 +146,12 @@ describe("bridge message validation", () => {
       expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
     }
   });
+  it("preserves the hidden page id and accepts legacy unscoped clears", () => {
+    const clear = { mini: 1, type: "webview.bounds.clear" };
+    expect(ok(clear)).toEqual({ type: clear.type });
+    expect(ok({ ...clear, pageId: "cef_hidden" })).toEqual({ type: clear.type, pageId: "cef_hidden" });
+    for (const pageId of ["", 4, "x".repeat(129)]) expect(ok({ ...clear, pageId })).toBeNull();
+  });
   it("rejects oversized or non-string ids", () => {
     expect(ok({ mini: 1, type: "requestRect", id: 5 })).toBeNull();
     expect(ok({ mini: 1, type: "requestRect", id: "r1" })).toEqual({ type: "requestRect", id: "r1" });

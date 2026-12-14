@@ -218,9 +218,9 @@ export function fastSetBounds(pageId: string, bounds: { x: number; y: number; w:
 }
 
 /** Tell the shell to clear its cached 0-hop native page inset when no native page is shown. */
-export function clearFastBounds(): void {
+export function clearFastBounds(pageId: string): void {
   if (standalone || shellDesktop !== true || typeof window === "undefined" || window.parent === window) return;
-  try { window.parent.postMessage({ mini: 1, type: "webview.bounds.clear" }, "*"); } catch { /* empty */ }
+  try { window.parent.postMessage({ mini: 1, type: "webview.bounds.clear", pageId }, "*"); } catch { /* empty */ }
 }
 
 /** Rect of this app's iframe in window coordinates; null when there is no shell (standalone) or it did not answer. */
