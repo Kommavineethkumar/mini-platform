@@ -23836,3 +23836,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim there is no history if the room is offline. Keep readable cached moments with a freshness warning and clear the warning when the room reconnects.
 
 **Verification:** Two old cases did not disclose offline status. 105 focused History tests and Canvas TypeScript passed, including two simulated editors and no new history writes. Not deployed or native.
+
+## Prompt 2783: Files: keep search working through a background folder refresh
+
+**Status:** Verified on main (4fdb22edcff46e33c36e8554b6d3b72570b4bf64). Not deployed.
+
+**Prompt:** Do not cancel an in-progress search or its scheduled start just because the current folder is being refreshed in the background. Foreground navigation still retires that search.
+
+**Verification:** Two old timing cases left Searching files stuck. 173 focused offline tests and Files TypeScript passed. Synthetic folder events only; not native or deployed.
+
+## Prompt 2784: Portal: wait for finished text before starting an app pilot
+
+**Status:** Verified on main (dde45dde98f21cf5cf136915b2b58a8109c421de). Not deployed.
+
+**Prompt:** Keep Start pilot inactive until text composition ends, and submit the exact completed version and note. No request should leave while an input is still being composed.
+
+**Verification:** Old code sent an intermediate version. All seven focused tests and Portal TypeScript passed, including one exact synthetic submission after the final Japanese note. No live rollout or deployment.
+
+## Prompt 2785: Team Board: verify the blocker removal before changing the list
+
+**Status:** Verified on main (909d3c81ec7847b7ef01aea4d0ce40a483990617). Not deployed.
+
+**Prompt:** Keep the list and search draft when a response doesn’t confirm the chosen blocker left the exact task. Accept explicit empty or remaining lists and do not repeat the removal automatically.
+
+**Verification:** Three stale or incomplete cases failed before the fix; 51 focused offline tests and strict TypeScript passed. A separate planning fixture error reproduced on unchanged source and was not counted. No live or native test.
