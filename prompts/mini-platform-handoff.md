@@ -24764,3 +24764,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Read the exact finished text at composition end if the plan feedback editor is still open, even without an input event afterward. Don’t submit unfinished text or auto-submit after composition.
 
 **Verification:** Rendered plain and Japanese input cases verify exact replacement-plan scope, no callback mid-composition and one mocked callback only after explicit action. Two focused tests and TypeScript passed. No provider or live send.
+
+## Prompt 2899: Canvas Inspect: keep an unsent comment copyable when its shape is deleted
+
+**Status:** Verified on main (5a146850383e7e574d9e0df1d046b4f2332ec414). Not deployed.
+
+**Prompt:** If a teammate deletes the exact shape with an unsubmitted Inspect comment, keep that wording privately copyable in the existing board scope. Don’t attach it to another shape, send it, or include pending sends in the disclosure.
+
+**Verification:** A simulated second teammate deletes the shape and a same-kind decoy remains. Candidate preserves exact text and spacing in read-only recovery without a board or comment write. 203 focused tests and TypeScript passed, three opt-in skipped. No deployment or native verification.
+
+## Prompt 2900: Team Board: keep the edited due date when Portal doesn’t confirm it
+
+**Status:** Verified on main (b10d809d992aa04c249b1b6de2d88509aaeef0c2). Not deployed.
+
+**Prompt:** Close the shared Task Sheet after a due-date edit only if Portal confirms the exact task, board and requested date or explicit clear. Otherwise keep the edit and show that the date is unconfirmed, without repeating the write.
+
+**Verification:** Rendered cases cover stale date, omitted clear and different task. Correct date and explicit null remain valid; non-due settings are unchanged. 160 focused tests and TypeScript passed, one opt-in skipped. No live task updates.
+
+## Prompt 2901: Browser Lasso: don’t steal focus when the preview becomes ready
+
+**Status:** Verified on main (bbafba2d4a04be8d24ece80f9e5e4c4fa3041192). Not deployed.
+
+**Prompt:** If the person moved keyboard focus to another Browser control while the picture was preparing, leave it there once the Lasso layer arrives. Keep normal keyboard focus transfer from the original opener.
+
+**Verification:** Rendered delayed-ready transition preserves focus on an alternate control and still hands it to Lasso if the opener remains. 33 focused tests and TypeScript passed; no actual captures or native check.
