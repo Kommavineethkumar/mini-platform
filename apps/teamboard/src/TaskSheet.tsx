@@ -29,9 +29,10 @@ import type { PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
 
-export type ReadOpenCommentDraft = { api: BoardApi; boardId: string; taskId: string; text: () => string | undefined };
+export type OpenTaskDraft = { comment?: string; notes?: string };
+export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openCommentDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -58,7 +59,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   onOpenTask?: (id: string) => void;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
   blockFollowing?: { current: (() => boolean) | null };
-  openCommentDraft?: { current?: ReadOpenCommentDraft };
+  openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
 }) {
   // what the portal last said, for the patch and its conflict check
@@ -258,17 +259,22 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
   useLayoutEffect(() => {
-    if (!openCommentDraft || data.board.personal) return;
-    const read: ReadOpenCommentDraft = {
+    if (!openTaskDraft || data.board.personal) return;
+    const read: ReadOpenTaskDraft = {
       api, boardId: task.boardId, taskId: task.id,
-      text: () => {
-        const value = commentDraft.current.text;
-        return sheet.open && !postingComment.current && value.trim() ? value : undefined;
+      read: () => {
+        if (!sheet.open) return undefined;
+        const comment = commentDraft.current.text;
+        const notes = currentText.current.notes;
+        const unsentComment = !postingComment.current && comment.trim() ? comment : undefined;
+        const unsavedNotes = canEdit && !savingTask.current && !reviewDraft && !showProposals &&
+          !composingTaskText.current.has("notes") && notes.trim() && notes.trimEnd() !== notesReview.current ? notes : undefined;
+        return unsentComment || unsavedNotes ? { comment: unsentComment, notes: unsavedNotes } : undefined;
       },
     };
-    openCommentDraft.current = read;
-    return () => { if (openCommentDraft.current === read) openCommentDraft.current = undefined; };
-  }, [openCommentDraft, api, sheet, task.boardId, task.id, data.board.personal]);
+    openTaskDraft.current = read;
+    return () => { if (openTaskDraft.current === read) openTaskDraft.current = undefined; };
+  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, canEdit, reviewDraft, showProposals]);
   const composingComment = useRef(false);
   const [unfinishedComment, setUnfinishedComment] = useState(false);
   const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };

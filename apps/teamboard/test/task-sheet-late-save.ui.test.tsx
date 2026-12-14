@@ -109,6 +109,7 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     await act(() => fx.poll());
     await vi.waitFor(() => expect(row(original)).toBeNull());
     await vi.waitFor(() => expect(notes()).toBeNull());
+    expect(root.querySelector('textarea[aria-label="Notes draft to copy"]')).toBeNull();
     await act(() => row(replacement)!.click());
     await vi.waitFor(() => expect(notes()?.value).toBe("Second task"));
     const draft = notes();
@@ -217,7 +218,7 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
   },
 );
 
-it("keeps private comment wording copyable when the exact teammate task leaves the board", async () => {
+it.each(["comment", "notes", "both"] as const)("keeps the exact private %s draft copyable when a teammate task leaves the board", async kind => {
   let tasks = [original, replacement];
   const board = (): BoardData => ({
     board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
@@ -238,26 +239,39 @@ it("keeps private comment wording copyable when the exact teammate task leaves t
   await act(() => row(original)!.click());
   const composer = () => root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]');
   await vi.waitFor(() => expect(composer()).not.toBeNull());
-  const exactDraft = "  My private release note, not posted.  ";
+  const exactDraft = "  My private release comment, not posted.  ";
+  const exactNotes = "   Checklist only in my draft.\nKeep the next line too.  ";
+  const noteField = () => root.querySelector<HTMLTextAreaElement>("#ts-notes");
   await act(() => {
-    composer()!.value = exactDraft;
-    composer()!.dispatchEvent(new Event("input", { bubbles:true }));
+    if (kind !== "notes") {
+      composer()!.value = exactDraft;
+      composer()!.dispatchEvent(new Event("input", { bubbles:true }));
+    }
+    if (kind !== "comment") {
+      noteField()!.value = exactNotes;
+      noteField()!.dispatchEvent(new Event("input", { bubbles:true }));
+    }
   });
 
   tasks = [replacement];
   await act(() => fx.poll());
   await vi.waitFor(() => expect(row(original)).toBeNull());
   expect(composer()).toBeNull();
-  const recovery = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment draft to copy"]');
-  expect(recovery?.value).toBe(exactDraft);
-  expect(recovery?.readOnly).toBe(true);
+  const commentRecovery = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment draft to copy"]');
+  const notesRecovery = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Notes draft to copy"]');
+  expect(commentRecovery()?.value).toBe(kind === "notes" ? undefined : exactDraft);
+  expect(notesRecovery()?.value).toBe(kind === "comment" ? undefined : exactNotes);
+  if (kind !== "notes") expect(commentRecovery()?.readOnly).toBe(true);
+  if (kind !== "comment") expect(notesRecovery()?.readOnly).toBe(true);
   expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
   expect(root.textContent).toContain("That task is no longer on this board.");
 
   await act(() => button("Discard draft")!.click());
-  expect(root.querySelector('textarea[aria-label="Comment draft to copy"]')).toBeNull();
+  expect(commentRecovery()).toBeNull();
+  expect(notesRecovery()).toBeNull();
   await act(() => row(replacement)!.click());
   await vi.waitFor(() => expect(composer()?.value).toBe(""));
+  expect(noteField()?.value).toBe(replacement.notes);
   expect(fx.portal.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
   expect(fx.fresh.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
 });

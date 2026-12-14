@@ -1,5 +1,5 @@
 import type { ComponentType } from "preact";
-import type { ReadOpenCommentDraft } from "./TaskSheet";
+import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
@@ -191,9 +191,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const openEpoch = useRef(0);
   const openIdNow = useRef<string | null>(null);
   const blockFollowing = useRef<(() => boolean) | null>(null);
-  const openCommentDraft = useRef<ReadOpenCommentDraft>();
-  const [recoveredComment, setRecoveredComment] = useState<{ api: typeof api; text: string }>();
-  useLayoutEffect(() => setRecoveredComment(undefined), [api]);
+  const openTaskDraft = useRef<ReadOpenTaskDraft>();
+  const [recoveredTaskDraft, setRecoveredTaskDraft] = useState<{ api: typeof api; draft: OpenTaskDraft }>();
+  useLayoutEffect(() => setRecoveredTaskDraft(undefined), [api]);
   const setOpenId = useCallback((id: string | null) => { openEpoch.current++; openIdNow.current = id; paintOpenId(id); }, []);
   const latestBoard = useRef(data);
   latestBoard.current = data;
@@ -397,11 +397,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
       publishedBoardRead.current = read;
       stale.current = false;
-      const draft = openCommentDraft.current;
-      if (draft?.api === api && draft.taskId === openIdNow.current && draft.boardId === d.board.id &&
-          !d.tasks.some(task => task.id === draft.taskId)) {
-        const text = draft.text();
-        if (text) setRecoveredComment(previous => previous?.api === api ? previous : { api, text });
+      const openDraft = openTaskDraft.current;
+      if (openDraft?.api === api && openDraft.taskId === openIdNow.current && openDraft.boardId === d.board.id &&
+          !d.tasks.some(task => task.id === openDraft.taskId)) {
+        const draft = openDraft.read();
+        if (draft) setRecoveredTaskDraft(previous => previous?.api === api ? previous : { api, draft });
       }
       latestBoard.current = d;
       setData(d);
@@ -1405,7 +1405,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openCommentDraft={openCommentDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
@@ -1423,10 +1423,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
-      {recoveredComment?.api === api && <Dialog title="Recover comment draft"
-        footer={<Button onClick={() => setRecoveredComment(value => value === recoveredComment ? undefined : value)}>Discard draft</Button>}>
-        <p>That task is no longer on this board. Copy your comment draft before leaving.</p>
-        <textarea class="inp notes" rows={4} readOnly aria-label="Comment draft to copy" value={recoveredComment.text} />
+      {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
+        footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
+        <p>That task is no longer on this board. Copy your draft before leaving.</p>
+        {recoveredTaskDraft.draft.notes && <label class="lbl">Unsaved task notes
+          <textarea class="inp notes" rows={4} readOnly aria-label="Notes draft to copy" value={recoveredTaskDraft.draft.notes} />
+        </label>}
+        {recoveredTaskDraft.draft.comment && <label class="lbl">Unsent comment
+          <textarea class="inp notes" rows={4} readOnly aria-label="Comment draft to copy" value={recoveredTaskDraft.draft.comment} />
+        </label>}
       </Dialog>}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
