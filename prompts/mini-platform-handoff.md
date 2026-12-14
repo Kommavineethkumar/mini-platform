@@ -22248,3 +22248,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For sidebar Unpin, confirm success and update the current list only if the reply is for the same personal note and says it is unpinned. Treat mismatches, missing confirmation and obsolete scopes as not confirmed, without rereading or retrying automatically. Leave team behavior unchanged.
 
 **Verification:** Two receipt regressions failed on baseline. 73 focused offline tests and Notes TypeScript passed, including a scope switch and exact success. No real records/actions, native test or deployment.
+
+## Prompt 2585: Protect unsent feedback when opening a Portal rehearsal review
+
+**Status:** Verified on main (3fbecc7164db1f28f324df17a3174d773bc354e0). Not deployed.
+
+**Prompt:** An explicit row open must not quietly discard typed or composing feedback in the current review. Keep the exact draft and explain how to finish or cancel it. Preserve deliberate Cancel and the existing review decision behavior.
+
+**Verification:** Both synthetic row-navigation cases failed on baseline. All 13 focused offline tests and scoped Portal TypeScript passed, with no added reads or writes before Cancel. No actual review submission, native test or deployment.
