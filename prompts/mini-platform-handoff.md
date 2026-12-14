@@ -26974,3 +26974,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the exact sent reply is confirmed and local draft removal succeeds, use the returned remaining draft rows. Do not ask for cleanup again after a redundant read fails; preserve genuinely failed cleanup and no-resend behavior.
 
 **Verification:** 79 offline review tests and Reader TypeScript passed; two opt-in Portal tests skipped. Held fixture verified one reply POST, no extra read after removal and no lingering cleanup action.
+
+## Prompt 3174: Portal Home shows zero assignments only when confirmed
+
+**Status:** Verified on main (98eeeb42eebd23cdbe8033107f068d267c1e5ef4). Not deployed.
+
+**Prompt:** If the last assignment result was empty, show loading or Retry during a new read rather than claiming there is no work. Restore standard empty UI only after a successful empty read.
+
+**Verification:** 18 scoped tests and Portal TypeScript passed. Held refresh, refusal, and confirmed empty recovery verified with offline fixtures.
+
+## Prompt 3175: Agent Run Details keeps keyboard focus through retry
+
+**Status:** Verified on main (0ee09aaa4a8e729730993f60aaedbaedad07987d). Not deployed.
+
+**Prompt:** While retrying a saved run read, keep the keyboard user in the pending panel and move to the recovered heading only if it still owns focus. Never restart the run.
+
+**Verification:** 51 focused tests and Agent TypeScript passed. Recovered, moved-focus, and failed-read fixture cases each checked two saved reads and no model, tool, or restart.
