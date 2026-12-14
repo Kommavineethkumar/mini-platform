@@ -1194,7 +1194,12 @@ export function App() {
         if (narrow && showPreview) backToFiles("filter");
         else focusFilter();
       }
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") {
+        // In a text field this chord is the editor's native Redo, not Files Rewind.
+        if (event.defaultPrevented || (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]:not([contenteditable=false])"))) return;
+        event.preventDefault();
+        openCheckpoints();
+      }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
     };
     window.addEventListener("keydown", key);

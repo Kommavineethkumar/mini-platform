@@ -692,6 +692,36 @@ describe("Checkpoints rewind", () => {
     } finally { sdkMocks.currentWorkspace = workspace; }
   });
 
+  it.each(["Control", "Meta"] as const)("does not take %s+Shift+Z away from the editor or filter", async modifier => {
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')!;
+    const list = host.querySelector<HTMLElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const reads = apiMocks.checkpoints.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+    const draft = "# Keep standard redo available";
+    await type(editor, draft);
+    const history = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+    const redo = async (target: HTMLElement) => {
+      target.focus();
+      const event = new KeyboardEvent("keydown", { key: "Z", shiftKey: true, ctrlKey: modifier === "Control",
+        metaKey: modifier === "Meta", bubbles: true, cancelable: true });
+      await act(() => { target.dispatchEvent(event); });
+      return event;
+    };
+    for (const field of [editor, filter]) {
+      expect((await redo(field)).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(field);
+      expect(history()).toBeNull();
+    }
+    expect(editor.value).toBe(draft);
+    expect(apiMocks.checkpoints.mock.calls).toHaveLength(reads);
+    expect((await redo(list)).defaultPrevented).toBe(true);
+    expect(history()).not.toBeNull();
+    expect(apiMocks.checkpoints.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  });
+
   it.each(["Control", "Meta", "composition", "name dialog", "wide", "wide composition", "wide name dialog"] as const)(
     "focuses the visible Files filter from the existing search shortcut (%s)",
     async route => {
