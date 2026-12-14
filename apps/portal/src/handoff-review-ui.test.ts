@@ -122,6 +122,31 @@ it("does not fall back to prior evidence when a fresh read is refused", async ()
   expect(root.querySelector("select")?.value).toBe("Casual");
 });
 
+it("retries the exact same-titled handoff evidence in place without losing the review draft", async () => {
+  offer.evidence.push({ snapshotId: "evidence-2", title: "Shared test log", accessible: true });
+  await open(); await choose("Release notes");
+  await select(0, "Casual");
+  fx.fresh.mockClear().mockResolvedValueOnce({ handoff: offer }).mockRejectedValueOnce(new Error("Temporary fixture interruption"));
+  await click("Shared test log (2 of 2)");
+  await waitText("Shared evidence could not be confirmed.");
+  const retry = button("Retry shared evidence");
+  expect(retry, "a failed shared evidence read has an exact retry").toBeDefined();
+  await act(() => { retry?.click(); retry?.click(); });
+  await waitText("Second same-title log");
+  expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([
+    "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+    "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+    "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+    "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+  ]);
+  expect(root.textContent).not.toContain("Exact shared test log");
+  expect(posts()).toEqual([]);
+  await click("Back to handoff");
+  expect(root.querySelector("select")?.value).toBe("Casual");
+  await act(() => retry?.click());
+  expect(fx.fresh).toHaveBeenCalledTimes(4);
+});
+
 it("does not read the snapshot if the fresh handoff no longer confirms access", async () => {
   await open(); await choose("Release notes");
   fx.fresh.mockClear().mockResolvedValueOnce({ handoff: { ...offer, evidence: [{ snapshotId: "evidence-1", accessible: false }] } });

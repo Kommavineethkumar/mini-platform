@@ -146,7 +146,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
   const evidenceRequest = useRef<object | null>(null);
-  const [evidence, setEvidence] = useState<{ state: "loading" | "unavailable" } | { state: "ready"; content: unknown } | null>(null);
+  const [evidence, setEvidence] = useState<{ state: "loading" } | { state: "unavailable"; id: string; request: object } |
+    { state: "ready"; content: unknown } | null>(null);
   const closeEvidence = () => { evidenceRequest.current = null; setEvidence(null); };
   useLayoutEffect(() => { if (refreshing && evidenceRequest.current) closeEvidence(); }, [refreshing]);
   const opening = useRef(false);
@@ -205,8 +206,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     }
   }
 
-  async function openEvidence(id: string) {
-    if (!live.current || evidenceRequest.current || !currentReview() || s.account !== account ||
+  async function openEvidence(id: string, retry?: object) {
+    if (!live.current || evidenceRequest.current !== (retry ?? null) || !currentReview() || s.account !== account ||
         bare(s.org.id) !== offer.orgId || (!recipient && !sender)) return;
     const request = {};
     evidenceRequest.current = request;
@@ -216,7 +217,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
       const content = await api.readHandoffEvidence(account, offer, id, current);
       if (current()) setEvidence({ state: "ready", content });
     } catch {
-      if (current()) setEvidence({ state: "unavailable" });
+      if (current()) setEvidence({ state: "unavailable", id, request });
     }
   }
 
@@ -288,7 +289,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
         footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
-          : <p role="alert">Shared evidence could not be confirmed.</p>}
+          : <><p role="alert">Shared evidence could not be confirmed.</p>
+            <Button size="sm" onClick={() => void openEvidence(evidence.id, evidence.request)}>Retry shared evidence</Button></>}
       </Sheet>}
       {decisionUnconfirmed && status === "offered" && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
