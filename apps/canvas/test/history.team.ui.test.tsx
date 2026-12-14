@@ -25,12 +25,12 @@ vi.mock("@mini/sdk", async (actual) => {
   };
 });
 import { COLLAB_LIMITS } from "@mini/types";
-import type { MiniCollab } from "@mini/sdk";
+import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { FEEDBACK_ROOM, newThread } from "../src/feedback";
 import { VERSIONS_ROOM } from "../src/nextVersion";
-import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Timeline } from "../src/history";
+import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
 import { WATCH_MS } from "../src/useBoardHistory";
 import type { ShapeId } from "../src/model";
 import { fakeCollab, relay, teamScope } from "./teamNet";
@@ -59,6 +59,7 @@ function person(scope: CollabScope) {
   const el = document.createElement("div");
   document.body.append(el);
   let room: CanvasRoom | undefined;
+  let historyRoom: CollabRoom<Moment, never> | undefined;
   const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
   /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
   const pointer = async (type: string, wx: number, wy: number) => {
@@ -72,7 +73,7 @@ function person(scope: CollabScope) {
     async open() {
       const c = fakeCollab(scope, net);
       const open = c.collab.room;
-      const collab: MiniCollab = { ...c.collab, room: (async (name: string, opts?: never) => { const r = await open(name, opts); if (name === "canvas") room = r as unknown as CanvasRoom; return r; }) as MiniCollab["room"] };
+      const collab: MiniCollab = { ...c.collab, room: (async (name: string, opts?: never) => { const r = await open(name, opts); if (name === "canvas") room = r as unknown as CanvasRoom; if (name === HISTORY_ROOM) historyRoom = r as unknown as CollabRoom<Moment, never>; return r; }) as MiniCollab["room"] };
       mocks.collab = collab;
       await act(async () => { render(<App />, el); });
       await tick(40);
@@ -80,6 +81,7 @@ function person(scope: CollabScope) {
     close() { render(null, el); el.remove(); },
     button,
     onReplaced(fn: () => void) { if (!room) throw new Error("no room is open"); return room.subscribe("replaced", fn); },
+    onHistoryReplaced(fn: () => void) { if (!historyRoom) throw new Error("no Canvas history room is open"); return historyRoom.subscribe("replaced", fn); },
     async pickHistoryShape(x: number, y: number) {
       const history = el.querySelector('section[aria-label="Board history"] canvas');
       if (!history) throw new Error("no history canvas");
@@ -444,6 +446,77 @@ describe("restoring with two editors on the board", () => {
     await asha.click("Restore this moment");
     await asha.click("Restore");
     await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
+  });
+
+  it("requires a fresh shared restore review when only the history replica is replaced", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    await asha.draw([300, 20], [420, 100]);
+    await pass(L.gapMs + L.quietMs + WATCH_MS);
+    expect([shapesAt(0), shapesAt(1)]).toEqual([1, 2]);
+    const original = mine.ids();
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    const stale = asha.button("Restore");
+    if (!stale) throw new Error("Missing old Restore review");
+    const history = net.room(HISTORY_ROOM);
+    const writes = () => [net.log.length, history.log.length];
+    const baseline = writes();
+    let replaced = false, clickWasAttached = false;
+    const off = asha.onHistoryReplaced(() => {
+      replaced = true;
+      clickWasAttached = stale.isConnected;
+      stale.click();
+    });
+    try {
+      await act(() => {
+        if (!("replace" in history) || typeof history.replace !== "function") throw new Error("Fixture cannot replace the history replica");
+        history.replace();
+      });
+      await vi.waitFor(() => expect(replaced).toBe(true));
+    } finally { off(); }
+    await tick(120);
+    expect(clickWasAttached).toBe(true);
+    expect(mine.ids()).toEqual(original);
+    expect(writes()).toEqual(baseline);
+    expect(asha.button("Restore")).toBeUndefined();
+    expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Moment 1 of 2");
+    await asha.click("Restore this moment");
+    await asha.click("Restore");
+    await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
+  });
+
+  it("stops a shared restore at the backup boundary after history is replaced", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const original = mine.ids();
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    const history = net.room(HISTORY_ROOM);
+    const before = net.log.length;
+    let replaced = false;
+    const off = asha.onHistoryReplaced(() => { replaced = true; });
+    history.pause();
+    try {
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(history.waiting).toBe(1));
+      await act(() => {
+        if (!("replace" in history) || typeof history.replace !== "function") throw new Error("Fixture cannot replace the history replica");
+        history.replace();
+      });
+      await vi.waitFor(() => expect(replaced).toBe(true));
+    } finally { off(); history.resume(); }
+    await tick(120);
+    expect(mine.ids()).toEqual(original);
+    expect(net.log).toHaveLength(before);
+    expect(asha.button("Restore")).toBeUndefined();
+    expect(shapesAt(1)).toBe(2);
   });
 
   it("does not restore the shared board when its recovery snapshot was only queued", async () => {

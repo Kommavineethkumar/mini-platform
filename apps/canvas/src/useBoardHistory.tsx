@@ -203,18 +203,20 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const board = host.room;
   const boardGeneration = useRef(0);
   const reviewedGeneration = boardGeneration.current;
-  const restoreConnection = useRef(0);
+  const restoreReviewGeneration = useRef(0);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
   const connectionAllowsRestore = () => !board || board.scope.kind === "personal" ||
     (board.status === "live" && room?.status === "live");
   useLayoutEffect(() => {
-    if (!board || !room || board.scope.kind === "personal") return;
+    if (!board || !room) return;
+    const retireReview = () => setRestoreEpoch(++restoreReviewGeneration.current);
+    // The history replica may be replaced independently, with the same room handle and moment IDs.
+    const offReplica = room.subscribe("replaced", retireReview);
+    if (board.scope.kind === "personal") return offReplica;
     // A live→offline→live change can happen before a paint; the reviewed connection still changed.
-    const invalidateRestore = () => {
-      if (!connectionAllowsRestore()) setRestoreEpoch(++restoreConnection.current);
-    };
+    const invalidateRestore = () => { if (!connectionAllowsRestore()) retireReview(); };
     const offBoard = board.subscribe("status", invalidateRestore), offHistory = room.subscribe("status", invalidateRestore);
-    return () => { offBoard(); offHistory(); };
+    return () => { offReplica(); offBoard(); offHistory(); };
   }, [board, room]);
 
   const copyForView = (attempt: CopyAttempt | null) => attempt && attempt.generation === reviewedGeneration &&
@@ -293,7 +295,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const restore = async (id: MomentId) => {
     const sameView = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
-    const current = () => sameView() && connectionAllowsRestore() && restoreConnection.current === restoreEpoch;
+    const current = () => sameView() && connectionAllowsRestore() && restoreReviewGeneration.current === restoreEpoch;
     if (!room || !current() || copyForView(activeCopy.current)) return;
     const h = live.current;
     const target = readTimeline(room.entries()).docAt(id);
