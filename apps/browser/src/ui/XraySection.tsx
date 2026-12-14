@@ -56,6 +56,7 @@ import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
 import type { Layers } from "../core/xrayLayers";
 import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_SAVE, REPORT_SAVE_FAILED, REPORT_SAVE_PRIVATE_TITLE, REPORT_SAVE_TITLE, REPORT_TITLE, reportFileName, reportSaved, xrayReport } from "../core/xrayReport";
+import { isUnsupported } from "../engines/model";
 import { copyText } from "../clipboard";
 import { saveText } from "../saveText";
 import { XrayThreads } from "./XrayThreads";
@@ -128,12 +129,12 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
         if (!live) return;
         // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
         if (again) { setX(null); setRaw(null); setRefreshed(false); }
-        setFailed(e?.code === "unsupported" ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
+        setFailed(isUnsupported(e) ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
       },
     );
     wv.stored(wvId).then(
       (r) => { if (live) setStored(r); },
-      (e: { code?: string }) => { if (live) setStored(e?.code === "unsupported" ? "unsupported" : "failed"); },
+      (e: { code?: string }) => { if (live) setStored(isUnsupported(e) ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
   }, [wvId, readNo]);

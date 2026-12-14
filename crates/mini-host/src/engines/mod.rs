@@ -222,6 +222,158 @@ fn page_features() -> Value {
     json!({ "evalReturnsValues": true })
 }
 
+/// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
+/// `true` only when the feature works on a CEF page right now. The Browser reads `false` as "this engine cannot do it",
+/// so it can hide the control or say so, instead of offering something that fails without a word.
+const CEF_AUTOMATION: &[(&str, bool)] = &[
+    ("snapshot", false),
+    ("trustedInput", true),
+    ("frames", false),
+    ("console", false),
+    ("network", false),
+    ("dialogs", false),
+    ("permissions", false),
+    ("auth", false),
+    ("fileChooser", false),
+    ("inspect", true),
+    ("isolatedWorld", false),
+];
+
+/// The page features of the CEF engine row, next to `evalReturnsValues` (see [`page_features`]). Same rule as
+/// [`CEF_AUTOMATION`]: every flag starts `false`, and the phase that makes the feature real turns its own flag on in the
+/// same change. `find` stays `false` until a search reports how many matches it found.
+const CEF_PAGE: &[(&str, bool)] = &[
+    ("find", false),
+    ("contextMenu", false),
+    ("download", false),
+    ("fullscreen", false),
+    ("print", false),
+    ("popupWidgets", false),
+    ("capture", false),
+];
+
+/// A table of flags as the JSON object an engine row carries.
+fn flags(table: &[(&str, bool)]) -> Value {
+    Value::Object(table.iter().map(|(name, on)| ((*name).to_string(), json!(on))).collect())
+}
+
+/// The `features` block of the CEF engine row. Every flag in it comes from the tables above, so the row cannot say more
+/// than the host does.
+fn cef_features() -> Value {
+    let mut page = page_features();
+    if let (Some(page), Value::Object(own)) = (page.as_object_mut(), flags(CEF_PAGE)) {
+        page.extend(own);
+    }
+    json!({ "drm": [], "page": page, "automation": flags(CEF_AUTOMATION) })
+}
+
+/// What a person must be told when Mini switches between two engines, apart from what cannot be carried over (`NOT_MOVED`).
+/// This is the only place the text lives: Settings shows what the host returns, so no copy elsewhere can go stale. The
+/// change that makes sign-ins move to and from CEF changes this function.
+fn switch_warnings(from: &str, to: &str) -> Vec<String> {
+    if from != to && (from == CEF_ENGINE_ID || to == CEF_ENGINE_ID) {
+        vec!["Sign-ins are not carried over yet.".to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether the CEF engine may open a page of this store. Until each store has its own browsing context, CEF has one
+/// shared context and it belongs to the personal store, so a private, agent or project page must not open there: it
+/// would share cookies and logins with the person's own pages.
+fn cef_serves(store: Store) -> bool {
+    store == Store::Personal
+}
+
+/// Where a `create` call opens its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CreateRoute {
+    /// The CEF engine.
+    Cef,
+    /// CEF was wanted and is running but cannot serve this store, so the built-in engine opens the page instead.
+    BuiltIn,
+    /// CEF was not wanted or is not running: the call goes to the engine it names, as it always did.
+    Other,
+}
+
+/// Decides where a page opens. A page that is not the person's own must never open in the one CEF context all pages
+/// share (see `cef_serves`), so a private, agent or project page goes to the built-in engine, which keeps each store
+/// apart. The store is read only when CEF is going to serve the call.
+fn create_route(wants_cef: bool, cef_enabled: bool, args: &Value) -> MiniResult<CreateRoute> {
+    if !(wants_cef && cef_enabled) {
+        return Ok(CreateRoute::Other);
+    }
+    Ok(if cef_serves(store_of(args)?) { CreateRoute::Cef } else { CreateRoute::BuiltIn })
+}
+
+/// Serves one op on an open page of the CEF engine. The caller has already checked that the page belongs to `app`.
+///
+/// An op CEF does not serve yet is refused as `unsupported` and never answered with a made-up success: a made-up
+/// answer reads as "nothing found" or "nothing blocked" and the person trusts it. The Browser reads that refusal
+/// and carries on without the feature. `setMuted` and `find` do real work today, and stay until their own changes.
+async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value) -> MiniResult<Value> {
+    Ok(match op {
+        "navigate" => {
+            eng.cef.navigate(id, &validate_nav_url(arg_str(args, "url")?)?)?;
+            json!({})
+        }
+        "setBounds" => {
+            let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
+            let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+            let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+            let w = b.get("w").and_then(Value::as_f64).unwrap_or(1.0);
+            let h = b.get("h").and_then(Value::as_f64).unwrap_or(1.0);
+            let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0);
+            let radius = args.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
+            eng.cef.set_bounds(id, (x, y, w, h), scale, radius)?;
+            json!({})
+        }
+        "show" => { eng.cef.set_visible(id, true)?; json!({}) }
+        "hide" => { eng.cef.set_visible(id, false)?; json!({}) }
+        "back" => { eng.cef.simple_op(id, "back")?; json!({}) }
+        "forward" => { eng.cef.simple_op(id, "forward")?; json!({}) }
+        "reload" => { eng.cef.simple_op(id, "reload")?; json!({}) }
+        "stop" => { eng.cef.simple_op(id, "stop")?; json!({}) }
+        "close" => { eng.cef.close(id)?; json!({}) }
+        "zoom" => {
+            let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
+            eng.cef.zoom(id, f)?;
+            json!({})
+        }
+        "setMuted" => {
+            let m = opt_bool(args, "muted")?.unwrap_or(false);
+            eng.cef.set_muted(id, m)?;
+            json!({ "ok": true, "muted": m, "state": "confirmed" })
+        }
+        "find" => {
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            let back = opt_bool(args, "backwards")?.unwrap_or(false);
+            eng.cef.find(id, text, back)?;
+            // C31: the helper has no find-result handler yet, so the count is unknown. `features.page.find` says so.
+            json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
+        }
+        "eval" => {
+            // The page's answer, or the error that says why there is none (see `CefRuntime::eval`).
+            json!({ "result": eng.cef.eval(id, app, eval_script(args)?).await? })
+        }
+        _ => return Err(autoplan::err::unsupported(format!("This page's engine does not support {op} yet."))),
+    })
+}
+
+/// The answer to `create` for a page the built-in engine opened in place of CEF: it names the engine that really made the
+/// page, so the Browser does not record CEF for it.
+fn named_built_in(out: CapOutput) -> CapOutput {
+    match out {
+        CapOutput::Json(mut v) => {
+            if let Some(o) = v.as_object_mut() {
+                o.insert("engine".into(), json!(SYSTEM));
+            }
+            CapOutput::Json(v)
+        }
+        other => other,
+    }
+}
+
 fn system_label() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
         ("WebKit (built in)", "webkit")
@@ -772,15 +924,7 @@ impl Engines {
                 "cpuUsedPct": res.cpu_used_pct,
                 "running": if self.cef.is_running() || st.total_tabs > 0 { json!([{ "store": "personal", "pages": st.live_tabs, "hibernated": st.hibernated_tabs }]) } else { json!([]) },
                 "platform": platform(),
-                "features": {
-                    "drm": [],
-                    "page": page_features(),
-                    "automation": {
-                        "snapshot": false, "trustedInput": true, "frames": false, "console": false,
-                        "network": false, "dialogs": false, "permissions": false, "auth": false,
-                        "fileChooser": false, "inspect": true, "isolatedWorld": false,
-                    }
-                },
+                "features": cef_features(),
             }));
         }
         Ok(out)
@@ -1137,7 +1281,7 @@ impl Engines {
             from = SYSTEM.into();
         }
         let (mut moved, mut skipped) = (0usize, 0usize);
-        let mut warnings: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = switch_warnings(&from, to);
         if migrate && from != to && from != CEF_ENGINE_ID && to != CEF_ENGINE_ID {
             for store in [Store::Personal, Store::Agent] {
                 match self.export(&from, store).await {
@@ -1968,7 +2112,10 @@ impl WebviewRouter {
                     Some(_) => false,
                     None => current(&state) == CEF_ENGINE_ID,
                 };
-                if wants_cef && eng.cef.enabled() {
+                // Only a call that is going to CEF reads its store here; any other call keeps the checks it had.
+                let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
+                let cef_available = route != CreateRoute::Other;
+                if route == CreateRoute::Cef {
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -1989,7 +2136,13 @@ impl WebviewRouter {
                     let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
                     return Ok(CapOutput::Json(json!({ "id": id, "engine": CEF_ENGINE_ID, "kind": "native", "offscreen": false, "nativeCef": true })));
                 }
-                let Some(launch) = self.pick(&state, &args)? else { return self.forward(call).await };
+                // CEF was wanted and is available but cannot serve this store: the built-in engine opens the page, whatever
+                // engine the call named.
+                let launch = if cef_available { None } else { self.pick(&state, &args)? };
+                let Some(launch) = launch else {
+                    let opened = self.forward(call).await?;
+                    return Ok(if cef_available { named_built_in(opened) } else { opened });
+                };
                 let url = match args.get("url").and_then(Value::as_str) {
                     Some(u) if !u.is_empty() => validate_nav_url(u)?,
                     _ => "about:blank".into(),
@@ -2103,59 +2256,7 @@ impl WebviewRouter {
                     if !eng.cef.owns(&id, &app) {
                         return Err(MiniError::forbidden("That page belongs to another app."));
                     }
-                    let out = match op.as_str() {
-                        "navigate" => {
-                            eng.cef.navigate(&id, &validate_nav_url(arg_str(&args, "url")?)?)?;
-                            json!({})
-                        }
-                        "setBounds" => {
-                            let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
-                            let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                            let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                            let w = b.get("w").and_then(Value::as_f64).unwrap_or(1.0);
-                            let h = b.get("h").and_then(Value::as_f64).unwrap_or(1.0);
-                            let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0);
-                            let radius = args.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
-                            eng.cef.set_bounds(&id, (x, y, w, h), scale, radius)?;
-                            json!({})
-                        }
-                        "show" => { eng.cef.set_visible(&id, true)?; json!({}) }
-                        "hide" => { eng.cef.set_visible(&id, false)?; json!({}) }
-                        "back" => { eng.cef.simple_op(&id, "back")?; json!({}) }
-                        "forward" => { eng.cef.simple_op(&id, "forward")?; json!({}) }
-                        "reload" => { eng.cef.simple_op(&id, "reload")?; json!({}) }
-                        "stop" => { eng.cef.simple_op(&id, "stop")?; json!({}) }
-                        "close" => { eng.cef.close(&id)?; json!({}) }
-                        "zoom" => {
-                            let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
-                            eng.cef.zoom(&id, f)?;
-                            json!({})
-                        }
-                        "setMuted" => {
-                            let m = opt_bool(&args, "muted")?.unwrap_or(false);
-                            eng.cef.set_muted(&id, m)?;
-                            json!({ "ok": true, "muted": m, "state": "confirmed" })
-                        }
-                        "find" => {
-                            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
-                            let back = opt_bool(&args, "backwards")?.unwrap_or(false);
-                            eng.cef.find(&id, text, back)?;
-                            json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
-                        }
-                        "eval" => {
-                            // The page's answer, or the error that says why there is none (see `CefRuntime::eval`).
-                            json!({ "result": eng.cef.eval(&id, &app, eval_script(&args)?).await? })
-                        }
-                        "adopt" => json!({ "id": id, "adopted": true, "kind": "native" }),
-                        "setBlocked" => json!({ "ok": true, "blocked": 0 }),
-                        "overlay" | "anchor" | "marks" => json!({ "ok": true }),
-                        "watch" => json!({ "ok": true, "armed": false }),
-                        "origins" => json!({ "top": Value::Null, "origins": [], "other": 0, "since": 0, "complete": true }),
-                        "stored" => json!({ "top": Value::Null, "cookies": Value::Null, "local": Value::Null, "session": Value::Null }),
-                        "docCache" => json!({ "top": Value::Null, "noStore": Value::Null, "private": Value::Null }),
-                        _ => return Err(MiniError::new(ErrorCode::UnsupportedRole, format!("Native CEF does not support {op} yet."))),
-                    };
-                    return Ok(CapOutput::Json(out));
+                    return Ok(CapOutput::Json(cef_page_op(&eng, &id, &app, op.as_str(), &args).await?));
                 }
                 if !Chromium::is_ours(&id) {
                     if op == "adopt" {
@@ -2575,6 +2676,106 @@ mod tests {
     #[test]
     fn every_engine_says_its_scripts_return_values() {
         assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+    }
+
+    /// The ops a CEF page used to answer with a made-up success.
+    const ONCE_FAKED_ON_CEF: &[&str] = &["adopt", "setBlocked", "overlay", "anchor", "marks", "watch", "origins", "stored", "docCache"];
+
+    #[tokio::test]
+    async fn a_cef_page_refuses_the_ops_it_used_to_fake() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        for op in ONCE_FAKED_ON_CEF {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "id": "cef_1" })).await.expect_err(op);
+            assert_eq!(e.code, ErrorCode::UnsupportedRole, "{op}");
+            assert_eq!(e.message, format!("This page's engine does not support {op} yet."));
+            // The Browser reads the contract's own name for it, as for every other engine that cannot do an op.
+            assert_eq!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_ops_cef_still_serves_are_not_refused_as_unsupported() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        // No page `cef_1` is open, so these fail, but for that reason and not because CEF cannot do them.
+        for (op, args) in [("setMuted", json!({ "muted": true })), ("find", json!({ "text": "a" })), ("navigate", json!({ "url": "https://example.com/" }))] {
+            if let Err(e) = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &args).await {
+                assert_ne!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_cef_row_claims_only_what_a_person_can_use() {
+        let f = cef_features();
+        assert_eq!(f["drm"], json!([]));
+        assert_eq!(f["page"]["evalReturnsValues"], json!(true));
+        for flag in ["find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"] {
+            assert_eq!(f["page"][flag], json!(false), "{flag}");
+        }
+        assert_eq!(
+            f["automation"],
+            json!({
+                "snapshot": false, "trustedInput": true, "frames": false, "console": false, "network": false,
+                "dialogs": false, "permissions": false, "auth": false, "fileChooser": false, "inspect": true,
+                "isolatedWorld": false,
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_personal_store_opens_in_cef() {
+        assert!(cef_serves(store_of(&json!({})).unwrap()));
+        for (what, args) in [("private", json!({ "private": true })), ("agent", json!({ "agent": true })), ("project", json!({ "project": "acme" }))] {
+            assert!(!cef_serves(store_of(&args).unwrap()), "{what}");
+        }
+    }
+
+    #[test]
+    fn create_routes_each_store_to_the_right_engine() {
+        let personal = json!({});
+        let others = [("private", json!({ "private": true })), ("agent", json!({ "agent": true })), ("project", json!({ "project": "acme" }))];
+        // CEF wanted and running: only the personal store opens there; every other store goes to the built-in engine.
+        assert_eq!(create_route(true, true, &personal).unwrap(), CreateRoute::Cef);
+        for (what, args) in &others {
+            assert_eq!(create_route(true, true, args).unwrap(), CreateRoute::BuiltIn, "{what}");
+        }
+        // CEF not wanted, or wanted but not running: the call goes where it named, whatever the store.
+        for (wants, enabled) in [(false, true), (false, false), (true, false)] {
+            assert_eq!(create_route(wants, enabled, &personal).unwrap(), CreateRoute::Other);
+            for (what, args) in &others {
+                assert_eq!(create_route(wants, enabled, args).unwrap(), CreateRoute::Other, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn create_reads_the_store_only_for_a_call_that_goes_to_cef() {
+        let conflicting = json!({ "private": true, "agent": true });
+        assert!(create_route(true, true, &conflicting).is_err());
+        assert_eq!(create_route(false, true, &conflicting).unwrap(), CreateRoute::Other);
+        assert_eq!(create_route(true, false, &conflicting).unwrap(), CreateRoute::Other);
+    }
+
+    #[test]
+    fn a_page_opened_in_place_of_cef_names_the_built_in_engine() {
+        let CapOutput::Json(named) = named_built_in(CapOutput::Json(json!({ "id": "wv_7", "loading": true }))) else { panic!("a JSON answer stays JSON") };
+        assert_eq!(named, json!({ "id": "wv_7", "loading": true, "engine": SYSTEM }));
+        let CapOutput::Json(named) = named_built_in(CapOutput::Json(json!({ "id": "wv_8", "engine": CEF_ENGINE_ID }))) else { panic!("a JSON answer stays JSON") };
+        assert_eq!(named["engine"], json!(SYSTEM));
+    }
+
+    #[test]
+    fn switching_to_or_from_cef_says_sign_ins_stay_behind() {
+        let said = vec!["Sign-ins are not carried over yet.".to_string()];
+        assert_eq!(switch_warnings(SYSTEM, CEF_ENGINE_ID), said);
+        assert_eq!(switch_warnings(CEF_ENGINE_ID, SYSTEM), said);
+        assert_eq!(switch_warnings(CEF_ENGINE_ID, "dev.mini.engine.chromium"), said);
+        assert_eq!(switch_warnings("dev.mini.engine.chromium", CEF_ENGINE_ID), said);
+        // Nothing is left behind when no engine changes, or when neither engine is CEF.
+        assert!(switch_warnings(CEF_ENGINE_ID, CEF_ENGINE_ID).is_empty());
+        assert!(switch_warnings(SYSTEM, "dev.mini.engine.chromium").is_empty());
     }
 
     #[test]

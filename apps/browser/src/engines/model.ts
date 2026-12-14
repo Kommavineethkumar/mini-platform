@@ -9,10 +9,28 @@ import { parseAutomation, type Automation } from "../core/automation";
 
 export type EngineKind = "native" | "offscreen";
 
-/** `features.page` of an engine row: what the Browser can expect from a script it runs in one of the engine's pages. */
+/**
+ * `features.page` of an engine row: what the Browser can expect from one of the engine's pages. A flag the host leaves
+ * out says nothing: only an explicit `false` means the engine cannot do it (an older host, and the built-in engine,
+ * send no flag and keep working as before).
+ */
 export interface PageFeatures {
   /** False when the engine runs a script but cannot send back what it computed. Missing means true (an older host). */
   evalReturnsValues?: boolean;
+  /** False when finding text in the page does not report how many matches there are. */
+  find?: boolean;
+  /** False when the engine has no right-click menu of its own for a page. */
+  contextMenu?: boolean;
+  /** False when the engine cannot receive a file the page offers to save. */
+  download?: boolean;
+  /** False when a page cannot ask for full screen, such as a video. */
+  fullscreen?: boolean;
+  /** False when the engine cannot print or save a page as PDF. */
+  print?: boolean;
+  /** False when the lists and pickers a page opens (select lists, date pickers) do not show. */
+  popupWidgets?: boolean;
+  /** False when the engine cannot take a picture of a page. */
+  capture?: boolean;
 }
 
 /** One row of `GET /api/v1/engines`, as far as the Browser reads it. */
@@ -43,10 +61,29 @@ export const SYSTEM = "system";
 /** The id of the host's own Chromium engine (`CEF_ENGINE_ID` in the host). */
 export const CEF_ENGINE = "cef";
 
-/** Read `features.page` from a host row. Anything that is not a boolean flag is left out, which reads as the default. */
+/**
+ * Whether an error from the host says the page's engine does not have the feature asked for. The host refuses with the wire
+ * code `unsupported_role`; `unsupported` is what the stub of an older engine and the Browser's own fallbacks say.
+ */
+export function isUnsupported(e: unknown): boolean {
+  const code = e && typeof e === "object" ? (e as { code?: unknown }).code : undefined;
+  return code === "unsupported" || code === "unsupported_role";
+}
+
+const PAGE_FLAGS: readonly (keyof PageFeatures)[] = ["evalReturnsValues", "find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"];
+
+/**
+ * Read `features.page` from a host row. Anything that is not a boolean flag is left out, which reads as the default, and a
+ * row with no flag at all (an older host, or an engine that sends none) has no block.
+ */
 function parsePageFeatures(raw: unknown): PageFeatures | undefined {
-  const flag = raw && typeof raw === "object" ? (raw as Record<string, unknown>).evalReturnsValues : undefined;
-  return typeof flag === "boolean" ? { evalReturnsValues: flag } : undefined;
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: PageFeatures = {};
+  for (const flag of PAGE_FLAGS) {
+    const value = (raw as Record<string, unknown>)[flag];
+    if (typeof value === "boolean") out[flag] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**

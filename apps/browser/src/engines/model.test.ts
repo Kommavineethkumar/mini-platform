@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  engineFailureText,
-  alwaysFor, badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, ruleFor, ruleHostOf, shortName, siteOf, staleAlways, usable, withRule,
+  engineFailureText, isUnsupported,
+  alwaysFor, badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, returnsEvalValues, ruleFor, ruleHostOf, shortName, siteOf, staleAlways, usable, withRule,
   type EngineInfo,
 } from "./model";
 
@@ -178,6 +178,64 @@ describe("features.automation", () => {
     expect(a!.features!.automation).toEqual({ snapshot: true, inspect: false, network: "timing" });
     expect(b!.features!.automation).toBeUndefined();
     expect(c!.features).toBeUndefined();
+  });
+});
+
+describe("features.page", () => {
+  const pageOf = (e: EngineInfo | undefined) => e?.features?.page;
+  const autoOf = (e: EngineInfo | undefined) => e?.features?.automation;
+  const cefPage = { evalReturnsValues: true, find: false, contextMenu: false, download: false, fullscreen: false, print: false, popupWidgets: false, capture: false };
+
+  it("reads every flag the host sends, as the host sent it", () => {
+    const [cef] = parseEngines([{ id: "cef", family: "chromium", features: { page: cefPage, automation: { snapshot: false } } }]);
+    expect(pageOf(cef)).toEqual(cefPage);
+    expect(autoOf(cef)).toEqual({ snapshot: false });
+  });
+
+  it("reads the flag a script's answer depends on, and a missing one means it comes back", () => {
+    const [no, yes, bare, old] = parseEngines([
+      { id: "a", features: { page: { evalReturnsValues: false } } },
+      { id: "b", features: { page: { evalReturnsValues: true } } },
+      { id: "c", features: { page: { find: false } } },
+      { id: "d", features: { drm: [] } },
+    ]);
+    expect(pageOf(no)).toEqual({ evalReturnsValues: false });
+    expect(returnsEvalValues(no)).toBe(false);
+    expect(returnsEvalValues(yes)).toBe(true);
+    expect(returnsEvalValues(bare)).toBe(true);
+    expect(returnsEvalValues(old)).toBe(true);
+    expect(returnsEvalValues(undefined)).toBe(true);
+  });
+
+  it("still reads an engine row from before the block existed", () => {
+    const [old, none] = parseEngines([
+      { id: "system", family: "webkit", builtIn: true, features: { automation: { snapshot: true } } },
+      { id: "dev.mini.engine.chromium", family: "chromium" },
+    ]);
+    expect(pageOf(old)).toBeUndefined();
+    expect(autoOf(old)).toEqual({ snapshot: true });
+    expect(none?.features).toBeUndefined();
+  });
+
+  it("leaves out whatever is not a true or false flag", () => {
+    const [odd, empty, wrong] = parseEngines([
+      { id: "a", features: { page: { find: "no", print: false, capture: 0, unknown: false } } },
+      { id: "b", features: { page: {} } },
+      { id: "c", features: { page: "none" } },
+    ]);
+    expect(pageOf(odd)).toEqual({ print: false });
+    expect(pageOf(empty)).toBeUndefined();
+    expect(pageOf(wrong)).toBeUndefined();
+  });
+});
+
+describe("isUnsupported", () => {
+  it("reads the host's wire code and the older short code as the same answer", () => {
+    expect(isUnsupported({ code: "unsupported_role", message: "This page's engine does not support overlay yet." })).toBe(true);
+    expect(isUnsupported({ code: "unsupported" })).toBe(true);
+  });
+  it("does not read any other failure, or a non-error, as unsupported", () => {
+    for (const e of [{ code: "not_found" }, { code: "timeout" }, { code: undefined }, new Error("unsupported"), "unsupported_role", null, undefined, 7]) expect(isUnsupported(e)).toBe(false);
   });
 });
 
