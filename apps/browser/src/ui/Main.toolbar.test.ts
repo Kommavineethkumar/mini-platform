@@ -900,6 +900,48 @@ it("retains the Add Bookmark draft when another view saves that page first", asy
   }
 });
 
+it.each(["Add bookmark", "Edit bookmark"] as const)("keeps the %s draft without saving after a project switch", async kind => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const context = mini.context;
+  const url = "https://bookmarks.fixture.invalid/reading";
+  const before = { folders: [], items: kind === "Add bookmark" ? [] : [
+    { id: "scope-bookmark", title: "Original title", url, folder: null, addedAt: 1 },
+  ] };
+  const scope = vi.spyOn(mini, "context", "get").mockReturnValue(context);
+  const dialog = () => root.querySelector(`[role="dialog"][aria-label="${kind}"]`);
+  const press = (label: string) => act(() => must([...must(dialog()).querySelectorAll("button")].find(b => b.textContent?.trim() === label)).click());
+  const draft = "Review tomorrow";
+  try {
+    bookmarks.value = before;
+    await mini.kv.set(key, before);
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await call("toolbar.item", { id: "bookmark" });
+    const name = must(must(dialog()).querySelector("input"));
+    await act(() => { name.value = draft; name.dispatchEvent(new Event("input", { bubbles: true })); });
+
+    scope.mockReturnValue({ ...context, project: "other-fixture-project" });
+    await press("Save");
+    await vi.waitFor(() => expect(!dialog() || !!dialog()?.querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(before);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
+    expect(name.value).toBe(draft);
+
+    await press("Cancel");
+    await call("toolbar.item", { id: "bookmark" });
+    const fresh = must(must(dialog()).querySelector("input"));
+    await act(() => { fresh.value = draft; fresh.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save");
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await mini.kv.get(key)).toMatchObject({ items: [{ title: draft, url }] });
+  } finally {
+    scope.mockRestore();
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
 it.each(["renamed", "moved", "removed"] as const)("keeps an Edit Bookmark draft when the saved item was %s elsewhere", async change => {
   const key = "browser.bookmarks";
   const original = await mini.kv.get(key);

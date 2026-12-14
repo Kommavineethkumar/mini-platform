@@ -261,8 +261,8 @@ export function Main() {
     paintMenu(menuNow.current);
   }, []);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
-  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean;
-    edit?: { bookmark: Bookmark; scope: string; visit: number };
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; scope: string; visit: number;
+    edit?: { bookmark: Bookmark };
   } | null>(null);
   const bookmarkVisit = useRef(0);
   useLayoutEffect(() => {
@@ -696,13 +696,16 @@ export function Main() {
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
     // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
-    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { bookmark: { ...ex }, scope: bookmarkReviewScope(), visit: bookmarkVisit.current } }
-      : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
+    const reviewed = { url: t.url, scope: bookmarkReviewScope(), visit: bookmarkVisit.current };
+    setBookmarkAsk(ex ? { ...reviewed, title: ex.title, edit: { bookmark: { ...ex } } }
+      : { ...reviewed, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
+  const bookmarkAskInScope = (ask: NonNullable<typeof bookmarkAsk>) =>
+    ask.scope === bookmarkReviewScope() && ask.visit === bookmarkVisit.current;
   async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>): Promise<void | BookmarkRemoveProblem> {
     const edit = ask.edit;
     if (!edit) return;
-    const inScope = () => edit.scope === bookmarkReviewScope() && edit.visit === bookmarkVisit.current;
+    const inScope = () => bookmarkAskInScope(ask);
     if (!inScope()) return "bookmark-changed";
     const reviewed = edit.bookmark;
     let removed = false;
@@ -718,8 +721,10 @@ export function Main() {
     if (inScope()) mini.ui.toast("Bookmark removed");
   }
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
+    if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
+      if (!bookmarkAskInScope(ask)) { problem = "context-changed"; return s; }
       const current = findBookmark(s, ask.url);
       // Add is not permission to edit a bookmark saved by another view while this dialog was open.
       const changed = ask.edit
@@ -729,6 +734,7 @@ export function Main() {
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
       return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
+    if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     if (problem) return problem;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
     setBookmarkAsk((current) => current === ask ? null : current);
