@@ -983,6 +983,55 @@ describe("the timeline view", () => {
     }
   });
 
+  it("explains when a teammate’s newer due date stops your Timeline drag", async () => {
+    sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+    const task = must(tasks.find(t => t.id === "a1"));
+    await mount();
+    const pill = () => must(host.querySelector<HTMLButtonElement>('.tl [data-task="a1"]'));
+    const fire = (type: string, x: number, pointerId = 1) => act(() => {
+      const grid = must(host.querySelector<HTMLElement>(".tl-grid"));
+      const target = pill();
+      must(target.parentElement).getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+      target.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX: x, bubbles: true }));
+    });
+    const advance = async (days: number) => {
+      task.due = offset(days);
+      task.updatedAt++;
+      await click(byLabel("Refresh board", host));
+    };
+    const mutations = () => seen().filter(r => r.method !== "GET");
+    const notice = "The due date changed while you were dragging. Your move wasn’t applied.";
+    const original = pill();
+    await fire("pointerdown", 0);
+    await fire("pointermove", 20);
+    await advance(6);
+    expect(pill()).toBe(original);
+    const refreshCount = seen().length;
+    await fire("pointerup", 20, 2);
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    await fire("pointerup", 20);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledExactlyOnceWith(notice);
+    expect(seen()).toHaveLength(refreshCount);
+    expect(mutations()).toEqual([]);
+    expect(task.due).toBe(offset(6));
+
+    await fire("pointerdown", 0);
+    await fire("pointermove", 20);
+    await advance(8);
+    await fire("pointercancel", 20);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
+    expect(mutations()).toEqual([]);
+
+    await fire("pointerdown", 0);
+    await fire("pointerup", 20);
+    await flush();
+    expect(mutations()).toEqual([
+      expect.objectContaining({ method: "PATCH", path: "tasks/a1", body: expect.objectContaining({ due: offset(9) }) }),
+    ]);
+    expect(task.due).toBe(offset(9));
+    expect(sdk.mini.ui.toast).toHaveBeenCalledExactlyOnceWith(notice);
+  });
+
   it("keeps a view picked before delayed preferences finish loading", async () => {
     const read = sdk.mini.kv.get.getMockImplementation();
     if (!read) throw new Error("Expected preference store fixture");
