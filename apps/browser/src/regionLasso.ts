@@ -19,7 +19,7 @@ interface Base { tabId: string; url: string; bounds: Rect }
 export type RegionState =
   | ({ phase: "starting" } & Base)
   | ({ phase: "picking"; page: RegionPicture } & Base)
-  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture; reading?: boolean; asking?: boolean; notice?: string } & Base);
+  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture; reading?: boolean; asking?: boolean; copying?: boolean; notice?: string } & Base);
 
 export const regionLasso = signal<RegionState | null>(null);
 
@@ -124,7 +124,7 @@ export async function finishRegion(rect: Rect, d: RegionDeps = live): Promise<vo
 /** Ask the Agent about the picture: it arrives there as a draft for the person to finish and send. */
 export async function askAboutRegion(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked" || cur.asking || cur.reading) return;
+  if (cur?.phase !== "picked" || cur.asking || cur.reading || cur.copying) return;
   const t = still(cur);
   if (!t) { regionLasso.value = null; d.note("The page changed, so the picture was dropped."); return; }
   const asking = { ...cur, asking: true };
@@ -152,17 +152,22 @@ let copyingRegion = false;
 /** Keep the exact cut available for retry until the clipboard confirms it. */
 export async function copyRegion(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked" || cur.asking || copyingRegion) return;
+  if (cur?.phase !== "picked" || cur.asking || cur.reading || copyingRegion) return;
   if (!still(cur)) { regionLasso.value = null; return; }
+  const copying = { ...cur, copying: true };
   copyingRegion = true;
+  regionLasso.value = copying;
   try {
     const copied = await d.copyImage(cur.picture).catch(() => false);
-    if (regionLasso.peek() !== cur) return;
+    if (regionLasso.peek() !== copying) return;
     if (!still(cur)) { regionLasso.value = null; return; }
     if (copied) {
       regionLasso.value = null;
       d.note("Image copied");
-    } else d.fail("Couldn't copy the image: Mini could not reach the clipboard. Your selection was kept; try Copy image again.");
+    } else {
+      regionLasso.value = cur;
+      d.fail("Couldn't copy the image: Mini could not reach the clipboard. Your selection was kept; try Copy image again.");
+    }
   } finally { copyingRegion = false; }
 }
 
@@ -172,7 +177,7 @@ export async function copyRegion(d: RegionDeps = live): Promise<void> {
  */
 export async function saveRegionText(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked" || cur.asking || cur.reading) return;
+  if (cur?.phase !== "picked" || cur.asking || cur.reading || cur.copying) return;
   const t = still(cur);
   if (!t) { regionLasso.value = null; d.note("The page changed, so the region was dropped."); return; }
   const reading = { ...cur, reading: true, notice: undefined };

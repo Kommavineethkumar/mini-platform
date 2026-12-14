@@ -188,6 +188,35 @@ describe("lasso a region, live (BRW-22)", () => {
     });
   });
 
+  it("does not let another Region action interrupt a pending copy", async () => {
+    await picked();
+    const original = R.regionLasso.peek();
+    let finishCopy!: (copied: boolean) => void;
+    deps.copyImage.mockImplementationOnce(() => new Promise(resolve => { finishCopy = resolve; }));
+    const copying = R.copyRegion(deps);
+    try {
+      await R.askAboutRegion(deps);
+      await R.saveRegionText(deps);
+      expect(deps.ask).not.toHaveBeenCalled();
+      expect(deps.readText).not.toHaveBeenCalled();
+    } finally { finishCopy(false); await copying; }
+    expect(R.regionLasso.peek()).toBe(original);
+    await R.saveRegionText(deps);
+    expect(deps.saveToNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let Copy interrupt a pending Region text read", async () => {
+    await picked();
+    let finishRead!: (text: string) => void;
+    deps.readText.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+    const reading = R.saveRegionText(deps);
+    try {
+      await R.copyRegion(deps);
+      expect(deps.copyImage).not.toHaveBeenCalled();
+    } finally { finishRead("Ferry times"); await reading; }
+    expect(deps.saveToNotes).toHaveBeenCalledTimes(1);
+  });
+
   it("a region with no text keeps the card and says Notes keeps text; nothing is saved", async () => {
     await picked();
     deps.readText.mockResolvedValueOnce("  \n ");
