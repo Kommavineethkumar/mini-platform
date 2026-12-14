@@ -1834,6 +1834,57 @@ it("steps through every quick Reader Find action in reflow", async () => {
   expect(session().state.page).toBe(1);
 });
 
+it("continues Reader Reading view Find from the chosen sidebar result", async () => {
+  const reader = session(), original = reader.state;
+  const model = buildModel([1, 2, 3, 4, 5].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages: 5 };
+      reader.goto(1);
+      key("r");
+    });
+    expect(view()).toBe("reflow");
+    await act(() => { key("f", { ctrlKey: true }); });
+    if (!sidebar()) await pressAll("s");
+    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
+    if (!results) throw new Error("Missing Reader Results tab");
+    await act(() => results.click());
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Missing Find field");
+    await act(() => {
+      field.value = "fixture";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(hit(4)).toBeDefined());
+    const fourth = hit(4)!;
+    await act(() => fourth.click());
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+    expect(sidebar()).toBeNull();
+
+    const step = (previous = false) => field.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true, shiftKey: previous,
+    }));
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(5);
+    expect(count()).toBe("5 of 5");
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(1);
+    expect(count()).toBe("1 of 5");
+    await act(() => { step(true); step(true); });
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
   const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [

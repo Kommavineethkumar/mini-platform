@@ -938,12 +938,17 @@ export function App() {
   const liveCursor = useRef(0);
   useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
+  const chooseReflowHit = (index: number) => {
+    const hit = found.hits[index];
+    if (!hit) return false;
+    liveCursor.current = index;
+    setCursor(index); jumpHit(hit);
+    say(`Match ${index + 1} of ${reflowMatchCount}, page ${hit.label}`);
+    return true;
+  };
   const stepHit = (dir: 1 | -1) => {
-    if (!found.hits.length) return;
-    const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
-    liveCursor.current = next;
-    setCursor(next); jumpHit(found.hits[next]!);
-    say(`Match ${next + 1} of ${reflowMatchCount}, page ${found.hits[next]!.label}`);
+    const total = found.hits.length;
+    if (total) chooseReflowHit((liveCursor.current + dir + total) % total);
   };
   // Another document starts with no query.
   useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
@@ -1414,7 +1419,10 @@ export function App() {
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
           ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
               onHit={(h) => { if (currentFindResult() && pf.pick(h)) narrowClose(); }} />
-          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { if (currentFindResult()) { jumpHit(h); narrowClose(); } }} />
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total}
+              onHit={(h) => {
+                if (currentFindResult() && ui.current.view() === "reflow" && chooseReflowHit(found.hits.indexOf(h))) narrowClose();
+              }} />
       )}
       {visibleReviewTools && (ReviewPanel ? (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
