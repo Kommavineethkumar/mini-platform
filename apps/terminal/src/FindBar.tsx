@@ -53,7 +53,14 @@ export function FindBar(props: {
   const invalid = invalidFindRegex(f.regex, f.query);
   const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (
-    <div class="findbar" role="search" aria-label="Find in terminal output">
+    <div class="findbar" role="search" aria-label="Find in terminal output" onKeyDown={(e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.repeat || closed.current ||
+          composing.current || e.isComposing || e.keyCode === 229 ||
+          e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }}>
       <input
         ref={input}
         class="inp findq"
@@ -78,7 +85,6 @@ export function FindBar(props: {
         onKeyDown={(e) => {
           if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
         }}
       />
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
