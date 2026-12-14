@@ -26090,3 +26090,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Scope pointer state to the exact message and release it across completion or cancel. A click or cancelled press on the already-focused message must not hide the next keyboard preview. Cancel does not jump.
 
 **Verification:** Two old regressions reproduced; 22 offline tests and independent Agent TypeScript passed. Only render and synthetic input verification.
+
+## Prompt 3064: Library reopens workspace app recommendations after onboarding
+
+**Status:** Verified on main (f6ff77f0b0dfd4360cc4cadeb50a11801e08dc2b). Not deployed.
+
+**Prompt:** Deliver the read-only first slice of #3058: an explicit Library action reads the exact active workspace template once and shows only recommended package IDs. Retire old context reads; never substitute saved catalog or claim an exact offer is installable. Exact offer verification remains open.
+
+**Verification:** Two intended old red cases reproduced; two focused Shell UI tests and independent Shell TypeScript passed. 33 neighboring cases filtered. No Host/install/provider or deployment verification.
+
+## Prompt 3065: Browser keeps a duplicate bookmark folder name editable
+
+**Status:** Verified on main (5deb9ede1292a67309ea83d6acd48bd9d6277559). Not deployed.
+
+**Prompt:** Keep the exact draft in the editor on a duplicate folder name and explain the conflict inline. Let the user correct that same field, without focus theft or retrying the unchanged name merely on blur.
+
+**Verification:** Old rendered regression lost the field. 169 offline tests across two suites and independent Browser TypeScript passed. No native or live bookmarks.
