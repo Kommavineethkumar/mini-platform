@@ -24,6 +24,7 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
+import { remindersOn } from "./reminders";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
@@ -316,10 +317,31 @@ export function App() {
       return mini.on("settings", (s) => {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
+        setRemind(remindersOn(s));
       });
     } catch { return undefined; }
   }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
+
+  // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
+  // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
+  // The host keeps one check per workspace and runs it with that workspace's context, so the workspace is part of what was
+  // synced: a person who switches workspace under the same account gets the check armed there too.
+  const [remind, setRemind] = useState(() => { try { return remindersOn(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const remindSynced = useRef<string>();
+  const selfId = room?.scope.self?.id;
+  const scopeKey = room?.scope.key;
+  useEffect(() => {
+    if (!room || (!remind && remindSynced.current === undefined)) return;
+    const key = `${remind}|${selfId ?? ""}|${scopeKey ?? ""}`;
+    if (remindSynced.current === key) return;
+    remindSynced.current = key;
+    try {
+      void (mini.call("schedule.reminder.sync.v1", selfId ? { me: selfId } : {}) as Promise<{ problem?: string } | undefined>)
+        .then((r) => { if (r?.problem) setNotice(r.problem); })
+        .catch(() => { /* the check could not be changed; reminders stay as they were */ });
+    } catch { /* not hosted yet */ }
+  }, [remind, selfId, scopeKey, !!room]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
