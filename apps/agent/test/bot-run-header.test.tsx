@@ -290,11 +290,13 @@ describe("the run page says who started the run", () => {
   const retryTrigger = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry trigger details");
   const namedTrigger = () => root.querySelector(".run-started")?.textContent;
 
-  it("shows a failed run trigger read and retries only the original trigger lookup", async () => {
+  it.each(["retry", "outside"] as const)("retries only the original trigger lookup and respects %s focus", async focus => {
     const { c, id, mini } = await setup();
     const conv = await c.store.getConversation(id);
     await c.store.saveRun(run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }));
-    const lookup = vi.spyOn(c.store, "getConversation").mockRejectedValueOnce(new MiniApiError("network_error", "Fixture read failed")).mockResolvedValue(conv);
+    let release = () => {};
+    const pending = new Promise<typeof conv>(resolve => { release = () => resolve(conv); });
+    const lookup = vi.spyOn(c.store, "getConversation").mockRejectedValueOnce(new MiniApiError("network_error", "Fixture read failed")).mockReturnValueOnce(pending);
     const stop = vi.spyOn(c, "requestStop");
     const writes = vi.spyOn(mini.kv, "set");
     const provider = vi.spyOn(mini, "capStream");
@@ -303,9 +305,23 @@ describe("the run page says who started the run", () => {
     await settle();
     expect(retryTrigger(), "a failed lookup must be distinct from a removed trigger").toBeDefined();
     expect(root.textContent).toContain("Could not read trigger details.");
-    const retry = retryTrigger();
-    await act(async () => { retry?.click(); retry?.click(); });
-    await vi.waitFor(() => expect(namedTrigger()).toBe("Started by its schedule “Daily digest”"));
+    const retry = retryTrigger()!;
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      expect(lookup.mock.calls).toEqual([[id], [id]]);
+      if (focus === "outside") outside.focus();
+      else {
+        expect(retry.isConnected).toBe(true);
+        expect(retry.getAttribute("aria-busy")).toBe("true");
+        expect(root.textContent).toContain("Checking trigger details…");
+        expect(document.activeElement).toBe(retry);
+      }
+      await act(async () => { release(); await pending; });
+      await vi.waitFor(() => expect(namedTrigger()).toBe("Started by its schedule “Daily digest”"));
+      expect(document.activeElement).toBe(focus === "retry" ? root.querySelector(".run-started") : outside);
+    } finally { release(); outside.remove(); }
     expect(lookup.mock.calls).toEqual([[id], [id]]);
     expect(root.textContent).not.toContain("Could not read trigger details");
     expect(retryTrigger()).toBeUndefined();

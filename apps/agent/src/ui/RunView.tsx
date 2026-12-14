@@ -323,8 +323,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const triggerOrigin = useRef({ scope: activityScope, controller: c });
   const [triggers, setTriggers] = useState<{
     of: string; source: string; scope: string; controller: Controller;
-    list?: RunStarterContext["triggers"]; retry?: () => void;
+    list?: RunStarterContext["triggers"]; retry?: (event: MouseEvent) => void; retrying?: boolean;
   }>();
+  const triggerLabel = useRef<HTMLSpanElement>(null);
+  const triggerFocus = useRef<{ from: HTMLButtonElement; value: NonNullable<typeof triggers> }>();
 
   useEffect(() => {
     if (!runId) return;
@@ -438,25 +440,39 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     const target = { of: triggersOf, source: triggerSource, scope: activityScope, controller: c };
     let alive = true, failed = false;
     const current = () => alive && runActivityScope(c, runId) === target.scope;
-    const load = async () => {
+    const load = async (from?: HTMLButtonElement) => {
       if (!current()) return;
       failed = false;
-      setTriggers(undefined);
+      setTriggers(from ? { ...target, retry, retrying: true } : undefined);
       try {
         const conv = await c.store.getConversation(target.of);
-        if (current()) setTriggers({ ...target, list: conv?.id === target.of ? conv?.botTriggers : undefined });
+        if (!current()) return;
+        const value = { ...target, list: conv?.id === target.of ? conv?.botTriggers : undefined };
+        if (from && from.ownerDocument.activeElement === from) triggerFocus.current = { from, value };
+        setTriggers(value);
       } catch {
         if (!current()) return;
         failed = true;
         setTriggers({ ...target, retry });
       }
     };
-    const retry = () => { if (failed) void load(); };
+    const retry = (event: MouseEvent) => {
+      if (failed && event.currentTarget instanceof HTMLButtonElement) void load(event.currentTarget);
+    };
     void load();
     return () => { alive = false; };
   }, [c, runId, triggersOf, triggerSource, activityScope]);
   const visibleTrigger = triggers?.scope === activityScope && triggers.controller === c &&
     triggers.of === triggersOf && triggers.source === triggerSource ? triggers : undefined;
+  useLayoutEffect(() => {
+    const focus = triggerFocus.current;
+    triggerFocus.current = undefined;
+    if (!focus || !triggerLabel.current || visibleTrigger !== focus.value) return;
+    const active = focus.from.ownerDocument.activeElement;
+    if (active === focus.from || (!focus.from.isConnected && active === focus.from.ownerDocument.body)) {
+      triggerLabel.current.focus({ preventScroll: true });
+    }
+  }, [visibleTrigger]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
   if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
@@ -554,7 +570,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started">{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
           {live && (run.takenOver
@@ -589,8 +605,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
         {!from && visibleTrigger?.retry && <div>
-          <span class="muted" role="status">Could not read trigger details. </span>
-          <Button size="sm" onClick={visibleTrigger.retry}>Retry trigger details</Button>
+          <span class="muted" role="status">{visibleTrigger.retrying ? "Checking trigger details…" : "Could not read trigger details. "}</span>
+          <Button size="sm" busy={visibleTrigger.retrying} onClick={visibleTrigger.retry}>Retry trigger details</Button>
         </div>}
         {live && stopStatus === "requested" && <Banner role="status" icon="clock">Stop requested. Waiting for the run to stop.</Banner>}
         {live && stopStatus === "unconfirmed" && <ErrorNote error="Could not confirm the stop request. Check that the run is still going before trying again." />}
