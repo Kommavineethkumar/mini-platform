@@ -2,14 +2,15 @@
 # One step to try Mini: build if needed, start the demo portal, open the desktop app.
 # Closing the Mini window also stops the demo portal.
 #
-#   scripts/run-demo.sh          (or double-click "Run Mini.command" in Finder)
+#   scripts/run-demo.sh          (or double-click "Run Mini Platform.command" in Finder)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Finder launches may not have Homebrew or nvm on PATH (as in build.sh).
 if ! command -v node >/dev/null 2>&1; then
-  for d in /opt/homebrew/bin /usr/local/bin $(ls -1d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -r); do
-    if [ -x "$d/node" ]; then export PATH="$d:$PATH"; break; fi
+  paths=("$HOME"/.nvm/versions/node/*/bin /usr/local/bin /opt/homebrew/bin)
+  for ((i=${#paths[@]}-1; i>=0; i--)); do
+    if [ -x "${paths[i]}/node" ]; then export PATH="${paths[i]}:$PATH"; break; fi
   done
 fi
 bin=${CARGO_TARGET_DIR:-target}/release/mini
@@ -27,6 +28,51 @@ if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ] ||
     exit 1
   fi
   echo "$current" > "$stamp"
+fi
+
+app=
+if [ "$(uname -s)" = Darwin ]; then
+  app="/Applications/Mini Platform.app"
+  stage=$(mktemp -d /Applications/.mini-platform.XXXXXXXX)
+  cleanup_stage() {
+    if [ -e "$stage/previous.app" ] && [ ! -e "$app" ]; then
+      mv "$stage/previous.app" "$app" || return 1
+    fi
+    rm -rf "$stage"
+  }
+  trap cleanup_stage EXIT
+  scripts/package-macos.sh --local-app --binary "$bin" --out "$stage"
+  node tools/local-sign.mjs "$stage/Mini Platform.app/Contents/MacOS/mini"
+
+  # Quit only the desktop launch from this checkout or our installed app.
+  # Portal, terminal hosts and other Mini builds must not receive the signal.
+  if [ -e "$app" ]; then
+    case "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" in
+      dev.mini.Mini|dev.mini.Mini.local.v2) ;;
+      *) echo "Another application occupies $app" >&2; exit 1 ;;
+    esac
+  fi
+  release=$(cd "$(dirname "$bin")" && pwd)/mini
+  for pid in $(pgrep -x mini || true); do
+    command_line=$(ps -ww -p "$pid" -o command=) || continue
+    case "$command_line" in
+      "$app/Contents/MacOS/mini"|"$app/Contents/MacOS/mini --"*|"$release"|"$release --"*) ;;
+      "$bin"|"$bin --"*) lsof -a -p "$pid" -d cwd -Fn | grep -Fxq "n$PWD" || continue ;;
+      *) continue ;;
+    esac
+    echo "==> Closing Mini Platform ($pid)"
+    kill -TERM "$pid" || continue
+    for _ in {1..100}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "Mini Platform is still closing. Keeping the installed app." >&2
+      exit 1
+    fi
+  done
+
+  if [ -e "$app" ]; then mv "$app" "$stage/previous.app"; fi
+  mv "$stage/Mini Platform.app" "$app"
+  cleanup_stage
+  trap - EXIT
 fi
 
 data="$HOME/mini-demo-portal"
@@ -62,5 +108,10 @@ echo "In Mini: Settings > Accounts > Connect a portal > http://${lan_ip:-127.0.0
 if [[ " $* " == *" --dev "* ]]; then
   echo "Browser UI (shared with desktop): http://127.0.0.1:7410/"
 fi
-echo "==> Opening Mini"
-"$bin" "$@"
+if [ -n "$app" ]; then
+  echo "==> Opening $app"
+  open -n -W "$app" --args "$@"
+else
+  echo "==> Opening Mini"
+  "$bin" "$@"
+fi
