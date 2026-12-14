@@ -28606,3 +28606,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep one dismissible uncertainty warning for the exact original file after its Rewind view closes or reopens. It must not replace a newer draft or checkpoint history, affect a different file, retry a restore, or claim success or rollback without evidence.
 
 **Verification:** Two old-source missing warnings; 201 offline tests and Files TypeScript passed, with no extra requests, real file writes or native run.
+
+## Prompt 3378: Protect Portal packet correction notes during manual reload
+
+**Status:** Verified on main (49f93acbe285aa47c93586436d78c711769acda8). Not deployed.
+
+**Prompt:** Do not allow Read correction requests to replace the exact editor while its note is composing. After text is finalized allow one deliberate read and retain the final note for a separate Review action. Leave routine invalidation, expiry, scope, and sending unchanged.
+
+**Verification:** Old same-turn click made an unintended mocked read; seven offline tests and scoped Portal TypeScript passed with zero sends or drafts writes.
+
+## Prompt 3379: Keep focus where the user moved during Agent Replay preview
+
+**Status:** Verified on main (2be91c2273f2907ad3c5d6ca452923480de85112). Not deployed.
+
+**Prompt:** Keep the Replay preview trigger focusable and busy while its single read runs. Hand focus to the existing review or refusal target only if the initiating control still owns it; respect newer outside focus. Do not change execution or Undo behavior.
+
+**Verification:** Four focused old-source failed checks around busy and focus; seven candidate offline tests and Agent TypeScript passed. Each new test used one fake preview and zero rewind/Undo.
+
+## Prompt 3380: Recover Browser Reader Rewrite from local preparation errors
+
+**Status:** Verified on main (298b40df947b1468317bcdd18cc4c0786b70d40c). Not deployed.
+
+**Prompt:** An unexpected local Rewrite preparation failure should return the current allowed run to its exact original goal, mode and on-device choice with a retryable notice. Do not restart automatically, surface stale errors from prior runs, or change the usual model fallback.
+
+**Verification:** Old UI stayed on a spinner. Candidate passed 71 offline tests and Browser TypeScript with synthetic local rejection and no real provider or browser session.
