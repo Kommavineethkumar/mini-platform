@@ -84,6 +84,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const titleReview = useRef({ sheet, value: task.title });
   const titleBase = titleReview.current.value;
   const [notes, paintNotes] = useState(task.notes);
+  const notesReview = useRef(notes);
+  const notesBase = notesReview.current;
   const currentText = useRef({ title, notes });
   const setTitle = (value: string) => { currentText.current.title = value; paintTitle(value); };
   const setNotes = (value: string | ((previous: string) => string)) => {
@@ -186,12 +188,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       review.value = task.title;
       setTitle(task.title);
     }
+    if (!composingTaskText.current.has("notes") && currentText.current.notes === notesReview.current && task.notes !== notesReview.current) {
+      notesReview.current = task.notes;
+      setNotes(task.notes);
+    }
     const incomingDue = task.due ?? "";
     if (currentDue.current === dueReview.current && incomingDue !== dueReview.current) {
       dueReview.current = incomingDue;
       setDue(incomingDue);
     }
-  }, [sheet, task, title, due, unfinishedTaskText, saving, data.board.personal]);
+  }, [sheet, task, title, notes, due, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -335,7 +341,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const patch = useMemo(() => {
     const p: TaskPatch = {};
     if (title.trim() !== titleBase) p.title = title.trim();
-    if (notes.trimEnd() !== baseTask.notes) p.notes = notes;
+    if (notes.trimEnd() !== notesBase) p.notes = notes;
     if (column !== baseTask.column) p.column = column;
     const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
     if (a !== undefined && assigneeInValue(a) !== assigneeValue(baseTask)) {
@@ -351,11 +357,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, column, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
-  const patchBase = (change: Pick<TaskPatch, "title" | "due">) => {
+  }, [title, titleBase, notes, notesBase, column, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
+    const notes = change.notes === undefined ? baseTask.notes : notesBase;
     const due = change.due === undefined ? baseTask.due : dueBase || null;
-    return title === baseTask.title && due === baseTask.due ? baseTask : { ...baseTask, title, due };
+    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due ? baseTask : { ...baseTask, title, notes, due };
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);

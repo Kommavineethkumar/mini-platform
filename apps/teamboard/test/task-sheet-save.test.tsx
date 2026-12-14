@@ -607,6 +607,9 @@ async function sharedTitleFixture(writable = true) {
     if (patch.due !== undefined && patch.base?.due !== current.due && patch.due !== current.due) {
       throw new Error("A teammate changed due. Review the latest task before saving.");
     }
+    if (patch.notes !== undefined && patch.base?.notes !== current.notes && patch.notes !== current.notes) {
+      throw new Error("A teammate changed notes. Review the latest task before saving.");
+    }
     const { title, notes, due } = patch;
     current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due };
     return current;
@@ -871,4 +874,43 @@ it.each([
     expect(root.textContent).toContain("Team Board could not confirm this due date.");
     expect(must(button("Save")).disabled).toBe(false);
   }
+});
+
+it.each(["A teammate added acceptance criteria", ""])(
+  "follows teammate Notes in a writable Task Sheet without resending them: %j", async notes => {
+    const fx = await sharedTitleFixture();
+    await fx.show();
+    const field = fx.notes();
+    await act(() => editTaskText(fx.title(), "My local title"));
+    await fx.show({ ...fx.first, notes, updatedAt: 11 });
+    expect(fx.notes()).toBe(field);
+    expect(field.value).toBe(notes);
+    expect(fx.title().value).toBe("My local title");
+    expect(fx.updateTask).not.toHaveBeenCalled();
+
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { title: "My local title", base: fx.first });
+    expect(fx.current().notes).toBe(notes);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps edited shared Notes and the last shown base when the teammate updates the same task again", async () => {
+  const fx = await sharedTitleFixture();
+  await fx.show();
+  const shown = "The teammate added draft acceptance criteria", next = "The teammate added release steps";
+  const wanted = "My own edited acceptance criteria";
+  await fx.show({ ...fx.first, notes: shown, updatedAt: 11 });
+  expect(fx.notes().value).toBe(shown);
+  await act(() => editTaskText(fx.notes(), wanted));
+  await fx.show({ ...fx.first, notes: next, updatedAt: 12 });
+  expect(fx.notes().value).toBe(wanted);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { notes: wanted, base: { ...fx.first, notes: shown } });
+  expect(fx.current().notes).toBe(next);
+  expect(fx.notes().value).toBe(wanted);
+  expect(fx.closed).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("A teammate changed notes.");
 });
