@@ -22232,3 +22232,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Plain Escape should use the existing close path from the Find field or its option buttons. Don’t consume Escape outside Find, during text composition, or when already claimed; keep Enter and find navigation unchanged.
 
 **Verification:** Three option cases failed on baseline. 17 offline tests and full Terminal TypeScript passed. No real sessions, commands, native test or deployment.
+
+## Prompt 2583: Distinguish missing memory evidence in Agent Notebook
+
+**Status:** Verified on main (ef8d6eb207ed0af06a85d99094095bc840c1791f). Not deployed.
+
+**Prompt:** Show separate states for no latest run, missing exact latest memory details, and a confirmed empty Notebook list. Only highlight the recorded IDs for the exact latest run, not an older one. Leave storage, reads and the existing toggle behavior unchanged.
+
+**Verification:** Four intended baseline failures; six focused offline checks and full Agent TypeScript passed. Nine unrelated cases not selected. No actual memory or provider operations, native test or deployment.
