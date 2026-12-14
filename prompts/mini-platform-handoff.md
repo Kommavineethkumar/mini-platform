@@ -22312,3 +22312,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Describe the existing presenter count as invited teammates in the room. Keep individual following, exploring and joining labels and all membership, sharing and navigation behavior unchanged. Do not use presence as proof a teammate saw a page.
 
 **Verification:** Three synthetic counts failed on baseline. 110 offline tests and Browser TypeScript passed, with one installed Host opt-in skipped. No actual walkthrough or deployment.
+
+## Prompt 2593: Keep Notes clipboard fallback bound to the requested draft
+
+**Status:** Verified on main (04ba979d1543b80042f1a586cd781d6881a3da96). Not deployed.
+
+**Prompt:** If an asynchronous clipboard request fails, try its existing compatibility fallback only while the exact note visit, textarea, scope and text still match. Never select or copy a newer draft for the old request. Leave ordinary clipboard success and unchanged-draft fallback alone.
+
+**Verification:** The old held-rejection fixture copied newly edited text. All 47 focused offline tests and Notes TypeScript passed with a fake clipboard. No actual clipboard, native test or deployment.
