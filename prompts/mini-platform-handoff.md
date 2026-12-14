@@ -27942,3 +27942,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the displayed notification is confirmed read but a later grouped copy fails, keep the same navigation and refresh the exact current inbox once. Show that the outcome was partial. A later deliberate open should target only the authoritative unread copy. No guessed read state or automatic repeated marks.
 
 **Verification:** 23 offline Portal tests and scoped TypeScript passed; one opt-in skipped. Prior missing readback reproduced. First failure and retired account controls make no additional read.
+
+## Prompt 3295: Agent Inspector: show incomplete net changes for the current run
+
+**Status:** Verified on main (132c369b5b529fe08f1c752390cbf148a210f2b5). Not deployed.
+
+**Prompt:** If a current run reports an individual file change without saved snapshots for its net diff, show the exact path as incomplete. Keep saved results separate, mask consistently, and never claim known bytes or a zero change count. Do not refetch snapshots or restore anything.
+
+**Verification:** 11 offline Agent tests and TypeScript passed. One held synthetic read showed the old omission, corrected late path and retirement, and no restore.
+
+## Prompt 3296: Browser: keyboard Pin must not split a tab from a newly confirmed group
+
+**Status:** Verified on main (b4247b616fe886a3ad8b900380308c7d74d10f69). Not deployed.
+
+**Prompt:** After re-reading the exact tab or repeating a save after a conflict, preserve a group added since keyboard Pin started and report that the tab must be taken out first. Leave deliberate menu Pin, keyboard Unpin and Undo intact. Never claim Pinned or write its follow-on state for a declined shortcut.
+
+**Verification:** 147 offline tests and Browser TypeScript passed. Two races reproduced with fake refresh/save, without native keyboard or live activity.
+
+## Prompt 3297: Canvas: keep delayed mind-map paste tied to the original destination
+
+**Status:** Verified on main (85a87ba17f2723684631093064ae39393f35bc8e). Not deployed.
+
+**Prompt:** Remember the exact world position, viewport and frame when the user explicitly starts Paste as mind map. If those no longer match on clipboard reply, ask the user to paste again before creating shapes. Preserve ordinary synchronous paste and do not automatically retry or reread.
+
+**Verification:** 37 offline Canvas tests and TypeScript passed. Both peer frame swap and zoom failures reproduced with a fake clipboard and synthetic board. Fresh exact paste still works; no actual clipboard or live board.
