@@ -28566,3 +28566,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A deliberate Retry in Invitation checks must read the current account role for the selected organization rather than replay a cached refusal. Initial checks and authorization rules remain unchanged; do not open an invite composer, mutate saved receipts, or send anything on Retry.
 
 **Verification:** Old code only made the first mocked read. Candidate used exactly two mocked reads, passed 26 offline tests and scoped Portal TypeScript, and made no invite or write requests.
+
+## Prompt 3373: Show observed timing for interrupted Agent Tasks
+
+**Status:** Verified on main (8f7993d9948c02b952d7f830e01c8c892978f721). Not deployed.
+
+**Prompt:** Show when an interrupted task was last recorded only if its saved timestamp is credible and later than the start. Otherwise show when it started. Never present the last observation as a completed duration; keep finished and live timing identical.
+
+**Verification:** Old claimed a completed duration. Candidate passed 25 offline Tasks tests and Agent TypeScript, with no changes to reads, actions or providers.
+
+## Prompt 3374: Keep delayed Browser split linked to the initiating pane
+
+**Status:** Verified on main (ad1ee7557d76e48cf9c89053d0c739a4cfa4647b). Not deployed.
+
+**Prompt:** Open Link in Split Pane may split only if the initiating tab is still continuously selected when its background link tab arrives. A switch away (even if followed by a return) keeps the background tab and opener but must not split the new view. Preserve normal single split and workspace checks.
+
+**Verification:** Two old-source stale-pane red cases; 48 offline checks and Browser TypeScript passed, no real browser or account used.
