@@ -38,6 +38,7 @@ import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { AgentStorageSection } from "./AgentStorageSection";
+import { AgentStorageView } from "./AgentStorageView";
 import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
@@ -1615,6 +1616,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const sec = securityOf(tab.url);
   type LoginRead = { host: string } & ({ rows: { id: string; title: string; username?: string }[] } | { problem: string });
   const [loginRead, setLoginRead] = useState<LoginRead>();
+  // The Agent storage view replaces this panel while it is open, and closing it comes back here.
+  const [storageOpen, setStorageOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
@@ -1643,6 +1646,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
     try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
+  if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
   return (
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
@@ -1655,7 +1659,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} />}
-      <AgentStorageSection tab={tab} />
+      <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />
       <TaskPermissions tab={tab} name={permissionName} />
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}
       <LookAgainPage tab={tab} onDone={onClose} />

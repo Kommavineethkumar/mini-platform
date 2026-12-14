@@ -86,3 +86,8 @@ export function agentSiteOf(tab: { url: string; private?: boolean } | null | und
 export const AGENT_PRIVATE_NOTE = "Private tabs keep nothing in agent storage, so there is nothing to show here.";
 export const AGENT_NOT_WEB_NOTE = "Agent storage belongs to a web site. Open a web page to see what agents have saved for it.";
 export const AGENT_EMPTY_NOTE = "Nothing is saved for this site yet. When an agent saves a note here, it shows up on this list.";
+export const AGENT_READ_FAILED = "Couldn't read what agents saved for this site.";
+export const AGENT_STALE_NOTE = "Couldn't check for newer changes, so this list may be out of date.";
+
+/** Where an entry applies, in plain words: "Whole site", or "This page (/cart)". */
+export const rowScopeWords = (r: Pick<AgentRow, "scope" | "path" | "scopeWords">): string => (r.scope === "page" ? `${r.scopeWords} (${r.path})` : r.scopeWords);

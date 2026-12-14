@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const { data, listeners, kv, on } = vi.hoisted(() => {
@@ -21,23 +21,18 @@ const on = vi.fn((name: string, fn: (e?: unknown) => void) => {
 });
   return { data, listeners, kv, on };
 });
-vi.mock("../mini", () => ({ mini: { kv, on, app: { id: "dev.mini.browser" }, context: { workspace: "ws_1" } } }));
-vi.mock("../agentGuard", () => ({ assertNotStopped: vi.fn(), mustBeDriving: vi.fn(), pickTab: vi.fn() }));
-const toast = vi.hoisted(() => vi.fn());
-vi.mock("../live", () => ({ quietToast: (t: string) => toast(t) }));
+vi.mock("../mini", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../mini")>()),
+  mini: { kv, on, app: { id: "dev.mini.browser" }, context: { workspace: "ws_1" } },
+}));
 
 import { AgentStorageSection } from "./AgentStorageSection";
 
 const KEY = "browser.agentStorage.https://shop.example";
 let root: HTMLElement;
+const open = vi.fn();
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const show = async (tab: { url: string; private?: boolean }) => { await act(async () => { render(<AgentStorageSection tab={tab} />, root); }); await flush(); };
-const press = async (text: string) => {
-  const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.includes(text));
-  if (!b) throw new Error(`no button ${text}`);
-  await act(async () => { b.click(); });
-  await flush();
-};
+const show = async (tab: { url: string; private?: boolean }) => { await act(async () => { render(<AgentStorageSection tab={tab} onOpen={open} />, root); }); await flush(); };
 
 beforeEach(() => {
   data.clear(); listeners.clear(); vi.clearAllMocks();
@@ -47,15 +42,18 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Agent storage in Site information", () => {
-  it("says how much is saved and how much room there is, and lists entries only on a press", async () => {
+  it("says how much is saved and how much room there is, and never shows a value", async () => {
     await show({ url: "https://shop.example/cart" });
     expect(root.textContent).toContain("2 entries saved by agents");
     expect(root.textContent).toContain("of 512 kB used");
     expect(root.textContent).not.toContain("items");
-    await press("Show");
-    expect(root.textContent).toContain("cart");
-    expect(root.textContent).toContain("This page only (/cart)");
-    expect(root.textContent).toContain('{"items":2}');
+  });
+
+  it("opens the Agent storage view on Show", async () => {
+    await show({ url: "https://shop.example/cart" });
+    const button = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show");
+    await act(async () => { button?.click(); });
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it("shows nothing for a site with nothing saved, a private tab, or a page that is not on the web", async () => {
@@ -64,22 +62,6 @@ describe("Agent storage in Site information", () => {
     await show({ url: "https://shop.example/", private: true });
     expect(root.textContent).toBe("");
     await show({ url: "mini://newtab" });
-    expect(root.textContent).toBe("");
-  });
-
-  it("removes one entry and keeps the rest", async () => {
-    await show({ url: "https://shop.example/cart" });
-    await press("Show");
-    await press("Remove");
-    expect(toast).toHaveBeenCalledWith("Removed");
-    expect(root.textContent).toContain("1 entry saved by agents");
-  });
-
-  it("clears the whole site, then shows nothing", async () => {
-    await show({ url: "https://shop.example/cart" });
-    await press("Show");
-    await press("Clear all for shop.example");
-    expect(data.has(KEY)).toBe(false);
     expect(root.textContent).toBe("");
   });
 
