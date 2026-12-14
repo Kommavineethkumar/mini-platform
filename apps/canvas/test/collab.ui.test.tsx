@@ -597,6 +597,37 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDismiss);
   });
 
+  it.each([true, false])("keeps only changed private inline text when a teammate deletes its shape (%s)", async edited => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ text: "Shared label" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const field = must(editor());
+    const draft = "  My unfinished words\nexactly  ";
+    const beforeDelete = net.log.length;
+    await act(async () => {
+      if (edited) {
+        field.value = draft;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await asha.remove(id);
+    });
+    await waitFor(() => expect(editor()).toBeNull());
+    const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]');
+    if (edited) {
+      expect(copy()?.value).toBe(draft);
+      expect(copy()?.readOnly).toBe(true);
+      expect(copy()?.closest("section")?.textContent).toContain("removed this shape");
+      await click(button("Dismiss unsaved text"));
+    }
+    expect(copy()).toBeNull();
+    expect(asha.get(id)).toBeUndefined();
+    expect(net.log).toHaveLength(beforeDelete + 1);
+  });
+
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
     const asha = await teammate();
     await mount(teamScope("member"));

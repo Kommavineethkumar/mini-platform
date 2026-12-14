@@ -170,7 +170,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
-  textConflicts: readonly { id: number; text: string; dismiss(): void }[];
+  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
   tool: Tool;
@@ -311,7 +311,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <div style={{ maxHeight: "35vh", overflowY: "auto" }}>
           {textConflicts.map((copy, i) => (
             <section key={copy.id} class="cap-note" aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
-              <p role="alert">Someone changed this shape’s text while you were editing. Your text was not added to the board.</p>
+              <p role="alert">{copy.reason === "removed"
+                ? "Someone removed this shape while you were editing. Your text was not added to the board."
+                : "Someone changed this shape’s text while you were editing. Your text was not added to the board."}</p>
               <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
               <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
             </section>
@@ -379,7 +381,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (
-            <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+            <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}

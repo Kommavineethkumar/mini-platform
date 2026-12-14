@@ -128,7 +128,7 @@ export function App() {
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
@@ -429,15 +429,15 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
-  const { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
-    keepConflictingText: (text) => {
+    keepConflictingText: (text, reason) => {
       const original = roomRef.current;
       if (!original) return;
       const epoch = boardEpoch.current, id = ++conflictId.current;
       setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
-        { room: original, epoch, id, text }]);
+        { room: original, epoch, id, text, reason }]);
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
@@ -462,7 +462,11 @@ export function App() {
         store.current.update(doc);
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
-        if (m.kind === "editingText" && !doc.has(m.id)) dispatch({ type: "cancel" });
+        if (m.kind === "editingText" && !doc.has(m.id)) {
+          const field = stageRef.current?.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+          if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, field.value);
+          dispatch({ type: "cancel" });
+        }
         invalidate();
       }),
       // The marker says which entries hold canvas coordinates: a new one changes how every entry reads.
@@ -847,7 +851,7 @@ export function App() {
   const textConflicts = room && roomRef.current === room && room.capabilities.canRead &&
     (rs.status === "live" || rs.status === "offline")
     ? conflictingTexts.filter(copy => copy.room === room && copy.epoch === boardEpoch.current).map(copy => ({
-      id: copy.id, text: copy.text,
+      id: copy.id, text: copy.text, reason: copy.reason,
       dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
     })) : [];
   return (
