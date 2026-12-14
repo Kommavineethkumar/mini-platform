@@ -43,13 +43,27 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
   currentPreview.current = previewReady ? res.data : undefined;
   const [picked, setPicked] = useState<{ project: string; ids: Set<string> } | null>(null);
   const exactPick = useRef<typeof picked>(null);
+  const [retired, setRetired] = useState<{ project: string; count: number }>();
   const [busy, wrap] = useBusy();
   const lifetime = useMemo(() => new AbortController(), [projectId]);
   useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const exporting = useRef(false);
   const close = () => { if (!lifetime.signal.aborted) { lifetime.abort(); onClose(); } };
-  const chosen = (p: ExportPreview, choice = picked) => choice?.project === p.project.id
-    ? choice.ids : new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
+  const chosen = (p: ExportPreview, choice = picked) => new Set(eligibleArtifacts(p)
+    .filter(artifact => choice?.project === p.project.id ? choice.ids.has(artifact.id) : artifact.selected)
+    .map(artifact => artifact.id));
+  useLayoutEffect(() => {
+    const preview = currentPreview.current;
+    const choice = exactPick.current;
+    if (!preview || choice?.project !== preview.project.id) return;
+    const ids = chosen(preview, choice);
+    const count = choice.ids.size - ids.size;
+    if (count <= 0) return;
+    const next = { project: preview.project.id, ids };
+    exactPick.current = next;
+    setPicked(next);
+    setRetired(previous => ({ project: next.project, count: count + (previous?.project === next.project ? previous.count : 0) }));
+  }, [res.data, previewReady]);
   const save = async (p: ExportPreview) => {
     if (lifetime.signal.aborted || exporting.current || currentPreview.current !== p || p.project.id !== projectId) return;
     exporting.current = true;
@@ -74,12 +88,13 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
         {(p) => {
           const sel = chosen(p);
           const toggle = (id: string, on: boolean) => {
-            if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+            if (lifetime.signal.aborted || exporting.current || currentPreview.current !== p || p.project.id !== projectId) return;
             const ids = new Set(chosen(p, exactPick.current));
             if (on) ids.add(id); else ids.delete(id);
             const next = { project: p.project.id, ids };
             exactPick.current = next;
             setPicked(next);
+            setRetired(undefined);
           };
           const eligible = eligibleArtifacts(p);
           const blocked = p.artifacts.filter((a) => !a.eligible);
@@ -87,8 +102,11 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
               <Section title={`Moves: ${p.project.name}`} sub={countsText(p.counts)}>{null}</Section>
               <Section title="Shared artifacts" sub="Only the ones you tick travel.">
+                {retired?.project === p.project.id && <p role="status">
+                  {retired.count === 1 ? "A previously selected artifact was removed from this export." : `${retired.count} previously selected artifacts were removed from this export.`} Review the current selection before exporting.
+                </p>}
                 {eligible.length === 0 ? <Note>No shared artifacts can travel.</Note> : eligible.map((a) => (
-                  <Checkbox key={a.id} checked={sel.has(a.id)} label={a.title} sub={a.kind} onChange={(on) => toggle(a.id, on)} />
+                  <Checkbox key={a.id} checked={sel.has(a.id)} label={a.title} sub={a.kind} disabled={busy || !previewReady} onChange={(on) => toggle(a.id, on)} />
                 ))}
                 {blocked.map((a) => <Note key={a.id} icon="lock">{a.title}: {a.reason}</Note>)}
               </Section>

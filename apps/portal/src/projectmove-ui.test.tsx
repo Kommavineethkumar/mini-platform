@@ -308,6 +308,32 @@ it("waits for the latest project export preview before downloading", async () =>
   expect(downloadText).toHaveBeenCalledTimes(1);
 });
 
+it("retires an explicit export selection when a fresh preview makes that artifact ineligible", async () => {
+  const entry = (id: string, eligible: boolean, selected = false) => ({ id, title: id, kind: "canvas", eligible, selected,
+    ...(!eligible ? { reason: "This artifact can no longer travel" } : {}) });
+  const preview = (eligible: boolean) => ({ project: { id: "project-a", name: "Fixture project" }, counts: {},
+    artifacts: [entry("Keep this", true, true), entry("Retire this", eligible)], identities: [], excluded: [], unavailableLinks: 0 });
+  mock.previewProjectExport.mockResolvedValueOnce(preview(true)).mockResolvedValueOnce(preview(false)).mockResolvedValueOnce(preview(true));
+  mock.exportProject.mockResolvedValue(JSON.parse(bundle("Fixture project")));
+  const boxes = () => [...root.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')];
+  const refresh = () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); };
+  await act(() => render(<ExportProjectDialog projectId="project-a" onClose={vi.fn()} />, root));
+  await vi.waitFor(() => expect(boxes()).toHaveLength(2));
+  await act(() => boxes()[1]?.click());
+  expect(boxes().map(node => node.checked)).toEqual([true, true]);
+  await act(refresh);
+  await vi.waitFor(() => expect(boxes()).toHaveLength(1));
+  expect(root.textContent, "previously selected artifacts are no longer eligible").toContain("A previously selected artifact was removed from this export.");
+  expect(boxes()[0]?.checked).toBe(true);
+  expect(mock.exportProject).not.toHaveBeenCalled();
+  await act(refresh);
+  await vi.waitFor(() => expect(boxes()).toHaveLength(2));
+  expect(boxes().map(node => node.checked)).toEqual([true, false]);
+  await act(() => button("Export").click());
+  expect(mock.exportProject).toHaveBeenCalledExactlyOnceWith("project-a", ["Keep this"]);
+  expect(downloadText).toHaveBeenCalledTimes(1);
+});
+
 it("retries destination people during project import without losing the selected bundle", async () => {
   mock.members.mockRejectedValueOnce(new Error("Temporary fixture directory outage"))
     .mockResolvedValueOnce([{ userId: "dest-person", name: "New teammate", email: "new@fixture.invalid", role: "member", status: "active" }]);
