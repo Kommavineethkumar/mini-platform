@@ -4487,6 +4487,37 @@ describe("Comments on frames", () => {
     expect(notes.entries().filter(e => e.value.text === gist).map(e => e.value))
       .toMatchObject([{ kind: "thread", frame: "asha1:1", text: gist }]);
   });
+  it.each(["resolve", "remove frame", "focus already left"] as const)("keeps the Review Queue keyboard position when a teammate retires a row (%s)", async change => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), first = noteId("t");
+    await notes.update(first, newThread("asha1:1", ASHA, "Check the heading", 1));
+    if (change !== "remove frame") await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Check the summary", 2));
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    await click(button("Review queue"));
+    const row = (n: number) => host.querySelector<HTMLButtonElement>(`[aria-label="Review queue"] button[aria-label="Open comments on Frame ${n}, 1 open thread"]`);
+    const toggle = must(button("Hide review queue"));
+    const ending = must(row(1));
+    ending.focus();
+    expect(document.activeElement).toBe(ending);
+    const outside = must(button("Close comments"));
+    if (change === "focus already left") outside.focus();
+
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    if (change === "remove frame") await act(async () => { await asha.remove("asha1:1"); });
+    else await act(async () => { await notes.patch(first, resolution(ASHA, 3), must(notes.get(first)).value); });
+    await waitFor(() => expect(row(1)).toBeNull());
+    expect(document.activeElement, "a vanished review row must not leave keyboard focus on the document")
+      .toBe(change === "focus already left" ? outside : toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector(".feedback")?.getAttribute("aria-label")).not.toMatch(/^Comments on Frame/);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(change === "remove frame"
+      ? [before[0]! + 1, before[1]] : [before[0], before[1]! + 1]);
+    if (change !== "remove frame") expect(row(2)?.disabled).toBe(false);
+  });
+
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
