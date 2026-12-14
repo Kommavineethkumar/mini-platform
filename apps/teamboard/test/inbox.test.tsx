@@ -1179,3 +1179,52 @@ it.each([{ cursor: 1, unread: 3 }, { cursor: 3, unread: 1 }])(
     } finally { settle(); read.mockRestore(); }
   },
 );
+
+it("locks new Mail wording until the exact first send settles, then restores editing after refusal", async () => {
+  seedTeam();
+  const send = sdk.mini.messages.mail.send;
+  let refuse: (reason: Error) => void = () => {};
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  send.mockReset().mockReturnValueOnce(pending);
+  const subject = "Release notes for review", body = "Check the rollout summary";
+  try {
+    await mount(TEAM);
+    await click(btn("New"));
+    const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+    await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+    await type(need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
+    const subjectLabel = need([...dialog.querySelectorAll("label")].find(el => el.textContent === "Subject"));
+    const subj = need(document.getElementById(subjectLabel.htmlFor)) as HTMLInputElement;
+    const message = need(dialog.querySelector<HTMLTextAreaElement>("textarea"));
+    await type(subj, subject);
+    await type(message, body);
+
+    const onSend = need(btn("Send mail"));
+    await act(() => {
+      onSend.click();
+      // Key/paste input may already be queued before the pending controls repaint.
+      subj.value = "Edits from the same turn";
+      subj.dispatchEvent(new Event("input", { bubbles:true }));
+      message.value = "Unsent second message";
+      message.dispatchEvent(new Event("input", { bubbles:true }));
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ to:[PRIYA], subject, body });
+    expect.soft(subj.disabled).toBe(true);
+    expect.soft(message.disabled).toBe(true);
+    expect(need(btn("Working…")).disabled).toBe(true);
+    await act(async () => { refuse(new Error("Fixture could not send the mail")); await pending.catch(() => {}); });
+
+    expect(host.textContent).toContain("Fixture could not send the mail");
+    expect.soft(subj.value).toBe(subject);
+    expect.soft(message.value).toBe(body);
+    expect(subj.disabled).toBe(false);
+    expect(message.disabled).toBe(false);
+    await type(message, "A deliberate edit after refusal");
+    expect(message.value).toBe("A deliberate edit after refusal");
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    refuse(new Error("Fixture finished"));
+    await pending.catch(() => {});
+    send.mockReset();
+  }
+});

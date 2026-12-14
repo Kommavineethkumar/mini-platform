@@ -966,8 +966,10 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         {kind === "mail" && (
           <>
             <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
-            <Field label="Subject" value={subject} onInput={setSubject} />
-            <TextArea label="Message" rows={5} value={body} onInput={setBody} />
+            <Field label="Subject" value={subject} disabled={busy}
+              onInput={value => { if (!submitting.current) setSubject(value); }} />
+            <TextArea label="Message" rows={5} value={body} disabled={busy}
+              onInput={value => { if (!submitting.current) setBody(value); }} />
           </>
         )}
       </>}
