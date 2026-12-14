@@ -335,9 +335,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       try {
         const { diffs, unavailable } = await c.netRunDiffs(cp?.files ?? []);
         if (!current()) return;
-        const known = new Set((cp?.files ?? []).map((f) => f.path));
-        const missing = new Set([...(run?.steps.flatMap((step) => step.diff ? [step.diff.path] : []) ?? []), ...(run?.files?.flatMap((f) => f.path ? [f.path] : []) ?? [])].filter((path) => !known.has(path)));
-        confirmed = [...diffs, ...[...missing].map((path) => ({ path, unified: "", additions: 0, deletions: 0, complete: false }))];
+        confirmed = diffs;
         if (unavailable) showFailure();
         else setNet({ diffs: confirmed, checking: false });
       } catch {
@@ -371,6 +369,10 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   };
   const diffs = (run?.steps ?? []).filter((x) => x.diff);
   const seen = new Set(diffs.map((x) => x.diff!.path));
+  // The run can record another file without changing the retained checkpoint or its read.
+  const snapshotted = new Set([...(cp?.files.map(f => f.path) ?? []), ...net.diffs.map(diff => diff.path)]);
+  const unavailablePaths = [...new Set([...seen, ...(run?.files?.flatMap(f => f.path ? [f.path] : []) ?? [])])]
+    .filter(path => !snapshotted.has(path));
   const others = (run?.files ?? []).filter((f) => !seen.has(f.path ?? f.title ?? ""));
   const cpFiles = (conv?.checkpoints ?? []).filter((cp) => cp.runId !== run?.id).reduce((n, cp) => n + cp.files.length, 0);
   if (!diffs.length && !others.length && !cp?.files.length) return empty(cpFiles ? `This run changed no files. Earlier runs changed ${cpFiles}; see Checkpoints under Run.` : "This run changed no files.");
@@ -383,8 +385,9 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.length ? net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)
-        : !net.checking && !net.retry && empty("No net changes in available snapshots.")}
+      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
+      {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
+      {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {

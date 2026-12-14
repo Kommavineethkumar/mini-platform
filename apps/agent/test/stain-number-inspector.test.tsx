@@ -194,6 +194,47 @@ describe("the run inspector", () => {
 });
 
 describe("the Inspector's files", () => {
+  it("shows newly recorded unsnapshotted edits without rereading the same run's saved snapshots", async () => {
+    const c = await controller();
+    const retained: StepDiff = { path: "retained.txt", unified: "@@ -1 +1 @@\n-before\n+after", additions: 1, deletions: 1, complete: true };
+    const skipped: Step = { ...WRITE, title: "Fixture edit", id: "fixture-edit", diff: { ...DIFF, path: "new-step.txt" } };
+    const r = run([]);
+    const conv: Conversation = { id: "conv_1", title: "Fixture", createdAt: 1, updatedAt: 2, history: [], lastRunId: r.id, lastStatus: "done",
+      items: [{ kind: "run", id: "i1", runId: r.id, at: 1 }],
+      checkpoints: [{ id: "fixture-cp", runId: r.id, label: "Snapshot", itemCount: 1, historyLength: 0, createdAt: 1,
+        files: [{ app: "editor", action: "editor.write.v1", path: retained.path, existed: true, at: 1 }] }] };
+    await c.store.saveRun(r);
+    await c.store.saveConversation(conv, { raw: true });
+    c.set({ convs: await c.store.listConversations() });
+    await act(async () => { await c.open(conv.id); });
+    let release = () => {};
+    const held = new Promise<{ diffs: StepDiff[]; unavailable: boolean }>(resolve => {
+      release = () => resolve({ diffs: [retained], unavailable: false });
+    });
+    const read = vi.spyOn(c, "netRunDiffs").mockReturnValue(held);
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockRejectedValue(new Error("No restore in this fixture"));
+    const show = () => render(<Inspector c={c} s={c.state} />, root);
+    const nextRun = (steps: Step[]) => { c.set({ runs: { ...c.state.runs, [r.id]: { ...r, steps } } }); show(); };
+    try {
+      await act(() => { c.toggleInspector(true, "files"); show(); });
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      expect(root.textContent).toContain("Checking saved snapshots…");
+      const files = c.state.conv?.checkpoints?.[0]?.files;
+      await act(() => nextRun([skipped, { ...WRITE, id: "retained-step", diff: retained }]));
+      expect(c.state.conv?.checkpoints?.[0]?.files).toBe(files);
+      await act(async () => { release(); await held; });
+      expect(root.textContent).toContain("new-step.txt: Incomplete: snapshots unavailable.");
+      expect(root.querySelector('.diff[aria-label="Changes to retained.txt: 1 added, 1 removed"] table')).not.toBeNull();
+      expect(root.querySelector('.diff[aria-label="Changes to new-step.txt: 0 added, 0 removed"]')).toBeNull();
+      expect(root.querySelector('details .diff[aria-label^="Changes to new-step.txt"]')).not.toBeNull();
+      await act(() => nextRun([{ ...skipped, id: "replacement-step", diff: { ...DIFF, path: "later-step.txt" } }]));
+      expect(root.textContent).not.toContain("new-step.txt");
+      expect(root.textContent).toContain("later-step.txt: Incomplete: snapshots unavailable.");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(restore).not.toHaveBeenCalled();
+    } finally { release(); }
+  });
+
   it("shows a run's diffs and their paths masked, and opens the real path", async () => {
     const c = await controller();
     const r = run([structuredClone(WRITE)]);
