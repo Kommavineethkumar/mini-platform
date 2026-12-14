@@ -652,13 +652,14 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
   // The SDK overlays a pending ballot over its last saved version. Don't present that overlay as the shared tally.
   const unsettled = hasPendingVoteEntries(s, p.state.entries);
   const ownPending = p.state.entries.some(entry => entry.id === ballotId(s.id, me.id) && "pending" in entry && entry.pending === true);
-  const showTotals = p.state.status === "live" && !unsettled;
+  const connected = p.state.status === "live";
+  const showTotals = connected && !unsettled;
   const tallyNote = showTotals ? `${plural(all.size, "teammate")} voted so far.`
     : ownPending ? "Waiting for Portal to confirm your ballot."
-    : p.state.status !== "live" ? "Reconnect to see the current voting totals."
+    : !connected ? `Reconnect to see the current voting totals.${p.readOnly ? "" : " Voting is unavailable offline."}`
     : "Waiting for Portal to confirm pending workshop ideas.";
   const vote = async (idea: string, select: boolean) => {
-    if (!p.isOpen() || p.readOnly || p.room.readOnly) return;
+    if (!p.isOpen() || !connected || p.room.status !== "live" || p.readOnly || p.room.readOnly) return;
     const entries = p.room.entries();
     const session = readSession(entries);
     if (session?.id !== s.id || session.stage !== "vote") return;
@@ -690,7 +691,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
                 <span class="chat-body">{i.text}</span>
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
-              {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
+              {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} disabled={!connected} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );

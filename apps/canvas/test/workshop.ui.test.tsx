@@ -1408,6 +1408,12 @@ describe("a facilitated workshop", () => {
       expect(totals(b)).not.toContain("Asha · 1 vote");
       expect(totals(a)).toContain("0 teammates voted so far");
       expect(workshop.entries.has(ballotId(session.id, ben.id))).toBe(false);
+      await act(() => workshop.status("offline"));
+      expect(b.button("Remove your vote for: Write a shorter guide")?.disabled).toBe(true);
+      expect(b.room.get(ballotId(session.id, ben.id))?.pending).toBe(true);
+      expect(totals(b)).toContain("Waiting for Portal to confirm your ballot.");
+      await act(() => workshop.status("live"));
+
     } finally {
       await act(() => { workshop.resume(); });
     }
@@ -1421,6 +1427,49 @@ describe("a facilitated workshop", () => {
     expect(totals(b)).toContain("1 teammate voted so far");
     expect(totals(a)).toContain("1 teammate voted so far");
 
+  });
+
+  it.each(["add", "remove"] as const)("does not queue an offline attempt to %s a workshop vote", async action => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const idea = "Keep workshop decisions reviewable";
+    await a.addIdea(idea);
+    await a.click("Open review and vote");
+    const add = `Vote for: ${idea}`, remove = `Remove your vote for: ${idea}`;
+    await vi.waitFor(() => expect(b.button(add)).not.toBeNull());
+    const workshop = net.room(WORKSHOP_ROOM);
+    const id = ballotId(must(sessionIn(net)).id, ben.id);
+    if (action === "remove") {
+      await b.click(add);
+      await vi.waitFor(() => expect(a.room.get(id)?.value.kind).toBe("ballot"));
+      await vi.waitFor(() => expect(b.button(remove)).not.toBeNull());
+    }
+    const label = action === "add" ? add : remove;
+    const retained = must(b.button(label), "live ballot control");
+    const writes = workshop.log.length;
+    const update = vi.spyOn(b.room, "update");
+    await act(() => {
+      workshop.status("offline");
+      expect(b.room.status).toBe("offline");
+      retained.click(); // The network message can arrive just before the browser dispatches a click.
+    });
+    await vi.waitFor(() => expect(b.text()).toContain("Reconnect"));
+    const disconnected = b.button(label);
+    const disabled = disconnected?.disabled;
+    if (disconnected) await act(() => { disconnected.click(); });
+    await act(() => workshop.status("live"));
+    await vi.waitFor(() => expect(b.room.status).toBe("live"));
+    await vi.waitFor(() => expect(b.text()).not.toContain("Reconnect"));
+    expect(workshop.log).toHaveLength(writes);
+    expect(update).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(b.button(label)?.disabled).toBe(false));
+    expect(disabled).toBe(true);
+    await b.click(label);
+    await vi.waitFor(() => expect(workshop.log).toHaveLength(writes + 1));
+    expect(update).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({
+      kind: "ballot", ideas: action === "remove" ? [] : [expect.any(String)],
+    }));
+    await vi.waitFor(() => expect(a.text()).toContain(action === "remove" ? "0 teammates voted so far" : "1 teammate voted so far"));
   });
 
   it("cannot vote from a retained control after closing the workshop", async () => {
