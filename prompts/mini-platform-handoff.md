@@ -22928,3 +22928,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore a retired note control or an empty current checklist. A deliberate handoff with open items should open an unsent Agent prompt with only those items.
 
 **Verification:** One intended failure before the fix; 95 offline Notes tests and TypeScript passed. Mocked panel opening only, no provider, native, or live run.
+
+## Prompt 2670: Reader makes loading PDF Properties cancellable
+
+**Status:** Verified on main (7f3587d54f7e69c005d5c912d8e27d9d09e326f3). Not deployed.
+
+**Prompt:** Show a real loading sheet while Properties opens. Cancel or Escape restores reading controls. A failed or late load must not close, reload, or change the current PDF or reopen a canceled sheet.
+
+**Verification:** Four intended failures before the fix; 223 offline Reader tests and TypeScript passed. Verified with held or failed mock imports, not installed/native.
