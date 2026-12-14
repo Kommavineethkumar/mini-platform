@@ -3,7 +3,7 @@ import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Sel
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead, type Resource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
@@ -21,7 +21,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   const [lifetime] = useState(() => new AbortController());
   useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const res = useResource(() => api.teamBots(org), [org]);
-  const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
+  const wsRes = useResource<Workspace[]>(() => api.workspaces(org, s.account), [s.account, org]);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<{ bot: TeamBot | null } | null>(null);
   const workspaces = wsRes.data ?? [];
@@ -67,7 +67,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
                   {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => setEditing({ bot: b })} onDelete={() => remove(b)} /></li>)}
                 </ul>
               )}
-              {editing && <BotSheet org={org} bot={editing.bot} workspaces={workspaces} onClose={() => setEditing(null)} onSaved={async () => { setEditing((current) => current === editing ? null : current); await res.reload(); }} />}
+              {editing && <BotSheet org={org} bot={editing.bot} workspaces={workspaces} roster={{ ...wsRes, account: s.account }} onClose={() => setEditing(null)} onSaved={async () => { setEditing((current) => current === editing ? null : current); await res.reload(); }} />}
             </>
           );
         }}
@@ -141,7 +141,11 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
   );
 }
 
-export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot: TeamBot | null; workspaces: Workspace[]; onClose: () => void; onSaved: () => Promise<void> }) {
+export function BotSheet({ org, bot, workspaces, roster, onClose, onSaved }: {
+  org: string; bot: TeamBot | null; workspaces: Workspace[];
+  roster?: Pick<Resource<Workspace[]>, "loading" | "error" | "reload"> & { account: string };
+  onClose: () => void; onSaved: () => Promise<void>;
+}) {
   const [f, setF] = useState<BotForm>(() => (bot ? formFromBot(bot) : blankBot()));
   const initial = useRef(f);
   const latest = useRef(f);
@@ -150,6 +154,19 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
   const [busy, wrap] = useBusy();
   const closed = useRef(false);
   const saving = useRef(false);
+  const checkingRoster = useRef(false);
+  const rosterError = useRef(roster?.error);
+  rosterError.current = roster?.error;
+  const retryRoster = async () => {
+    if (closed.current || saving.current || checkingRoster.current || !roster?.error || roster.loading ||
+        rosterError.current !== roster.error || api.getAccount() !== roster.account) return;
+    checkingRoster.current = true;
+    try { await roster.reload(); } finally { checkingRoster.current = false; }
+  };
+  const workspaceChoices = workspaces.map(w => ({ value: w.id, label: w.name }));
+  if (f.workspaceId && !workspaceChoices.some(w => w.value === f.workspaceId)) {
+    workspaceChoices.unshift({ value: f.workspaceId, label: "Selected workspace (not listed)" });
+  }
   useLayoutEffect(() => () => { closed.current = true; }, []);
   const close = () => {
     if (closed.current) return;
@@ -210,7 +227,14 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
           <TextArea label="Allowed actions (optional, one per line)" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder={"notes.*\nteamboard.*"} />
           <div class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
         </div>
-        <Select label="Available to" value={f.workspaceId} options={[{ value: "", label: "Whole organisation" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} onChange={(v) => set("workspaceId", v)} hint="A workspace bot is shown only to people who can see that workspace." />
+        <div>
+          {roster?.loading && <p role="status">Checking workspaces…</p>}
+          {roster?.error && <p role="alert">Could not check workspaces.{" "}
+            <Button size="sm" disabled={busy || roster.loading} onClick={() => void retryRoster()}>Retry workspaces</Button>
+          </p>}
+          <Select label="Available to" value={f.workspaceId} options={[{ value: "", label: "Whole organisation" }, ...workspaceChoices]}
+            onChange={(v) => set("workspaceId", v)} hint="A workspace bot is shown only to people who can see that workspace." />
+        </div>
       </div>
     </Sheet>
   );

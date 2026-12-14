@@ -86,6 +86,64 @@ it("retires a pending team bot deletion when the Portal switches members on the 
   }
 });
 
+it.each([false, true])("retries the team bot workspace list without changing its draft or audience (editing: %s)", async editing => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const account = editing ? "bot-roster-edit" : "bot-roster-new";
+  const org = { id: "roster-org", name: "Roster fixture" };
+  const workspaces = { workspaces: [{ id: "team", name: "Team workspace" }, { id: "other", name: "Other workspace" }] };
+  let finish!: (value: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  const rosterPath = "/orgs/roster-org/workspaces";
+  let reads = 0;
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  request.mockImplementation(async (a, method, path) => {
+    expect([a, method]).toEqual([account, "GET"]);
+    if (path === "/orgs/roster-org/bots") return { bots: [bot({ canEdit: true, workspaceId: "team" })], canPublish: true };
+    if (path === rosterPath) {
+      if (++reads === 1) throw { status: 503, message: "Fixture workspace list unavailable" };
+      return held;
+    }
+    throw new Error("Unexpected bot roster request");
+  });
+  try {
+    setAccount(account);
+    await act(() => render(h(SessionProvider, {
+      session: { account, me: { user: { id: "member" } }, org, role: "admin" } as Session,
+    }, h(TeamBots, null)), root));
+    await vi.waitFor(() => button(editing ? "Edit Standup bot" : "New team bot"));
+    await act(() => button(editing ? "Edit Standup bot" : "New team bot").click());
+    const instructions = root.querySelector<HTMLTextAreaElement>('textarea[rows="7"]')!;
+    const audience = root.querySelector<HTMLSelectElement>("select")!;
+    await act(() => { instructions.value = "Keep this team bot draft"; instructions.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent, "Unavailable workspace choices need a visible recovery").toContain("Could not check workspaces");
+    expect(audience.value).toBe(editing ? "team" : "");
+    const retry = button("Retry workspaces");
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(root.textContent).toContain("Checking workspaces");
+    await act(async () => { finish(workspaces); await held; });
+    await vi.waitFor(() => expect([...audience.options].map(o => o.textContent)).toContain("Team workspace"));
+    expect(audience.value).toBe(editing ? "team" : "");
+    expect(instructions.value).toBe("Keep this team bot draft");
+    await act(() => retry.click());
+    expect(reads).toBe(2);
+
+    await act(() => { button("Cancel").click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(request.mock.calls.map(([, method, path]) => [method, path]).sort()).toEqual([
+      ["GET", "/orgs/roster-org/bots"], ["GET", rosterPath], ["GET", rosterPath],
+    ].sort());
+  } finally {
+    finish(workspaces);
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
 it("keeps a reopened team's bot draft when the previous save completes", async () => {
   let finish = () => {};
   const saved = new Promise<void>(resolve => { finish = resolve; });
