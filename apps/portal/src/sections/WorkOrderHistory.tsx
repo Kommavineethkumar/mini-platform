@@ -76,8 +76,9 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
   const [comparing, setComparing] = useState(false);
   const listBody = useRef<HTMLDivElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
-  const timelineBack = useRef<HTMLSpanElement>(null);
-  const launcher = useRef<{ direction: "Sent" | "Received"; id: string }>();
+  const detailBack = useRef<HTMLSpanElement>(null);
+  const compareLauncher = useRef<HTMLSpanElement>(null);
+  const launcher = useRef<"comparison" | { direction: "Sent" | "Received"; id: string }>();
   const list = useScopedRead(account, workspace, () => workOrderHistory.list(account, workspace),
     "Work orders are unavailable for this workspace.", true);
   const openTimeline = (direction: "Sent" | "Received", order: WorkOrderSummary) => {
@@ -87,25 +88,29 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
   };
   // Only view changes move focus; refreshes and late responses do not.
   useLayoutEffect(() => {
-    if (selected) {
-      timelineBack.current?.querySelector("button")?.focus();
+    if (selected || comparing && list.result?.data) {
+      detailBack.current?.querySelector("button")?.focus();
       return;
     }
     const previous = launcher.current;
     launcher.current = undefined;
     if (!previous) return;
+    if (previous === "comparison") {
+      (compareLauncher.current?.querySelector("button") ?? listHeading.current)?.focus();
+      return;
+    }
     const rows = listBody.current?.querySelectorAll<HTMLElement>(
       `section[aria-label="${previous.direction} work orders"] [data-work-order-id]`);
     const row = rows && Array.from(rows).find(node => node.dataset.workOrderId === previous.id);
     (row?.querySelector("button") ?? listHeading.current)?.focus();
-  }, [selected]);
+  }, [selected, comparing]);
   return <Dialog title="Work orders" sub={`${workspaceName} · Shared history between teams`} width={700} onClose={onClose}
     footer={<Button onClick={onClose}>Close</Button>}>
     {comparing && list.result?.data ? <>
-      <Button size="sm" onClick={() => setComparing(false)}>Back to work orders</Button>
+      <span ref={detailBack}><Button size="sm" onClick={() => setComparing(false)}>Back to work orders</Button></span>
       <CompareOrders key={JSON.stringify([account, workspace])} account={account} orders={list.result.data.sent} />
     </> : selected ? <>
-      <span ref={timelineBack}><Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button></span>
+      <span ref={detailBack}><Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button></span>
       <Timeline key={selected.id} account={account} viewer={person} order={selected} receiving={selected.to.id === workspace} />
     </> : <div ref={listBody}>
       <h3 tabIndex={-1} ref={listHeading}>Work order list</h3>
@@ -113,7 +118,11 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
       {list.result?.error && <><p role="alert">{list.result.error}</p><Button onClick={list.reload}>Retry work orders</Button></>}
       {list.result?.data && <>
         {new Set(list.result.data.sent.map(order => order.to.id)).size > 1 &&
-          <Button size="sm" onClick={() => { if (list.isCurrent()) setComparing(true); }}>Compare recommendations</Button>}
+          <span ref={compareLauncher}><Button size="sm" onClick={() => {
+            if (!list.isCurrent()) return;
+            launcher.current = "comparison";
+            setComparing(true);
+          }}>Compare recommendations</Button></span>}
         <Orders direction="Sent" rows={list.result.data.sent} onSelect={order => openTimeline("Sent", order)} />
         <Orders direction="Received" rows={list.result.data.received} onSelect={order => openTimeline("Received", order)} />
         <Button size="sm" onClick={list.reload}>Refresh work orders</Button>

@@ -177,6 +177,32 @@ it("returns focus to the work-order heading if the launcher is not in the curren
   expect(fx.request).toHaveBeenCalledTimes(2);
 });
 
+it.each([false,true])("returns focus to the comparison launcher or heading (changed workspace: %s)", async changed => {
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    expect(path).toBe("/workspaces/eng/work-orders");
+    return {
+      sent: [row("support-order"), { ...row("design-order"), to: { id: "design", name: "Design" } }],
+      received: [],
+    };
+  });
+  await show(changed ? "comparison-focus-changed" : "comparison-focus-current");
+  await vi.waitFor(() => expect(button("Compare recommendations")).toBeDefined());
+  const launcher = need(button("Compare recommendations"), "comparison launcher");
+  launcher.focus();
+  await click("Compare recommendations");
+  expect(document.activeElement, "Comparison should focus Back when its launcher is replaced").toBe(button("Back to work orders"));
+  expect(root.querySelector('[aria-label="Compare recommendations"]')).not.toBeNull();
+  if (changed) fx.context.workspace = "next-host";
+  await click("Back to work orders");
+  const returned = changed ? root.querySelector("h3") : button("Compare recommendations");
+  expect(returned).not.toBe(launcher);
+  expect(document.activeElement).toBe(returned);
+  if (changed) expect(returned?.textContent).toBe("Work order list");
+  expect(fx.request).toHaveBeenCalledTimes(1);
+});
+
 it("does not open work order rows retired by an explicit refresh", async () => {
   let lists = 0;
   let finish!: (data: unknown) => void;
