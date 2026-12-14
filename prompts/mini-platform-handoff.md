@@ -22184,3 +22184,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a visible Back to PDF action while the Presentation view loads. If loading fails for the exact current presentation, return to the same open document and page, and explain what happened. Ignore failures after the person leaves or opens another document. Don’t reload the file or make extra fullscreen requests.
 
 **Verification:** The exact rejected fixture used to show a blank stage. All 209 related offline tests and Reader TypeScript passed, including normal presentation, held escape and obsolete rejection controls. No real PDF, network, native fullscreen or deployment tested.
+
+## Prompt 2577: Retry a failed Portal Messages list refresh without a false empty state
+
+**Status:** Verified on main (411de40515c6d6bf4ea49976e55330686f201251). Not deployed.
+
+**Prompt:** Keep the last confirmed conversations visible. When a refresh fails, show its error and an explicit same-list retry; hold the empty and no-match claims until success. A double click should make only one existing list read pair. Leave thread actions and automatic reads alone.
+
+**Verification:** Three intended baseline cases; 42 offline tests and scoped TypeScript passed, with one network opt-in skipped. New fixtures opened, marked and sent no messages. No live/native/deployment.
