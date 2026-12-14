@@ -59,6 +59,8 @@ it("retries an unreadable workspace folder without calling it empty", async () =
 it.each([
   ["entries", { path: "" }],
   ["path", { entries: [] }],
+  ["row path", { path: "", entries: [{ path: "", name: "Unusable row", kind: "file", size: 1 }, ...listing("Good row.md").entries] }],
+  ["row size", { path: "", entries: [{ path: "Unusable row.md", name: "Unusable row.md", kind: "file" }] }],
 ] as const)("recovers an incomplete folder response missing %s", async (_field, reply) => {
   sdk.workspace = "local:a";
   api.list.mockReset().mockResolvedValueOnce(reply).mockResolvedValueOnce({ path: "", entries: [] });

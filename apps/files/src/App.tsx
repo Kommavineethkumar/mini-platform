@@ -330,7 +330,9 @@ export function App() {
     try {
       const result = await api.list(folder, true);
       if (!current()) return [];
-      if (typeof result?.path !== "string" || !Array.isArray(result.entries)) {
+      if (typeof result?.path !== "string" || !Array.isArray(result.entries) ||
+          !result.entries.every(row => typeof row?.path === "string" && !!row.path &&
+            typeof row.kind === "string" && !!row.kind && Number.isSafeInteger(row.size) && row.size >= 0)) {
         throw new Error("Files could not read this folder listing.");
       }
       if (result.path !== normalizePath(folder)) throw new Error("The listing did not confirm the requested folder.");
