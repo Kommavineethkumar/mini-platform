@@ -222,7 +222,7 @@ it("does not offer the old file as a match while a new query is pending or fails
   expect(host.textContent).not.toContain("Fixture search unavailable");
 });
 
-it("retries a failed Files search without changing the query", async () => {
+it.each(["retry", "elsewhere"] as const)("retries a failed Files search without changing the query (focus on %s)", async focus => {
   await type("draft");
   await wait(300);
   await act(async () => { pending[0]?.fail(new Error("Fixture scan failed")); await vi.advanceTimersByTimeAsync(0); });
@@ -230,13 +230,18 @@ it("retries a failed Files search without changing the query", async () => {
   expect(count()).toBeUndefined();
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
   if (!retry) throw new Error("expected the Retry search button");
-  await act(() => { retry.click(); retry.click(); });
+  const elsewhere = must(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+  await act(() => { (focus === "retry" ? retry : elsewhere).focus(); retry.click(); retry.click(); });
+  expect(document.activeElement === (focus === "retry" ? input() : elsewhere)).toBe(true);
   expect(input().value).toBe("draft");
   expect(host.textContent).toContain("Searching files");
   expect(host.textContent).not.toContain("Fixture scan failed");
   await wait(300);
   expect(apiMocks.search.mock.calls).toEqual([["draft", ""], ["draft", ""]]);
-  await act(async () => { pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
+  const reads = apiMocks.read.mock.calls.length;
+  await act(async () => { elsewhere.focus(); pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(document.activeElement).toBe(elsewhere);
+  expect(apiMocks.read).toHaveBeenCalledTimes(reads);
   expect(names()).toEqual(["draft.md"]);
   expect(count()).toBe("1 items");
   expect(peak).toBe(1);

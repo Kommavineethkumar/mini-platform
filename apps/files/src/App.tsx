@@ -1358,8 +1358,10 @@ export function App() {
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
-          <Button size="sm" onClick={() => {
+          <Button size="sm" onClick={(event) => {
             if (searchWorkspace !== mini.context?.workspace || folderListing.current || composingSearch.current || currentQuery.current !== queryState) return;
+            const field = filterRef.current;
+            if (field && field.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
             setSearchResult(undefined);
             setSearchAttempt(searchAttempt + 1);
           }}>Retry search</Button>
