@@ -12,6 +12,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
@@ -774,7 +775,13 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
   const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
   const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
-  const error = masked && step.error ? shownMasked(step.error) : step.error;
+  // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
+  // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
+  const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
+  const error = toolWords ?? (masked && step.error ? shownMasked(step.error) : step.error);
+  const openTools = !compact && toolWords && c
+    ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
+    : null;
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">
@@ -798,6 +805,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
       {!open && !compact && step.status === "error" && error && <div class="step-err">{error}</div>}
+      {!open && openTools}
       {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
       {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} runId={stepRun} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
@@ -808,6 +816,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
+          {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
