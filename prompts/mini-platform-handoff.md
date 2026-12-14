@@ -22832,3 +22832,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Update the disabled Due field after an accepted teammate change or removal. Keep the sheet open and preserve writable local drafts, saves and access.
 
 **Verification:** Two intended failures; 73 offline tests and full Team Board TypeScript passed. Two live opt-ins skipped. No native or live tasks changed.
+
+## Prompt 2658: Shared Notes preserves deliberate focus during a delayed Brief save
+
+**Status:** Verified on main (7cf6f6bd51da2b71ca58f7fc2cd08fbf38505a25). Not deployed.
+
+**Prompt:** Return focus to the saved section only if the person is still in that editor. Leave newer focus or another editor alone; saving and queue behavior stay unchanged.
+
+**Verification:** One intended lost-focus failure; 83 active offline tests and Notes TypeScript passed, four opt-ins skipped. Verified two synthetic peers, not a real shared Brief.
