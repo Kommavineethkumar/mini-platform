@@ -230,8 +230,9 @@ function ReviewPane(p: ReviewPanelProps) {
     closed.current = true;
     p.onClose();
   };
-  const currentNavigation = () => !closed.current && !commentsDenied() && visibleKey.current === key && visiblePage.current === p.page &&
-    (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
+  const currentOpening = () => !closed.current && visibleKey.current === key && visiblePage.current === p.page &&
+    (!p.isDraftScopeCurrent || !account || !workspace || p.isDraftScopeCurrent(account, workspace));
+  const currentNavigation = () => !commentsDenied() && currentOpening();
   const earlier = p.earlierRevisions;
   const noPrivateDraft = Object.keys(drafts).length === 0 && replies.size === 0;
   hasOpenDraft.current = !noPrivateDraft;
@@ -240,7 +241,8 @@ function ReviewPane(p: ReviewPanelProps) {
   visibleCloseOpening.current = closeOpening;
   const requestedClose = useRef<DraftClose>();
   const [draftClose, setDraftClose] = useState<DraftClose>();
-  const mayReviewClose = () => !!openReviewKey && currentNavigation() &&
+  // A refusal hides shared comments; it does not retire this opening's private draft or authorize discarding it.
+  const mayReviewClose = () => !!openReviewKey && currentOpening() &&
     (p.commentRefresh?.current() ?? true) && !submitting.current;
   const reviewCurrent = (choice: DraftClose) => requestedClose.current === choice &&
     visibleCloseOpening.current === choice.opening && choice.edit === historyDraftVisit.current &&

@@ -201,7 +201,8 @@ const sourceNote: Note = {
   reference: { reviewId: "review", revision: 1, page: 1 }, replies: [],
 };
 
-it.each(["current", "different project", "different signed-in account", "changed hash", "denied", "foreign workspace prefix", "wrong owning workspace", "prefixed Portal workspace"] as const)("refreshes only authorized comments for the exact open Reader review (%s)", async scenario => {
+it.each(["current", "different project", "different signed-in account", "changed hash", "denied", "denied discard", "foreign workspace prefix", "wrong owning workspace", "prefixed Portal workspace"] as const)("refreshes only authorized comments for the exact open Reader review (%s)", async scenario => {
+  const denied = scenario === "denied" || scenario === "denied discard";
   const unavailableHere = scenario === "foreign workspace prefix" || scenario === "wrong owning workspace" || scenario === "prefixed Portal workspace";
   fx.context.account = "acct_fixture";
   fx.context.org = commentsScope.orgId;
@@ -233,6 +234,7 @@ it.each(["current", "different project", "different signed-in account", "changed
   expect(pageField()?.value).toBe("2");
   const refresh = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Refresh comments");
   fx.request.mockClear();
+  fx.actions.mockClear();
   try {
     if (unavailableHere) {
       expect(refresh).toBeUndefined();
@@ -248,7 +250,7 @@ it.each(["current", "different project", "different signed-in account", "changed
     if (scenario === "different project") fx.context.project = "prj_other";
     if (scenario === "different signed-in account") fx.context.account = "acct_other";
     await act(async () => {
-      if (scenario === "denied") refuse(Object.assign(new Error("Document review not found."), { status: 404, code: "not_found" }));
+      if (denied) refuse(Object.assign(new Error("Document review not found."), { status: 404, code: "not_found" }));
       else complete(scenario === "changed hash" ? { ...updated, revisions: [{ ...first.revision, sha256: second.revision.sha256 }, second.revision] } : updated);
       await refreshed.catch(() => {});
     });
@@ -257,7 +259,7 @@ it.each(["current", "different project", "different signed-in account", "changed
       expect(host.textContent).toContain("Teammate follow-up now available");
       expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2");
     } else expect(host.textContent).not.toContain("Teammate follow-up now available");
-    if (scenario === "denied") {
+    if (denied) {
       expect(host.textContent).not.toContain("Original teammate comment");
       expect(host.textContent).toContain("Review comments are no longer available");
     } else if (scenario !== "different signed-in account") {
@@ -267,7 +269,29 @@ it.each(["current", "different project", "different signed-in account", "changed
     expect(pageField()?.value).toBe("2");
     expect(fx.freshRequest).toHaveBeenCalledTimes(1);
     expect(fx.request).not.toHaveBeenCalled();
-    if (scenario === "denied") {
+    if (denied) {
+      const control = (label: string) => [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+      const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]');
+      if (!close) throw new Error("Missing Reader close review control");
+      await act(() => { close.focus(); close.click(); });
+      expect(control("Keep editing")).toBeDefined();
+      const discard = control("Discard and close");
+      expect(discard).toBeDefined();
+      expect(host.querySelector("#note-body")).toBeNull();
+      expect(host.textContent).not.toContain("Original teammate comment");
+      expect(fx.freshRequest).toHaveBeenCalledTimes(1);
+      expect(fx.request).not.toHaveBeenCalled();
+      expect(fx.actions).not.toHaveBeenCalled();
+      if (scenario === "denied discard") {
+        await act(() => discard?.click());
+        expect(host.querySelector('aside[aria-label="Review"]')).toBeNull();
+        expect(fx.freshRequest).toHaveBeenCalledTimes(1);
+        return;
+      }
+      await act(() => control("Keep editing")?.click());
+      expect(control("Discard and close")).toBeUndefined();
+      expect(host.querySelector("#note-body")).toBeNull();
+      expect(fx.freshRequest).toHaveBeenCalledTimes(1);
       fx.freshRequest.mockResolvedValueOnce(updated);
       await act(async () => { refresh.click(); });
       await vi.waitFor(() => expect(host.textContent).toContain("Teammate follow-up now available"));
