@@ -28038,3 +28038,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the reviewer’s selected delivery revision only for the same work order and only if the newly confirmed timeline still lists it. Clear the selection on confirmed omission; switching orders starts blank. Leave report contents closed until the reviewer explicitly opens the exact revision. Neither refresh nor restored UI selection may fetch report contents or write to Portal.
 
 **Verification:** Offline original failed the exact selection assertion. Five focused cases passed after the fix, including nearby timeline focus checks, and scoped Portal TypeScript passed. No production Portal, native UI, or deployment.
+
+## Prompt 3307: Protect unfinished Agent Notebook edits from Strike out and Forget
+
+**Status:** Verified on main (72bb14989e3903ea9568f835907e8c6ce8133ba7). Not deployed.
+
+**Prompt:** Prevent Strike out and Forget on the exact Notebook line during unfinished wording, text composition, or pending Save, including actions dispatched before the view repaints. Leave other lines usable and allow a fresh deliberate action after Cancel. Do not change the memory controller or persistence policy.
+
+**Verification:** All three old-source race cases failed as intended. All 18 focused offline UI tests and Agent TypeScript passed; all memory callbacks were faked. No native, live-provider, or deployment check.
+
+## Prompt 3308: Browser Walkthrough keeps the latest End feedback
+
+**Status:** Verified on main (923e8420be4d8f7456fa20e3e55447e8e7de1856). Not deployed.
+
+**Prompt:** When Share is already awaiting a response and the presenter then chooses End, a late Share response must not replace the newer queued or failed End message. Preserve the original pending controls, ordinary End retry, current Share feedback, room lifecycle and transport; do not dispatch extra actions.
+
+**Verification:** Two offline old-source ordering cases failed as expected. 128 focused Browser tests and Browser TypeScript passed after the fix; two opt-in cases were skipped. No native or live Portal verification, and not deployed.
+
+## Prompt 3309: Canvas keeps keyboard position when a teammate resolves a thread
+
+**Status:** Verified on main (7363d23005b188da154d6ecae213c8e333dfa984). Not deployed.
+
+**Prompt:** When a confirmed teammate resolution removes the Reply button that owns keyboard focus, return focus to the same surviving thread without scrolling or focusing Reopen. Leave any deliberate outside focus and other thread controls intact, even when the thread list reorders. Do not open a draft or issue extra reads or writes.
+
+**Verification:** Offline two-teammate original failed the exact focus target while outside focus passed. All 114 focused Comments on Frames tests and Canvas TypeScript passed after the fix; 104 unrelated cases were outside scope. No native/live verification or deployment.
