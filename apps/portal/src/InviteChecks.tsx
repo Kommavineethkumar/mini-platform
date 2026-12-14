@@ -3,7 +3,7 @@ import { Button } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import { mini, plainError } from "./host";
-import { me } from "./portal";
+import { me, withFreshPortalReads } from "./portal";
 import { can } from "./perms";
 import { InviteFlow } from "./sections/Members";
 import type { Me, MeOrg } from "./types";
@@ -37,7 +37,8 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
       retryFor.current = attempt;
       setError(message);
     };
-    me(account).then(person => {
+    const readIdentity = attempt === 0 ? me(account) : withFreshPortalReads(() => me(account));
+    readIdentity.then(person => {
       if (!current) return;
       const exact = person.orgs.find(entry => bare(entry.id) === org && can(entry.role, "members.manage"));
       if (exact) setIdentity({ me: person, org: exact });
