@@ -373,15 +373,20 @@ it.each([false, true])("keeps a temporarily excluded note only for the same exce
     field().value = "My in-progress note";
     field().dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(() => pick().click());
+  const latest = "My in-progress note with a final detail";
+  await act(() => {
+    field().value = latest;
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    pick().click();
+  });
   expect(pick().checked).toBe(false);
-  expect(preview()?.textContent ?? "").not.toContain("My in-progress note");
+  expect(preview()?.textContent ?? "").not.toContain(latest);
   if (changed) await act(() => {
     excerpt = "Replacement text from the same address";
     render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), root);
   });
   await act(() => pick().click());
-  expect(field().value).toBe(changed ? "" : "My in-progress note");
+  expect(field().value).toBe(changed ? "" : latest);
   expect(posts()).toHaveLength(0);
 });
 

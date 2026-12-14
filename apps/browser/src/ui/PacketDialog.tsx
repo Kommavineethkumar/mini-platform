@@ -64,7 +64,14 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [copyStatus, setCopyStatus] = useState("");
   const [excerpts, setExcerpts] = useState(true);
   const [picked, setPicked] = useState<PickedPage[]>([]);
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  type PacketNotes = Record<string, string>;
+  const [notes, paintNotes] = useState<PacketNotes>({});
+  const latestNotes = useRef(notes);
+  const setNotes = (update: PacketNotes | ((current: PacketNotes) => PacketNotes)) => {
+    const next = typeof update === "function" ? update(latestNotes.current) : update;
+    latestNotes.current = next;
+    paintNotes(next);
+  };
   const omittedNotes = useRef(new Map<string, { excerpt?: string; note: string }>());
   const [sent, setSaved] = useState<Saved | null>(null);
   const [checking, setPending] = useState<PacketAddress | null>(null);
@@ -399,7 +406,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     const key = pageKey(row);
     if (!checked) {
       const old = picked.find(page => pageKey(page) === key);
-      const note = notes[key];
+      const note = latestNotes.current[key];
       removePage(row);
       // A temporarily unchecked page is not sent or saved with the draft. Keep its edited note only in this review.
       if (old && note !== undefined) omittedNotes.current.set(key, { excerpt: old.excerpt, note });
