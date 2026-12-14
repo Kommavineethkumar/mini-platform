@@ -191,10 +191,17 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const [replacementQuery, setReplacementQuery] = useState<string>();
   const [replacementPage, setReplacementPage] = useState<Awaited<ReturnType<PlaybookActions["listPortalPlaybooks"]>>>();
   const [replacementCursor, setReplacementCursor] = useState<string>();
+  type FailedReplacementRead = { query: string; after: string | undefined };
+  const [failedReplacementRead, paintFailedReplacementRead] = useState<FailedReplacementRead>();
+  const retryReplacementRead = useRef<FailedReplacementRead>();
+  const setFailedReplacementRead = (read?: FailedReplacementRead) => {
+    retryReplacementRead.current = read;
+    paintFailedReplacementRead(read);
+  };
   const clearReplacement = () => { setReplacement(""); setReplacementReview(undefined); };
   const resetReplacementPicker = () => {
     clearReplacement(); setReplacementSearch(""); setReplacementQuery(undefined);
-    setReplacementPage(undefined); setReplacementCursor(undefined);
+    setReplacementPage(undefined); setReplacementCursor(undefined); setFailedReplacementRead();
   };
   const [retiring, setRetiring] = useState(false);
   const [checkRetirement, setCheckRetirement] = useState(false);
@@ -280,15 +287,18 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     .filter((entry) => selected && candidateKey(entry) !== candidateKey(selected)) ?? [];
   const searchReplacement = async (text: string, after?: string) => {
     const q = text.trim();
-    if (!selected || !canRetire || !confirmRetire || !q || retirementInFlight.current) return;
+    if (!libraryOpen.current || !selected || !canRetire || !confirmRetire || !q || retirementInFlight.current) return;
     retirementInFlight.current = true;
-    setRetiring(true); setError(undefined); clearReplacement(); setReplacementPage(undefined);
+    setRetiring(true); setError(undefined); clearReplacement(); setReplacementPage(undefined); setFailedReplacementRead();
     setReplacementQuery(q); setReplacementCursor(after);
     try {
       const page = await c.playbooks.listPortalPlaybooks(target, q, after);
       if (libraryOpen.current) setReplacementPage(page);
     } catch (e) {
-      if (libraryOpen.current) setError(`Could not search for a replacement. Nothing was retired. ${msg(e)}`);
+      if (libraryOpen.current) {
+        setFailedReplacementRead({ query: q, after });
+        setError(`Could not search for a replacement. Nothing was retired. ${msg(e)}`);
+      }
     } finally {
       retirementInFlight.current = false;
       if (libraryOpen.current) setRetiring(false);
@@ -486,6 +496,11 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
               resetReplacementPicker(); setError(undefined);
             }}>Return to library page</Button>}
           </form>
+          {failedReplacementRead && <Button size="sm" disabled={retiring} onClick={() => {
+            if (retryReplacementRead.current === failedReplacementRead) {
+              void searchReplacement(failedReplacementRead.query, failedReplacementRead.after);
+            }
+          }}>Retry replacement results</Button>}
           {replacementPage && !candidates.length && <p>No matching replacements on this page.</p>}
           {replacementCursor && replacementQuery !== undefined && <Button size="sm" kind="ghost" disabled={retiring}
             onClick={() => void searchReplacement(replacementQuery)}>First replacement page</Button>}

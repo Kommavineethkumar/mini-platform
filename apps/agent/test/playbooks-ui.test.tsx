@@ -650,6 +650,50 @@ describe("P83 recipient Portal library", () => {
     expect(started).toEqual([]);
   });
 
+  it("retries the exact failed replacement page without retiring or starting a playbook", async () => {
+    const author = "member_author";
+    const base = `projects/${PROJECT}/playbooks`;
+    const source = await createMethod(PROJECT, "Original method");
+    const next = await createMethod(PROJECT, "Matching replacement");
+    const entry = (m: typeof source) => ({ projectId: PROJECT, publisherId: author, playbookId: m.playbookId,
+      revision: m.revision, methodHash: m.methodHash, title: m.method.title, publishedAt: 1800000000000 });
+    const old = entry(source);
+    const exact = `${base}?q=needle&cursor=next`;
+    let nextReads = 0;
+    const request = vi.fn(async (_account: string, verb: string, route: string) => {
+      expect(verb).toBe("GET");
+      if (route === base) return { playbooks: [old], hasMore: false };
+      if (route === `${base}/${author}/${old.playbookId}/${old.revision}`)
+        return { playbook: { ...old, method: source.method, retiredAt: null } };
+      if (route === `${base}?q=needle`) return { query: "needle", playbooks: [], hasMore: true, nextCursor: "next" };
+      if (route === exact) {
+        if (++nextReads === 1) throw new Error("Fixture page unavailable");
+        return { query: "needle", playbooks: [entry(next)], hasMore: false, nextCursor: null };
+      }
+      throw new Error(`Unexpected route ${route}`);
+    });
+    const { c, started } = host({ role: "member", kv: new MemoryKv(), portal: { projectId: PROJECT, author, request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    await click(r, `Open ${old.title}, revision ${old.revision}`);
+    await click(r, "Retire this revision");
+    await typeInto(r, "Replacement title", "needle");
+    await click(r, "Find replacement");
+    await click(r, "Next replacement page");
+    await vi.waitFor(() => expect(r.textContent).toContain("Nothing was retired."));
+    expect(r.textContent).not.toContain("No matching replacements on this page.");
+    await typeInto(r, "Replacement title", "Unsubmitted new search");
+    const retry = need(button(r, "Retry replacement results"), "Retry exact replacement page");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(r.querySelector('[aria-label="Recommend a replacement"]')?.textContent).toContain(next.method.title));
+    expect(r.querySelector<HTMLInputElement>('[aria-label="Replacement title"]')?.value).toBe("Unsubmitted new search");
+    await act(() => retry.click());
+    expect(request.mock.calls.map(([, verb, route]) => [verb, route])).toEqual([
+      ["GET", base], ["GET", `${base}/${author}/${old.playbookId}/${old.revision}`], ["GET", `${base}?q=needle`], ["GET", exact], ["GET", exact],
+    ]);
+    expect(button(r, "Confirm retirement with replacement")).toBeUndefined();
+    expect(started).toEqual([]);
+  });
+
   it("P91 searches for a replacement without leaving the exact revision being retired", async () => {
     const real = !!process.env.MINI_P83_PORTAL_BASE;
     const projectId = process.env.MINI_P83_PROJECT ?? PROJECT;
