@@ -24524,3 +24524,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the keyboard anchor during a retry of the private Send Checks list. On success, move to the first recovered check only if the user remains on Retry. Never perform a receipt check or send automatically.
 
 **Verification:** Targeted rendered tests cover focus retained while pending, no focus steal, and workspace invalidation. Three focused tests and TypeScript passed; 22 cases outside the targeted filter. All request effects in the fixture are mocked account reads.
+
+## Prompt 2869: Canvas Workshop: confirm before discarding an unpublished decision
+
+**Status:** Verified on main (4189b89b8f560aa230221d349e209d48bbaeadce). Not deployed.
+
+**Prompt:** Warn before closing an edited facilitator decision and follow-ups. Keep preserves the exact draft; explicit discard applies only to the reviewed revision and publishes nothing. A stale approval or in-flight read cannot publish after discard.
+
+**Verification:** Rendered two-person Workshop regression verifies exact retained title and assignee, explicit abandonment, no Workshop or Team Board writes, and safe preflight cancellation. 72 focused tests and TypeScript passed, five opt-ins skipped. No deployed or native verification.
+
+## Prompt 2870: Team Board: recover an unsent comment if its task leaves the board
+
+**Status:** Verified on main (1f9ddf270263764c1f58044b6657d5d95063ff4f). Not deployed.
+
+**Prompt:** If a successful same-board refresh removes the exact open task, make its unsent, non-posting comment draft privately copyable. Keep it out of other cards, require deliberate discard, and never repost, fetch the removed card, or persist the draft.
+
+**Verification:** Rendered Board regression removes the original card while a same-title task remains. Exact unsent wording is copyable; surviving card starts blank and no writes occur. 114 focused cases and TypeScript passed, three opt-in skipped. No deployed or native verification.
+
+## Prompt 2871: Browser Packet: preserve the last words typed before unchecking a page
+
+**Status:** Verified on main (7c09791831e18162cbf87bd648623165c22d9460). Not deployed.
+
+**Prompt:** When a page is unchecked before the next repaint, retain the final typed note in this review only. Restore it only when the exact same page and excerpt are selected again. Keep unchecked pages out of the preview and do not send anything.
+
+**Verification:** Rendered same-turn input and uncheck loses the final detail on original code; fixed dialog restores it for the same excerpt only, leaving changed excerpts blank. 57 focused tests and TypeScript passed. No deployed or native verification.
