@@ -27038,3 +27038,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While rechecking the same saved snapshot, retain the previous confirmed summary and timestamp without showing its old diff. A fresh result replaces it; a failed read clears it.
 
 **Verification:** 12 focused offline Replay tests and Agent TypeScript passed. Held read showed the old result as historical, then handled refusal and fresh comparison without a tool or model invocation.
+
+## Prompt 3182: Browser Open all requires fresh review after a bookmark folder changes
+
+**Status:** Verified on main (e6da16021ba632c5e10ac4944d386682511f99f9). Not deployed.
+
+**Prompt:** Confirm the same saved folder ID, displayed name, count, and first 20 URLs in order immediately before using Open all. If that reviewed list changed, open nothing and ask the user to review again.
+
+**Verification:** 171 focused Browser tests and TypeScript passed. The stale confirmation opened no tabs after the saved folder changed; a fresh review opened the correct first 20 in order. No live navigation.
+
+## Prompt 3183: Shared Canvas selects duplicate shapes only after confirmation
+
+**Status:** Verified on main (e1943ed1a223175da2ac4bfb5e4cb9f3efd1647b). Not deployed.
+
+**Prompt:** Keep the original selection while a shared Duplicate waits, is queued, or is refused. Accept only confirmed copies in the original board context, preserve a newer selection, and do not retry automatically.
+
+**Verification:** 61 selected team tests, 48 navigation tests and Canvas TypeScript passed. Held, accepted, rejected, queued and newer-selection paths were tested offline. No installed/native acceptance.
