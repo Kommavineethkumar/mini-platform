@@ -77,7 +77,7 @@ describe("Open beside, two rows of one app", () => {
     const saved = layout.value;
     draw();
     press(must(rowOf("n1", N).querySelector(".sb-r")), "k");
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Durable queues beside Queue notes"]);
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Durable queues beside this"]);
     act(() => must(beside()[0]).click());
     const cols = shown();
     expect(cols.map((c) => c.appId)).toEqual([N, N]);

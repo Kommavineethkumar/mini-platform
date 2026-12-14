@@ -99,7 +99,7 @@ describe("the pressing window asks the other window to bring the tab to the fron
     // Ids only: no title, no address.
     expect(JSON.stringify(showTab.mock.calls[0])).not.toMatch(/Durable|example\.com|Page t9/);
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
-    expect(await said()).toBe("Showing Queues, the window Durable queues is in.");
+    expect(await said()).toBe("Showing Durable queues in the window Queues.");
   });
 
   it("from the row's menu, the palette and the thread's window button alike", () => {

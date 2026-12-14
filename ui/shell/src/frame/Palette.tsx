@@ -64,7 +64,7 @@ import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addO
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
-import { checkKinClosedTargets, checkKinFileTargets, kinFocusName } from "./roomsCommands";
+import { checkKinClosedTargets, checkKinFileTargets, kinFocusName, kinOneRowsCapped } from "./roomsCommands";
 import { kinKeptAtOpen, kinThereAtOpen } from "./sidebar/kinReopen";
 import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
 import { commandQuestion } from "./paneCommands";
@@ -778,7 +778,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (scope === "emoji") extra.push(...SYMBOLS.map(symbolItem));
     else if (scope === "all" && query) extra.push(...symbolMatches(query).map(symbolItem));
 
-    const standard = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action") : pool, q, scope, 6, usage);
+    // Kin (labs.kin, round two hundred and eighty-eight): at most four rows that act on one related thing at once, the first as
+    // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
+    const standard = standardScope ? [] : kinOneRowsCapped(rankItems(locked ? pool.filter((i) => i.kind !== "action") : pool, q, scope, 6, usage));
     const rankedExtra = rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3);
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));

@@ -120,13 +120,13 @@ describe("a tab whose Browser view is in another window", () => {
     // No Open beside for it beside the chat (a tab goes in the Browser pane that holds it, which is not here).
     expect(line.querySelector(".rm-kin-beside:not(.rm-kin-window)")).toBeNull();
     const win = must(line.querySelector<HTMLButtonElement>(".rm-kin-window"));
-    expect(win.title).toBe("Ring buffers is in another window. Show that window");
-    expect(win.getAttribute("aria-label")).toBe("Show the window Ring buffers is in");
+    expect(win.title).toBe("Show Ring buffers in another window");
+    expect(win.getAttribute("aria-label")).toBe("Show Ring buffers in another window");
     const before = layout.value;
     act(() => win.click());
     expect(focusWindow).toHaveBeenCalledWith("w2");
     await settle();
-    expect(politeText.value).toBe("Showing the window Ring buffers is in.");
+    expect(politeText.value).toBe("Showing Ring buffers in another window.");
     // Nothing moved here: no layout change, no toast, nothing asked of any app.
     expect(layout.value).toBe(before);
     expect(toasts.value).toHaveLength(0);

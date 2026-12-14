@@ -1,6 +1,7 @@
 // Stain's card and routing number rule in the Editor (round two hundred and seventy-eight). A copy of the reading in the
 // Agent's apps/agent/src/core/stain-number.ts, as ./stainAmount.ts is of its amounts: the Editor shares no package with the
-// Agent. A change to one belongs in each copy (the Agent's, the shell's ui/shell/src/state/stainNumber.ts, and this one);
+// Agent. A change to one belongs in each copy (the Agent's, the shell's ui/shell/src/state/stainNumber.ts, this one, and
+// Files' apps/files/src/stainNumber.ts, a copy of this one since round two hundred and ninety);
 // test/stain-number-review.test.tsx holds this copy's answers to the Agent's.
 //
 // The rule: written as digits with any common separators between them (spaces, no-break and thin spaces, hyphens and
@@ -10,10 +11,12 @@
 // found by `cardNumbersIn`, and a routing number where a label introduces it (`routingNumbersIn`). Length and the check
 // keep dates, phone numbers and version strings out (`2026-12-10`, `+44 20 7946 0958`, `1.2.3.4`).
 //
-// The Editor uses it for one thing: its read-only view of a change the Agent proposed (ReviewPanel.tsx) shows the diff, the
+// The Editor uses it only for what it shows: its read-only view of a change the Agent proposed (ReviewPanel.tsx) shows the diff, the
 // file's name and where the change came from with every card or routing number masked, as the Agent's request card shows
 // the same diff (`digitsMasked`, `numbersMasked`), and a Replay rewind's Show over the code draws the lines it would bring
-// back the same way (rewindGhost.ts `marksShown`, round two hundred and eighty-one). Only for what is shown: the review,
+// back the same way (rewindGhost.ts `marksShown`, round two hundred and eighty-one), as do the Diff view's Last checkpoint
+// (diff.ts `checkpointShown`, round two hundred and eighty-seven) and Compare versions' disk version (diff.ts `diskShown`,
+// round two hundred and ninety) for the lines a change from elsewhere brought in. Only for what is shown: the review,
 // the file and what Open file opens keep the value as written. Pure; no imports.
 
 /** A Unicode decimal digit (any script). */

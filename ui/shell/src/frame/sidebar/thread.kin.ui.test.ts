@@ -259,7 +259,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     draw();
     press(btnOf("t2"), "k");
     const beside = [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-beside")];
-    expect(beside.map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside Durable queues", "Open Back pressure beside Durable queues"]);
+    expect(beside.map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside this", "Open Back pressure beside this"]);
     expect(layout.value.items.map((i) => i.id)).toEqual(["b", "e"]); // looking moved nothing
     act(() => must(beside[0], "first Open beside").click());
     expect(layout.value.items.filter((i) => i.slot === "pane" && i.appId === B)).toHaveLength(2);

@@ -28,13 +28,13 @@ import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { awayWindowName, awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, stayWords, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor, threeStay } from "./kinBeside";
+import { awayWindowName, awayWords, canOpenBeside, kinBesideWords, kinWindowWords, movesWords, openKinBeside, openThreeBeside, showTabWindow, stayWords, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor, threeStay } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
-import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
+import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, kinReopenWords, openKinNote, reopenKin } from "./kinReopen";
 import { checkFoundFiles, foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
 import { foundPageAway, foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
@@ -599,7 +599,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         </button>
         {canReopen(r) && (
           // A closed tab on the thread: bring it back, in the background, on the person's press (kinReopen.ts), with Undo.
-          <button type="button" class="rm-kin-beside rm-kin-reopen" title={`Reopen ${kinName(r)}`} aria-label={`Reopen ${kinName(r)}`}
+          <button type="button" class="rm-kin-beside rm-kin-reopen" title={kinReopenWords(kinName(r))} aria-label={kinReopenWords(kinName(r))}
             onClick={(ev) => { void reopen(ev.currentTarget); }}>
             <Icon name="history" size={13} />
           </button>
@@ -607,7 +607,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         {canOpenNote(r) && (
           // A note that has no row now (unpinned, or past the fifty Notes lists): open it in Notes as it is, on the person's
           // press (kinReopen.ts). Nothing is brought back, so it says Open, not Reopen.
-          <button type="button" class="rm-kin-beside rm-kin-open" title={`Open ${kinName(r)} in Notes`} aria-label={`Open ${kinName(r)} in Notes`}
+          <button type="button" class="rm-kin-beside rm-kin-open" title={foundNoteWords(kinName(r))} aria-label={foundNoteWords(kinName(r))}
             onClick={(ev) => { void openNote(ev.currentTarget); }}>
             <Icon name="note" size={13} />
           </button>
@@ -639,15 +639,18 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         )}
         {elsewhere?.window && r.entry && (
           // The tab is in a Browser view of another window the shell can name: bring that window forward on the person's press.
-          <button type="button" class="rm-kin-beside rm-kin-window"
-            title={elsewhere.name ? `${kinName(r)} is in the window ${elsewhere.name}. Show that window` : `${kinName(r)} is in another window. Show that window`}
-            aria-label={elsewhere.name ? `Show ${elsewhere.name}, the window ${kinName(r)} is in` : `Show the window ${kinName(r)} is in`}
-            onClick={() => { if (r.entry) showTabWindow(r.entry); }}>
+          // Round two hundred and ninety-one: the palette's words for the same act ("Show Durable queues in the window Queues",
+          // kinBeside.ts `kinWindowWords`), as its tooltip and its name, so a person meets one phrase for it.
+          <button type="button" class="rm-kin-beside rm-kin-window" title={kinWindowWords(kinName(r), elsewhere.name)}
+            aria-label={kinWindowWords(kinName(r), elsewhere.name)}
+            onClick={() => { if (r.entry) showTabWindow(r.entry, kinName(r)); }}>
             <Icon name="window" size={13} />
           </button>
         )}
         {canOpenBeside(entry, r) && (
-          <button type="button" class="rm-kin-beside" title={`Open beside ${entry.title}`} aria-label={`Open ${kinName(r)} beside ${entry.title}`}
+          // Round two hundred and ninety-one: the palette's words ("Open Retry plan beside this", `kinBesideWords`); the thread
+          // calls its own row "this tab" or "this one", so "this" is the same row here as there.
+          <button type="button" class="rm-kin-beside" title={kinBesideWords(kinName(r))} aria-label={kinBesideWords(kinName(r))}
             onClick={() => { openKinBeside(entry, r); }}>
             <Icon name="beside" size={13} />
           </button>

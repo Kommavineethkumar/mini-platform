@@ -1,11 +1,17 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
+// Round two hundred and ninety-two: with hundreds of decided requests a row (`Row`) is drawn again only when what it shows changes
+// (`rowWords`, `sameRowWords`), so the countdown's tick and a decision arriving no longer draw every row; its dates come from a kept
+// formatter (`clock`); and as a list is first shown it fills after its first paint (../common/rowFill.ts `useRowFill`, as the Trust
+// ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import type { ApprovalRequest } from "@mini/types";
 import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
-import { expiresIn, formatCountdown, fullTime } from "../common/format";
+import { clock, expiresIn, formatCountdown, fullTime } from "../common/format";
+import { useRowFill } from "../common/rowFill";
 import { useAction, useLoad } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
@@ -24,7 +30,7 @@ import { RequestStainPlaces } from "./RequestStainPlaces";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, looksSecret, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -64,8 +70,16 @@ export function RequestsPage(props: PageProps) {
   const showList = !narrow || sel === undefined;
   const showDetail = !narrow || sel !== undefined;
 
+  // Round two hundred and ninety-two: as a list is first shown (a tab picked, the list back after a narrow pane's detail) it draws
+  // its first rows at once and the rest after the first paint, and a chip pressed fills it the same way from the rows already drawn;
+  // a link to one request draws every row at once.
+  const fill = useRowFill(rows.length, `${tab}|${showList}`, routeId !== undefined, filter);
+  const stainOn = stainLabOn.value;
+  const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
+
   useEffect(() => {
     if (routeId) {
+      fill.drawAll();
       setSel(routeId);
       setFilter({});
       const r = all.find((x) => x.id === routeId);
@@ -90,20 +104,20 @@ export function RequestsPage(props: PageProps) {
                 label={`${FACET_LABEL[c.kind]}: ${c.label}, ${c.count}`} onClick={() => { setFilter(toggleFacet(filter, c)); setSel(undefined); }}>{FACET_LABEL[c.kind]}: {c.label}</Chip>)}
             </ChipGroup>
           </div>}
-          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }} {...fill.listProps}>
             {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
                   ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and in the island." />
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
-                  : shownPending.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)
+                  : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)
               ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
               : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
-              : groups.map((g) => (
-                <div>
+              : drawnGroups(groups, fill.upTo).map((g) => (
+                <div key={g.heading}>
                   <div class="cap" style={{ padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</div>
-                  {g.items.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)}
+                  {g.items.map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)}
                 </div>
               ))}
           </div>
@@ -125,41 +139,82 @@ function NoMatch({ onClear }: { onClear: () => void }) {
   return <Empty icon="search" title="Nothing matches these filters" sub="Other requests are still here." action={<Button onClick={onClear}>Show all</Button>} />;
 }
 
+/** Round two hundred and ninety-two: the groups as drawn, their requests in reading order up to `upTo`, a group shown once its first is. */
+function drawnGroups<G extends { items: ApprovalRequest[] }>(groups: G[], upTo: number): G[] {
+  if (upTo === Infinity) return groups;
+  let budget = upTo;
+  return groups.flatMap((g) => {
+    if (budget <= 0) return [];
+    const items = budget >= g.items.length ? g.items : g.items.slice(0, budget);
+    budget -= items.length;
+    return [{ ...g, items }];
+  });
+}
+
+type PillKind = ReturnType<typeof statusPill>["kind"];
+/**
+ * Round two hundred and ninety-two: what a row shows, worked out by the list on each draw (against the time now, for a waiting
+ * request's "expires in") and compared with what it showed (`sameRowWords`), so a row is drawn again only when one of these changes.
+ */
+interface RowWords {
+  lead: RowLeadView; title: string; summary: string; stain?: string; when: string;
+  pill: { kind: PillKind; text: string; icon?: string }; risk?: { pill: PillKind; label: string };
+}
+
+function rowWords(r: ApprovalRequest, names: Record<string, string>, now: number, stainOn: boolean): RowWords {
+  const k = KIND_META[r.kind];
+  const st = statusPill(r);
+  const risk = RISK_META[r.risk];
+  return {
+    lead: rowLead(r, names),
+    title: rowTitle(r, names),
+    summary: summaryShown(r),
+    // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
+    stain: r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainOn) : undefined,
+    when: r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : clock(r.decidedAt ?? r.createdAt),
+    pill: r.status === "pending" ? (r.routedTo !== "user" ? { kind: "progress", icon: "org", text: "Admin" } : { kind: k.pill, text: k.label }) : { kind: st.kind, text: st.text },
+    risk: risk ? { pill: risk.pill, label: risk.label } : undefined,
+  };
+}
+
+const sameLead = (a: RowLeadView, b: RowLeadView): boolean =>
+  a.kind === "app" ? b.kind === "app" && a.appId === b.appId && a.name === b.name
+  : a.kind === "agent" ? b.kind === "agent" && a.seed === b.seed && a.name === b.name
+  : b.kind === "kind" && a.icon === b.icon;
+
+/** Round two hundred and ninety-two: whether a row would show the same as it did. */
+function sameRowWords(a: RowWords, b: RowWords): boolean {
+  return a.title === b.title && a.summary === b.summary && a.stain === b.stain && a.when === b.when
+    && a.pill.kind === b.pill.kind && a.pill.text === b.pill.text && a.pill.icon === b.pill.icon
+    && a.risk?.pill === b.risk?.pill && a.risk?.label === b.risk?.label && sameLead(a.lead, b.lead);
+}
+
 /** NTF-03: a row leads with who asked: the app's own icon, or the agent's avatar; the request's kind only when neither. */
-function RowLead({ r, names }: { r: ApprovalRequest; names: Record<string, string> }) {
-  const lead = rowLead(r, names);
+function RowLead({ lead }: { lead: RowLeadView }) {
   if (lead.kind === "app") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><AppIcon appId={lead.appId} name={lead.name} size={30} /></span>;
   if (lead.kind === "agent") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><BotAvatar seed={lead.seed} size={30} /></span>;
   return <Tile icon={lead.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />;
 }
 
-function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: Record<string, string>; now: number; selected: boolean; onClick: () => void }) {
-  const k = KIND_META[r.kind];
-  const st = statusPill(r);
-  const risk = RISK_META[r.risk];
-  // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
-  const stain = r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainLabOn.value) : undefined;
+/** A request's row. Round two hundred and ninety-two: its press picks it by id through the page's own setter, which never changes. */
+const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWords; selected: boolean; pick: (id: string) => void }) {
   return (
-    <button type="button" class="row" onClick={onClick} aria-current={selected ? "true" : undefined}
+    <button type="button" class="row" onClick={() => pick(id)} aria-current={selected ? "true" : undefined}
       style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
-      <RowLead r={r} names={names} />
+      <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
-        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{summaryShown(r)}</span>
-        {stain && <StainHint text={stain} class="req-row-stain" />}
-        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>
-          {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
-        </span>
+        <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
+        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.summary}</span>
+        {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
+        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>
       <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-05)", flex: "none" }}>
-        {r.status === "pending" ? (r.routedTo !== "user" ? <Pill kind="progress" icon="org">Admin</Pill> : <Pill kind={k.pill}>{k.label}</Pill>) : <Pill kind={st.kind}>{st.text}</Pill>}
-        {risk && <Pill kind={risk.pill}>{risk.label} risk</Pill>}
+        <Pill kind={w.pill.kind} icon={w.pill.icon}>{w.pill.text}</Pill>
+        {w.risk && <Pill kind={w.risk.pill}>{w.risk.label} risk</Pill>}
       </span>
     </button>
   );
-}
-
-const fullDay = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+}, (a, b) => a.id === b.id && a.selected === b.selected && a.pick === b.pick && sameRowWords(a.w, b.w));
 
 type ToastAction = { label: string; run: () => void };
 
@@ -207,7 +262,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{summaryShown(r)}</h2>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"

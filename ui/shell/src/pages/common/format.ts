@@ -1,4 +1,9 @@
 // Small formatting helpers (pure, unit tested).
+// Round two hundred and eighty-nine: `clock` and `dayHeading` write from one formatter each, made on first use and kept
+// (`dateWords`, as the Trust ledger's own dates since round two hundred and eighty), in exactly the words they wrote before.
+// Each `toLocale…String` with options builds a new formatter, and an app's Agents in this app list (AppAgentTouch.tsx) writes up
+// to four of these dates for each of its yeses on every draw: 300 yeses took about 40 to 130 ms a draw for their dates alone.
+import { dateWords } from "../../state/dateWords";
 
 /** Countdown for a request: "14:52", "1:02:10", or "Expired". */
 export function formatCountdown(expiresAt: number, now: number): string {
@@ -28,8 +33,10 @@ export function bytes(n?: number): string {
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
+const clockWords = dateWords({ hour: "2-digit", minute: "2-digit", hour12: false }, true);
+/** "14:05", as `toLocaleTimeString` with these options writes it (round 289: from one kept formatter). */
 export function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  return clockWords(ms);
 }
 
 export function sameDay(a: number, b: number): boolean {
@@ -37,11 +44,12 @@ export function sameDay(a: number, b: number): boolean {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
 }
 
+const headingDay = dateWords({ weekday: "short", day: "numeric", month: "short" });
 /** Group heading for a timestamp: Today, Yesterday, or "Mon 3 Nov". */
 export function dayHeading(ms: number, now = Date.now()): string {
   if (sameDay(ms, now)) return "Today";
   if (sameDay(ms, now - 86_400_000)) return "Yesterday";
-  return new Date(ms).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return headingDay(ms);
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
@@ -54,6 +62,16 @@ export function humanizeId(id: string): string {
   return last.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
+const FULL_TIME: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "medium" };
+let fullWords: Intl.DateTimeFormat | undefined;
+/**
+ * "14 Dec 2026, 09:41:07", as `toLocaleString` with these options writes it. Round two hundred and ninety-two: from one formatter,
+ * made on first use and kept, as `clock` and `dayHeading` are; Activity writes it for every row it draws (the Time column's title),
+ * and `toLocaleString` with options builds a new formatter on every call (about 56 ms for 1,000 rows). A number that is not a time,
+ * or is past the last day a Date can hold, is written as `toLocaleString` writes it ("Invalid Date").
+ */
 export function fullTime(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  if (!(Math.abs(ms) <= 8.64e15)) return new Date(ms).toLocaleString(undefined, FULL_TIME);
+  fullWords ??= new Intl.DateTimeFormat(undefined, FULL_TIME);
+  return fullWords.format(ms);
 }

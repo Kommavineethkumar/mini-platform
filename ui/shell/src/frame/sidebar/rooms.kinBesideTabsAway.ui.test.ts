@@ -83,9 +83,9 @@ describe("Open beside for two tabs when one is in another window", () => {
     expect(line.querySelector(".rm-kin-item .sb-meta")?.textContent).toContain("in another window");
     expect(besideOn(line)).toBeNull();
     const win = must(line.querySelector<HTMLButtonElement>(".rm-kin-window"));
-    expect(win.getAttribute("aria-label")).toBe("Show the window Ring buffers is in");
+    expect(win.getAttribute("aria-label")).toBe("Show Ring buffers in another window");
     // The note on the same thread still goes beside the tab here.
-    expect(besideOn(lineOf("Queue notes"))?.getAttribute("aria-label")).toBe("Open Queue notes beside Durable queues");
+    expect(besideOn(lineOf("Queue notes"))?.getAttribute("aria-label")).toBe("Open Queue notes beside this");
     const before = layout.value;
     act(() => win.click());
     expect(focusWindow).toHaveBeenCalledWith("w2");

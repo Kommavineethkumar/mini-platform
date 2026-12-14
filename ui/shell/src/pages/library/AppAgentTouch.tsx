@@ -8,7 +8,13 @@
 // those lines, once. A yes for every app's actions, a harness's and an organisation's stay, and are named.
 // Round sixty-five: that Undo is kept in this window's memory (askFirstPutBack.ts), shared with the same press on the app's
 // pane (frame/PaneTouchSheet.tsx), so it outlasts leaving the page.
+// Round two hundred and eighty-nine: with 300 yeses for one app, each draw of this list wrote up to four dates a row, each with a
+// new formatter (about 40 to 130 ms of dates alone for one draw), and a press here (Revoke, its Undo, Ask me first) drew every row
+// again at least twice. The dates now come from kept formatters (`clock` and `dayHeading`, pages/common/format.ts), and a row
+// (`AgentYesRow`) is drawn again only when what it shows changes (`sameYesRow`), its presses reaching this list's current state
+// through one ref, as the Trust ledger's rows have since round two hundred and eighty-three. Every row is still drawn, in order.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { Button, ErrorNote, Section } from "@mini/kit";
 import { api } from "../../api/client";
@@ -55,6 +61,7 @@ export function AppAgentTouch(props: {
   const asked = askedFor(props.appId);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
+  const rowActs = useRef<YesRowActs>({ revoke: () => {}, open: () => {} });
 
   const lines = data.data?.lines;
   const yeses = lines ? appAgentYeses(hostLedgerLines(lines, Date.now()), props.appId, props.actions) : [];
@@ -130,6 +137,13 @@ export function AppAgentTouch(props: {
     void data.reload();
   };
 
+  // Round two hundred and eighty-nine: a row's presses, through one ref that always holds this draw's, so a row that is not drawn
+  // again presses with the yes as it is now (found again by its line's id) and with this list's current state.
+  rowActs.current = {
+    revoke: (id) => { const y = yeses.find((x) => x.hold.line.id === id); if (y) void revoke(y); },
+    open: (id) => props.onOpenLine?.(id),
+  };
+
   const gone = recent.filter((x) => !yeses.some((y) => y.hold.line.id === x.yes.hold.line.id));
   const hid = `app-agents-${props.appId.replace(/[^a-z0-9]/gi, "-")}`;
   return (
@@ -146,18 +160,7 @@ export function AppAgentTouch(props: {
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
           <ul role="list">
             {yeses.map((y) => (
-              <li key={y.hold.line.id} data-testid="app-agent" data-line={y.hold.line.id} style={{ alignItems: "center" }}>
-                <span class="cmap-says-text" style={{ flex: 1 }}>
-                  <span style={{ fontWeight: "var(--fw-semibold)" }}>{y.hold.name}</span>
-                  <span class="cmap-says-notes">{[holdWhat(y.hold), reachText(y, props.appName), weightText(y), holdNotes(y.hold), unusedNote(y.hold)].filter(Boolean).join(" ")}</span>
-                </span>
-                {y.hold.revoke !== "undo" && props.onOpenLine && (
-                  <Button size="sm" onClick={() => props.onOpenLine?.(y.hold.line.id)} label={`Open ${y.hold.name}'s yes in the Trust ledger`}>Open</Button>
-                )}
-                {y.hold.revoke === "undo" && (
-                  <Button size="sm" disabled={act.busy} onClick={() => { void revoke(y); }} label={revokeLabel(y, props.appName)}>Revoke</Button>
-                )}
-              </li>
+              <AgentYesRow key={y.hold.line.id} words={yesRowWords(y, props.appName, !!props.onOpenLine)} busy={act.busy} acts={rowActs} />
             ))}
             {gone.map((x) => (
               <li key={`gone-${x.yes.hold.line.id}`} data-testid="app-agent-revoked" data-line={x.yes.hold.line.id} style={{ alignItems: "center" }}>
@@ -174,6 +177,49 @@ export function AppAgentTouch(props: {
     </Section></div>
   );
 }
+
+/** Round two hundred and eighty-nine: what one yes's row shows, worked out by the list on each draw (see `AgentYesRow`). */
+interface YesRowWords {
+  id: string; name: string; notes: string;
+  /** Revoke with Undo here, Open in the Trust ledger, or neither. */
+  press: "revoke" | "open" | "none"; label: string;
+}
+/** A row's presses: the list's own, as it holds them on its latest draw. */
+interface YesRowActs { revoke: (lineId: string) => void; open: (lineId: string) => void }
+
+/** The words one row shows, the same as the list drew inline before (its notes read against the time now). */
+function yesRowWords(y: AppAgentYes, appName: string, canOpen: boolean): YesRowWords {
+  const press = y.hold.revoke === "undo" ? "revoke" : canOpen ? "open" : "none";
+  return {
+    id: y.hold.line.id, name: y.hold.name,
+    notes: [holdWhat(y.hold), reachText(y, appName), weightText(y), holdNotes(y.hold), unusedNote(y.hold)].filter(Boolean).join(" "),
+    press, label: press === "revoke" ? revokeLabel(y, appName) : press === "open" ? `Open ${y.hold.name}'s yes in the Trust ledger` : "",
+  };
+}
+
+interface YesRowProps { words: YesRowWords; busy: boolean; acts: { readonly current: YesRowActs } }
+const sameWords = (a: YesRowWords, b: YesRowWords): boolean =>
+  a.id === b.id && a.name === b.name && a.notes === b.notes && a.press === b.press && a.label === b.label;
+/** Whether a row would draw the same: its words the same, and `busy` only where it has a Revoke that reads it. */
+const sameYesRow = (a: YesRowProps, b: YesRowProps): boolean =>
+  sameWords(a.words, b.words) && a.acts === b.acts && (a.busy === b.busy || b.words.press !== "revoke");
+
+/**
+ * Round two hundred and eighty-nine: one yes in Agents in this app, drawn as the list drew it inline before, and drawn again only
+ * when what it shows changes (`sameYesRow`).
+ */
+const AgentYesRow = memo(function AgentYesRow({ words: w, busy, acts }: YesRowProps) {
+  return (
+    <li data-testid="app-agent" data-line={w.id} style={{ alignItems: "center" }}>
+      <span class="cmap-says-text" style={{ flex: 1 }}>
+        <span style={{ fontWeight: "var(--fw-semibold)" }}>{w.name}</span>
+        <span class="cmap-says-notes">{w.notes}</span>
+      </span>
+      {w.press === "open" && <Button size="sm" onClick={() => acts.current.open(w.id)} label={w.label}>Open</Button>}
+      {w.press === "revoke" && <Button size="sm" disabled={busy} onClick={() => acts.current.revoke(w.id)} label={w.label}>Revoke</Button>}
+    </li>
+  );
+}, sameYesRow);
 
 /**
  * "Ask me first in <app>", under the summary: the press, the narrower press for what went unused, what they leave and why,

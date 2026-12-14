@@ -2,7 +2,8 @@
 // Kin, round two hundred and eighty-five: round two hundred and seventy-three's gap, kept by rounds two hundred and
 // seventy-six and two hundred and eighty-two, "a palette row for showing the window that holds a tab". A tab related to what is
 // in front whose Browser view is in another of Mini's windows could be reached only by the pulled thread's own window button.
-// Now the palette lists "Show the window with Durable queues" for each such tab the shell can place in a window (kinBeside.ts
+// Now the palette lists "Show Durable queues in the window Queues" (round two hundred and eighty-eight: it read "Show the window
+// with Durable queues" until then, and now says it in the words of a cited page's row for the same act) for each such tab the shell can place in a window (kinBeside.ts
 // `tabAwayOf`), and the press is the thread's own (`showTabWindow`): that window brought forward, asked by ids only to bring the
 // tab to the front, and said in the status line. Rows are the real apps' (the Agent's `chatEntries`, the Browser's
 // `tabToEntry`), and the palette rows and handlers are the shell's real ones. With the lab off: nothing listed or said.
@@ -138,15 +139,17 @@ const windowRows = () => paletteCommands().filter((c) => c.available() && c.name
 const titles = () => windowRows().map((c) => c.title);
 const nameOf = (e: SbEntry) => kinWindowName({ key: keyOf(e) });
 
-describe("the palette's Show the window with … rows", () => {
+describe("the palette's Show … in the window … rows", () => {
   beforeEach(() => { labKin.value = true; });
 
   it("lists each related tab in another window the shell can place, by its title, and never this window's own tab", () => {
-    expect(titles()).toEqual(["Show the window with Durable queues", "Show the window with Ring buffers"]);
+    // Round two hundred and eighty-eight: the tab's name right after the verb and the window in the title, the words a cited
+    // page's row uses for the same act (was "Show Durable queues in the window Queues", with the window named on the second line).
+    expect(titles()).toEqual(["Show Durable queues in the window Queues", "Show Ring buffers in the window Reading"]);
     const [durable, ring] = windowRows();
     // Two other windows show a Browser view, so each row names the window by its title, as the thread's line does.
-    expect(must(durable).sub).toBe("A related tab in the window Queues, brought to the front");
-    expect(must(ring).sub).toBe("A related tab in the window Reading, brought to the front");
+    expect(must(durable).sub).toBe("A related tab in another window, brought to the front");
+    expect(must(ring).sub).toBe("A related tab in another window, brought to the front");
     expect(must(durable).icon).toBe("window");
     expect(must(durable).keywords).toEqual(expect.arrayContaining(["window", "related", "show", "switch", "durable", "queues", "kin"]));
     expect(must(ring).keywords).toEqual(expect.arrayContaining(["ring", "buffers", "reading"]));
@@ -162,7 +165,7 @@ describe("the palette's Show the window with … rows", () => {
     act(() => { kinShown.value = keyOf(CHAT); });
     const buttons = [...host.querySelectorAll<HTMLButtonElement>(".rm-kin-window")].map((b) => b.closest("li")?.querySelector(".rm-kin-item .t")?.textContent);
     expect(buttons.length).toBe(2);
-    expect(titles()).toEqual(buttons.map((t) => `Show the window with ${t}`));
+    expect(titles().map((t) => t.replace(/ in the window \w+$/, ""))).toEqual(buttons.map((t) => `Show ${t}`));
   });
 
   it("brings that window forward and asks it for the tab, by ids only, as the thread's window button does", async () => {
@@ -172,7 +175,7 @@ describe("the palette's Show the window with … rows", () => {
     expect(focus.mock.calls).toEqual([["w3"]]);
     expect(showTab.mock.calls).toEqual([["w3", { view: "b9", id: "t9" }]]);
     expect(JSON.stringify(showTab.mock.calls)).not.toMatch(/Durable|example\.com/);
-    expect(await said("Showing Queues, the window Durable queues is in.")).toBeTruthy();
+    expect(await said("Showing Durable queues in the window Queues.")).toBeTruthy();
     // Nothing opened here and no app asked.
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     expect(vi.mocked(sidebarQuery)).not.toHaveBeenCalled();
@@ -187,17 +190,18 @@ describe("the palette's Show the window with … rows", () => {
     const btn = must([...host.querySelectorAll<HTMLButtonElement>(".rm-kin-window")].find((b) => b.closest("li")?.querySelector(".rm-kin-item .t")?.textContent === "Durable queues"), "window button");
     act(() => { btn.click(); });
     expect([focus.mock.calls, showTab.mock.calls]).toEqual(fromPalette);
-    expect(await said("Showing Queues, the window Durable queues is in.")).toBeTruthy();
+    expect(await said("Showing Durable queues in the window Queues.")).toBeTruthy();
   });
 
   it("with one other window, says another window, and shows a hidden main window", async () => {
     peerWindows.value = [peer("main", "Main", ["b9", "b4"], { main: true, hidden: true })];
+    expect(titles()).toEqual(["Show Durable queues in another window", "Show Ring buffers in another window"]);
     expect(windowRows().map((r) => r.sub)).toEqual(["A related tab in another window, brought to the front", "A related tab in another window, brought to the front"]);
     expect(runCommand(nameOf(must(RING)))).toBe(true);
     expect(showMainWindow).toHaveBeenCalledTimes(1);
     expect(focus).not.toHaveBeenCalled();
     expect(showTab.mock.calls).toEqual([["main", { view: "b4", id: "t4" }]]);
-    expect(await said("Showing the window Ring buffers is in.")).toBeTruthy();
+    expect(await said("Showing Ring buffers in another window.")).toBeTruthy();
   });
 
   it("is not listed when the shell can't tell which window holds the tab, as the thread offers no button then", () => {
@@ -212,7 +216,7 @@ describe("the palette's Show the window with … rows", () => {
     // A row marked private (the Browser never links a private tab, so this one carries the link a room keeps, by hand).
     const PRIV: SbEntry = { ...must(browserRows([{ id: "t7", title: "Secret page", view: "b9" }])[0]), private: true, from: [{ rel: "found", id: "c1", appId: A }] };
     sidebarEntries.value = [CHAT, must(DURABLE), PRIV];
-    expect(titles()).toEqual(["Show the window with Durable queues"]);
+    expect(titles()).toEqual(["Show Durable queues in the window Queues"]);
     expect(JSON.stringify(paletteCommands().filter((c) => c.available()))).not.toMatch(/Secret page|t7/);
     expect(runCommand(nameOf(PRIV))).toBe(false);
     expect(focus).not.toHaveBeenCalled();
@@ -243,7 +247,7 @@ describe("the palette's Show the window with … rows", () => {
     setSidebarLayout("day", "window");
     expect(titles()).toEqual([]);
     setSidebarLayout("thread", "window");
-    expect(titles()).toEqual(["Show the window with Durable queues", "Show the window with Ring buffers"]);
+    expect(titles()).toEqual(["Show Durable queues in the window Queues", "Show Ring buffers in the window Reading"]);
     sidebarEntries.value = [CHAT];
     expect(titles()).toEqual([]);
   });
@@ -254,14 +258,14 @@ describe("the palette's Show the window with … rows", () => {
     const field = must(host.querySelector<HTMLInputElement>('[role="combobox"]'), "field");
     act(() => { field.value = "show the window"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     const listed = () => [...host.querySelectorAll('[role="option"] .tl .a')].map((x) => x.textContent ?? "");
-    await until(() => listed().includes("Show the window with Durable queues"), "the Durable queues row");
-    expect(listed()).toContain("Show the window with Ring buffers");
+    await until(() => listed().includes("Show Durable queues in the window Queues"), "the Durable queues row");
+    expect(listed()).toContain("Show Ring buffers in the window Reading");
     // Let the palette finish its own loading first (its actions list), so the row below goes because of the windows alone:
     // nothing else is waited on, and the bound only stops a palette that never settles.
     await quiet(() => listed().join("|"));
     act(() => { peerWindows.value = [peer("w2", "Reading", ["b4"]), peer("w3", "Queues", ["b5"])]; });
-    await until(() => !listed().includes("Show the window with Durable queues"), "the Durable queues row to go");
-    expect(listed()).toContain("Show the window with Ring buffers");
+    await until(() => !listed().includes("Show Durable queues in the window Queues"), "the Durable queues row to go");
+    expect(listed()).toContain("Show Ring buffers in the window Reading");
   });
 });
 
