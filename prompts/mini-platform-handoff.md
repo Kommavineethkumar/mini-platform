@@ -22848,3 +22848,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When checking an unavailable saved Agent run again, announce the pending read and prevent duplicate retries; restore details or let the user retry again without restarting the run.
 
 **Verification:** Two targeted failures before the fix; 43 offline Run Details and Activity tests passed, Agent TypeScript passed. Exactly one retry; no run, tool, or model activation. No native or live-provider claim.
+
+## Prompt 2660: Browser Rewrite restores focus after Change
+
+**Status:** Verified on main (8f58d83d81297f9ec30419f2c0b727e346093f08). Not deployed.
+
+**Prompt:** When reopening Shorter or Plainer settings from a focused Change button, put focus on the selected mode without overriding focus already moved elsewhere.
+
+**Verification:** Two intended failures reproduced; 83 offline Browser tests and TypeScript passed. Goal and provider behavior unchanged. Not native or assistive-technology verification.
