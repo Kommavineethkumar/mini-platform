@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -136,36 +136,38 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
     (d.date === initial.date || (!!base && initial.repeat === "none" && d.repeat === "none" && dayKey(base.start) !== dayKey(base.end)));
   const keepsClockDates = (d: Draft) => !!base && mode === "edit" && preserveProjectClockDates &&
-    initial.visibility === "everyone" && d.visibility === initial.visibility && d.date === initial.date &&
+    initial.visibility === "everyone" && d.visibility === initial.visibility &&
     initial.repeat === "none" && d.repeat === "none" &&
     (initial.start !== "00:00" || initial.end !== "00:00") && daysBetween(base.start, base.end) > 1;
   const clockProblem = (d: Draft, value: Span) => {
     const movedDate = sharedEvent && d.visibility === initial.visibility && d.date !== initial.date && keepsTimes(d);
     if ((movedDate || keepsClockDates(d)) &&
         (minuteOfInput(d.start) !== minuteOfDay(value.start) || minuteOfInput(d.end) !== minuteOfDay(value.end))) {
-      return movedDate ? "An original clock time does not exist on the moved dates. Choose a different date."
+      if (movedDate) return "An original clock time does not exist on the moved dates. Choose a different date.";
+      return d.date !== initial.date ? "That clock time does not exist on the moved dates. Choose a different date or time."
         : "That clock time does not exist on the event date.";
     }
   };
   const eventFor = (d: Draft) => {
     const value = eventOf(d, host, known, base);
     if (!value || !base) return value;
-    if (keepsClockDates(d)) {
-      const start = minuteOfInput(d.start), end = minuteOfInput(d.end);
-      if (start === null || end === null) return null;
-      return { ...value,
-        start: d.start === initial.start ? base.start : atMinute(base.start, start),
-        end: d.end === initial.end ? base.end : atMinute(base.end, end),
-      };
-    }
-    if (!keepsTimes(d)) return value;
-    if (d.date === initial.date) return { ...value, start: base.start, end: base.end };
-    // Date alone moves a multi-day booking by calendar days, not elapsed 24-hour periods.
-    const days = daysBetween(base.start, value.start);
+    const useSavedDates = keepsClockDates(d);
+    if (!useSavedDates && !keepsTimes(d)) return value;
+    // Move saved endpoints by calendar days; apply deliberate clock edits on their own shifted dates.
+    const days = d.date === initial.date ? 0 : daysBetween(base.start, value.start);
     const shifted = (at: number) => {
+      if (!days) return at;
       const date = new Date(at);
       return date.setDate(date.getDate() + days);
     };
+    if (useSavedDates) {
+      const start = minuteOfInput(d.start), end = minuteOfInput(d.end);
+      if (start === null || end === null) return null;
+      return { ...value,
+        start: d.start === initial.start ? shifted(base.start) : atMinute(addDays(base.start, days), start),
+        end: d.end === initial.end ? shifted(base.end) : atMinute(addDays(base.end, days), end),
+      };
+    }
     return { ...value, start: shifted(base.start), end: shifted(base.end) };
   };
   const value = eventFor(draft);

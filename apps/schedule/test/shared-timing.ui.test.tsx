@@ -536,6 +536,90 @@ it.each(["Starts", "Ends", "Date"] as const)("keeps the shared multi-day span wh
   expect(fx.request).toHaveBeenCalledTimes(requests);
 });
 
+it.each(["Starts then Date", "Date then Ends", "Date then both clocks"] as const)(
+  "keeps both saved calendar dates in a combined shared timing edit (%s)", async edited => {
+    const { net, peer, source, original, saved } = await setup(multiday());
+    const update = vi.spyOn(source(), "update");
+    const requests = fx.request.mock.calls.length;
+    const neighbor = peer.get("decoy");
+    if (edited === "Starts then Date") await setTimeField("Starts", "09:15");
+    await setTimeField("Date", "2030-03-15");
+    if (edited === "Date then both clocks") await setTimeField("Starts", "09:15");
+    if (edited !== "Starts then Date") await setTimeField("Ends", "16:05");
+    const hint = endHint();
+    expect(draft().value).toBe("A’s unsent agenda");
+    expect(update).not.toHaveBeenCalled();
+    await act(() => button("Save").click());
+    await vi.waitFor(() => expect(draft()).toBeNull());
+    const value = { ...original, notes:"A’s unsent agenda",
+      start: edited === "Date then Ends" ? local(15, 10, 0) + 23_456 : local(15, 9, 15),
+      end: edited === "Starts then Date" ? local(18, 15, 30) + 42_321 : local(18, 16, 5) };
+    expect(peer.get("first")?.value).toEqual(value);
+    expect(hint).toContain("Ends on 2030-03-18");
+    expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
+    expect(net.log.filter(row => row.by === "a")).toEqual([expect.objectContaining({ id:"first", value })]);
+    expect(peer.get("decoy")).toEqual(neighbor);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+  },
+);
+
+it.each(["Starts", "Ends"] as const)("keeps a combined shared timing draft when shifted %s lands in a DST gap", async changed => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const { net, peer, source, original, saved } = await setup(multiday());
+    const update = vi.spyOn(source(), "update");
+    const requests = fx.request.mock.calls.length;
+    const neighbor = peer.get("decoy");
+    const date = changed === "Starts" ? "2030-03-10" : "2030-03-07";
+    await setTimeField("Date", date);
+    await setTimeField(changed, "02:30");
+    await act(() => button("Save").click());
+    expect(update).not.toHaveBeenCalled();
+    expect(net.log.filter(row => row.by === "a")).toEqual([]);
+    expect(peer.get("first")?.value).toEqual(original);
+    expect(root.textContent).toContain("That clock time does not exist on the moved dates.");
+    expect(timeField("Date").value).toBe(date);
+    expect(timeField(changed).value).toBe("02:30");
+    expect(draft().value).toBe("A’s unsent agenda");
+
+    await setTimeField(changed, "04:30");
+    await act(() => button("Save").click());
+    await vi.waitFor(() => expect(draft()).toBeNull());
+    const value = { ...original, notes:"A’s unsent agenda",
+      start: changed === "Starts" ? local(10, 4, 30) : local(7, 10, 0) + 23_456,
+      end: changed === "Starts" ? local(13, 15, 30) + 42_321 : local(10, 4, 30) };
+    expect(peer.get("first")?.value).toEqual(value);
+    expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
+    expect(net.log.filter(row => row.by === "a")).toEqual([expect.objectContaining({ id:"first", value })]);
+    expect(peer.get("decoy")).toEqual(neighbor);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
+it("keeps a combined shared timing draft after a newer teammate save", async () => {
+  const { net, peer, source, original, saved } = await setup(multiday());
+  const update = vi.spyOn(source(), "update");
+  const note = draft();
+  await setTimeField("Date", "2030-03-15");
+  await setTimeField("Ends", "16:05");
+  const later = { ...original, notes:"B’s accepted agenda" };
+  await act(async () => { await peer.update("first", later, { ifSeq:saved.seq }); });
+  await act(() => button("Save").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Someone else changed this event"));
+  expect(update).not.toHaveBeenCalled();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+  expect(peer.get("first")?.value).toEqual(later);
+  expect(draft()).toBe(note);
+  expect(note.value).toBe("A’s unsent agenda");
+  expect(timeField("Date").value).toBe("2030-03-15");
+  expect(timeField("Ends").value).toBe("16:05");
+  expect(endHint()).toContain("Ends on 2030-03-18");
+});
+
 it("keeps the multi-day clock edit and agenda in the original draft when a teammate saves first", async () => {
   const { net, peer, original, saved } = await setup(multiday());
   await setTimeField("Starts", "09:15");
