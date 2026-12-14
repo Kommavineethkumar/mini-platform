@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { PortalError } from "./host";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -171,6 +172,43 @@ it.each([false, true])("does not present a cached empty search as current during
     expect(search).toHaveBeenCalledTimes(2);
   } finally {
     release(fresh);
+    await act(() => render(null, root));
+    root.remove();
+    search.mockReset();
+  }
+});
+
+it.each(["network_error", "not_found", "query_changed"])("retains only verified same-query picks after a search interruption: %s", async scenario => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const projectId = "p1";
+  const project = { id: projectId, name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const row = (id: string, title: string) => ({ id, title, source: "task", projectId });
+  const kept = row("task-1", "Publish draft"), retired = row("task-2", "Outline review");
+  search.mockReset().mockResolvedValueOnce(normSearch({ project, query: "brief", results: [kept, retired] }, projectId))
+    .mockRejectedValueOnce(new PortalError(scenario === "not_found" ? "not_found" : "network_error", "Temporarily unavailable"))
+    .mockImplementation(async (_: string, query: string) => normSearch({ project, query, results: [kept] }, projectId));
+  try {
+    await act(() => render(<ProjectSearch projectId={projectId} projectName="Pilot" />, root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]')!;
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search")!;
+    const pick = (title: string) => root.querySelector<HTMLInputElement>(`input[aria-label='Send "${title}" to the Agent']`);
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("brief"); button.click(); });
+    await vi.waitFor(() => expect(pick(kept.title)).not.toBeNull());
+    await act(() => { pick(kept.title)!.click(); pick(retired.title)!.click(); });
+    expect(root.textContent).toContain("Ask the Agent with 2");
+    await act(() => button.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Search not available"));
+    expect(root.querySelector('[aria-label="Search results"]')).toBeNull();
+    expect(root.textContent).not.toContain("Ask the Agent with 2");
+    if (scenario === "query_changed") await act(() => type("another brief"));
+    await act(() => button.click());
+    await vi.waitFor(() => expect(pick(kept.title)).not.toBeNull());
+    expect(pick(kept.title)?.checked).toBe(scenario === "network_error");
+    expect(pick(retired.title)).toBeNull();
+    expect(search.mock.calls).toEqual([[projectId, "brief"], [projectId, "brief"],
+      [projectId, scenario === "query_changed" ? "another brief" : "brief"]]);
+  } finally {
     await act(() => render(null, root));
     root.remove();
     search.mockReset();

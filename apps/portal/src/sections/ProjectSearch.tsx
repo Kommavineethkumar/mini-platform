@@ -5,7 +5,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { mini } from "../host";
+import { mini, toPortalError } from "../host";
 import { EmptyState, Note, toast } from "../kitx";
 import { AGENT_APP } from "../bots";
 import { viewOfSnapshot } from "../collab";
@@ -73,8 +73,14 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       choosePicks(prunePicks(currentPicks.current, r.results));
     } catch (e: any) {
       if (!current(revision)) return;
-      setData(null); choosePicks([]);
-      setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
+      const failure = toPortalError(e);
+      const retryable = ["network_error", "upstream_error", "timeout"].includes(failure.code) ||
+        failure.status === 502 || failure.status === 503 || failure.status === 504;
+      setData(null);
+      // An interrupted refresh hides old results. Keep only the picks for this query until a fresh result can prune them.
+      if (!retryable) choosePicks([]);
+      setError(failure.code === "not_found" ? "You no longer have access to this project." :
+        retryable && currentPicks.current.length ? `${failure.message} Search again to recover picks that are still available.` : failure.message);
     } finally {
       if (active.current) setSearchingRevision(undefined);
     }
