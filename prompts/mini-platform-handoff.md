@@ -22352,3 +22352,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an explicitly typed path gets a confirmed file-not-found reply, Back should keep that same submitted path editable in the original workspace visit. Don’t retain it across workspace changes, incoming links or permission refusals. No automatic read or persistence.
 
 **Verification:** One exact rendered baseline failure; 72 offline tests and Reader TypeScript passed. Same-workspace edits and away/back retirement verified using fake file metadata only; no actual PDFs, native test or deployment.
+
+## Prompt 2598: Agent Run Details reports missing attempt endings accurately
+
+**Status:** Verified on main (c0997b1e32788f4e2da374ff427fdac84d3c038c). Not deployed.
+
+**Prompt:** In Run Details, distinguish an attempt still running from a saved attempt whose end wasn't recorded. Keep recorded timings and outcome badges unchanged.
+
+**Verification:** Two intended offline failures before the fix; 13 rendered Attempts, Trace and timing tests plus Agent TypeScript passed. No live provider or native testing.
