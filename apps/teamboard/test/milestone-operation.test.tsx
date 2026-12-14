@@ -345,6 +345,62 @@ it("does not close a newer milestone editor when an older save finishes", async 
   }
 });
 
+it.each(["removed", "unlinked", "renamed"] as const)("rechecks the exact linked task before discarding a milestone draft when it was %s", async change => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Release", dueDate: null, status: "open" };
+  const task: Task = {
+    id: "t1", boardId: "b1", workspaceId: "w1", projectId: "p1", title: "Release checklist", notes: "",
+    column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+    createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, milestoneId: milestone.id,
+  };
+  const decoy = { ...task, id:"t2" };
+  const request = vi.fn(), opened = vi.fn(), changed = vi.fn(), closed = vi.fn();
+  const api = boardApi({ request }, { account:"acct", workspace:"work", project:"proj" });
+  const show = (tasks: Task[]) => act(() => render(<MilestoneManager milestones={[milestone]} tasks={tasks} doneColumn="done"
+    canWrite api={api} focus="one" onClose={closed} onChanged={changed} onOpenTask={opened} />, root));
+  const notes = () => must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+  const link = () => must(root.querySelector<HTMLButtonElement>(".ms-task"));
+  const discard = () => must([...root.querySelectorAll("button")].find(b => b.textContent === "Discard changes"));
+  try {
+    await show([task, decoy]);
+    const input = notes();
+    const rawDraft = "  Unsent milestone meeting notes  ";
+    await act(() => {
+      input.value = rawDraft;
+      input.dispatchEvent(new Event("input", { bubbles:true }));
+      link().click();
+    });
+    const confirm = discard();
+    expect(opened).not.toHaveBeenCalled();
+
+    if (change === "removed") await show([decoy]);
+    else if (change === "unlinked") await show([{ ...task, milestoneId:"other-milestone", updatedAt:2 }, decoy]);
+    else await show([{ ...task, title:"Renamed by teammate", updatedAt:2 }, decoy]);
+    await act(() => { confirm.click(); confirm.click(); });
+    if (change === "renamed") {
+      expect(opened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id:task.id }));
+    } else {
+      expect(opened).not.toHaveBeenCalled();
+      expect(notes()).toBe(input);
+      expect(input.value).toBe(rawDraft);
+      expect(root.textContent).toContain("That task is no longer linked to this milestone. Your draft is still here.");
+      expect(request).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+      await act(() => link().click());
+      const another = discard();
+      await act(() => { confirm.click(); another.click(); another.click(); });
+      expect(opened).toHaveBeenCalledExactlyOnceWith(decoy);
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps a milestone open while saving even if its linked task is clicked before repaint", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const milestone: Milestone = { id: "one", title: "Release", dueDate: null, status: "open" };
