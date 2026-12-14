@@ -28414,3 +28414,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat two returned review rows with the same immutable ID as an unreadable list so a chosen title or revision cannot resolve to the wrong row. Keep the typed title and existing read-only Retry; legitimate empty and unique lists work as before. Do not publish while checking.
 
 **Verification:** Original duplicate-ID fixture offered conflicting revisions. Candidate passed 95 focused offline tests and Reader TypeScript, two opt-ins skipped. No live publication, native test, or deployment.
+
+## Prompt 3354: Portal preserves a chosen historical team skill through publication refresh
+
+**Status:** Verified on main (9f717375809da5b96482ee92f573ebdb0f88c462). Not deployed.
+
+**Prompt:** When a teammate publishes a new version of the same exact skill, preserve a deliberate historical review and exact Copy target. The ordinary latest view, or explicitly choosing current, follows later publications. Keep account, scope, permission and identity validation unchanged; add no reads or writes.
+
+**Verification:** Old rendered fixture switched to the new body after publication. Candidate passed all six offline Team Skills tests and scoped Portal TypeScript. No actual publication, native test or deployment.
+
+## Prompt 3355: Agent keeps decision feedback visible when the exact report is unreadable
+
+**Status:** Verified on main (e2e86edd89723fad5633deb204512e241ce8bb0f). Not deployed.
+
+**Prompt:** Keep the unconfirmed Post report or Turn down feedback while the same exact waiting report body is temporarily unreadable. Let the private draft stay read-only and keep actions blocked. Never carry the note to a replaced or closed report, or change transport and requests.
+
+**Verification:** Two original rendered cases lost feedback. Candidate passed all 46 focused offline Work tests and Agent TypeScript, including replacement and closed-report controls. No real write, provider call, native test or deployment.
+
+## Prompt 3356: Browser keeps focus after taking over an Agent-controlled tab
+
+**Status:** Verified on main (1ead8c9b79d77e1a229fba872ad7d166d4864d1f). Not deployed.
+
+**Prompt:** When the confirmed rendered takeover removes the exact still-focused Take over control, hand focus to the inert You have control status. Do not steal newer outside focus or another tab’s focus, and never move focus to Stop or Hand back. No changes to control execution, permissions or requests.
+
+**Verification:** Two original rendered focus cases failed and two newer focus controls passed. Candidate passed all 23 focused offline tests and Browser TypeScript. No actual Agent use, native test or deployment.
