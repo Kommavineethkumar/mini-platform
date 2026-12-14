@@ -22448,3 +22448,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Extend the existing scripted two-room test: reopen ordinary Canvas Comments from the recipient’s own view after the original tagged reply has been confirmed. See one exact reply in the original thread, keep a same-text different-thread control unchanged, and see nothing for a refused reply. Verify reopening adds no message or provider calls.
 
 **Acceptance:** Proposed only. Extend boardBots.ui.test.tsx with the receiving FeedbackPanel. Use synthetic data and scripted output only; do not change bot behavior or claim installed/native verification.
+
+## Prompt 2610: Agent Past Chats distinguishes unavailable replies from deleted content
+
+**Status:** Verified on main (8835f916c45853e42dacec425ff37dc9e13bc1ef). Not deployed.
+
+**Prompt:** Do not infer a saved branch reply was removed when this archive view did not load it. Show an unavailable-in-this-view status without changing archive reads or retention.
+
+**Verification:** One old incorrect retention claim reproduced against a still-saved branch reply; four focused offline tests and Agent TypeScript passed. Not branch-reply recovery.
