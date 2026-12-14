@@ -23232,3 +23232,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Consume repeat keydowns for the in-pane Ctrl/Cmd+Shift+N shortcut, preserving one private tab per fresh press and ordinary menu behavior.
 
 **Verification:** Both modifiers reproduced three tabs from one held press before the fix. All 105 focused offline tests and Browser TypeScript passed. This covers the pane, not native/Shell shortcuts or real browser sessions.
+
+## Prompt 2708: Portal: separate prior share delivery from the latest attempt
+
+**Status:** Verified on main (81212c2f01c7d42e9525f5db811dd7cbcab76fd9). Not deployed.
+
+**Prompt:** When Compare sharing record finds exactly one historical partner share, show its delivery while explicitly leaving the newest attempt unconfirmed.
+
+**Verification:** A fictional earlier Delivered record proved the old text lacked that distinction. All 26 focused offline tests and Portal TypeScript passed. No additional reads, new attempts, real sharing, or deployment.
