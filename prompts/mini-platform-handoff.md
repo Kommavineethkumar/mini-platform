@@ -22944,3 +22944,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep verified tasks visible when the registration list fails or is incomplete. Do not confuse unconfirmed registration with a bot that genuinely does not take work, and do not suggest changing its settings on that basis.
 
 **Verification:** Three intended failures before the fix; 48 offline Agent Work tests and TypeScript passed. Same two scoped reads and no registration, permission, or execution changes.
+
+## Prompt 2672: Browser New Tab ignores repeated Enter during Search with
+
+**Status:** Verified on main (95ecd639f6c99d1a9d6061e01a96cfea65046b89). Not deployed.
+
+**Prompt:** Do not let a held Enter choose a provider or submit a draft after the Search with picker moves focus. A fresh Enter should still confirm the provider and a subsequent fresh Enter submit.
+
+**Verification:** Two intended failures before the fix; 162 offline tests and Browser TypeScript passed. Synthetic defaults only; no real search, native keyboard or click-away check.
