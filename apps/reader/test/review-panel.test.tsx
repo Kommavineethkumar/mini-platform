@@ -1039,9 +1039,25 @@ describe("review panel", () => {
       await submit(must(field(peer).form));
       expect(posts()).toHaveLength(1);
       expect(control("Check Portal")).toBeUndefined();
-      await submit(must(field().form));
-      expect(posts()).toHaveLength(1);
-      expect(field().value).toBe("Keep my current draft");
+      const originalGet = device.get.bind(device);
+      let reads = 0;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      device.get = async <T,>(key: string, workspace?: string) => {
+        if (key === "reader.review-drafts.v1:acct" && ++reads === 2) await held;
+        return originalGet<T>(key, workspace);
+      };
+      try {
+        await submit(must(field().form));
+        await vi.waitFor(() => expect(reads).toBe(2));
+        expect(host.textContent).toContain("Check the earlier comment first. Nothing was sent.");
+        expect(control("Add comment")?.disabled).toBe(true);
+        expect(posts()).toHaveLength(1);
+        expect(field().value).toBe("Keep my current draft");
+      } finally {
+        await act(async () => { release(); await held; });
+        device.get = originalGet;
+      }
       await press("Check Portal");
       await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
       expect(posts()).toHaveLength(1);

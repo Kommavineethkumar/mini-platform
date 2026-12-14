@@ -558,15 +558,17 @@ function ReviewPane(p: ReviewPanelProps) {
     const fresh = await readOriginalReview(client, originalReview);
     if (fresh && current()) p.onChanged(fresh);
   };
-  const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<T> => {
-    try { return await prepare(); }
+  const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<{ value: T } | undefined> => {
+    try { return { value: await prepare() }; }
     catch (error) {
-      // Another pane may have prepared this comment while our private list was open.
-      if (storage && scopeCurrent() && !closed.current && visibleKey.current === key) {
-        const current = await storage.list().catch(() => null);
-        if (current && scopeCurrent() && !closed.current && visibleKey.current === key) setStored(current);
+      const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+      if (current()) setActionError({ key, message:explainReview(error) });
+      // Another pane may have prepared this comment. Keep Send blocked until its private list is rechecked.
+      if (storage && current()) {
+        const rows = await storage.list().catch(() => null);
+        if (rows && current()) setStored(rows);
       }
-      throw error;
+      return undefined;
     }
   };
   const submitComment = (d: OpenDraft) => run(async () => {
@@ -586,7 +588,7 @@ function ReviewPane(p: ReviewPanelProps) {
       // Older Portals do not accept request IDs. Never fall back to a second POST if the first was uncertain.
       requestId = fresh.commentReceipts === 1 ? crypto.randomUUID() : undefined;
       const savedId = d.savedId;
-      await prepareComment(() => storage.markPending(savedId, meta.sha256, { ref, body, passage }, requestId));
+      if (!await prepareComment(() => storage.markPending(savedId, meta.sha256, { ref, body, passage }, requestId))) return;
       if (!onDraftPage()) {
         // The local receipt was prepared but no request started.
         await storage.restoreUnsent(d.savedId, requestId);
@@ -601,14 +603,15 @@ function ReviewPane(p: ReviewPanelProps) {
       const freshId = crypto.randomUUID();
       requestId = freshId;
       const { ref, body, passage } = d;
-      const rows = await prepareComment(() => storage.beginPending(meta.sha256, { ref, body, passage }, freshId));
+      const prepared = await prepareComment(() => storage.beginPending(meta.sha256, { ref, body, passage }, freshId));
+      if (!prepared) return;
       if (!onDraftPage()) {
         await storage.clearPending(requestId);
         return;
       }
       pendingId = requestId;
       setDraft();
-      setStored(rows);
+      setStored(prepared.value);
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);
