@@ -276,6 +276,9 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   // The chip pressed, if any: only that severity's findings show. A severity no longer in the report shows them all.
   const [picked, setPicked] = useState<Severity | null>(null);
   const filter = picked && counts.some((x) => x.sev === picked) ? picked : null;
+  useLayoutEffect(() => {
+    if (picked && !filter) setPicked(null);
+  }, [picked, filter]);
   const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
   // The row's arrow keys, on the chips' own keydown as it bubbles (the row itself is not a control).
   const countsRow = useRef<HTMLDivElement>(null);

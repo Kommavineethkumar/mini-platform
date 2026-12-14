@@ -127,12 +127,17 @@ describe("review count chips", () => {
     expect(root.querySelector('[aria-label="Ask for the fix: Unchecked null"]')).not.toBeNull();
   });
 
-  it("drops a filter whose severity is no longer in the report", async () => {
+  it("retires a severity filter instead of reviving it when the severity comes back", async () => {
     await act(() => render(<ReviewCard review={review} />, root));
     await act(() => chip("1 critical").click());
     await act(() => render(<ReviewCard review={{ ...review, findings: review.findings.filter((f) => f.severity !== "critical") }} />, root));
     expect(titles()).toHaveLength(5);
     expect(chips().map((b) => b.textContent?.trim())).toEqual(["2 warnings", "3 suggestions"]);
+    await act(() => render(<ReviewCard review={review} />, root));
+    expect(titles()).toHaveLength(6);
+    expect(chips().some(b => b.getAttribute("aria-pressed") === "true")).toBe(false);
+    await act(() => chip("1 critical").click());
+    expect(titles()).toHaveLength(1);
   });
 
   it("says counts and the filter line in words", () => {
