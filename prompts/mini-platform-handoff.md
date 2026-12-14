@@ -28502,3 +28502,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not let Open latest proposal read or replace a goal draft during active text composition, including before the control repaints. After composition finishes an explicit Open can read the exact saved proposal, and Return preserves the finalized draft and selected work order. No automatic reads or writes.
 
 **Verification:** The old same-turn click read latest and removed the composing editor. Candidate passed 29 focused offline tests and Team Board TypeScript.
+
+## Prompt 3365: Keep Files bookmark retry within the current workspace and focus
+
+**Status:** Verified on main (cc37340a2766086efe03688993cc053ad8dbb98f). Not deployed.
+
+**Prompt:** Retry bookmarks only for the exact current workspace and error. When the clicked button owns focus, move it to the same-column filter before the button disappears. Keep other focus untouched, dispatch exactly the existing one read, and make old controls inert.
+
+**Verification:** Old code lost focus and read from a stale workspace control. Candidate passed 200 offline tests and Files TypeScript; no real data writes.
+
+## Prompt 3366: Show empty Portal People results only after a confirmed read
+
+**Status:** Verified on main (73b45867486eeaeee632f4fa510b2cdfc9520957). Not deployed.
+
+**Prompt:** Show Nobody matches only after the current People List filter returns a successful empty result. A pending or failed refresh is not evidence of absence; keep useful retained matching rows and the exact query, and leave the existing Retry path unchanged.
+
+**Verification:** Two old-source false-empty cases (empty and removed-only) reproduced. Candidate passed 18 offline tests and scoped Portal TypeScript; no real teammate data or writes.
