@@ -390,8 +390,7 @@ function ReviewPane(p: ReviewPanelProps) {
       return;
     }
     try {
-      await savedReplyStorage.remove(draft);
-      const rows = await savedReplyStorage.list();
+      const rows = await savedReplyStorage.remove(draft);
       if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
     } catch (error) {
       if (requireCleanup) throw error;

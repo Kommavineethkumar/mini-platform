@@ -1446,6 +1446,51 @@ describe("review panel", () => {
     expect(posts()[0]?.[3]).toMatchObject({ body:"Private reply to keep" });
   });
 
+  it("uses the confirmed local removal when Reader clears a sent reply draft", async () => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const reviewed = { ...view, replyReceipts:1 as const, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] };
+    const device = draftDevice();
+    const get = device.get.bind(device), exchange = device.compareExchange.bind(device);
+    const savedKey = "reader.saved-reply-drafts.v1:acct";
+    let removed = false, extraReads = 0;
+    device.get = async <T,>(key: string, workspace?: string) => {
+      if (key === savedKey && removed) {
+        extraReads++;
+        throw new Error("Fixture cannot reread the already cleared private reply");
+      }
+      return get<T>(key, workspace);
+    };
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      const result = await exchange(...args);
+      if (args[0] === savedKey && args[2] === undefined && result) removed = true;
+      return result;
+    });
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) =>
+      method === "POST" ? { requestId:(body as { requestId:string }).requestId, reply:{ id:"reply-1", cites:note.cites } } : reviewed);
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => ""} />, host));
+    const field = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "Confirmed private reply");
+    await press("Keep reply draft");
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field.value).toBe("Confirmed private reply"));
+    await submit(must(field.form));
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    expect(removed).toBe(true);
+    expect(extraReads).toBe(0);
+    expect(control("Retry reply cleanup")).toBeUndefined();
+    expect(control("Restore saved reply")).toBeUndefined();
+    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
   it.each(["direct","recovered"])("keeps a confirmed Reader reply separate from local cleanup (%s)", async (confirmation) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
