@@ -733,7 +733,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     if (!origin()) return null;
     const ref = assignedRef(mini, params);
     return <AssignedPlanRevision key={`${pending.reviewSend.resultId}:${sentRevision}:${feedback.recordedAt}`}
-      mini={mini} current={origin} source={{
+      mini={mini} current={origin} parentBusy={() => running.current} source={{
         account:ref.account,hostWorkspace:ref.hostWorkspace,projectId:ref.projectId,ownerId:ref.assigneeId,taskId:ref.taskId,
         admissionId:pending.reviewSend.admissionId,originalResultId:pending.reviewSend.resultId,planDigest:pending.planSave.digest,
         reviewerId:pending.reviewSend.reviewerId,workflowRevision:pending.reviewSend.workflowRevision,reviewedRevision:sentRevision,

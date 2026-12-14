@@ -1625,6 +1625,7 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
     if (method !== "GET") throw Error("Unexpected write");
     if (route.endsWith("/review")) return { receipt, reviewedTaskRevision };
     if (route === "/me") return { user: { id: seed.assigneeId } };
+    if (route.endsWith("/revision-draft")) throw new MiniApiError("not_found", "No saved fixture revision", 404);
     if (route.endsWith("/request-changes")) {
       const refreshed = ++reads === 2;
       if (refreshed) {
@@ -1650,14 +1651,29 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
   await click("Check reviewer feedback");
   await click("Write revised plan");
   await instructions("Unsent revision text");
-  await click("Check reviewer feedback");
+  const button = (name: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  const beforeCheck = portal.mock.calls.length;
+  await act(() => {
+    const check = button("Check reviewer feedback"), child = button("Check saved revision");
+    expect(child.disabled).toBe(false);
+    check.click();
+    expect(child.closest("fieldset")?.disabled).toBe(false); // the parent is synchronously running, but has not painted
+    child.click();
+  });
   await vi.waitFor(() => expect(reads).toBe(2));
-  const during = root.querySelector("textarea");
-  expect(during?.value).toBe("Unsent revision text");
-  expect(during?.closest("fieldset")?.disabled).toBe(true);
-  await act(async () => finish());
+  try {
+    const during = root.querySelector("textarea");
+    expect(during?.value).toBe("Unsent revision text");
+    expect(during?.closest("fieldset")?.disabled).toBe(true);
+    expect(portal.mock.calls.slice(beforeCheck).map(([, , route]) => route))
+      .toEqual(["/me", "/tasks/task/assigned-agent/review-plan/result/request-changes"]);
+  } finally { await act(async () => finish()); }
   if (outcome === "same") {
     await vi.waitFor(() => expect(root.querySelector("textarea")?.closest("fieldset")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe("Unsent revision text");
+    await click("Check saved revision");
+    await waitText("No saved revision was found. Mini did not resend it.");
+    expect(portal.mock.calls.filter(([, , route]) => route.endsWith("/revision-draft"))).toHaveLength(1);
     expect(root.querySelector("textarea")?.value).toBe("Unsent revision text");
   } else {
     await waitText("Mini could not verify reviewer feedback for this exact plan.");
