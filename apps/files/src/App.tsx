@@ -221,6 +221,7 @@ export function App() {
   const diskShown = useMemo(() => (diskReview && "text" in diskReview ? comparisonShown(diskReview.text) : ""), [diskReview]);
   const [restoring, setRestoring] = useState(false);
   const restoreFlight = useRef(false);
+  const [closedRestoreNotice, setClosedRestoreNotice] = useState<{ path: string; view: number; workspace?: string; visit: number; text: string }>();
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const focusPreviewOnReveal = useRef(false);
@@ -240,7 +241,7 @@ export function App() {
   }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
-  const copyWorkspaceVisit = useRef(0);
+  const workspaceVisit = useRef(0);
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
@@ -505,7 +506,7 @@ export function App() {
     const offContext = mini.on("context", () => {
       if (workspace === mini.context?.workspace) return;
       workspace = mini.context?.workspace;
-      copyWorkspaceVisit.current++;
+      workspaceVisit.current++;
       setTaken([]);
     });
     return () => { offAccess(); offContext(); };
@@ -842,21 +843,24 @@ export function App() {
     if (!mounted.current || restoreFlight.current || !currentCheckpointScope(choice)) return;
     restoreFlight.current = true;
     setRestoring(true);
-    const view = previewRequest.current, list = checkpointListRequest.current;
+    setClosedRestoreNotice(undefined);
+    const view = previewRequest.current, list = checkpointListRequest.current, visit = workspaceVisit.current;
     const samePreview = (expectedView: number) => mounted.current && workspace === mini.context?.workspace
-      && previewRequest.current === expectedView && !activeRestoreTarget.current;
+      && workspaceVisit.current === visit && previewRequest.current === expectedView && !activeRestoreTarget.current;
     const current = (expectedView: number, expectedList: number) =>
       samePreview(expectedView) && checkpointListRequest.current === expectedList;
+    // Closing only this Rewind list does not retire the already-requested restore of the file still in view.
+    const closedForExactPreview = () => checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list &&
+      samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
+    const unconfirmed = "Files could not confirm this restore. Check the file on disk before trying again.";
     try {
       const result = await api.restore(target.id, review);
       if (result?.restored !== true || result.path !== target.path || result.checkpointId !== target.id) {
-        throw new Error("Files could not confirm this restore. Check the file on disk before trying again.");
+        throw new Error(unconfirmed);
       }
       closeSpentConfirmation();
-      // Dismissing Rewind retires its list but not the exact restore already confirmed for the selected file.
-      const rewindClosed = checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list &&
-        samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
+      const rewindClosed = closedForExactPreview();
       if (!current(view, list) && !rewindClosed) return;
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
       if (dirtyRef.current || fileTextComposing()) {
@@ -877,6 +881,11 @@ export function App() {
     } catch (e) {
       closeSpentConfirmation();
       if (current(view, list)) { restoreComparison.current = null; setCheckpointComparison(undefined); setError(explain(e)); }
+      else if (closedForExactPreview()) {
+        const code = (e as { code?: unknown } | null)?.code;
+        const text = code === "timeout" || code === "network_error" || code === "not_ready" ? unconfirmed : explain(e);
+        setClosedRestoreNotice({ path: target.path, view, workspace, visit, text });
+      }
     } finally {
       restoreFlight.current = false;
       if (mounted.current) setRestoring(false);
@@ -955,8 +964,8 @@ export function App() {
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        const opening = editOpening.current, visit = copyWorkspaceVisit.current;
-        const current = () => mounted.current && activeNameDialog.current === nameDialog && copyWorkspaceVisit.current === visit &&
+        const opening = editOpening.current, visit = workspaceVisit.current;
+        const current = () => mounted.current && activeNameDialog.current === nameDialog && workspaceVisit.current === visit &&
           originalView === previewRequest.current && workspace === mini.context?.workspace &&
           workspace === openedWorkspace.current && editOpening.current === opening && selectionRef.current === original;
         const prior = uncertainCopies.current.get(destination);
@@ -1512,6 +1521,10 @@ export function App() {
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        {closedRestoreNotice && closedRestoreNotice.path === selection && closedRestoreNotice.view === previewRequest.current &&
+          closedRestoreNotice.workspace === mini.context?.workspace && closedRestoreNotice.visit === workspaceVisit.current &&
+          <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss restore message"
+            onDismiss={() => setClosedRestoreNotice(undefined)}>{closedRestoreNotice.text}</Banner>}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }

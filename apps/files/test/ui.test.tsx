@@ -2938,6 +2938,57 @@ it.each(["open with newer draft", "closed with newer draft", "closed with clean 
   expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toHaveLength(1);
 });
 
+it.each(["closed with malformed reply", "closed with timeout", "new preview", "open sheet"] as const)(
+  "reports an exact unconfirmed Files restore without replaying it: %s", async route => {
+    apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+    let finish!: (reply: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
+    let fail!: (error: Error) => void;
+    apiMocks.restore.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+    const restoreCalls = apiMocks.restore.mock.calls.length;
+    const press = async (button: HTMLButtonElement | null | undefined) => {
+      if (!button) throw new Error("missing Files control");
+      await act(() => button.click());
+    };
+    const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const sheet = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+    const edit = async (value: string) => {
+      await press(button("Edit"));
+      const area = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+      await act(() => { area.value = value; area.dispatchEvent(new Event("input", { bubbles: true })); });
+      return area;
+    };
+    await mount();
+    await edit("Discarded before restore");
+    await press(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+    await press(host.querySelector(".checkpoint-card")?.querySelectorAll("button")[1]);
+    await press(button("Restore file"));
+    await press(button("Discard changes"));
+    expect(apiMocks.restore.mock.calls.slice(restoreCalls)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+    if (route !== "open sheet") await press(sheet()?.querySelector<HTMLButtonElement>('[aria-label="Close"]'));
+    if (route === "new preview") {
+      await act(() => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+      await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
+    }
+    const newer = await edit("Keep the newer edit");
+    const calls = () => [apiMocks.read.mock.calls.length, apiMocks.checkpoints.mock.calls.length, apiMocks.restore.mock.calls.length];
+    const before = calls();
+    sdkMocks.toast.mockClear();
+    await act(async () => {
+      if (route === "closed with timeout") fail(Object.assign(new Error("Synthetic restore timeout"), { code: "timeout" }));
+      else finish({ restored: true, path: "README.md", checkpointId: "other_checkpoint" });
+    });
+    const message = "Files could not confirm this restore. Check the file on disk before trying again.";
+    if (route === "new preview") expect(host.textContent).not.toContain(message);
+    else expect(host.textContent).toContain(message);
+    expect(host.textContent).not.toContain("The checkpoint was restored on disk");
+    expect(host.querySelector("textarea")).toBe(newer);
+    expect(newer.value).toBe("Keep the newer edit");
+    expect(!!sheet()).toBe(route === "open sheet");
+    expect(calls()).toEqual(before);
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  },
+);
+
 it("leaves the newer Files preview alone after an older checkpoint restore finishes", async () => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
