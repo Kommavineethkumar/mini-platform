@@ -26510,3 +26510,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire a pending same-tab paste navigation or notice when the user types, starts composing, completes a suggestion, or deliberately submits another address. Do not discard the newer draft or move its focus. A deliberate new commit still navigates once.
 
 **Verification:** Four red rendered cases with a fake clipboard. 175 focused tests across five suites and independent Browser TypeScript passed on refreshed SDK/Shell inputs. No native click-away or deployment test.
+
+## Prompt 3116: Keep Mermaid source until Canvas confirms the import
+
+**Status:** Verified on main (6cbe76ebf133b1811c3909214b6386af85488611). Not deployed.
+
+**Prompt:** In the explicit Import Mermaid dialog, wait for the exact current board's full receipt; only then close, select and announce success. Keep exact source copyable on refusal or partial receipt, prevent blind repeat inserts, and never settle the old dialog in a replacement board.
+
+**Verification:** Old rendered room test closed before acknowledgement. 105 focused offline tests across three suites and Canvas TypeScript passed; held/confirmed/refused/partial and board switch. Direct paste unchanged.
+
+## Prompt 3117: Lock the Review by date while a Team Board suggestion is sending
+
+**Status:** Verified on main (6b32f45c46fb7de3116cf8176536aa73fc0f8475). Not deployed.
+
+**Prompt:** Disable the actual date field while the exact reviewed suggestion is pending. Do not accept a queued same-turn change. If the operation is refused, retain the reviewed date and reopen deliberate editing; on success retire only the exact draft.
+
+**Verification:** Both old rendered held cases left the date enabled. 144 focused tests and independent Team Board TypeScript passed; one opt-in skipped. No live suggestion.
