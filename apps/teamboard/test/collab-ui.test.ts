@@ -1218,6 +1218,58 @@ describe("organisation board", () => {
     },
   );
 
+  it.each(["moved again", "edited in destination", "no newer board read"] as const)(
+    "keeps the latest teammate state when an exact earlier move receipt arrives: %s", async scenario => {
+      const original = must(sdk.mini.portal.request.getMockImplementation());
+      const before = structuredClone(must(tasks.find(t => t.id === "t2")));
+      const receipt = { ...before, column: "doing", updatedAt: 2 };
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "POST" && path === "tasks/t2/move") {
+          expect(body.column).toBe("doing");
+          tasks = tasks.map(task => task.id === receipt.id ? { ...receipt } : task);
+          await held;
+          return { task: receipt };
+        }
+        return original(account, method, path, body);
+      });
+      const latestTitle = "Teammate’s newer release notes";
+      const nextColumn = scenario === "moved again" ? "review" : "doing";
+      const title = (id: string) => host.querySelector(`[data-task="${id}"] .t-title`)?.textContent;
+      const column = (id: string) => host.querySelector(`[data-task="${id}"]`)?.closest(".col")?.querySelector(".col-head")?.textContent;
+      const moves = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/move"));
+      try {
+        await mount();
+        const initialReadCount = boardCalls;
+        const other = title("t3");
+        await key("ArrowRight", must(host.querySelector('[data-task="t2"]')), { altKey: true });
+        expect(moves()).toHaveLength(1);
+        if (scenario !== "no newer board read") {
+          tasks = tasks.map(task => task.id === before.id ? { ...task, title: latestTitle, column: nextColumn, updatedAt: 3 } : task);
+          await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+          await vi.waitFor(() => expect(title(before.id)).toBe(latestTitle));
+          expect(column(before.id)).toContain(nextColumn === "review" ? "Review" : "Doing");
+        }
+        await act(async () => { release(); await held; });
+        await flush();
+        expect.soft(title(before.id)).toBe(scenario === "no newer board read" ? before.title : latestTitle);
+        expect.soft(column(before.id)).toContain(nextColumn === "review" ? "Review" : "Doing");
+        expect(title("t3")).toBe(other);
+        if (scenario === "moved again") {
+          expect.soft(host.querySelector(".tb-undo")).toBeNull();
+          expect.soft(host.querySelector(".tb-sr")?.textContent).not.toContain("Moved Write release notes to Doing");
+        } else {
+          expect(host.querySelector(".tb-undo")?.textContent).toContain("Moved to Doing");
+        }
+        expect(moves()).toHaveLength(1);
+        expect(boardCalls).toBe(initialReadCount + (scenario === "no newer board read" ? 0 : 1));
+      } finally {
+        release();
+      }
+    },
+  );
+
   it("does not announce an Undo as confirmed when the board refuses the move", async () => {
     await mount();
     const card = must(host.querySelector<HTMLElement>('[data-task="t2"]'));

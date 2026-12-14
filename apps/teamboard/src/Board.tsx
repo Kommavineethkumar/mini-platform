@@ -989,6 +989,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
     };
     const ordinarySharedMove = !personal && !confirmCompletion;
+    const sharedColumnMove = ordinarySharedMove && cur.column !== column;
     if (ordinarySharedMove) movingSharedCards.add(id);
     if (confirmCompletion) completing.current.add(id);
     else place();
@@ -1037,11 +1038,26 @@ export function Board({ ctx }: { ctx: Ctx }) {
         return;
       }
       if (reviewed && !currentChecks(checkStore)) return;
+      if (sharedColumnMove && liveBoardApi.current !== api) return;
+      // An explicit Board refresh may already have shown a teammate's later edit or move.
+      const current = sharedColumnMove ? latestBoard.current?.tasks.find((task) =>
+        task.id === id && task.boardId === cur.boardId && task.workspaceId === cur.workspaceId && task.projectId === cur.projectId) : undefined;
+      const newer = current && Number.isSafeInteger(current.updatedAt) && Number.isSafeInteger(done.updatedAt) &&
+        current.updatedAt > done.updatedAt ? current : undefined;
+      if (newer && newer.column !== column) {
+        void sync(true);
+        say(`${newer.title}: your move was recorded, but the board shows a newer move.`);
+        return;
+      }
       if (staleReviewedView.current?.taskId === id) staleReviewedView.current = undefined;
       if (confirmCompletion && done.column === column) place();
-      replaceTask(done);
+      replaceTask(done, { keepNewer: sharedColumnMove });
       if (cur.column !== column) void sync(true);
-      if (plan) { setUndo(plan); say(moveAnnouncement(plan)); }
+      if (plan) {
+        const action = newer ? { ...plan, title: newer.title } : plan;
+        setUndo(action);
+        say(moveAnnouncement(action));
+      }
       if (liveBoardApi.current === api && done.id === id && done.column === column) onConfirmed?.();
     } catch (e) {
       const code = typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
