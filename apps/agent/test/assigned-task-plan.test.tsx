@@ -534,7 +534,7 @@ describe("historical assigned plan recovery", () => {
   });
 });
 
-it("retries the private Agent send list without falsely reporting it empty", async () => {
+it.each(["retry", "outside"] as const)("recovers the private Agent send list with intentional %s focus", async focus => {
   const calls = vi.fn(async (_account, method, path) => {
     expect([method, path]).toEqual(["GET", "/me"]);
     return { user: { id: seed.assigneeId } };
@@ -549,14 +549,32 @@ it("retries the private Agent send list without falsely reporting it empty", asy
     reviewSend: { admissionId: "held", resultId: "result", reviewerId: "reviewer", reviewColumn: "review",
       previewDigest: "c".repeat(64), workflowRevision: "workflow" } });
   const original = f.mini.kv.get;
-  const read = vi.fn(original).mockRejectedValueOnce(new Error("Fixture check list unavailable"));
+  let release = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.fn(original).mockRejectedValueOnce(new Error("Fixture check list unavailable")).mockImplementationOnce(async (...args) => {
+    await pending;
+    return original(...args);
+  });
   f.mini.kv.get = read as typeof original;
   await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
   await waitText("Agent could not load your checks.");
   expect(root.textContent).not.toContain("No saved Agent sends to check here.");
   const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry Agent send list"), "Retry Agent send list");
-  await act(() => { retry.click(); retry.click(); });
-  await waitText("Agent plan send ·");
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    retry.focus();
+    await act(() => { retry.click(); retry.click(); });
+    await waitText("Looking for saved checks…");
+    if (focus === "outside") outside.focus();
+    else {
+      expect(retry.isConnected).toBe(true);
+      expect(document.activeElement).toBe(retry);
+    }
+    await act(async () => { release(); await pending; });
+    await waitText("Agent plan send ·");
+    const recovered = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check Agent send");
+    expect(document.activeElement).toBe(focus === "retry" ? recovered : outside);
+  } finally { release(); outside.remove(); }
   expect(read.mock.calls.filter(([key]) => key === index)).toHaveLength(2);
   expect(calls.mock.calls).toEqual(Array.from({ length: 2 }, () => [seed.account, "GET", "/me"]));
   expect(f.complete).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import { MiniApiError, type Mini } from "@mini/sdk";
 import { stableStringify } from "../core/stall";
@@ -229,8 +229,9 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   const [rows, paintRows] = useState<SendCheck[]>([]);
   const currentRows = useRef<SendCheck[]>([]);
   const setRows = (next: SendCheck[]) => { currentRows.current = next; paintRows(next); };
-  const [listState, setListState] = useState<"loading" | "ready" | "failed" | "unavailable">("loading");
-  const retryList = useRef<() => void>();
+  const [listState, setListState] = useState<"loading" | "retrying" | "ready" | "failed" | "unavailable">("loading");
+  const retryList = useRef<(from: HTMLButtonElement) => void>();
+  const retryFocus = useRef<HTMLButtonElement>();
   const [notice, setNotice] = useState("");
   const current = useRef<() => boolean>(() => false);
   const busy = useRef(false);
@@ -238,6 +239,15 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   const moveFocus = useRef(false);
   const list = useRef<HTMLUListElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const from = retryFocus.current;
+    retryFocus.current = undefined;
+    if (!from || listState !== "ready") return;
+    const active = from.ownerDocument.activeElement;
+    if (active === from || (!from.isConnected && active === from.ownerDocument.body)) {
+      (list.current?.querySelector("button") ?? empty.current)?.focus();
+    }
+  }, [rows, listState]);
   useEffect(() => {
     if (!moveFocus.current || checking) return;
     moveFocus.current = false;
@@ -255,9 +265,9 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
       }
     });
     let reading = false;
-    const load = async () => {
+    const load = async (from?: HTMLButtonElement) => {
       if (!live() || reading) return;
-      reading = true; setListState("loading"); setNotice(""); setRows([]);
+      reading = true; setListState(from ? "retrying" : "loading"); setNotice(""); setRows([]);
       try {
         const owner = await recoveryOwner(mini);
         if (!live()) return;
@@ -271,12 +281,15 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
           if (ref.assigneeId !== owner.assigneeId || await digest(ref) !== row.id) continue;
           if ((await readPending(mini, ref))?.reviewSend) visible.push({ entry: row, ref });
         }
-        if (live()) { setRows(visible.sort((a, b) => b.entry.at - a.entry.at)); setListState("ready"); }
+        if (live()) {
+          if (from && from.ownerDocument.activeElement === from) retryFocus.current = from;
+          setRows(visible.sort((a, b) => b.entry.at - a.entry.at)); setListState("ready");
+        }
       } catch {
         if (live()) { setNotice("Agent could not load your checks."); setListState("failed"); }
       } finally { reading = false; }
     };
-    retryList.current = () => { void load(); };
+    retryList.current = from => { void load(from); };
     void load();
     return () => { active = false; retryList.current = undefined; off(); };
   }, [mini]);
@@ -318,9 +331,11 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Agent send checks">
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
-      {listState === "loading" && <p role="status">Looking for saved checks…</p>}
+      {(listState === "loading" || listState === "retrying") && <p role="status">Looking for saved checks…</p>}
       {notice && <p role="status">{notice}</p>}
-      {listState === "failed" && <Button size="sm" onClick={() => retryList.current?.()}>Retry Agent send list</Button>}
+      {(listState === "failed" || listState === "retrying") && <Button size="sm" busy={listState === "retrying"} onClick={event => {
+        if (listState === "failed" && event.currentTarget instanceof HTMLButtonElement) retryList.current?.(event.currentTarget);
+      }}>Retry Agent send list</Button>}
       {listState === "ready" && !rows.length && <p ref={empty} tabIndex={-1}>No saved Agent sends to check here.</p>}
       {rows.length > 0 && <ul ref={list}>{rows.map(row => <li key={row.entry.id}>
         Agent plan send · <time dateTime={new Date(row.entry.at).toISOString()}>{new Date(row.entry.at).toLocaleString()}</time>{" "}
