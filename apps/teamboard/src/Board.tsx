@@ -1485,8 +1485,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
               <p class="gate-p" role="status">{planCloseBlock ?? "The revised Agent plan is signed off. Closing the task is separate."}</p>
               <Button disabled={refreshingCompletion === completion.request} onClick={() => {
                 const { request, snapshot } = completion;
-                if (reviewWorkflow?.revision === request.workflowRevision)
-                  void readCompletionPreview(request, snapshot.task.boardId, reviewWorkflow.reviewColumn, snapshot.task.column);
+                if (reviewWorkflow?.revision !== request.workflowRevision || pendingReview.current !== request ||
+                    liveBoardApi.current !== request.api) return;
+                if (planFeedbackDraft.current?.()) {
+                  mini.ui.toast("Finish or cancel your plan feedback before checking completion readiness.");
+                  return;
+                }
+                void readCompletionPreview(request, snapshot.task.boardId, reviewWorkflow.reviewColumn, snapshot.task.column);
               }}>Check completion readiness</Button>
             </section>}
             {compared && compared.checkScope === checkStore &&

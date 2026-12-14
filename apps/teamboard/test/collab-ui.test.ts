@@ -1869,6 +1869,50 @@ describe("unsent Team Board plan feedback on passive close", () => {
       expectNoWrites();
     });
 
+    it.each(["typed", "composing"] as const)("keeps %s feedback when completion readiness is requested", async mode => {
+      planVersion = version;
+      await mount();
+      const field = await openRevisedFeedback("feedback-a", version);
+      const check = must(button("Check completion readiness", must(review())));
+      const realFixture = must(sdk.mini.portal.request.getMockImplementation());
+      const readinessReads = vi.fn();
+      let fail = true;
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "GET" && path === "tasks/feedback-a") {
+          readinessReads();
+          if (fail) throw new MiniApiError("network_error", "Synthetic readiness unavailable", 503);
+        }
+        return realFixture(account, method, path, body);
+      });
+      const typed = "  Keep the rollout note.\nReview rollback.  ";
+      await act(() => {
+        if (mode === "composing") field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        field.value = mode === "composing" ? "下書き" : typed;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        check.click();
+      });
+      await flush(2);
+      const concreteField = review()?.querySelector(version === 2
+        ? 'textarea[aria-label="Revised plan feedback"]' : 'textarea[aria-label="Version 3 plan feedback"]');
+      expect.soft(readinessReads).not.toHaveBeenCalled();
+      expect.soft(concreteField === field, "the exact feedback editor must remain mounted").toBe(true);
+      expect.soft(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish or cancel your plan feedback before checking completion readiness.");
+      expectNoWrites();
+      if (!field.isConnected) return;
+
+      if (mode === "composing") await act(() => {
+        field.value = typed;
+        field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+      expect(field.value).toBe(typed);
+      fail = false;
+      await act(() => { must(button("Cancel revised decision", must(review()))).click(); check.click(); });
+      await vi.waitFor(() => expect(readinessReads).toHaveBeenCalledTimes(1));
+      expect(review()?.textContent).toContain(`Version ${version} for feedback-a`);
+      expect(review()?.textContent).not.toContain("Synthetic readiness unavailable");
+      expectNoWrites();
+    });
+
     it("continues composing revised feedback on passive close and explicit Cancel still discards it", async () => {
       planVersion = version;
       await mount();
