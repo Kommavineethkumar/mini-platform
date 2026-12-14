@@ -351,7 +351,7 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; name?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -634,6 +634,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.peek) rawTab.peek = true;
       if (a.parentId) rawTab.parentId = a.parentId;
       if (!isPriv && !isAgent) {
+        const name = a.name && tabName(a.name);
+        if (name) rawTab.name = name;
         if (a.muted === true) rawTab.muted = true;
         if (isPinned && isTabHome(a.home)) rawTab.home = a.home;
         if (a.profile) rawTab.profile = a.profile;

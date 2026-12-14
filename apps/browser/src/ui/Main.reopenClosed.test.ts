@@ -143,6 +143,20 @@ it("restores the original pin and remembered spot after closing a pinned tab whi
   expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
 });
 
+it("restores the custom tab name separately from the navigated page title", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_renamed_close";
+  const url = "https://fixture.example/updated";
+  await dispatch({ type: "open", id, url: "https://fixture.example/original", title: "Original title", now: Date.now() });
+  await dispatch({ type: "rename", id, name: "Team checklist" });
+  await dispatch({ type: "update", id, patch: { url, title: "Updated page title" } });
+  expect(await closeTab(id)).toBe(true);
+  expect(tabs.peek().tabs.find(t => t.id === id)).toBeUndefined();
+  const reopened = await reopenClosedTab();
+  expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+  expect(reopened).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+});
+
 it.each(["read", "write", "envelope", "partial"] as const)("keeps the last closed tab recoverable after an unconfirmed %s", async (failure) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);

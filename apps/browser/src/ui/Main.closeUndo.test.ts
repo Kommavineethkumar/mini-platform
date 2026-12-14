@@ -22,7 +22,7 @@ it("says what it closed in a few words", () => {
   expect(CLOSE_UNDO_MS).toBe(10_000);
 });
 
-it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, with its id and opener", async () => {
+it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, with its id, opener, and custom name", async () => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
   try {
@@ -30,19 +30,20 @@ it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, 
     await act(async () => {
       await dispatch({ type: "open", id: "t_cu_parent", url: "https://parent.example/", now: Date.now() });
       await dispatch({ type: "open", id: "t_cu_doc", url: "https://doc.example/", title: "Design doc", parentId: "t_cu_parent", now: Date.now() });
+      await dispatch({ type: "rename", id: "t_cu_doc", name: "Design notes to review" });
       await wait();
     });
     await key({ key: "w", ctrlKey: true });
     await act(async () => { await wait(150); });
     expect(tabs.value.tabs.some((t) => t.id === "t_cu_doc")).toBe(false);
-    expect(root.querySelector(".quiet-toast")?.textContent).toContain("Closed “Design doc”.");
+    expect(root.querySelector(".quiet-toast")?.textContent).toContain("Closed “Design notes to review”.");
     const undo = toastButton(root, "Undo");
     expect(undo).toBeTruthy();
 
     await act(async () => { undo?.click(); await wait(150); });
     expect(tabs.value.activeId).toBe("t_cu_doc");
     expect(tabs.value.tabs.filter((t) => t.id === "t_cu_doc")).toHaveLength(1);
-    expect(tabs.value.tabs.find((t) => t.id === "t_cu_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_cu_parent" });
+    expect(tabs.value.tabs.find((t) => t.id === "t_cu_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_cu_parent", title: "Design doc", name: "Design notes to review" });
     expect(toastButton(root, "Undo")).toBeUndefined(); // the toast went with the press
   } finally { render(null, root); root.remove(); }
 });

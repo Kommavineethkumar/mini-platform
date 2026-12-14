@@ -282,13 +282,10 @@ describe("sidebar.action rename", () => {
   });
 });
 
-describe("known gap: Undo close and Reopen recently closed", () => {
-  // closed.ts keeps only the page title, so a closed tab comes back under its page title, not its name. A later change that
-  // carries the name through closedEntry (and the "open" action) flips this test on purpose.
-  it("remembers the page title of a renamed tab, with no name", () => {
+describe("Undo close and Reopen recently closed", () => {
+  it("remembers the custom name of a renamed tab without replacing its page title", () => {
     const named = tab(rename(base(), "Docs"));
     const entry = closedEntry(named, [], undefined, 9000);
-    expect(entry?.title).toBe("Title a");
-    expect(entry && "name" in entry).toBe(false);
+    expect(entry).toMatchObject({ title: "Title a", name: "Docs" });
   });
 });

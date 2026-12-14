@@ -6,7 +6,7 @@
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
 // opened from it, and the room that remembers it, find it on the thread again. Ids only.
-import { isTabHome } from "./tabs";
+import { isTabHome, tabName } from "./tabs";
 import type { Tab } from "./types";
 import { isOpenedBy, type OpenedBy } from "./kinOpened";
 
@@ -14,6 +14,8 @@ export const CLOSED_CAP = 20;
 
 export interface ClosedTab {
   url: string; title: string;
+  /** The optional custom tab label, separate from the actual page title. */
+  name?: string;
   group?: { id: string; name: string; color: string } | null;
   pinned?: boolean;
   /** Explicit local mute choice, not an engine confirmation. Unmuted and older records omit it. */
@@ -33,7 +35,7 @@ export interface ClosedTab {
 }
 
 interface Closing {
-  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
+  url: string; title: string; name?: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
   muted?: boolean; home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
 
@@ -47,8 +49,10 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   if (t.private || t.agent) return null;
   if (!t.url || t.url === "about:blank" || t.url === "mini://newtab") return null;
   const g = t.group ? groups.find((x) => x.id === t.group) : undefined;
+  const name = tabName(t.name);
   return {
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
+    ...(name ? { name } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
     ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.muted === true ? { muted: true } : {}),
@@ -125,7 +129,8 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
+    const name = tabName(r.name);
+    out.push({ url: r.url, ...(name ? { name } : {}), title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(r.muted === true ? { muted: true } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
       ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
