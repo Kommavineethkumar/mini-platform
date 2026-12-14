@@ -23128,3 +23128,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show loading progress and a nonmodal Retry or Close when the Review panel cannot open. Leave the PDF and reading controls available, and ignore late loads after Close or a workspace or document change.
 
 **Verification:** Four intended failures before the fix; 210 offline Reader tests and TypeScript passed, two live opt-ins skipped. Synthetic module loading; no Portal writes or native test.
+
+## Prompt 2695: Agent Plan separates private previews from prior share receipts
+
+**Status:** Verified on main (ad932de8b5fc0886eba5df38d6b74b4e8006645d). Not deployed.
+
+**Prompt:** Explain that previewing does not send a checkpoint. When a preview read fails, report only that failure. Keep the exact earlier confirmed receipt visible without claiming the new observation was shared.
+
+**Verification:** Three intended failures and one passing control before the fix. Four offline preview tests, one Inspector privacy check and Agent TypeScript passed. Wording only; no sends or persistence changes.
