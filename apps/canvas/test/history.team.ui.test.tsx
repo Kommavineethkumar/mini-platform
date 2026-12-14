@@ -405,6 +405,47 @@ describe("restoring with two editors on the board", () => {
     expect(mine.ids()).toEqual(asha.ids());
   });
 
+  it.each(["board", "history", "board before repaint"] as const)("requires a fresh shared restore review when %s disconnects", async channel => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    await asha.draw([300, 20], [420, 100]);
+    await pass(L.gapMs + L.quietMs + WATCH_MS);
+    expect([shapesAt(0), shapesAt(1)]).toEqual([1, 2]);
+    const original = mine.ids();
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    const stale = asha.button("Restore");
+    expect(stale).toBeTruthy();
+    const connection = channel === "history" ? net.room(HISTORY_ROOM) : net;
+    const writes = () => [net.log.length, net.room(HISTORY_ROOM).log.length];
+    const baseline = writes();
+    if (channel === "board before repaint") {
+      await act(() => {
+        connection.status("offline");
+        connection.status("live");
+        expect(stale?.isConnected).toBe(true);
+        stale?.click();
+      });
+      await vi.waitFor(() => expect(asha.button("Restore")).toBeUndefined());
+    } else {
+      await act(() => connection.status("offline"));
+      await vi.waitFor(() => expect(asha.button("Restore")).toBeUndefined());
+      expect(asha.button("Restore this moment")?.disabled).toBe(true);
+      expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Reconnect to restore the shared board.");
+      expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Moment 1 of 2");
+      await act(() => { stale?.click(); connection.status("live"); stale?.click(); });
+    }
+    await vi.waitFor(() => expect(asha.button("Restore this moment")?.disabled).toBe(false));
+    expect(asha.button("Restore")).toBeUndefined();
+    expect(mine.ids()).toEqual(original);
+    expect(writes()).toEqual(baseline);
+    await asha.click("Restore this moment");
+    await asha.click("Restore");
+    await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
+  });
+
   it("does not restore the shared board when its recovery snapshot was only queued", async () => {
     const history = net.room(HISTORY_ROOM);
     const open = history.driver;

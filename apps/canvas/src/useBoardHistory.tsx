@@ -203,6 +203,20 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const board = host.room;
   const boardGeneration = useRef(0);
   const reviewedGeneration = boardGeneration.current;
+  const restoreConnection = useRef(0);
+  const [restoreEpoch, setRestoreEpoch] = useState(0);
+  const connectionAllowsRestore = () => !board || board.scope.kind === "personal" ||
+    (board.status === "live" && room?.status === "live");
+  useLayoutEffect(() => {
+    if (!board || !room || board.scope.kind === "personal") return;
+    // A live→offline→live change can happen before a paint; the reviewed connection still changed.
+    const invalidateRestore = () => {
+      if (!connectionAllowsRestore()) setRestoreEpoch(++restoreConnection.current);
+    };
+    const offBoard = board.subscribe("status", invalidateRestore), offHistory = room.subscribe("status", invalidateRestore);
+    return () => { offBoard(); offHistory(); };
+  }, [board, room]);
+
   const copyForView = (attempt: CopyAttempt | null) => attempt && attempt.generation === reviewedGeneration &&
     attempt.view.board === view?.board && (attempt.pending || attempt.view === view) ? attempt : null;
   useLayoutEffect(() => board?.subscribe("replaced", () => {
@@ -232,7 +246,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   }, [loaded, board, room]);
 
   /** Record now, in turn. What was pending is taken first and put back if the write fails. */
-  const record = (r: HistoryRoom, note?: MomentNote) => inTurn(async () => {
+  const record = (r: HistoryRoom, note?: MomentNote, current?: () => boolean) => inTurn(async () => {
+    if (current?.() === false) return;
     const h = live.current, p = pending.current, taken = { dirtySince: p.dirtySince, names: [...p.names] };
     p.dirtySince = null; p.names = new Set();
     try {
@@ -276,15 +291,16 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   }), []);
 
   const restore = async (id: MomentId) => {
-    const current = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
+    const sameView = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
+    const current = () => sameView() && connectionAllowsRestore() && restoreConnection.current === restoreEpoch;
     if (!room || !current() || copyForView(activeCopy.current)) return;
     const h = live.current;
     const target = readTimeline(room.entries()).docAt(id);
     if (!target) { h.toast("That moment is no longer in the history."); return; }
     // The board as it is now goes into history first. Don't restore over edits that arrive while saving that moment.
     const before = h.doc();
-    try { await record(room, "before-restore"); }
+    try { await record(room, "before-restore", current); }
     catch (e) {
       if (current()) h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`);
       return;
@@ -307,7 +323,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       return;
     }
     const restored = await h.commitConfirmed(ops);
-    if (!current()) return;
+    if (!sameView()) return;
     if (restored === "not-started") { h.toast("The board could not be restored."); return; }
     if (restored === "unconfirmed") {
       h.toast("Mini could not confirm the whole restore. Changes may still sync. Check the board before trying again.");
@@ -346,7 +362,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      onRestore={restore} onCopy={copy} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
+      restoreBlocked={!connectionAllowsRestore()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, show, close, toolbar, overlay };
 }

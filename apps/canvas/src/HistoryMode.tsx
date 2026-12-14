@@ -25,6 +25,8 @@ export interface HistoryModeProps {
   state: "loading" | "ready" | "problem";
   problem?: string | null;
   offline?: boolean;
+  restoreBlocked?: boolean;
+  restoreEpoch?: number;
   onRetry?: () => void;
   /** The live board, to tell whether a moment differs from it. */
   live: Doc;
@@ -49,13 +51,13 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, offline, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyStatus, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyStatus, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
   const [playing, setPlaying] = useState(false);
   const [picked, setPicked] = useState<{ moment: MomentId; shapes: readonly ShapeId[] } | null>(null);
-  const [confirming, setConfirming] = useState<{ id: MomentId } | null>(null);
+  const [confirming, setConfirming] = useState<{ id: MomentId; epoch: number } | null>(null);
   const pendingRestore = useRef<typeof confirming>(null);
   const retireRestore = () => { pendingRestore.current = null; setConfirming(null); };
   const [busy, setBusy] = useState(false);
@@ -78,7 +80,7 @@ export function HistoryMode({ timeline, state, problem, offline, onRetry, live, 
   };
   const index = indexOf(at);
   const moment = moments[index];
-  const reviewedMoment = !readOnly && confirming ? moments.find((m) => m.id === confirming.id) : undefined;
+  const reviewedMoment = !readOnly && !restoreBlocked && confirming?.epoch === restoreEpoch ? moments.find((m) => m.id === confirming.id) : undefined;
   useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
   useLayoutEffect(() => () => { pendingRestore.current = null; }, []);
   const doc = useMemo(() => (moment ? timeline.docAt(moment.id) : null) ?? NONE, [timeline, moment?.id]);
@@ -237,10 +239,10 @@ export function HistoryMode({ timeline, state, problem, offline, onRetry, live, 
           </Button>
         )}
         {moment && (
-          <Button size="sm" kind="primary" disabled={readOnly || isLive || busy || !!copyStatus} title={cannot ?? (isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
-            if (readOnly || isLive || busy || copyStatus || pendingRestore.current) return;
+          <Button size="sm" kind="primary" disabled={readOnly || restoreBlocked || isLive || busy || !!copyStatus} title={cannot ?? (restoreBlocked ? "Reconnect to restore the shared board." : isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
+            if (readOnly || restoreBlocked || isLive || busy || copyStatus || pendingRestore.current) return;
             setPlaying(false);
-            const review = { id: moment.id };
+            const review = { id: moment.id, epoch: restoreEpoch };
             pendingRestore.current = review;
             setConfirming(review);
           }}>
@@ -251,6 +253,7 @@ export function HistoryMode({ timeline, state, problem, offline, onRetry, live, 
       </div>
       {copyStatus && <p class="canvas-history-note" role="status">{copyStatus === "pending" ? "Waiting for the board to confirm the copy…"
         : "Mini could not confirm the copy. Changes may still sync. Close history and check the board before trying again."}</p>}
+      {restoreBlocked && !readOnly && <p class="canvas-history-note" role="status">Reconnect to restore the shared board.</p>}
       {offline && moment && <p class="canvas-history-note" role="status">Cached moments may be out of date. Reconnect to check this board’s history.</p>}
       {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
       <div class="canvas-history-stage" ref={stage}>
