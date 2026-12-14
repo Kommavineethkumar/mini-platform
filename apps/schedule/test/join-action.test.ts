@@ -2,7 +2,7 @@
 // before the screen is ready is answered. All plain functions with fake dependencies: no screen, no Browser, no Mini.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { CHANGED, JOIN_ACTION, bindJoiner, joinOccurrence, pickJoinable, runJoin, type JoinAnswer, type JoinDeps } from "../src/joinAction";
+import { CHANGED, JOIN_ACTION, bindJoiner, joinAndSay, joinOccurrence, pickJoinable, runJoin, type JoinAnswer, type JoinDeps } from "../src/joinAction";
 import { expandEvents, type Occurrence, type Person, type ScheduleEvent, type Stored } from "../src/model";
 import type { OpenedLinks } from "../src/openLinks";
 
@@ -221,6 +221,46 @@ describe("runJoin", () => {
     bindJoiner(null);
     expect(await fast(undefined)).toEqual({ joined: false, message: "Schedule is still opening. Try again in a moment." });
     expect(j).not.toHaveBeenCalled();
+  });
+});
+
+describe("joinAndSay", () => {
+  afterEach(() => bindJoiner(null));
+
+  it("says the plain sentence once when the join is refused, and returns the answer unchanged", async () => {
+    const say = vi.fn();
+    bindJoiner(async () => ({ joined: false, message: "This event is over." }));
+    expect(await joinAndSay({ id: "ev1" }, say, 60)).toEqual({ joined: false, message: "This event is over." });
+    expect(say.mock.calls).toEqual([["This event is over."]]);
+  });
+
+  it("says nothing when the join worked", async () => {
+    const say = vi.fn();
+    bindJoiner(async () => ({ joined: true }));
+    expect(await joinAndSay({ id: "ev1" }, say, 60)).toEqual({ joined: true });
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it("says nothing extra for a joined answer that carries a note", async () => {
+    const say = vi.fn();
+    bindJoiner(async () => ({ joined: true, message: "Opened 1 of 2 links." }));
+    expect(await joinAndSay(undefined, say, 60)).toEqual({ joined: true, message: "Opened 1 of 2 links." });
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it("says the same sentence runJoin gives for input that is not an event id, and nothing that names an event", async () => {
+    const say = vi.fn();
+    const j = vi.fn(async (): Promise<JoinAnswer | null> => ({ joined: true }));
+    bindJoiner(j);
+    expect(await joinAndSay({ id: "" }, say, 60)).toEqual({ joined: false, message: "Schedule has no event like that." });
+    expect(say.mock.calls).toEqual([["Schedule has no event like that."]]);
+    expect(j).not.toHaveBeenCalled();
+  });
+
+  it("says Schedule is still opening when nothing is ready in time", async () => {
+    const say = vi.fn();
+    await joinAndSay({ id: "ev1" }, say, 30);
+    expect(say.mock.calls).toEqual([["Schedule is still opening. Try again in a moment."]]);
   });
 });
 

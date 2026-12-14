@@ -93,3 +93,14 @@ export async function runJoin(input: unknown, waitMs = 4000, pollMs = 50): Promi
     await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
   }
 }
+
+/**
+ * `runJoin` for a press from a surface that drops the answer (the sidebar and the Dashboard run the action and show nothing
+ * of its output): a refusal is said once, in its own plain sentence, through `say`. A join that worked says nothing, and the
+ * answer is returned unchanged either way.
+ */
+export async function joinAndSay(input: unknown, say: (text: string) => void, waitMs?: number): Promise<JoinAnswer> {
+  const answer = await runJoin(input, waitMs);
+  if (!answer.joined && answer.message) say(answer.message);
+  return answer;
+}

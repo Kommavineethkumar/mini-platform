@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { collabScopeKey } from "@mini/types";
+import { JOIN_ACTION } from "../src/joinAction";
 import { KIND_ICON, type Person, type ScheduleEvent, type Stored } from "../src/model";
 import { APP_ID, MAX_ROWS, glanceOf, islandsWidget, isPersonalContext, nextWidget, scheduleRooms, storedEvents } from "../src/widgets";
 
@@ -118,6 +120,111 @@ describe("nextWidget", () => {
 
   it("does not look further ahead than a month", () => {
     expect(nextWidget([stored("far", { start: new Date(2024, 3, 1, 9).getTime(), end: new Date(2024, 3, 1, 10).getTime() })], at(5, 8)).kind).toBe("empty");
+  });
+});
+
+describe("the Join button on Up next", () => {
+  const LINK = "https://meet.example/a";
+  const NOW = at(5, 9);
+  const call = (id: string, o: Partial<ScheduleEvent> = {}, isPrivate = false) => stored(id, { title: "Board call", link: LINK, start: at(5, 8, 30), end: at(5, 9, 30), ...o }, isPrivate);
+  const actions = (w: ReturnType<typeof nextWidget>) => (w.items ?? []).map((i) => i.action);
+  // The first row, or a failure: a missing row must not let a "no button" check pass by accident.
+  const firstRow = (w: ReturnType<typeof nextWidget>) => {
+    const row = w.items?.[0];
+    if (!row) throw new Error("The widget has no rows.");
+    return row;
+  };
+
+  it("gives a live event with an https link a Join button that runs the join action with the stored event id", () => {
+    expect(firstRow(nextWidget([call("call")], NOW)).action).toEqual({ id: JOIN_ACTION, label: "Join", input: { id: "call" } });
+  });
+
+  it("also offers it when the event starts within ten minutes, and none when it starts in more than ten", () => {
+    expect(firstRow(nextWidget([call("call", { start: at(5, 9, 8), end: at(5, 10) })], NOW)).action).toMatchObject({ label: "Join" });
+    expect(firstRow(nextWidget([call("call", { start: at(5, 9, 30), end: at(5, 10) })], NOW)).action).toBeUndefined();
+  });
+
+  it("offers none when the event has no link and no live session, and none for an http link", () => {
+    expect(actions(nextWidget([call("a", { link: undefined })], NOW))).toEqual([undefined]);
+    expect(actions(nextWidget([call("a", { link: "http://meet.example/a" })], NOW))).toEqual([undefined]);
+  });
+
+  it("gives a team event held live in Mini the button, but not an Only me event with the same flag", () => {
+    expect(actions(nextWidget([call("team", { link: undefined, live: true })], NOW))[0]).toMatchObject({ input: { id: "team" } });
+    expect(actions(nextWidget([call("mine", { link: undefined, live: true }, true)], NOW))).toEqual([undefined]);
+  });
+
+  it("draws the ten-minute window the join action uses: a button at exactly ten minutes before the start, none at eleven", () => {
+    expect(firstRow(nextWidget([call("call", { start: at(5, 9, 10), end: at(5, 10) })], NOW)).action).toMatchObject({ label: "Join", input: { id: "call" } });
+    expect(firstRow(nextWidget([call("call", { start: at(5, 9, 11), end: at(5, 10) })], NOW)).action).toBeUndefined();
+  });
+
+  it("shows nothing, and so no button, for an event that is over (the empty widget)", () => {
+    // upNext drops an ended event, so this is the empty case, not a row that was refused for being over.
+    const w = nextWidget([call("over", { start: at(5, 7), end: at(5, 8) })], at(5, 8, 30));
+    expect(w.kind).toBe("empty");
+    expect(w.items).toBeUndefined();
+    // With another event still on, the ended one is not a row at all, and the button goes to the one that is on.
+    const both = nextWidget([call("over", { start: at(5, 7), end: at(5, 8) }), call("on")], NOW);
+    expect(both.items).toHaveLength(1);
+    expect(actions(both)).toEqual([{ id: JOIN_ACTION, label: "Join", input: { id: "on" } }]);
+  });
+
+  it("gives a row still on no button when it has no link, and only the first joinable row gets one", () => {
+    const two = nextWidget([call("one"), call("two", { start: at(5, 8, 45), end: at(5, 9, 45) })], NOW);
+    expect(actions(two).map((a) => a?.input.id)).toEqual(["one", undefined]);
+    const second = nextWidget([call("bare", { link: undefined }), call("two", { start: at(5, 8, 45), end: at(5, 9, 45) })], NOW);
+    expect((second.items ?? []).map((i) => i.title)).toHaveLength(2);
+    expect(actions(second).map((a) => a?.input.id)).toEqual([undefined, "two"]);
+  });
+
+  it("keeps an Only me event private with its title, and its action carries only the stored id, never a title or link", () => {
+    const w = nextWidget([call("mine", { title: "Therapy" }, true)], NOW);
+    const item = firstRow(w);
+    expect(item).toMatchObject({ id: "me:mine", title: "Therapy", private: true });
+    expect(item.action).toEqual({ id: JOIN_ACTION, label: "Join", input: { id: "mine" } });
+    expect(JSON.stringify(item.action)).not.toContain("Therapy");
+    expect(JSON.stringify(item.action)).not.toContain(LINK);
+  });
+
+  it("uses the stored event id for a series occurrence, not the per-occurrence id", () => {
+    const w = nextWidget([call("daily", { repeat: "daily" })], NOW);
+    expect(firstRow(w).id).toBe("daily@2024-02-05");
+    expect(firstRow(w).action?.input).toEqual({ id: "daily" });
+  });
+
+  it("is the same on the River lab's islands", () => {
+    const w = islandsWidget([call("call", { start: at(5, 8, 30), end: at(5, 9, 30) })], NOW);
+    expect(firstRow(w).action).toEqual({ id: JOIN_ACTION, label: "Join", input: { id: "call" } });
+    const none = islandsWidget([call("call", { link: undefined })], NOW);
+    expect(actions(none)).toEqual([undefined]);
+  });
+
+  it("leaves the empty widget and the glance as they were", () => {
+    const empty = nextWidget([], NOW);
+    expect(empty.items).toBeUndefined();
+    expect(JSON.stringify(empty)).not.toContain("action");
+    expect(nextWidget([call("call")], NOW).glance.text).toBe("Live now");
+  });
+
+  it("uses an action that the manifest declares", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string }[] };
+    const id = firstRow(nextWidget([call("call")], NOW)).action?.id;
+    expect(manifest.actions.map((a) => a.id)).toContain(id);
+  });
+
+  it("is on the item the worker returns for a live event with a link", async () => {
+    const { default: worker } = await import("../src/worker");
+    const now = vi.spyOn(Date, "now").mockReturnValue(NOW);
+    try {
+      const events = { [`${PERSONAL}/e/call`]: { value: event({ title: "Board call", link: LINK, start: at(5, 8, 30), end: at(5, 9, 30) }), seq: 1 } };
+      const fixture = {
+        context: { workspace: "local:home" }, settings: {}, invoke: async () => undefined, log: () => {},
+        cap: async (_c: string, op: string, args: { key?: string }) => op === "list" ? { keys: Object.keys(events) } : { value: (events as Record<string, unknown>)[args.key ?? ""] },
+      };
+      const shown = await worker["schedule.widget.next.v1"](undefined, fixture as never);
+      expect(firstRow(shown).action).toEqual({ id: JOIN_ACTION, label: "Join", input: { id: "call" } });
+    } finally { now.mockRestore(); }
   });
 });
 
