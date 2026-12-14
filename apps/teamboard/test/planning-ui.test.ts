@@ -37,6 +37,7 @@ const sdk = vi.hoisted(() => {
       // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
       activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       onActive: () => () => {}, visible: true,
+      request: vi.fn(),
       portal: { request: vi.fn() },
     },
   };
@@ -66,6 +67,17 @@ const sent = (method: string, re: RegExp) => seen().filter((c) => c.method === m
 
 function blockersOf(t: Task) { return (t.blockedBy ?? []).filter((b) => !b.done).map((b) => ({ id: b.id, title: b.title })); }
 function installPortal() {
+  // Comments and inspection reads use the independent no-store bridge, not the generic Portal client.
+  sdk.mini.request.mockImplementation(async (method: string, path: string, body?: unknown, options?: { cache?: string }) => {
+    const account = sdk.mini.context.account;
+    const prefix = `/api/v1/portal/${encodeURIComponent(account)}/`;
+    const route = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+    if (method !== "GET" || body !== undefined || options?.cache !== "no-store" ||
+        (route !== "projects/prj_1/board" && !/^tasks\/[\w-]+\/comments$/.test(route))) {
+      throw new Error(`unexpected fresh fixture request: ${method} ${path}`);
+    }
+    return sdk.mini.portal.request(account, method, route);
+  });
   sdk.mini.portal.request.mockImplementation(async (_acct: string, method: string, path: string, body?: any) => {
     const find = (id: string) => { const t = tasks.find((x) => x.id === id); if (!t) throw portalError("not_found", "Task not found."); return t; };
     if (path === "me") return { user: { id: "u1", name: "Priya Raman", email: "priya@acme.test" } };
