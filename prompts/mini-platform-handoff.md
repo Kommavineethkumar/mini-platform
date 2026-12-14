@@ -23176,3 +23176,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the newest retained screenshot belongs to an earlier step, show the current location sketch instead of labeling the image as current. Keep expressly pinned history pictures and existing capture behavior.
 
 **Verification:** Two intended failures and 23 passing controls before the fix; 25 offline Porthole tests and Agent TypeScript passed. Synthetic frames only; no native or live capture validation.
+
+## Prompt 2701: Browser: retry an incomplete startup session hint
+
+**Status:** Verified on main (557fe09cffe05ba40e4dfc13bce80a6a2a76fb53). Not deployed.
+
+**Prompt:** Distinguish an incomplete Browser session hint from an absent hint, offer a same-key retry, and defer pane startup until the check is confirmed.
+
+**Verification:** Two mocked regressions failed before the change; 31 focused offline tests and Browser TypeScript passed. Valid old or missing hints still permit first-pane startup. Boot was mocked; no native startup or private data cleanup was tested.
