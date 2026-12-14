@@ -27534,3 +27534,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the same readable room and exact selected frame and shape, show the private unsent draft read-only while capacity is exhausted. Do not post or offer Send; when capacity returns restore identical editable text without sharing it.
 
 **Verification:** Old copy option was absent; 112 scoped synthetic tests and Canvas TypeScript passed. No live room, permissions change or sends.
+
+## Prompt 3244: Team Board Timeline shortcuts reach dated and unscheduled tasks
+
+**Status:** Verified on main (1ae44d315edd5379bb14fd2c8c68db36fbb37629). Not deployed.
+
+**Prompt:** Mark the existing narrow Agenda and Unscheduled buttons for normal task navigation. J/K must traverse exact rendered tasks and E open that exact task even when another title matches. Preserve pointer, milestone and write behavior.
+
+**Verification:** Two old focus failures, 200 synthetic tests and Team Board TypeScript passed, two opt-ins skipped. No task mutation.
+
+## Prompt 3245: Keep keyboard focus during Files Recent Retry
+
+**Status:** Verified on main (64c70b57dfe9c90f55a994f610a066516d825125). Not deployed.
+
+**Prompt:** When the current Recent retry button owns keyboard focus, transfer it immediately to the still-visible Files filter before the button disappears. Never steal newer focus or change read, open, or write behavior.
+
+**Verification:** Old regression stranded focus on body; 164 rendered Files tests and scoped TypeScript passed. No real file actions.
+
+## Prompt 3246: Portal packet teammate review Retry starts only one current scan
+
+**Status:** Verified on main (2f2f228560fce583284bdfb6108d6581ec110c8c). Not deployed.
+
+**Prompt:** Allow one read-only retry for the exact open packet and current account with a failed review read. Block duplicate and retired clicks, retain the bounded scan and existing visibility, and show only the current review data.
+
+**Verification:** Two intended old duplicate/stale scan failures reproduced. 36 scoped tests and Portal TypeScript passed; six opt-ins skipped. No actual collaborator requests or writes.
