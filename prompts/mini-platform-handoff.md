@@ -22304,3 +22304,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer one deliberate Retry on the existing exact-source failed version-history read while retaining listed-only notes. Keep a late or outdated sheet response from replacing the current listing, even after leaving and returning. Don’t change automatic reads, local bundled apps, or install and rollback behavior.
 
 **Verification:** Four intended missing-Retry baseline cases. 27 scoped offline tests and full Shell TypeScript passed. No real accounts, installations, rollback, native test or deployment.
+
+## Prompt 2592: Label who is in a Browser Walkthrough without saying they are all following
+
+**Status:** Verified on main (f9ff277a5ca5499f960d121f4b888886ac8ad598). Not deployed.
+
+**Prompt:** Describe the existing presenter count as invited teammates in the room. Keep individual following, exploring and joining labels and all membership, sharing and navigation behavior unchanged. Do not use presence as proof a teammate saw a page.
+
+**Verification:** Three synthetic counts failed on baseline. 110 offline tests and Browser TypeScript passed, with one installed Host opt-in skipped. No actual walkthrough or deployment.
