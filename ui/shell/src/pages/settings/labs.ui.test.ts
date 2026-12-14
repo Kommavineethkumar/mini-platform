@@ -107,6 +107,19 @@ describe("Settings › Labs", () => {
     expect(toggle("kin").disabled).toBe(false);
   });
 
+  it("explains when in-place changes are waiting on pointing without losing the saved switch", async () => {
+    core = { "labs.point": false, "labs.pointlive": true };
+    await mount();
+    const note = () => row("pointlive").querySelector(".su")?.textContent;
+    const warning = "Needs Change it by pointing on too, which is off, so it does nothing yet.";
+    expect(note()).toContain(warning);
+    expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+    await press("point");
+    expect(note()).not.toContain(warning);
+    expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+    expect(core["labs.pointlive"]).toBe(true);
+  });
+
   it("turns a core lab on and off in core settings and says where to look", async () => {
     await mount();
     const paper = labOf("paper");

@@ -667,7 +667,7 @@ export class VoiceController {
   /** Per-step narration (VOI-04, Labs "Narrate each step"): the run's current step, when it is new and there is room to say it. */
   private narrateStep(steps: StepNarration, card: unknown) {
     const settings = this.p.settings();
-    if (!settings.speakReplies || !this.p.tts || this.s.phase !== "thinking") return;
+    if (!narratesSteps(settings) || !settings.speakReplies || !this.p.tts || this.s.phase !== "thinking") return;
     const line = steps.next(card, this.p.now(), this.speaking);
     if (line) this.speakAside(line);
   }
