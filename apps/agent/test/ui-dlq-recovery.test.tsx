@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_DEAD_LETTERS } from "../src/core/bot-engine";
 import { K } from "../src/core/store";
-import type { DeadLetterEntry } from "../src/core/types";
+import type { DeadLetterEntry, Run } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
@@ -74,6 +74,52 @@ const tick = async (box: HTMLInputElement) => { await act(() => { box.checked = 
 const click = async (b: HTMLButtonElement | undefined, ms = 60) => { expect(b, "button").toBeTruthy(); await act(async () => { b!.click(); await new Promise((r) => setTimeout(r, ms)); }); };
 
 const dl = (id: string, conversationId: string, patch: Partial<DeadLetterEntry> = {}): DeadLetterEntry => ({ id, conversationId, source: "schedule", prompt: `Check ${id}`, error: "timed out", failedAt: 1, attempts: 1, status: "pending", ...patch });
+
+it.each(["same attempt", "replacement attempt"] as const)("checks one exact undelivered retry before allowing another review (%s)", async mode => {
+  const { c, id, data } = await setup();
+  const a = dl("fixture-a", id, { status: "retrying", failedAt: 2, outcomeUnknown: { at: 12, runId: "run-a", error: "Fixture outcome unknown" } });
+  const b = dl("fixture-b", id, { status: "retrying", failedAt: 1, outcomeUnknown: { at: 14, runId: "run-b", error: "Fixture outcome unknown" } });
+  const run = (id: string) => ({ id, conversationId: a.conversationId, status: "done", startedAt: 20 }) as Run;
+  data.set(K.botDlq, [a, b]);
+  await open(c, id);
+  const row = (entry: DeadLetterEntry) => {
+    const found = rows("Undelivered runs").find(n => n.textContent?.includes(entry.prompt));
+    if (!found) throw new Error("Missing fixture row");
+    return found;
+  };
+  const review = (entry: DeadLetterEntry) => {
+    const button = btn("Review retry outcome", row(entry));
+    if (!button) throw new Error("Missing review control");
+    return button;
+  };
+  let release = (_run: Run) => {};
+  const held = new Promise<Run>(resolve => { release = resolve; });
+  const inspect = vi.spyOn(c, "inspectDeadLetterRetry").mockReturnValueOnce(held).mockResolvedValue(run("run-b"));
+  const reconcile = vi.spyOn(c, "reconcileDeadLetter").mockRejectedValue(new Error("This fixture must not record a decision"));
+  const retry = vi.spyOn(c, "retryDeadLetter").mockRejectedValue(new Error("This fixture must not start a retry"));
+  try {
+    const first = review(a), second = review(b);
+    await act(() => { first.click(); first.click(); second.click(); });
+    expect(inspect).toHaveBeenCalledExactlyOnceWith(a.id, id, { runId: "run-a", unknownAt: 12 });
+    expect(row(a).querySelector('[role="status"]')?.textContent).toContain("Checking this retry’s saved trace");
+    expect(row(b).querySelector('[role="status"]')).toBeNull();
+    expect(review(b).disabled).toBe(true);
+    if (mode === "replacement attempt") {
+      const replacement = { ...a, outcomeUnknown: { at: 16, runId: "run-next", error: "Replacement fixture attempt" } };
+      await act(() => c.set({ deadLetters: [replacement, b] }));
+    }
+    await act(async () => { release(run("run-a")); await held; });
+    expect(!!row(a).querySelector('[aria-label="Reviewed retry evidence"]')).toBe(mode === "same attempt");
+    expect(row(a).querySelector('[role="status"]')).toBeNull();
+    expect(row(b).querySelector('[aria-label="Reviewed retry evidence"]')).toBeNull();
+    await click(review(b), 0);
+    expect(inspect.mock.calls).toEqual([[a.id, id, { runId: "run-a", unknownAt: 12 }], [b.id, id, { runId: "run-b", unknownAt: 14 }]]);
+    expect(row(b).querySelector('[aria-label="Reviewed retry evidence"]')).not.toBeNull();
+    expect(row(a).querySelector('[aria-label="Reviewed retry evidence"]')).toBeNull();
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+  } finally { release(run("run-a")); }
+});
 
 describe("Bot Studio: older version's dead letters", () => {
   it("are read only (no Retry or Discard), and import only after the person confirms older versions stopped", async () => {
