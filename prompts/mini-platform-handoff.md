@@ -23380,3 +23380,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For existing shared multi-day project events, shift both saved local endpoint dates when the date changes, apply edited clocks separately, retain untouched precision, and block nonexistent daylight-saving times without writing.
 
 **Verification:** Six old-source failures reproduced. All 99 focused synthetic tests in America/New_York and Schedule TypeScript passed. An exact peer saw one legitimate change, the same-title event stayed unchanged, and a rejected stale change kept its draft. No deployed or native checks.
+
+## Prompt 2726: Agent: return keyboard focus after saving a review note
+
+**Status:** Verified on main (2d733f707e0477ae135671e042fd0c44199dd2c5). Not deployed.
+
+**Prompt:** After a successful local review-note save, return focus to exactly that note’s Edit button when focus was in the editor. Keep rejected edits and any newer external focus unchanged.
+
+**Verification:** One intended old-source focus loss reproduced; all 37 offline tests and Agent TypeScript passed. No send, policy, approval, native interaction or provider behavior changed.
