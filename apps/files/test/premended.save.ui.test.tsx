@@ -283,6 +283,38 @@ describe("a failed save in Files", () => {
     expect(sdk.toast).toHaveBeenCalledWith("Copied your edits.");
   });
 
+  it("does not copy an older draft before the current edit finishes composing", async () => {
+    act(() => premended.setPremended(true));
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      apiMocks.write.mockRejectedValueOnce(coded("not_found", "/w does not exist"));
+      await editAndSave("# Keep me");
+      const editor = root.querySelector("textarea")!;
+      await act(() => {
+        editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        editor.value = "# Keep me あ";
+      });
+      await press("Copy your edits");
+      expect(writeText).not.toHaveBeenCalled();
+      expect(sdk.toast).not.toHaveBeenCalledWith("Copied your edits.");
+      expect(root.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe("# Keep me あ");
+      await act(() => {
+        editor.value = "# Keep me あさ";
+        editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あさ" }));
+      });
+      await press("Copy your edits");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("# Keep me あさ");
+      expect(sdk.toast).toHaveBeenLastCalledWith("Copied your edits.");
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("the card goes back to the line when the lab is turned off", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("network_error", "Failed to fetch"));
