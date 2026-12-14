@@ -28254,3 +28254,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before Add idea writes anything, check the current exact Workshop session is still collecting. If the facilitator has already opened voting, the previously visible button must not save or share the unfinished idea. Keep the exact text copyable; ordinary collecting, offline cached status and already saved ideas are unchanged.
 
 **Verification:** Old synthetic two-teammate test attempted a local CAS after confirmed stage replacement. Candidate passed 80 offline Workshop tests and Canvas TypeScript, with five opt-ins skipped. No actual room writes, native test or deployment.
+
+## Prompt 3334: Team Board coverage authors can recheck accepted offers
+
+**Status:** Verified on main (03baa3cd87fcb8607e64776d03284806dcc5e030). Not deployed.
+
+**Prompt:** Let the author of the exact accepted offer use the existing read-only Check review offer action. Preserve verified acceptance through temporary failure or an older offered/declined reply. On confirmed expiry or withdrawal, replace the old phase and retire Withdraw. Do not add automatic reads, writes, or permissions.
+
+**Verification:** Two old-source author cases lacked Check. Candidate passed 26 focused offline tests and Team Board TypeScript; two opt-ins skipped. Only exact fake reads, no live/native test or deployment.
+
+## Prompt 3335: Files Rewind keeps keyboard focus while retrying checkpoints
+
+**Status:** Verified on main (e0183939eda3fbbb7f28d7e3abd22e0196086be8). Not deployed.
+
+**Prompt:** When the exact valid Retry checkpoints button owns focus, transfer it to the named saved-checkpoints region before the button disappears. Never move focus on asynchronous completion or change reads, compare, create, or restore behavior.
+
+**Verification:** Old rendered keyboard case lost focus; outside-focus control passed. Candidate passed all 191 focused offline Files tests and TypeScript. No actual file changes, native test, or deployment.
+
+## Prompt 3336: Portal Roadmap runs a single milestone scan per retry
+
+**Status:** Verified on main (75164e27640dccde0aab503bea1aa6e53a6b4601). Not deployed.
+
+**Prompt:** Make a deliberate Retry milestones single-flight for the current project set and show that the check is underway. Preserve the prior valid milestones while waiting, existing partial warnings, and per-scan batching. Do not change reads outside the deliberate retry or issue writes.
+
+**Verification:** Old rendered test reproduced duplicate scans. Candidate passed all 15 offline Roadmap tests and scoped Portal TypeScript, including exact restored milestones. No actual Portal call, native test or deployment.
