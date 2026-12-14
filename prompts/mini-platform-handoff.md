@@ -23708,3 +23708,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fetch the exact project's recent posts without using the ordinary cached list after an unconfirmed post. Keep the draft, make clear that the list is not a receipt, and do not repost automatically.
 
 **Verification:** Old code consulted the cached initial list. 25 focused tests and Portal TypeScript passed, one opt-in skipped. A synthetic lost reply produced one post and a fresh project read; not live, native, or deployed.
+
+## Prompt 2767: Browser: persist the last New Tab recent-or-bookmarks choice
+
+**Status:** Verified on main (28a7f95412ba639d5902f4061190e1e9eb8dc337). Not deployed.
+
+**Prompt:** Switch the visible list immediately but save the choices in order. An older slow write must not replace the latest choice, and a queued write must still match its workspace context.
+
+**Verification:** Old code let a slow Bookmarks write land after Recent. All 150 focused cases and Browser TypeScript passed. Rendered synthetic storage only; not native or deployed.
