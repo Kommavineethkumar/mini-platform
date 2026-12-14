@@ -25528,3 +25528,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the existing confirmed-write path to retain the exact rejected local label and require a deliberate Apply against the teammate value. A late confirmation must not erase or resend newer typing; blur must not retry.
 
 **Verification:** Old code lost the draft in a held two-teammate edit. 200 offline review and collaboration tests passed (three opt-ins skipped), plus Canvas TypeScript. No real boards or deployment.
+
+## Prompt 2994: Team Board keeps a shared task title draft until the exact save is confirmed
+
+**Status:** Verified on main (3ccfe526839b7be798f18e73bc096ba81955d0c0). Not deployed.
+
+**Prompt:** Only retire a submitted title after the response confirms the selected task, board and persisted normalized title. Keep the draft open on mismatch and let the user check the task without automatic retry.
+
+**Verification:** Old code closed both failed confirmation cases; 167 focused offline tests and Team Board TypeScript passed, with three opt-ins skipped. No real service writes.
+
+## Prompt 2995: Files keeps the draft when you reopen the same visible file
+
+**Status:** Verified on main (7ae3b5169de63bd8fd5ab8ec8fba2a659cbda204). Not deployed.
+
+**Prompt:** Click or Enter on the exact row already open for editing should leave its draft alone. Preserve the narrow-layout reveal and consent before opening a different file or workspace.
+
+**Verification:** Two old same-row paths asked to discard the draft. All 175 offline focused tests and Files TypeScript passed. No live data or native check.
+
+## Prompt 2996: Portal fetches a fresh partner attachment receipt on deliberate Retry
+
+**Status:** Verified on main (f1492b6dfe35113f9fba276f6b0b159d24da88c8). Not deployed.
+
+**Prompt:** When the first receipt is unusable, use the existing fresh read for that exact account, organization, and proposal on Retry. Keep initial reads, confirmed absence, receipt checks and read-only behavior unchanged.
+
+**Verification:** Old code did not request a fresh read. All 25 synthetic partner tests and Portal TypeScript passed; no real snapshot opens or Portal mutations.
