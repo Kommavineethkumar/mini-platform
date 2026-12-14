@@ -79,7 +79,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
       const matches = list.shares.filter(row => row.id && row.snapshotId === request.snapshotId &&
         row.recipient === pendingCheck.recipient && row.createdBy.id === s.me.user.id && row.state === "live");
       const [match] = matches;
-      if (matches.length === 1 && match) setCheckNote(`Matching share found. Delivery: ${deliveryLabel(match.delivery).label}.`);
+      if (matches.length === 1 && match) setCheckNote(`Matching share found. That record’s delivery: ${deliveryLabel(match.delivery).label}. This does not confirm your latest share attempt.`);
       else if (matches.length > 1) setCheckNote("More than one matching share is visible. Open the sharing record to review them.");
       else setCheckNote("No matching live share is visible. This does not prove that the request failed.");
     } catch {

@@ -134,7 +134,7 @@ it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as con
         expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm this share. Check the sharing record before trying again.", "error");
         expect(button("Share").disabled).toBe(true);
         if (action === "missing receipt") {
-          const match = { id: "psh_mine", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, state: "live", delivery: { state: "pending" } };
+          const match = { id: "psh_earlier", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, createdAt: 1, state: "live", delivery: { state: "delivered" } };
           const actual = await vi.importActual<typeof import("./portal")>("./portal");
           actual.clearPortalGetCache("account");
           shareFixture.transport.mockReset()
@@ -145,7 +145,8 @@ it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as con
           await vi.waitFor(() => expect(document.body.textContent).toContain("No matching live share is visible"));
           await act(() => { const check = button("Check sharing record"); check.click(); check.click(); });
           await vi.waitFor(() => expect(document.body.textContent).toContain("Matching share found"));
-          expect(document.body.textContent).toContain("Waiting to send");
+          expect(document.body.textContent).toContain("That record’s delivery: Delivered.");
+          expect(document.body.textContent).toContain("This does not confirm your latest share attempt.");
           expect(shareFixture.list.mock.calls).toEqual([["org", "account"], ["org", "account"]]);
           expect(shareFixture.transport.mock.calls).toEqual([
             ["account", "GET", "/orgs/org/partner-shares", undefined],
