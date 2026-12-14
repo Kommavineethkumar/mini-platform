@@ -106,6 +106,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you point at a part inside an app, or at what shows in the top bar, a plain on/off or list setting changes right in the panel, with Undo; without this, the panel opens the settings page. The Agent's settings always only open their page.",
     where: "The pointing panel on a part inside an app (needs \"Change it by pointing\")",
     switch: { kind: "core", key: "labs.pointlive" },
+    alsoNeeds: "point",
   },
   {
     id: "paper",
