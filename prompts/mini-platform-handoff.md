@@ -22688,3 +22688,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep typed names and option edits on Escape, backdrop or header Close. Let Done or Add field keep the edit locally and explicit Cancel discard it, without changing outer save or permissions.
 
 **Verification:** Four intended failures; 69 offline tests and Team Board TypeScript passed. No real settings changed or native IME tested.
+
+## Prompt 2640: Notes waits for checklist text composition before opening a handoff draft
+
+**Status:** Verified on main (fa18853f4e56f96a6045d9d7c345903660564231). Not deployed.
+
+**Prompt:** Keep active composition in Notes. A fresh click after finishing opens precisely the completed text as an unsent draft; no automatic open, send or run.
+
+**Verification:** One intended early-open failure; 94 offline tests and Notes TypeScript passed. No live provider or native IME testing.
