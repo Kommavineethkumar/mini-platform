@@ -22160,3 +22160,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let the Agent message rail handle plain arrows, Home and End only. A modified shortcut should reach its existing workspace or platform owner without also moving this rail’s focus or opening a message.
 
 **Verification:** Six intended baseline failures; all 20 rendered rail tests and Agent TypeScript passed. No change to shortcut routing, real chat actions, native test or deployment.
+
+## Prompt 2574: Show Browser History’s count only after a confirmed read
+
+**Status:** Verified on main (0dea7c731cfc0d38c5067c8887b0f3fe6c7d71a7). Not deployed.
+
+**Prompt:** Keep the History address and any retained visits visible while the exact History read is loading or unavailable, but hide the unconfirmed numeric count. Restore exact zero/nonzero after success, with Retry and all deletion behavior unchanged.
+
+**Verification:** Five intended baseline failures. 208 scoped offline tests and full Browser TypeScript passed. An unchanged older deletion-copy assertion and the Host opt-in were excluded; no real History, native test or deployment.
