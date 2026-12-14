@@ -1226,7 +1226,12 @@ export function App() {
   layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, print: printOpen, presenting: layers.current.presenting };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
-  const narrowClose = () => { if (width < 700) setSidebar(false); };
+  const narrowClose = () => {
+    if (width >= 700) return;
+    const sidebar = rootRef.current?.querySelector<HTMLElement>(".side");
+    if (sidebar?.contains(sidebar.ownerDocument.activeElement)) scroller.current?.focus({ preventScroll: true });
+    setSidebar(false);
+  };
   const onSidePage = (n: number) => { go(n); narrowClose(); };
   // Both views share the Pages panel; it is mounted only while its tab is open.
   const pagesPanel = session.doc

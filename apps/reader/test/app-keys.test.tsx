@@ -1601,6 +1601,39 @@ it.each([
   }
 });
 
+it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narrow Reader navigation closes after a choice (%s)", async choice => {
+  const reader = session(), original = reader.state;
+  const stage = host.querySelector<HTMLElement>("main.stage")!;
+  const outside = host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+  const sidebar = () => host.querySelector<HTMLElement>('aside[aria-label="Document navigation"]');
+  try {
+    await act(() => {
+      reader.state = { ...original, pages: 2, outline: [{ title: "Exact fixture chapter", page: 2, level: 1, source: "pdf" }] };
+      reader.goto(1);
+      key("s");
+    });
+    let target: HTMLElement | null | undefined;
+    if (choice === "Contents") target = sidebar()?.querySelector<HTMLButtonElement>(".outline button");
+    else {
+      const pages = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])]
+        .find(tab => tab.textContent === "Pages");
+      if (!pages) throw new Error("Missing Pages tab");
+      await act(() => pages.click());
+      target = sidebar()?.querySelector<HTMLElement>('.thumbs [role="option"][aria-label="Page 2"]');
+    }
+    if (!target) throw new Error("Missing page navigation control");
+    const focused = choice === "outside" ? outside : target;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    await act(() => target.click());
+    expect(reader.state.page).toBe(2);
+    expect(sidebar()).toBeNull();
+    expect(document.activeElement).toBe(choice === "outside" ? outside : stage);
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
 it("uses PDF page labels in the Pages panel without changing the physical jump target", async () => {
   const model = buildModel([1, 2].map(pageNumber => ({
     pageNumber, label: pageNumber === 1 ? "i" : "ii", width: 612, height: 792, items: [],
