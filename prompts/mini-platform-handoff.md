@@ -23306,3 +23306,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In saved catalog app details, show the installed version only from exact installed evidence; label the separately listed version, and say when the installed version cannot be confirmed.
 
 **Verification:** Two focused regressions failed before and passed after; full Shell TypeScript passed. Wider offline suite: 78 passed, 1 opt-in skipped, 1 previously known catalogue call-count failure unchanged. No real installation, update or extra inventory read.
+
+## Prompt 2717: Team Board: rehearse resuming an imported assignment
+
+**Status:** Verified on main (932eb9d820be98cc7eb7a1359e661edcecf9671f). Not deployed.
+
+**Prompt:** Run the opt-in project-move rehearsal with a mapped ordinary destination member, a same-title decoy and a separate reviewing teammate; verify one deliberate reply to the imported task after an exact My Tasks open.
+
+**Verification:** Implements the source-rendered, loopback slice of #2715. Two disposable Portals passed using reused mini 0.1.1-beta.2 (SHA-256 d56a7b7c104d58d7bad2af4d09d8701ac63b21152e76d462129f7b1dc0f7d759; build source provenance unverified). One comment, source and decoy unchanged; wrong-row control stopped before posting, 44 neighboring offline tests and Team Board TypeScript passed. Test only. Native, installed-client, exact newly built Portal and deployed checks remain open.
