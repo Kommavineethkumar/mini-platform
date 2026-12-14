@@ -327,6 +327,74 @@ describe("portfolio lead view", () => {
   });
 });
 
+it.each(["status check", "status check with dismissal open", "dismissal confirmation"] as const)(
+  "retires a past goal proposal not-confirmed result during a fresh %s", async action => {
+    const { GoalChangeProposal } = await import("../src/GoalChangeProposal");
+    const pending = {requestId: "fixture_request_007", binding: "a".repeat(64), revision: 2};
+    const slot = `teamboard.goal-proposal-pending.v1:${JSON.stringify([ctx.account, ctx.workspace, "pf1", "u_lead"])}`;
+    sdk.saved.set(slot, pending);
+    const receipt = `portfolios/pf1/goal-proposals/ws_1/receipts/${pending.requestId}?reviewBinding=${pending.binding}`;
+    const options = "portfolios/pf1/goal-change-options?requestingWorkspaceId=ws_1";
+    let refuse!: (error: Error) => void;
+    let next = async (): Promise<{state: string}> => ({state: "unconfirmed"});
+    const request = sdk.mini.portal.request.mockImplementation(async (account, method, path) => {
+      if (account !== ctx.account || method !== "GET") throw new Error("Unexpected proposal operation");
+      if (path === receipt) return next();
+      if (path === options && !sdk.saved.has(slot)) return {portfolioId: "pf1", requestingWorkspaceId: "ws_1", orders: []};
+      throw new Error("Unexpected proposal read");
+    });
+    await act(() => render(h(GoalChangeProposal, {ctx, portfolio: "pf1", owner: "u_lead", onClose: vi.fn()}), host));
+    await flush();
+    const check = () => need(button("Check proposal status"), "check proposal status");
+    const missingText = "The original send could still arrive.";
+    await click(check());
+    expect(host.textContent).toContain(missingText);
+    const dismiss = need(button("Dismiss local check"), "dismissal review");
+    if (action !== "status check") await click(dismiss);
+    const confirm = button("Confirm local dismissal");
+    if (action !== "status check") expect(confirm).toBeDefined();
+
+    next = () => new Promise((_resolve, reject) => { refuse = reject; });
+    const fresh = action === "dismissal confirmation" ? need(confirm, "confirmation") : check();
+    await act(() => { fresh.click(); fresh.click(); });
+    await flush();
+    expect(host.textContent).toContain("Checking Portal…");
+    expect(host.textContent).not.toContain(missingText);
+    expect(button("Dismiss local check")).toBeUndefined();
+    expect(button("Confirm local dismissal")).toBeUndefined();
+    expect(sdk.saved.get(slot)).toEqual(pending);
+    expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+
+    await act(async () => { refuse(new Error("Temporary receipt read failure")); });
+    await flush();
+    expect(host.textContent).toContain("Temporary receipt read failure");
+    expect(host.textContent).not.toContain(missingText);
+    expect(check().disabled).toBe(false);
+    expect(button("Dismiss local check")).toBeUndefined();
+    expect(button("Confirm local dismissal")).toBeUndefined();
+
+    next = async () => ({state: "unconfirmed"});
+    await click(check());
+    expect(host.textContent).toContain(missingText);
+    expect(button("Dismiss local check")?.disabled).toBe(false);
+    expect(button("Confirm local dismissal")).toBeUndefined(); // A new result requires a new deliberate review.
+    expect(sdk.saved.get(slot)).toEqual(pending);
+    expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+    expect(request.mock.calls).toEqual(Array.from({length: 3}, () => [ctx.account, "GET", receipt, undefined]));
+
+    if (action === "dismissal confirmation") {
+      await click(need(button("Dismiss local check"), "fresh dismissal review"));
+      expect(sdk.saved.get(slot)).toEqual(pending);
+      expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+      await click(need(button("Confirm local dismissal"), "fresh dismissal confirmation"));
+      expect(sdk.mini.kv.compareExchange).toHaveBeenCalledExactlyOnceWith(slot, pending, undefined, ctx.workspace);
+      expect(sdk.saved.has(slot)).toBe(false);
+      expect(request.mock.calls.slice(3)).toEqual([[ctx.account, "GET", receipt, undefined], [ctx.account, "GET", options, undefined]]);
+      expect(button("Check proposal status")).toBeUndefined();
+    }
+  },
+);
+
 it("P67 records the exact reviewed proposal and privately checks a lost confirmation after reopening", async () => {
   const base = process.env.MINI_P67_BASE;
   const portfolio = process.env.MINI_P67_PORTFOLIO ?? "pf1";

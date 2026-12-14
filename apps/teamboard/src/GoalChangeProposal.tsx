@@ -51,8 +51,13 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const [pending, setPending] = useState<Pending>();
   const [result, setResult] = useState<{ kind: "submitted" | "existing"; proposal: Proposal }>();
-  const [missing, setMissing] = useState(false);
-  const [dismiss, setDismiss] = useState(false);
+  type MissingCheck = { pending: Pending; dismiss: boolean };
+  const [missing, paintMissing] = useState<MissingCheck>();
+  const currentMissing = useRef<MissingCheck>();
+  const setMissing = (check?: MissingCheck) => {
+    currentMissing.current = check;
+    paintMissing(check);
+  };
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -115,7 +120,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     await mini.kv.compareExchange?.(slot, r, undefined, ctx.workspace);
     checkScope();
     if (await readPending()) throw new Error("Mini could not clear the local check. Check the saved proposal again without resubmitting.");
-    setPending(undefined); setResult({ kind:"submitted", proposal:v }); setReview(undefined); setMissing(false); setDismiss(false);
+    setPending(undefined); setResult({ kind:"submitted", proposal:v }); setReview(undefined); setMissing();
   };
   const lookup = async (r: Pending) => {
     const path = `${proposals}/${encodeURIComponent(workspace)}/receipts/${encodeURIComponent(r.requestId)}?reviewBinding=${r.binding}`;
@@ -208,19 +213,27 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
       </>
       : pending ? <>
         <Button disabled={busy} onClick={() => void run(async () => {
+          setMissing();
           const found = await lookup(pending);
-          if (found) await complete(found, pending); else setMissing(true);
+          if (found) await complete(found, pending); else setMissing({ pending, dismiss: false });
         })}>Check proposal status</Button>
-        {missing && <p>No proposal is recorded yet. The original send could still arrive.</p>}
-        {missing && !dismiss && <Button disabled={busy} onClick={() => setDismiss(true)}>Dismiss local check</Button>}
-        {dismiss && <>
-          <p>This does not cancel the original send.</p>
-          <Button disabled={busy} onClick={() => void run(async () => {
-            const found = await lookup(pending);
-            if (found) { await complete(found, pending); return; }
-            if (await mini.kv.compareExchange?.(slot, pending, undefined, ctx.workspace) !== true) throw new Error("The local check changed.");
-            checkScope(); setPending(undefined); setMissing(false); setDismiss(false); await showOptions();
-          })}>Confirm local dismissal</Button>
+        {missing?.pending === pending && <>
+          <p>Portal has not confirmed this proposal. The original send could still arrive.</p>
+          {!missing.dismiss ? <Button disabled={busy} onClick={() => {
+            if (!lock.current && current() && currentMissing.current === missing) setMissing({ ...missing, dismiss: true });
+          }}>Dismiss local check</Button> : <>
+            <p>This does not cancel the original send.</p>
+            <Button disabled={busy} onClick={() => {
+              if (currentMissing.current !== missing) return;
+              void run(async () => {
+                setMissing();
+                const found = await lookup(pending);
+                if (found) { await complete(found, pending); return; }
+                if (await mini.kv.compareExchange?.(slot, pending, undefined, ctx.workspace) !== true) throw new Error("The local check changed.");
+                checkScope(); setPending(undefined); await showOptions();
+              });
+            }}>Confirm local dismissal</Button>
+          </>}
         </>}
       </> : review ? <>
         <h4>{review.preview.proposedGoal}</h4>
