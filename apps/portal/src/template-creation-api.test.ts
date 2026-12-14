@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { closeTemplateCreation, createReviewedTemplate, readTemplateCreation, type TemplateCreationScope } from "./portal";
+import { clearPortalGetCache, closeTemplateCreation, createReviewedTemplate, readTemplateCreation, type TemplateCreationScope } from "./portal";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("./host", async (original) => ({
   ...(await original<typeof import("./host")>()),
   mini: { portal: { request } },
 }));
-afterEach(() => request.mockReset());
+afterEach(() => { request.mockReset(); clearPortalGetCache(); });
 
 const scope: TemplateCreationScope = {
   account: "portal-first", actor: "usr_first", org: "org_one", operation: "operation-123456789",

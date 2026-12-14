@@ -77,10 +77,10 @@ function cacheSet(key: string, value: unknown): void {
 }
 
 function fetchAndCache<T>(targetAccount: string, path: string, key: string): Promise<T> {
-  const existing = portalInFlightGets.get(key);
+  // A fresh read must start its own request: an older reply may predate the change the person is checking.
+  const existing = freshReadDepth > 0 ? undefined : portalInFlightGets.get(key);
   if (existing) return existing as Promise<T>;
-  const p = mini.portal
-    .request<T>(targetAccount, "GET", path, undefined)
+  const p = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
     .then((res) => {
       cacheSet(key, res);
       return res as T;
@@ -126,6 +126,8 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
     clearPortalGetCache(targetAccount);
     return res;
   } catch (e) {
+    // A lost reply may still have changed the data, so the next read must ask again.
+    clearPortalGetCache(targetAccount);
     throw toPortalError(e);
   }
 }
@@ -271,8 +273,8 @@ export const deliverySubmission = {
     `${submissionPath(order)}/submit-preview`,draft,account),
   send: (account:string,order:string,reviewBinding:string,draft:DeliveryDraft) => req<DeliverySubmissionReceipt>("POST",
     `${submissionPath(order)}/submit-reviewed`,{reviewBinding,draft},account),
-  receipt: (account:string,order:string,reviewBinding:string) => req<DeliverySubmissionReceipt>("GET",
-    `${submissionPath(order)}/submissions/${enc(reviewBinding)}`,undefined,account),
+  receipt: (account:string,order:string,reviewBinding:string) => withFreshPortalReads(() => req<DeliverySubmissionReceipt>("GET",
+    `${submissionPath(order)}/submissions/${enc(reviewBinding)}`,undefined,account)),
 };
 
 export type FixtureControlAction = "hold" | "release" | "re-review" | "share-result";
@@ -328,7 +330,7 @@ export const fixtureAdmission = {
     return req<FixtureAdmissionReceipt>("POST", fixtureControlBase(order), {reviewBinding,requestId,draft:fixedFixture(pool)}, account);
   },
   receipt(account: string, order: string, requestId: string) {
-    return req<FixtureAdmissionReceipt>("GET", `${fixtureControlBase(order)}/receipts/${enc(requestId)}`, undefined, account);
+    return withFreshPortalReads(() => req<FixtureAdmissionReceipt>("GET", `${fixtureControlBase(order)}/receipts/${enc(requestId)}`, undefined, account));
   },
 };
 export const fixtureDispatchControls = {
@@ -344,8 +346,8 @@ export const fixtureDispatchControls = {
     return req<FixtureControlReview>("GET", `${fixtureControlRoute(order, action)}/preview`, undefined, account);
   },
   replacementGoalChoice(account: string, order: string) {
-    return req<{ preview: FixtureControlReview | null }>(
-      "GET", `${fixtureControlRoute(order, "re-review")}/goal-choice`, undefined, account);
+    return withFreshPortalReads(() => req<{ preview: FixtureControlReview | null }>(
+      "GET", `${fixtureControlRoute(order, "re-review")}/goal-choice`, undefined, account));
   },
   confirm(account: string, order: string, action: FixtureControlAction,
     input: { dispatchId: string; reviewBinding: string; requestId: string; goalReviewId?: string }) {
@@ -355,7 +357,7 @@ export const fixtureDispatchControls = {
   receipt(account: string, order: string, action: FixtureControlAction, requestId: string) {
     const segment = action === "share-result" ? "shared-result/receipts"
       : action === "re-review" ? "re-review/receipts" : "control-receipts";
-    return req<FixtureControlReceipt>("GET", `${fixtureControlBase(order)}/${segment}/${enc(requestId)}`, undefined, account);
+    return withFreshPortalReads(() => req<FixtureControlReceipt>("GET", `${fixtureControlBase(order)}/${segment}/${enc(requestId)}`, undefined, account));
   },
 };
 export type AssignmentNominee = { id: string; name: string };
@@ -406,8 +408,8 @@ export async function sendAssignmentOffer(accountId: string, order: string, lead
 export async function readAssignmentOfferReceipt(accountId: string, order: string, lead: string,
   record: { nomineeId: string; requestId: string }) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed.");
-  const result = await req<{ offer: AssignmentOfferReceipt | null }>("GET",
-    `/work-orders/${enc(order)}/assignment-offers/receipts/${enc(record.requestId)}`, undefined, accountId);
+  const result = await withFreshPortalReads(() => req<{ offer: AssignmentOfferReceipt | null }>("GET",
+    `/work-orders/${enc(order)}/assignment-offers/receipts/${enc(record.requestId)}`, undefined, accountId));
   return result?.offer === null ? null : confirmedAssignmentOffer(result?.offer, order, lead, record.nomineeId);
 }
 
@@ -416,9 +418,10 @@ export type AssignmentOfferDecision = "accept" | "decline" | "withdraw";
 export async function checkAssignmentOffer(accountId: string, offer: AssignmentOfferReceipt, decision?: AssignmentOfferDecision) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed.");
   const path = `/work-orders/${enc(offer.workOrderId)}/assignment-offers/${enc(offer.id)}`;
-  const result = await req<{ offer: AssignmentOfferReceipt }>(decision ? "POST" : "GET",
+  const send = () => req<{ offer: AssignmentOfferReceipt }>(decision ? "POST" : "GET",
     decision === "accept" ? `${path}/accept` : decision ? `${path}/dismiss` : path,
     decision === "accept" ? { confirmed: true } : decision ? { confirmed: true, action: decision } : undefined, accountId);
+  const result = await (decision ? send() : withFreshPortalReads(send));
   const checked = confirmedAssignmentOffer(result?.offer, offer.workOrderId, offer.proposedBy, offer.nomineeId);
   const expected = decision === "accept" ? "accepted" : decision === "decline" ? "declined" : decision === "withdraw" ? "withdrawn" : undefined;
   if (checked.id !== offer.id || (expected && checked.state !== expected)) throw new Error("Portal did not confirm this exact decision.");
@@ -2247,7 +2250,7 @@ export const computeJobs = async (account: string, o: string): Promise<ComputeJo
 export const submitComputeJob = async (account: string, o: string, pool: string, body: { kind: string; input: Record<string, unknown> }): Promise<ComputeJob> => normJob((await req<any>("POST", `/orgs/${enc(o)}/compute/pools/${enc(pool)}/jobs`, body, account))?.job);
 const computeSubmissionPath = (o: string, pool: string, id: string) => `/orgs/${enc(o)}/compute/pools/${enc(pool)}/submissions/${enc(id)}`;
 export const checkComputeSubmission = (account: string, o: string, pool: string, id: string) =>
-  req("GET", computeSubmissionPath(o, pool, id), undefined, account);
+  withFreshPortalReads(() => req("GET", computeSubmissionPath(o, pool, id), undefined, account));
 export const putComputeSubmission = (account: string, o: string, pool: string, id: string, body: { kind: string; input: Record<string, unknown> }) =>
   req("PUT", computeSubmissionPath(o, pool, id), body, account);
 export const closeComputeSubmission = (account: string, o: string, pool: string, id: string) =>
