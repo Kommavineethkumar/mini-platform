@@ -947,6 +947,37 @@ describe("organisation board", () => {
     expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t2/move", { column: "todo", index: 0 });
   });
 
+  it.each(["old column", "another task", "another board"] as const)(
+    "does not claim an ordinary Team Board move when the reply identifies %s", async reply => {
+      await mount();
+      const before = boardCalls;
+      const original = must(tasks.find(t => t.id === "t2"));
+      const request = must(sdk.mini.portal.request.getMockImplementation());
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "POST" && path === "tasks/t2/move") {
+          if (reply === "old column") return { task: { ...original } };
+          if (reply === "another task") return { task: { ...original, column: "doing", id: "t3" } };
+          return { task: { ...original, column: "doing", boardId: "different-board" } };
+        }
+        return request(account, method, path, body);
+      });
+
+      const card = () => must(host.querySelector<HTMLElement>('[data-task="t2"]'));
+      const same = () => must(host.querySelector<HTMLElement>('[data-task="t3"]'));
+      const otherTitle = same().querySelector(".t-title")?.textContent;
+      await key("ArrowRight", card(), { altKey: true });
+      await flush();
+
+      expect(host.querySelector(".tb-undo")).toBeNull();
+      expect(host.querySelector(".tb-sr")?.textContent).toContain("Team Board could not confirm this move.");
+      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Team Board could not confirm this move."));
+      expect(boardCalls).toBe(before + 1);
+      expect(card().closest(".col")?.textContent).toContain("To do");
+      expect(same().querySelector(".t-title")?.textContent).toBe(otherTitle);
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === "tasks/t2/move")).toHaveLength(1);
+    },
+  );
+
   it("does not announce an Undo as confirmed when the board refuses the move", async () => {
     await mount();
     const card = must(host.querySelector<HTMLElement>('[data-task="t2"]'));

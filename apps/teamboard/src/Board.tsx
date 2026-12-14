@@ -983,14 +983,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const done = reviewed
         ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
         : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
+      const exactDestination = done?.id === id && done.boardId === cur.boardId && done.column === column;
       if (saved && checkStore) {
         // A fulfilled PATCH can still leave completion unconfirmed. Keep the recovery check until
         // the exact destination is acknowledged or Portal independently confirms this review.
-        if (done?.id !== id || done.boardId !== cur.boardId || done.column !== column) {
+        if (!exactDestination) {
           await readCompletion(checkStore, saved);
           return;
         }
         await forgetCheck(checkStore, saved);
+      } else if (!reviewed && !personal && cur.column !== column && !exactDestination) {
+        if (liveBoardApi.current === api) {
+          const message = "Team Board could not confirm this move. Checking the board without resending.";
+          mini.ui.toastError(message);
+          say(message);
+          void load();
+        }
+        return;
       }
       if (reviewed && !currentChecks(checkStore)) return;
       if (staleReviewedView.current?.taskId === id) staleReviewedView.current = undefined;
