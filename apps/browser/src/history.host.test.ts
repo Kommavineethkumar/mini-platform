@@ -367,7 +367,8 @@ describe("BRW-18: delete the last hour or today", () => {
     expect(hostRows.map(r => r.id)).toEqual(["old"]);
     expect(root.textContent).toContain("Yesterday's page");
     expect(root.textContent).not.toContain("Recent one");
-    expect(root.textContent).toContain("Deleted 2 pages from the last hour.");
+    // The confirmation names the range, not a count: the count came from a preview and may be stale.
+    expect(root.textContent).toContain("Cleared history from the last hour.");
     expect([...root.querySelectorAll("button")].some(b => b.textContent === "Undo")).toBe(false);
   });
 

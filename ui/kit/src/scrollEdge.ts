@@ -82,12 +82,7 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [ref, axis]);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (axis === "x") markScrollEdgesX(el);
-    else markScrollEdges(el);
+    // `key` is a dependency because the box may not exist on the first run (a list that replaces a loading state);
+    // without it the scroll listener would never attach to the box that appears later.
   }, [ref, key, axis]);
 }

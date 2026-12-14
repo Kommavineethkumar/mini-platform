@@ -32,6 +32,10 @@ it("fades the files list at the edge that cuts a row, once the listing replaces 
   expect(list.classList.contains("mini-scroll-fade")).toBe(true);
   expect(list.dataset.more).toBe("below");
   list.scrollTop = 400;
-  await act(async () => { list.dispatchEvent(new Event("scroll")); });
+  // Scroll events are coalesced into one animation frame, so wait for that frame.
+  await act(async () => {
+    list.dispatchEvent(new Event("scroll"));
+    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  });
   expect(list.dataset.more).toBe("both");
 });

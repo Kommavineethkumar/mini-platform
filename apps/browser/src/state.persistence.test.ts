@@ -480,14 +480,17 @@ describe("history and bookmark writes", () => {
     } finally { process.off("unhandledRejection", unhandled); stop(); }
   });
 
-  it("reads non-array stored history and malformed bookmarks as empty", async () => {
+  it("reads non-array stored history as empty and refuses to read malformed bookmarks as empty", async () => {
+    const malformed = { folders: "x", items: [{ nope: 1 }] };
     storage.set(KV.history, { not: "an array" });
-    storage.set(KV.bookmarks, { folders: "x", items: [{ nope: 1 }] });
+    storage.set(KV.bookmarks, malformed);
     const view = await frame("a");
     await view.loadHistory();
-    await view.loadBookmarks();
+    // An unreadable list must not look empty, or the next change would overwrite what is saved.
+    await expect(view.loadBookmarks()).rejects.toThrow("Couldn’t read the complete saved bookmarks list.");
     expect(view.history.value).toEqual([]);
     expect(view.bookmarks.value).toEqual({ folders: [], items: [] });
+    expect(storage.get(KV.bookmarks)).toEqual(malformed);
     view.noteVisit(tab, "https://a.example/", "A");
     await view.flushHistory();
     expect(stored_urls()).toEqual(["https://a.example/"]);

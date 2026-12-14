@@ -83,6 +83,9 @@ afterEach(async () => {
 
 async function mount() {
   await act(() => render(<App />, root));
+  // The Reader's session outlives one render, so the last test's "Showing page 1" can still be on screen: wait for this
+  // test's own PDF to be opened (its range source handed to the engine) before trusting the page text.
+  await vi.waitFor(() => expect(fx.source).not.toBeNull());
   await vi.waitFor(() => expect(root.textContent).toContain("Showing page 1"));
 }
 

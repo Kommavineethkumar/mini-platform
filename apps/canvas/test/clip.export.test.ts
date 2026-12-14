@@ -264,11 +264,11 @@ describe("drawing on the canvas", () => {
   it("cuts the canvas once for a run of siblings, and restores it before what comes after", () => {
     const r = paint(new Layout(doc()));
     expect(r.events.filter((e) => e.name === "clip")).toHaveLength(1);
-    // Saves: the frame, the cut, three rects, the shape above. A cut a shape would add three more.
-    expect(r.events.filter((e) => e.name === "save")).toHaveLength(6);
+    // Saves: the one for the cut. Plain (unturned) shapes are drawn straight with no save of their own; a cut per shape would add three more.
+    expect(r.events.filter((e) => e.name === "save")).toHaveLength(1);
     expect(r.depth()).toBe(0);
-    // The ground first; the frame's name is outside the cut (depth 1: its own save), the three rects inside it (the cut and their own), the shape above outside again.
-    expect(fills(r.events)).toEqual([["#101010", 0], ["#777777", 1], ["#0000ff", 2], ["#00ff00", 2], ["#ffff00", 2], ["#ff000080", 1]]);
+    // The ground first; the frame's name is outside the cut (depth 0), the three rects inside it (the cut's save), the shape above outside again.
+    expect(fills(r.events)).toEqual([["#101010", 0], ["#777777", 0], ["#0000ff", 1], ["#00ff00", 1], ["#ffff00", 1], ["#ff000080", 0]]);
   });
 
   it("draws nothing for a shape the frame hides altogether", () => {
@@ -285,14 +285,14 @@ describe("drawing on the canvas", () => {
     ])));
     expect(r.events.filter((e) => e.name === "clip")).toHaveLength(3); // A's cut for B's frame, then A and B for the rect
     expect(r.depth()).toBe(0);
-    expect(fills(r.events).at(-1)).toEqual(["#00ff00", 2]); // the rect inside one cut (both clips under one save) and its own save
+    expect(fills(r.events).at(-1)).toEqual(["#00ff00", 1]); // the rect inside one cut (both clips under one save)
   });
 
   it("a frame with no clipping makes no cut at all", () => {
     const d = new Map(doc()).set(A, frame({ w: 200, h: 200, text: "", clip: undefined }));
     const r = paint(new Layout(d));
     expect(r.events.filter((e) => e.name === "clip")).toHaveLength(0);
-    expect(r.events.filter((e) => e.name === "save")).toHaveLength(6); // the frame and the five shapes, each its own save and nothing around them
+    expect(r.events.filter((e) => e.name === "save")).toHaveLength(0); // plain shapes are drawn straight: no cut, so no save at all
   });
 
   it("a shape in a hand is drawn outside the cut and the ones beside it inside", () => {
@@ -300,6 +300,6 @@ describe("drawing on the canvas", () => {
     const k1 = doc().get(K1) as BoxShape;
     const r = paint(l, l.preview(new Map([[K1, { ...k1, x: 300 }]])));
     expect(r.depth()).toBe(0);
-    expect(fills(r.events).slice(2)).toEqual([["#0000ff", 1], ["#00ff00", 2], ["#ffff00", 2], ["#ff000080", 1]]);
+    expect(fills(r.events).slice(2)).toEqual([["#0000ff", 0], ["#00ff00", 1], ["#ffff00", 1], ["#ff000080", 0]]);
   });
 });

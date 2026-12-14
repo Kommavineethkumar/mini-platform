@@ -41,13 +41,19 @@ describe("useScrollEdges", () => {
     return <div id="list" class="mini-scroll-fade" ref={(el) => { ref.current = el; if (el) size(el, 100, rows * 40); }}>{Array.from({ length: rows }, (_, i) => <div key={i}>row {i}</div>)}</div>;
   }
 
-  it("marks a list that has rows below, follows scrolling, and clears when everything fits", () => {
+  // Scroll events are coalesced into one animation frame, so wait for that frame instead of expecting an instant mark.
+  const scrolled = (el: HTMLElement) => act(async () => {
+    el.dispatchEvent(new Event("scroll"));
+    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  });
+
+  it("marks a list that has rows below, follows scrolling, and clears when everything fits", async () => {
     act(() => { render(<List rows={10} />, root); });
     const el = present(document.getElementById("list"));
     expect(el.dataset.more).toBe("below");
-    el.scrollTop = 120; act(() => { el.dispatchEvent(new Event("scroll")); });
+    el.scrollTop = 120; await scrolled(el);
     expect(el.dataset.more).toBe("both");
-    el.scrollTop = 300; act(() => { el.dispatchEvent(new Event("scroll")); });
+    el.scrollTop = 300; await scrolled(el);
     expect(el.dataset.more).toBe("above");
     el.scrollTop = 0;
     act(() => { render(<List rows={2} />, root); });

@@ -124,9 +124,12 @@ describe("ten keys typed quickly in the wide Code layout", () => {
     expect(shown.issues).toContain("#ff0000");
     expect(reopened.querySelector(".ship")?.textContent).toBe(shown.ship);
     expect(reopened.textContent).toBe(shown.pane);
-    // Each document gets its own channel id; apart from that, the same document.
-    const strip = (s: string) => s.replace(/\d+-\d+-\d+-\d+/g, "#");
-    expect(strip(frame().getAttribute("srcdoc") ?? "")).toBe(strip(doc));
+    // Each document gets its own channel id, and style edits reach the open preview by message instead of a rebuild, so its
+    // stylesheet block still holds the first styles. Apart from those two, the same document.
+    const fresh = frame().getAttribute("srcdoc") ?? "";
+    const strip = (s: string) => s.replace(/\d+-\d+-\d+-\d+/g, "#").replace(/(<style>[\s\S]*?<\/style>\n)<style>[\s\S]*?<\/style>/, "$1<style></style>");
+    expect(strip(fresh)).toBe(strip(doc));
+    expect(fresh).toContain("#ff0000");
   });
 });
 

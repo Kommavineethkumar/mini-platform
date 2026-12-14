@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
@@ -45,6 +45,10 @@ const go = (url: string) => act(async () => { await dispatch({ type: "update", i
 const setLoading = (loading: boolean, loadStart: number) => act(async () => {
   pages.value = { ...pages.value, [tabId]: { ...pages.peek()[tabId], loading, loadStart } };
 });
+
+// Main loads these views on first use, and the first transform of a big module can outlast the wait below on a busy machine.
+// Loading them up front leaves the tests waiting only for the render itself.
+beforeAll(async () => { await Promise.all([import("./Reader"), import("./Typeset")]); }, 30_000);
 
 beforeEach(async () => {
   vi.mocked(fetchArticle).mockReset();

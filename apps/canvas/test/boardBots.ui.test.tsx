@@ -425,7 +425,8 @@ describe("Tag a bot on the board, in Comments", () => {
   });
 
   it("keeps a teammate reply open when Escape is held after dismissing bot tags", async () => {
-    const room = fakeRoom([]);
+    // Replying needs the room to know the thread is open, so the room must hold it.
+    const room = fakeRoom([{ id: T, value: newThread(FRAME, ME, "First pass", 1), seq: 1 }]);
     const el = mount(view(), [], room);
     const reply = () => must([...el.querySelectorAll("button")].find(b => b.textContent === "Reply"));
     await act(() => { reply().click(); });
