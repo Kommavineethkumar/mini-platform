@@ -25976,3 +25976,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Move focus and select Find text only for the same PDF generation and unchanged original focus. Keep normal Find behavior when the user has not moved to another control, and leave the PDF page unchanged.
 
 **Verification:** Old source stole newer focus. Candidate 182 focused offline tests and independent Reader TypeScript passed. Native PDF UI not tested.
+
+## Prompt 3050: Portal pilot reports separate app outcome and support
+
+**Status:** Verified on main (a8fec8f33e417af5b8e7244fc7d28ba36d3c852f). Not deployed.
+
+**Prompt:** Show the latest saved app check result independently of tester-reported Portal support. Treat absent or mismatched observations as Not reported. A supported workflow can still fail its app check. Keep reads, writes, and promotion gates unchanged.
+
+**Verification:** Old rendered test lacked the failed outcome. 40 offline tests passed (1 opt-in skipped), independent Portal TypeScript passed. No real check or rollout was started.
+
+## Prompt 3051: Bot Studio waits for finished memory text
+
+**Status:** Verified on main (a07d33bac135b27677f973a5eff91d4a3f133086). Not deployed.
+
+**Prompt:** Prevent saving unfinished IME text and switching away from a composing memory edit. Deliberate Save reads the latest finished textarea value for the existing exact key and scope.
+
+**Verification:** Old render saved provisional text. All 26 focused offline tests and independent Agent TypeScript passed. No providers or live accounts used.
+
+## Prompt 3052: Browser coalesces duplicate pending shares for the same page
+
+**Status:** Verified on main (a436da3e92322c5c5079a7297ed0d32117de70fe). Not deployed.
+
+**Prompt:** Use one pending Share handoff for the exact page in the current pane when More and the hosted menu fire together. Keep a deliberate same-page retry possible after the pending request settles. Do not change destination, privacy rules, or other panes.
+
+**Verification:** Old UI sent two synthetic intents. Four focused tests passed, broader 146 passed on retry after an unrelated Typeset timeout, and Browser TypeScript passed. No real share or native check.
