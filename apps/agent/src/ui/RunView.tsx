@@ -264,14 +264,15 @@ function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: st
   </>;
 }
 
-function RunReplyCopy({ reply, current }: { reply: string; current: () => boolean }) {
+function RunReplyCopy({ reply, interrupted, current }: { reply: string; interrupted: boolean; current: () => boolean }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  return <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14}
-    onClick={() => copyText(reply, () => mounted.current && current())}>Copy reply</IconSwapButton>;
+  const label = interrupted ? "Copy saved reply" : "Copy reply";
+  return <IconSwapButton icon="copy" activeIcon="check" label={label} activeLabel="Copied" size={14}
+    onClick={() => copyText(reply, () => mounted.current && current())}>{label}</IconSwapButton>;
 }
 
 /**
@@ -565,7 +566,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {run.status === "interrupted" && (mayRecover()
             ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} />
             : <span role="status">Reopen this run before resuming or discarding it.</span>)}
-          {reply && mayCopy() && <RunReplyCopy key={reply} reply={reply} current={mayCopy} />}
+          {reply && mayCopy() && <RunReplyCopy key={reply} reply={reply} interrupted={interrupted} current={mayCopy} />}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
@@ -584,6 +585,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
           <StatusPill status={run.status} />
         </div>
+        {interrupted && reply && <Banner role="note">This run was interrupted. The saved reply may be incomplete.</Banner>}
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
         {!from && visibleTrigger?.retry && <div>

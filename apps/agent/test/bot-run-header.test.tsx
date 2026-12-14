@@ -430,6 +430,20 @@ describe("Run Details Copy reply", () => {
     return { pending, accept, refuse: async () => { refuse(); await pending.catch(() => {}); } };
   };
 
+  it.each(["interrupted", "done"] as const)("identifies the exact saved reply before copying a %s run", async status => {
+    const { c, id } = await setup();
+    const { writeText } = clipboard();
+    await started(c, run("received-reply", id, { status }));
+    const warning = "This run was interrupted. The saved reply may be incomplete.";
+    if (status === "interrupted") expect(root.textContent).toContain(warning);
+    else expect(root.textContent).not.toContain(warning);
+    const label = status === "interrupted" ? "Copy saved reply" : "Copy reply";
+    const copy = root.querySelector<HTMLButtonElement>(`button[title="${label}"]`);
+    expect(copy?.getAttribute("aria-label")).toBe(label);
+    await act(() => copy!.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of received-reply.");
+  });
+
   it("does not fall back for a closed run after a different reply was copied", async () => {
     const { c, id } = await setup();
     const { writeText, fallback } = clipboard();
