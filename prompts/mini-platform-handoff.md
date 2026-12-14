@@ -25824,3 +25824,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disable Mention teammate while input composition is active, including stale same-turn events. A new deliberate selection after composition may insert the address into the finished comment. Preserve existing Post and reply behavior.
 
 **Verification:** Old synthetic case inserted an address into unfinished text. 108 offline tests and Team Board TypeScript passed, with two opt-ins skipped. No real send.
+
+## Prompt 3031: Files never confirms bookmark changes from an incomplete list
+
+**Status:** Verified on main (05cb4743861e9e847f4f78f55f656ff0289c7fad). Not deployed.
+
+**Prompt:** Keep the last confirmed bookmark state if a read or write receipt includes incomplete entries, even if its target member happens to match. Offer the existing read-only Retry and do not repeat a write. Valid empty root remains valid.
+
+**Verification:** Three old read/add/remove cases missed recovery. All 164 offline tests and Files TypeScript passed. No real bookmark operations.
+
+## Prompt 3032: Portal Knowledge opens the containing folder of a nested note
+
+**Status:** Verified on main (15e00ce5b88ee624b249da6b1fe6dc63f5fe6c92). Not deployed.
+
+**Prompt:** Offer a deliberate Open containing folder action on a confirmed nested entry. Retain Back and root-entry behavior. Fetch the exact existing parent only on click, without prefetch or access scope changes.
+
+**Verification:** Old rendered deep link lacked the action. All 15 offline tests and Portal TypeScript passed. One mocked parent read after click, no deployment.
+
+## Prompt 3033: Agent progress sharing hides stale teammates during recipient reload
+
+**Status:** Verified on main (0556e10ced0287f2e4a06cefc6aabc9d1f814f48). Not deployed.
+
+**Prompt:** Retire old recipient options and prior empty claims while the exact project roster is being checked. Failed reads must not expose stale options. Fresh confirmed options may be reviewed deliberately; never send from a reload.
+
+**Verification:** Two old stale roster states reproduced. Six focused tests and Agent TypeScript passed with three filtered cases. No additional requests or real sends.
