@@ -242,6 +242,7 @@ it.each(["reply lost", "wrong receipt", "refused revision"] as const)("preserves
     await show(f.mini);
     await draft();
     await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    expect(root.textContent).not.toContain("Waiting for Portal to confirm proposal sharing…");
     if (outcome === "reply lost") await click("Omit title");
     const text = "Reviewed first line.\nReviewed second line.";
     await editNotes(text);
@@ -255,10 +256,13 @@ it.each(["reply lost", "wrong receipt", "refused revision"] as const)("preserves
       share.click();
     });
     expect(root.querySelector('[aria-label="Text from this proposal attempt"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Waiting for Portal to confirm proposal sharing…");
+    expect(root.textContent).not.toContain("Proposal shared");
     await act(async () => { release(); await held; });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain(
       outcome === "refused revision" ? "The task changed. Review it again before sharing a proposal." : "Share not confirmed.",
     ));
+    expect(root.textContent).not.toContain("Waiting for Portal to confirm proposal sharing…");
     expect(root.textContent?.includes("Check the task’s proposals before reopening this view.")).toBe(outcome !== "refused revision");
     expect(root.textContent?.includes("Share not confirmed.")).toBe(outcome !== "refused revision");
     expect(root.textContent).not.toContain("Proposal shared");

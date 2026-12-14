@@ -225,12 +225,14 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     setStatus("Proposal shared. The task itself was not changed.");
   });
   const reviewing = busy || !!alternative;
+  const sharingStatus = status || (review && publicationAttempted && busy && !error
+    ? "Waiting for Portal to confirm proposal sharing…" : "");
   return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
       {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}
       {readFailed && <Button size="sm" onClick={() => retryRead.current?.()}>Retry task read</Button>}
-      {status && <p role="status">{status}</p>}
+      {sharingStatus && <p role="status">{sharingStatus}</p>}
       {review && <>
         <h3>{review.task.title}</h3>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.task.notes}</p>
