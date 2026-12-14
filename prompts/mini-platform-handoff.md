@@ -27214,3 +27214,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require both endpoints of the selected text to belong to the exact current physical page in the Reader stage. Otherwise offer the existing current-page text rather than attaching a wrong quote. Keep the menu wording and saved citation in agreement.
 
 **Verification:** Three old incorrect selection labels reproduced; 111 rendered tests and scoped Reader TypeScript passed. Synthetic selection only, no real PDF or note.
+
+## Prompt 3204: Portal keeps the saved linked-review result when Inbox refresh fails
+
+**Status:** Verified on main (77062b9b6056da70a3e5e8afeaf1cc30c6dd0ff5). Not deployed.
+
+**Prompt:** Use the exact current account, task, project and link receipt to display the saved mirror status, not live provider freshness or additional content. Keep refreshing normally and let newer verified Inbox evidence replace it; never repeat the Check write on refresh failure.
+
+**Verification:** Baseline showed stale open state, 20 rendered tests passed and one opt-in skipped, scoped TypeScript passed. One synthetic check, no provider traffic.
+
+## Prompt 3205: Keep keyboard focus when Agent Review removes a severity filter
+
+**Status:** Verified on main (b64f07471a866dd586b933f1eccf5363162aefbe). Not deployed.
+
+**Prompt:** When refreshed findings remove the currently focused severity filter or Show all, transfer focus within the review only if the retired control owned it. Prefer the first remaining severity, otherwise the named Review region. Do not steal newer external focus or change review actions.
+
+**Verification:** Three baseline focus failures reproduced; all 12 scoped rendered tests and Agent TypeScript passed. No real review action, model or native run.
+
+## Prompt 3206: Browser idle sleep honors the latest delay
+
+**Status:** Verified on main (a2ee1756fce2f91d7dada2472d5d04fbd36941ea). Not deployed.
+
+**Prompt:** Recheck the current automatic idle-sleep setting during the exact request after slow form/scroll checks and before discarding the background page. Disabling sleep or extending its delay must preserve the page. Leave budget and memory-pressure paths unchanged.
+
+**Verification:** Three old discard failures reproduced; 109 offline tests and scoped TypeScript passed. Fake tabs only, no native acceptance.
