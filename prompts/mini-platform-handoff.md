@@ -25936,3 +25936,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block Send while either field in a new mail draft is composing. Preserve the draft and original recipients when a link arrives. Send only the current finished wording after deliberate confirmation. Keep existing-thread reply coverage separate.
 
 **Verification:** Both old cases failed with premature synthetic sends. Candidate 49 focused tests passed (1 opt-in skipped) and independent Portal TypeScript passed. No real mail or native verification.
+
+## Prompt 3045: Agent compact chat switcher restores correct keyboard focus
+
+**Status:** Verified on main (e205ad77c633209a7aeb42b59b38026d40db01c1). Not deployed.
+
+**Prompt:** On open, focus the current enabled chat if listed. When a saved-list retry returns focus outside of the menu, Down and Up enter at the first and last enabled items respectively. Do not change chat selection, send actions, or requests.
+
+**Verification:** Old render failed the focus assertions. Five focused tests and independent Agent TypeScript passed. No native or live provider verification.
+
+## Prompt 3046: Browser Look Again leaves newer input focused as page marks appear
+
+**Status:** Verified on main (d76379144aaeb125f5469d8374686b579ddf8f61). Not deployed.
+
+**Prompt:** In both Look Again panel and toolbar chip, transfer focus to Next change only while the original tab and focus intent are still current. Preserve focus already moved to a newer input and keep the ordinary keyboard flow.
+
+**Verification:** Two old wrong-focus assertions failed. Candidate 59 offline tests across five suites and independent Browser TypeScript passed. Not the native address-bar click-away check.
