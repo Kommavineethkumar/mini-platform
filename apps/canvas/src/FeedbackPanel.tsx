@@ -155,6 +155,10 @@ export function FeedbackPanel(p: FeedbackProps) {
     repaintLocalFeedback(n => n + 1);
   };
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
+  const localRemoved = !focus && roomVisible && p.framesReady && currentLocalFeedback()
+    ? [...localFeedback.frameDrafts].filter(([frame, draft]) =>
+      draft.text.trim() && !localFeedback.sendingFrame.has(frame) && !p.frameExists(frame))
+    : [];
 
   const heading = useRef<HTMLSpanElement>(null);
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
@@ -350,6 +354,13 @@ export function FeedbackPanel(p: FeedbackProps) {
           </label>
         </div>}
       {roomVisible && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
+      {localRemoved.length > 0 && <details class="chat-note">
+        <summary>View drafts for removed frames</summary>
+        <p>These copies stay available only while these comments are open.</p>
+        {localRemoved.map(([frame, draft]) => <label key={frame} class="chat-input">Private comment draft
+          <textarea class="inp" rows={2} aria-label="Private comment draft for a removed frame" readOnly value={draft.text} />
+        </label>)}
+      </details>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
           ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>

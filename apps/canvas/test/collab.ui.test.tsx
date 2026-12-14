@@ -2673,6 +2673,49 @@ describe("Comments on frames", () => {
     } finally { calls.mockRestore(); }
   });
 
+  it("recovers a private fallback comment when a teammate deletes its selected frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member")); // No durable draft storage. Keep this same Comments pane mounted.
+    await tick(40);
+    const removedDraft = "  Review on the removed frame.  ", survivingDraft = "Private draft on the other frame.";
+    await pickFrame(2);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 2")?.readOnly).toBe(false));
+    await fillFrame(2, survivingDraft);
+    await pickFrame(1);
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, removedDraft);
+
+    const frame = must(asha.get("asha1:1"), "exact frame");
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    await act(async () => { await asha.remove(frame.id, { ifSeq: frame.seq }); });
+    const panel = () => host.querySelector("aside.feedback");
+    await waitFor(() => expect(panel()?.getAttribute("aria-label")).toBe("Comments"));
+    const disclosure = panel()?.querySelector<HTMLDetailsElement>("details");
+    expect(disclosure, "the private text must be recoverable in All Comments").toBeTruthy();
+    expect(disclosure?.open).toBe(false);
+    await click(must(disclosure?.querySelector("summary")));
+    expect(disclosure?.open).toBe(true);
+    const copies = [...(disclosure?.querySelectorAll("textarea") ?? [])];
+    expect(copies.map(copy => copy.value)).toEqual([removedDraft]);
+    expect(copies[0]?.readOnly).toBe(true);
+    expect(disclosure?.querySelector('button[type="submit"]')).toBeNull();
+    expect(notes.entries()).toEqual([]);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes[1]!);
+
+    await act(async () => { await asha.update(frame.id, frame.value, { ifSeq: 0 }); });
+    await waitFor(() => expect(panel()?.querySelector("details")).toBeNull());
+    await pickFrame(1);
+    expect(field("Comment on Frame 1")?.value).toBe(removedDraft);
+    expect(field("Comment on Frame 1")?.readOnly).toBe(false);
+    await pickFrame(2);
+    expect(field("Comment on Frame 2")?.value).toBe(survivingDraft);
+    expect(net.log).toHaveLength(writes[0]! + 2); // Only the teammate's remove and restore.
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes[1]!);
+  });
+
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
     const asha = await teammate();
     await twoFrames(asha);
