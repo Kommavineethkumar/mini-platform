@@ -22720,3 +22720,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Replace the settled error with a pending check during the existing retry. Keep the same button focused, ignore duplicate activation, and retain exact source review without sending.
 
 **Verification:** Two intended failures; 60 related offline tests and Browser TypeScript passed. No live packet, Portal send or native testing.
+
+## Prompt 2644: Portal Project Home does not describe stale empty pinned evidence as current
+
+**Status:** Verified on main (cdddd3b01df2fa9eff08e9a590fbec554b33f4dc). Not deployed.
+
+**Prompt:** Show a checking status during refresh and the existing recovery if it fails. Keep confirmed pins and permissions unchanged; say nothing is pinned only after confirmation.
+
+**Verification:** Two intended failures; 22 focused offline tests and TypeScript passed. No extra reads, real data or writes.
