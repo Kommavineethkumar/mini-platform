@@ -942,6 +942,18 @@ export async function readHandoffEvidence(targetAccount: string, offer: RunHando
   return result.content;
 }
 
+/** Check one handoff after a lost decision reply; an offered response never establishes that the submit failed. */
+export async function checkRunHandoffDecision(targetAccount: string, offer: RunHandoff): Promise<RunHandoff> {
+  const fresh = (await readPortalReviewFresh<{ handoff?: RunHandoff }>(targetAccount, `/orgs/${enc(offer.orgId)}/handoffs/${enc(offer.id)}`))?.handoff;
+  if (!fresh || fresh.id !== offer.id || fresh.orgId !== offer.orgId || fresh.projectId !== offer.projectId ||
+      fresh.from?.id !== offer.from.id || fresh.to?.id !== offer.to.id ||
+      !(fresh.version === offer.version && (fresh.status === "offered" || fresh.status === "expired")
+        || fresh.version === offer.version + 1 && (["accepted", "declined", "withdrawn"] as const).some(status => status === fresh.status))) {
+    throw new Error("Portal did not confirm the exact handoff decision.");
+  }
+  return fresh;
+}
+
 export async function decideRunHandoff(targetAccount: string, offer: RunHandoff, action: RunHandoffAction, choice?: string, continueStep?: string) {
   const r = await req<{ handoff: RunHandoff }>("POST", `/orgs/${enc(offer.orgId)}/handoffs/${enc(offer.id)}/${action}`,
     action === "accept" ? { version: offer.version, choice, continueStep } : { version: offer.version }, targetAccount);

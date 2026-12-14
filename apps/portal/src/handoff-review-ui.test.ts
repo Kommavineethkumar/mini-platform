@@ -231,6 +231,44 @@ it("blocks another decision when a pending handoff review is reopened and retain
   expect(posts()).toHaveLength(1);
 });
 
+it("checks the exact handoff after a lost decision reply, even if the inbox still shows it as offered", async () => {
+  const original = offer;
+  const accepted: RunHandoff = { ...original, status: "accepted", version: 2, choice: "Casual" };
+  fx.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") throw { status: 503, message: "Synthetic reply lost" };
+    return { received: [original], sent: [] };
+  });
+  await open(); await choose("Release notes"); await select(0, "Casual");
+  await click("Accept handoff");
+  await vi.waitFor(() => expect(button("Refresh handoffs")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Check handoff decision")).toBeDefined());
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  expect(button("Decline handoff")?.disabled).toBe(true);
+  expect(posts()).toHaveLength(1);
+  await click("Sent"); await click("Received"); await choose("Release notes");
+  expect(button("Accept handoff")?.disabled).toBe(true);
+
+  // A mismatched result cannot unlock the old controls or present a decision.
+  fx.fresh.mockResolvedValueOnce({ handoff: { ...accepted, projectId: "other-project" } });
+  await click("Check handoff decision");
+  await waitText("Could not confirm this handoff decision");
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  expect(posts()).toHaveLength(1);
+  await click("Check handoff decision");
+  await waitText("Portal still lists the handoff as offered");
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  fx.fresh.mockResolvedValueOnce({ handoff: accepted });
+  const check = button("Check handoff decision");
+  await act(async () => { check?.click(); check?.click(); });
+  await waitText("No Agent run was started");
+  expect(root.textContent).toContain("Casual");
+  expect(button("Check handoff decision")).toBeUndefined();
+  expect(posts()).toHaveLength(1);
+  expect(fx.fresh.mock.calls.filter(([, route]) => route.endsWith("/handoffs/handoff"))).toEqual(Array.from({ length: 3 }, () =>
+    ["GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff", undefined, { cache: "no-store" }]));
+  expect(fx.openView).not.toHaveBeenCalled();
+});
+
 it("retires an old Portal handoff decision while refreshing its status", async () => {
   let finish!: (result: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
   const pending = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
