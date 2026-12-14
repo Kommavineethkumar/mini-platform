@@ -3083,6 +3083,43 @@ describe("Comments on frames", () => {
     expect(wire.log).toHaveLength(before);
   });
 
+  it("keeps an unsent in-memory reply copyable while a teammate resolves its thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t");
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review this before handoff", 1));
+    await mount(teamScope("member")); // This Host has no local draft store.
+    await pickFrame(1);
+    await click(commentButton());
+    await openReply();
+    const editor = must(field("Reply to Asha"));
+    const text = "  Keep every part of this\nprivate draft.  ";
+    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    await act(async () => { await notes.patch(thread, resolution(ASHA, 2), must(notes.get(thread)).value); });
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Resolved by Asha"));
+    const copy = shownThreads()[0]?.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+    expect(copy?.value).toBe(text);
+    expect(shownThreads()[0]?.querySelector('button[type="submit"]')).toBeNull();
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes + 1);
+    canvas().focus();
+    expect(document.activeElement).toBe(canvas());
+    await act(async () => { await notes.patch(thread, resolution(null, 3), must(notes.get(thread)).value); });
+    await waitFor(() => expect(field("Reply to Asha")?.value).toBe(text));
+    await tick(40);
+    const reopened = must(field("Reply to Asha"));
+    expect(reopened.readOnly).toBe(false);
+    expect(document.activeElement).toBe(canvas());
+    expect(notes.entries().filter(e => e.value.kind === "reply")).toEqual([]);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes + 2);
+    await click(must(reopened.closest("form")?.querySelector('button[type="submit"]')));
+    await waitFor(() => expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value)).toMatchObject([
+      { thread, text: text.trim() },
+    ]));
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes + 3);
+  });
+
   it("keeps focus outside the restored reply when a teammate reopens its thread", async () => {
     const asha = await teammate();
     await twoFrames(asha);

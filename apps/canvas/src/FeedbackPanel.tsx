@@ -487,6 +487,10 @@ function ThreadItem(p: {
     }
   }, [p.replying]);
   const draft = p.localDraft;
+  const wasReplying = useRef(false);
+  const keepOutsideFocus = wasReplying.current;
+  useLayoutEffect(() => { wasReplying.current = p.replying; }, [p.replying]);
+  const resolvedOnBoard = !!v.value.resolved && !p.resolutionPending;
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
   const [checked, setChecked] = useState<{ room: FeedbackRoom; key: string }>();
@@ -540,8 +544,10 @@ function ThreadItem(p: {
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
-            setDraft={p.onLocalDraft} pending={p.localSending} submit="Reply" autoFocus onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && p.roomFull && draft && <div class="chat-compose">
-              <label class="chat-input">Unsent reply to {name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
+            setDraft={p.onLocalDraft} pending={p.localSending} submit="Reply" autoFocus keepOutsideFocus={keepOutsideFocus}
+            onCancel={closeReply} onSubmit={p.onReply} /> : p.replying && (p.roomFull || resolvedOnBoard) && draft && <div class="chat-compose">
+              <label class="chat-input">{p.localSending ? "Private reply to " : "Unsent reply to "}{name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
+              {resolvedOnBoard && <p class="chat-note" role="status">This thread is resolved. You can copy your text, but it can’t be sent while the thread is closed.</p>}
               <Button size="sm" kind="ghost" onClick={closeReply}>Close reply</Button>
             </div>}
     </li>
