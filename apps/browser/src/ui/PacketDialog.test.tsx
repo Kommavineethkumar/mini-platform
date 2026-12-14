@@ -1212,6 +1212,62 @@ it("P111 retains private notes and releases the send hold after a definite stale
   expect(document.body.textContent).not.toContain("Check packet send");
 });
 
+it.each(["dialog", "pane"] as const)("hands focused packet closure review to Keep and back (%s)", async (surface) => {
+  versioned = closureSupported = true;
+  client.context = { ...initialContext, project: "p-1" };
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const address = { projectId: scope.projectId, packetId: "reserved-browser-packet", submissionId: "r1.portal-issued-identifier", baseRevision: 0 };
+  const draft = await makePacketDraft(scope, "Private fixture notes", [{ url: "https://fixture.invalid/a", note: "Fixture draft" }]);
+  expect(await replacePacketDraft(client.kv, scope, undefined, draft)).toBe(true);
+  expect(await reservePacketDraftSend(client as unknown as Parameters<typeof reservePacketDraftSend>[0], scope, draft, address)).toBe(true);
+  const onClose = vi.fn();
+  await act(() => render(h(PacketSendChecks, surface === "dialog" ? { onClose } : {}), root));
+  const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const review = await vi.waitFor(() => control("Review closing send"));
+  const stable = control("Check packet send");
+  const requests = request.mock.calls.slice();
+  const bytes = JSON.stringify([...stored]);
+  const writes = compareMany.mock.calls.length + compareExchange.mock.calls.length;
+
+  // An unfocused click must not move focus away from another control.
+  stable.focus();
+  await act(() => review.click());
+  expect(document.activeElement).toBe(stable);
+  await act(() => control("Keep send check").click());
+  expect(document.activeElement).toBe(stable);
+
+  const opener = control("Review closing send");
+  opener.focus();
+  await act(() => { opener.click(); stable.focus(); });
+  expect(document.activeElement).toBe(stable);
+  await act(() => control("Keep send check").click());
+
+  const focusedOpener = control("Review closing send");
+  focusedOpener.focus();
+  await act(() => focusedOpener.click());
+  expect(document.activeElement).toBe(control("Keep send check"));
+  expect(document.activeElement).not.toBe(control("Confirm closing send"));
+  await act(() => control("Keep send check").click());
+  expect(document.activeElement).toBe(control("Review closing send"));
+
+  // Context replacement while the view is repainting must not carry focus to a stale review.
+  const previousReview = control("Review closing send");
+  await act(() => {
+    previousReview.click();
+    client.context = { ...initialContext, project: "p-2" };
+    subscribers.forEach(handler => handler(client.context));
+  });
+  expect(root.textContent).toContain("Reopen packet send checks.");
+  expect(root.textContent).not.toContain("Keep send check");
+  expect(root.textContent).not.toContain("Confirm closing send");
+  expect(document.activeElement).toBe(document.body);
+  expect(request.mock.calls).toEqual(requests);
+  expect(posts()).toHaveLength(0);
+  expect(compareMany.mock.calls.length + compareExchange.mock.calls.length).toBe(writes);
+  expect(JSON.stringify([...stored])).toBe(bytes);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer private draft", async () => {
   versioned = closureSupported = true;
   const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
