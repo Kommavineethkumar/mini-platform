@@ -22744,3 +22744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Describe a retained local copy without declaring it was never shared when confirmation is missing. Keep the original labels for definitely unshared ideas and preserve recovery and discard.
 
 **Verification:** One intended offline failure; 95 active tests and Canvas TypeScript passed, five opt-ins skipped. No live room, policy or storage change.
+
+## Prompt 2647: Agent Inspector keeps focus when retrying sub-agent steps
+
+**Status:** Verified on main (eeee90f826b6f9d0f13d4bfc17c04e37c08d7a03). Not deployed.
+
+**Prompt:** When a focused Retry steps button disappears during the existing read, keep keyboard focus on the Steps heading. Do not move focus from another control or change selection and reads.
+
+**Verification:** One intended lost-focus failure; 27 offline tests and Agent TypeScript passed. No real actions or native keyboard test.
