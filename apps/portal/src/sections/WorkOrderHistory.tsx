@@ -536,10 +536,15 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   const setComposing = (open: boolean) => { composerOpen.current = open; paintComposing(open); };
   const [dispatchNotice, setDispatchNotice] = useState("");
   const [focus, setFocus] = useState<number>();
-  const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
+  const [reportRevision, chooseReportRevision] = useState<number>();
+  const { result, reload, isCurrent } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
     "Timeline unavailable. This Portal may not support it, or you may no longer have access.", true);
   const timeline = result?.data;
   const revisions = timeline ? submittedRevisions(timeline.events) : [];
+  // Keep the choice while checking, but retire it if a completed read no longer lists the exact revision.
+  useLayoutEffect(() => {
+    if (timeline && reportRevision !== undefined && !revisions.includes(reportRevision)) chooseReportRevision(undefined);
+  }, [timeline, reportRevision]);
   const focusedRevision = focus !== undefined && revisions.length > 1 && revisions.includes(focus) ? focus : undefined;
   const milestones = timeline?.events.filter(event => {
     const revision = deliveryRevision(event);
@@ -602,7 +607,7 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
       {timeline.fixtureDispatch && <TestDispatch account={account} order={order} receiving={receiving}
         viewer={viewer} dispatch={timeline.fixtureDispatch} onRecorded={message => { setDispatchNotice(message); reload(); }} />}
       <p>This history shows shared milestones. It does not include private Agent plans or tool activity.</p>
-      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} />
+      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} chosen={reportRevision} choose={revision => { if (isCurrent()) chooseReportRevision(revision); }} />
       {receiving && <ReceivedSummaryChooser account={account} orderId={order.id} revisions={revisions} />}
       {timeline.coverage.approvalReleases === "none_recorded" && <p class="muted">No release approvals were recorded for this order.</p>}
       {timeline.coverage.approvalReleases === "not_included" && <p class="muted">This Portal does not include release approvals in the timeline.</p>}
@@ -631,15 +636,16 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   </section>;
 }
 
-function DeliveryRevisionChooser({ account, orderId, revisions }: { account: string; orderId: string; revisions: number[] }) {
-  const [chosen, choose] = useState<number>();
+function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }: { account: string; orderId: string;
+  revisions: number[]; chosen?: number; choose: (revision: number | undefined) => void;
+}) {
   const [opened, open] = useState<number>();
   if (!revisions.length) return null;
   const active = chosen !== undefined && revisions.includes(chosen);
   return <section aria-label="Shared delivery reports">
     <h4>Shared delivery reports</h4>
     <label>Report revision{" "}
-      <select value={active ? chosen : ""} onChange={e => {
+      <select value={active ? String(chosen) : ""} onChange={e => {
         choose(Number(e.currentTarget.value) || undefined); open(undefined);
       }}>
         <option value="">Choose an exact revision</option>

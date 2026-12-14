@@ -64,6 +64,71 @@ const timeline = (id: string, record: string): WorkOrderTimeline => ({
     step: "run_outcome", revision: 1, certainty: "unknown", state: null }],
 });
 
+it("keeps only the same work order's still-listed delivery revision selected on refresh", async () => {
+  const fixtureAccount = "delivery-choice-fixture";
+  const first = row("focused-order", "Original order");
+  const other = row("another-order", "Different order");
+  const details = (id: string, revisions: number[]) => {
+    const sample = timeline(id, "sample");
+    return { ...sample, events: revisions.map(revision => ({
+      ...sample.events[0]!, id: `submitted-${revision}`, step: "delivery_submitted", revision,
+    })) };
+  };
+  let visible = [1, 2];
+  let nextRefresh: Promise<unknown> | undefined;
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe(fixtureAccount);
+    expect(method).toBe("GET");
+    if (path === "/workspaces/eng/work-orders") return { sent: [first, other], received: [] };
+    if (path === "/work-orders/another-order/timeline") return details(other.id, [1, 2]);
+    expect(path).toBe("/work-orders/focused-order/timeline");
+    return nextRefresh ?? details(first.id, visible);
+  });
+  await show(fixtureAccount);
+  await click("View timeline for Original order (focused-order)");
+  const select = () => root.querySelector<HTMLSelectElement>('section[aria-label="Shared delivery reports"] select');
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  const chooseFirst = async () => {
+    const control = need(select(), "report revision");
+    await act(async () => { control.value = "1"; control.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  await chooseFirst();
+  const openReport = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open exact report");
+  expect(openReport()?.disabled).toBe(false);
+  let finish!: (value: unknown) => void;
+  nextRefresh = new Promise(resolve => { finish = resolve; });
+  try {
+    const oldSelect = need(select(), "current select");
+    const refresh = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh timeline"), "Refresh timeline");
+    await act(async () => { refresh.click(); oldSelect.value = "2"; oldSelect.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(select()).toBeNull();
+    expect(root.textContent).toContain("Loading timeline");
+  } finally { await act(async () => { finish(details(first.id, visible)); }); }
+  nextRefresh = undefined;
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(openReport()?.disabled, "The same confirmed delivery revision should stay selected").toBe(false);
+  expect(select()?.value).toBe("1");
+  expect(fx.request.mock.calls.map(([, , path]) => path)).toEqual([
+    "/workspaces/eng/work-orders", "/work-orders/focused-order/timeline", "/work-orders/focused-order/timeline",
+  ]);
+
+  visible = [2];
+  await click("Refresh timeline");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  visible = [1, 2];
+  await click("Refresh timeline");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  await chooseFirst();
+  await click("Back to work orders");
+  await click("View timeline for Different order (another-order)");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  expect(fx.request.mock.calls.every(([, method, path]) => method === "GET" &&
+    ["/workspaces/eng/work-orders", "/work-orders/focused-order/timeline", "/work-orders/another-order/timeline"].includes(path))).toBe(true);
+});
+
 it("does not accept a work-order handoff after cancelling its review", async () => {
   const { AssignmentIncoming } = await import("./sections/AssignmentIncoming");
   setAccount("fixture");
