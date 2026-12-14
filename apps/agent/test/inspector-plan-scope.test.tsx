@@ -10,7 +10,7 @@ function conversation(id: string, planId: string, title: string): Conversation {
   return { id, title, createdAt: 1, updatedAt: 1, history: [], items: [], activePlan: { id: planId, title, status: "draft", summary: "", steps: [], createdAt: 1 } };
 }
 
-it("does not carry an unsent Inspector revision between plans or chats", async () => {
+it.each(["plain words", "composed words"] as const)("does not carry unsent Inspector revisions across plans or chats (%s)", async mode => {
   const root = document.createElement("div");
   document.body.append(root);
   const revisePlan = vi.fn(async () => true);
@@ -48,9 +48,24 @@ it("does not carry an unsent Inspector revision between plans or chats", async (
     expect(feedback()).toBeNull();
     await act(() => choose("Revise"));
     expect(feedback()?.value).toBe("");
-    await act(() => type("Review this replacement"));
+    const words = mode === "plain words" ? "Review this replacement" : "計画を修正してください";
+    if (mode === "plain words") await act(() => type(words));
+    else {
+      const input = feedback()!;
+      await act(() => {
+        input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        input.value = "けい";
+        input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(revisePlan).not.toHaveBeenCalled();
+      await act(() => {
+        input.value = words;
+        input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+      expect(input.value).toBe(words);
+    }
     await act(() => choose("Send feedback"));
-    expect(revisePlan.mock.calls).toEqual([["second", replacement.activePlan, "Review this replacement"]]);
+    expect(revisePlan.mock.calls).toEqual([["second", replacement.activePlan, words]]);
   } finally {
     await act(() => render(null, root));
     root.remove();

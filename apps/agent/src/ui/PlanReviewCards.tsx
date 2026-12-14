@@ -160,7 +160,11 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
             ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => setFeedback(e.currentTarget.value)}
             onCompositionStart={() => { composingFeedback.current = true; }}
-            onCompositionEnd={() => { composingFeedback.current = false; }}
+            onCompositionEnd={(e) => {
+              if (!composingFeedback.current) return;
+              composingFeedback.current = false;
+              if (revisionOpen.current) setFeedback(e.currentTarget.value);
+            }}
             onKeyDown={(e) => {
               if (composingFeedback.current || e.isComposing || e.keyCode === 229) {
                 if (e.key === "Escape") e.stopPropagation();
