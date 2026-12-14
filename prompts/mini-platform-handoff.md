@@ -22264,3 +22264,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Edit Bookmark already blocks a stale Remove after a changed-record refusal, expose that same unavailable state while keeping keyboard focus, the edit draft and remaining controls. Do not change removal or retry behavior.
 
 **Verification:** The baseline DOM lacked the disabled accessibility state. Freshly repinned 225 offline tests and Browser TypeScript passed after upstream Browser changes. No real bookmark operation, native assistive technology test or deployment.
+
+## Prompt 2587: Keep Reader’s Continue reading section visible during a check
+
+**Status:** Verified on main (afeb1773254f0465dae3357aa19cdbc2ed648bc5). Not deployed.
+
+**Prompt:** Show that recent PDFs are being checked during the current request, including a deliberate Retry. Only that workspace’s accepted result can settle it. Preserve confirmed empty, normal typed-path opens, and the existing read and retry behavior.
+
+**Verification:** Three intended baseline failures; all 113 related offline tests and Reader TypeScript passed. No actual PDF access, new reads, native test or deployment.
