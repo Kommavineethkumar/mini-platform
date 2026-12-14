@@ -26950,3 +26950,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Clearing marks should return focus only if the same tab and the original control still own it. Never move focus back from a different input; preserve normal fallback from the panel or chip.
 
 **Verification:** 61 focused Browser tests and TypeScript passed. Both old focus thefts reproduced in rendered fixtures, with ordinary clear and Show Marks controls passing. No native verification.
+
+## Prompt 3171: Canvas Chat toolbar asks before discarding unsent text
+
+**Status:** Verified on main (27b07dc2dfba1ed50dba06446d02cc21846ae08c). Not deployed.
+
+**Prompt:** Route toolbar dismissal through the existing Chat close review. Keep editing preserves exact text, a saved draft closes and reopens normally, and explicit Discard leaves any earlier saved copy untouched.
+
+**Verification:** 25 focused collaboration tests, 28 Chat panel tests and Canvas TypeScript passed. Reproduced old toolbar draft loss in an offline fixture with no outbound messages.
+
+## Prompt 3172: Team Board Inbox holds conversation type while creation is pending
+
+**Status:** Verified on main (a73f569bf5118cf4d351da89fc089e5c3b43d321). Not deployed.
+
+**Prompt:** Keep the original Channel or DM selected while a submitted create is unresolved, even before UI repaint. Unlock after refusal with the existing draft intact, and preserve normal navigation after confirmation.
+
+**Verification:** 173 focused tests and Team Board TypeScript passed, two opt-ins skipped. Two intended old regressions reproduced; ordinary draft and submission behavior retained. No live conversation created.
+
+## Prompt 3173: Reader trusts confirmed reply-draft cleanup
+
+**Status:** Verified on main (58c72afdd2ae16f9bcb412b7f35cabebb63b1f45). Not deployed.
+
+**Prompt:** When the exact sent reply is confirmed and local draft removal succeeds, use the returned remaining draft rows. Do not ask for cleanup again after a redundant read fails; preserve genuinely failed cleanup and no-resend behavior.
+
+**Verification:** 79 offline review tests and Reader TypeScript passed; two opt-in Portal tests skipped. Held fixture verified one reply POST, no extra read after removal and no lingering cleanup action.
