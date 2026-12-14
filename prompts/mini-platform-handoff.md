@@ -27102,3 +27102,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fence older Mermaid copy fallback and announcements by the latest copy intent in the same board visit. Preserve the latest copy's normal fallback and existing cross-board protection; do not claim to cancel native writes already issued.
 
 **Verification:** Two intended regressions reproduced; 69 Mermaid and Navigation tests passed, scoped TypeScript passed. Synthetic clipboard only.
+
+## Prompt 3190: Preserve unsent Team Board conflict choices during a merge-check read failure
+
+**Status:** Verified on main (d8639706123f6347501ec81b4b33b129aebe2e3d). Not deployed.
+
+**Prompt:** Keep choices only in the same writable visit when the local merge-check read is temporarily unavailable. Block Compare and Apply until the read recovers, and restore choices only after deliberate comparison of the exact unchanged proof. Never apply automatically.
+
+**Verification:** Old fixture lost the selected option; 232 synthetic Team Board tests passed, four opt-ins skipped, scoped TypeScript passed. No actual merge sent.
+
+## Prompt 3191: Reject invalid Reader page requests without resetting reading progress
+
+**Status:** Verified on main (f63aef7ff88f87cf0dabbbab5fedba76e2abd49f). Not deployed.
+
+**Prompt:** Open a newly named PDF at its normal saved place, then validate an explicitly requested page before navigation. An out-of-range request must not save page one, and a valid request saves only its requested page.
+
+**Verification:** Real synthetic ReaderSession through the action handler: old red, 100 tests and scoped Reader TypeScript passed. No real PDF, installed app or deployment.
+
+## Prompt 3192: Portal waits for a confirmed new workspace to appear
+
+**Status:** Verified on main (dfff1a1b90b2dd94b33afbbc395c186cffac59f7). Not deployed.
+
+**Prompt:** After confirmed creation, keep the exact new workspace target when the directory lags. Show a read-only check, respect deliberate selection of another workspace, and never display fabricated details, pick a same-name row or repeat the create.
+
+**Verification:** Two intended old failures; 47 rendered Portal tests and scoped TypeScript passed. No actual workspace creation or deployment.
