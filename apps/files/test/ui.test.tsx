@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
-import { contentHash, previewOf } from "../src/core";
+import { contentHash, previewOf, RECENT_KEY } from "../src/core";
 import { WORKSPACE } from "../src/policy";
 import worker, { type FilesActions } from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -1277,6 +1277,68 @@ describe("Checkpoints rewind", () => {
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
     await click([...host.querySelectorAll(".file-row")][0]);
     expect(host.textContent).toContain("Discard unsaved changes?");
+  });
+
+
+  it.each(["clean preview", "open draft"] as const)("retains both recently opened files when their folder is renamed with a %s", async mode => {
+    const original = "workshop-notes", moved = "planning-notes";
+    const first = "01-agenda.md", active = "02-summary.md", unopened = "03-unopened.md";
+    const draft = "# Private unsaved summary";
+    const paths = (folder: string) => [`${folder}/${first}`, `${folder}/${active}`];
+    const { ctx, store, calls } = fakeCtx({
+      [`${original}/${first}`]: "# Agenda",
+      [`${original}/${active}`]: "# Saved summary",
+      [`${original}/${unopened}`]: "# Never opened",
+    });
+    const list = async (path: string) => {
+      const result = await worker["files.list.v1"]({ path, includeHidden: true }, ctx);
+      return { ...result, entries: result.entries.map(entry => ({ ...entry, mtime: entry.mtime ?? 0 })) };
+    };
+    const read = async (path: string) => worker["files.read.v1"]({ path }, ctx);
+    for (const path of ["", original, moved]) apiMocks.list.mockImplementationOnce(() => list(path));
+    apiMocks.read.mockImplementationOnce(read).mockImplementationOnce(read);
+    if (mode === "clean preview") apiMocks.read.mockImplementationOnce(read);
+    apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
+    const start = { reads: apiMocks.read.mock.calls.length, recent: apiMocks.recent.mock.calls.length, writes: apiMocks.write.mock.calls.length };
+    const row = (path: string) => host.querySelector(`[role="option"][title="${path}"]`);
+    const recentRows = () => [...host.querySelectorAll('[role="option"]')].map(entry => entry.getAttribute("title")).sort();
+    const storedPaths = () => (store.get(RECENT_KEY) as { path: string }[]).map(entry => entry.path).sort();
+
+    await mount();
+    await click(row(original));
+    await vi.waitFor(() => expect(row(`${original}/${first}`)).not.toBeNull());
+    await click(row(`${original}/${first}`));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Agenda"));
+    await click(row(`${original}/${active}`));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Saved summary"));
+    await click(byText("Recent"));
+    expect(recentRows()).toEqual(paths(original));
+    expect(storedPaths()).toEqual(paths(original));
+    let editor: HTMLTextAreaElement | undefined;
+    if (mode === "open draft") {
+      await click(byText("Edit"));
+      editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+      await type(editor, draft);
+    }
+
+    await click(host.querySelector('[aria-label="Rename folder"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, moved);
+    await click(byText("Rename"));
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe(`${moved}/${active}`));
+    if (mode === "clean preview") await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Saved summary"));
+    expect(storedPaths(), "the worker has already recorded both moved Recent entries").toEqual(paths(moved));
+    expect(recentRows()).toEqual(paths(moved));
+    expect(apiMocks.read.mock.calls.slice(start.reads)).toEqual([
+      [`${original}/${first}`], [`${original}/${active}`],
+      ...(mode === "clean preview" ? [[`${moved}/${active}`]] : []),
+    ]);
+    expect(apiMocks.recent.mock.calls).toHaveLength(start.recent + 1);
+    expect(apiMocks.write.mock.calls).toHaveLength(start.writes);
+    expect(calls.filter(call => call.capability === "host.fs" && call.op === "rename")).toHaveLength(1);
+    if (editor) {
+      expect(host.querySelector('textarea[aria-label="Edit 02-summary.md"]')).toBe(editor);
+      expect(editor.value).toBe(draft);
+    }
   });
 
   it.each(["composing", "clean"] as const)(

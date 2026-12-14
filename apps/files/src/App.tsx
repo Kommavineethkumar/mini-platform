@@ -894,10 +894,15 @@ export function App() {
         const refreshRequest = folderRequest.current;
         await refresh;
         if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
+        // Keep recently opened siblings too: reopening the active file records only that one.
+        if (renamed.from !== renamed.path) setRecent((paths) => paths.some(inside) ? paths.map((p) => inside(p) ? moved(p) : p) : paths);
         if (selection && inside(selection)) {
           // Keep the open editor if it has edits or began composing before its first input.
-          if (dirtyRef.current || (selectionRef.current === selection && fileTextComposing())) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }
-          else void openFile(moved(selection), true);
+          if (dirtyRef.current || (selectionRef.current === selection && fileTextComposing())) {
+            closeDiskReview();
+            setSelection(moved(selection));
+            if (checkpointOpen) void loadCheckpointList(moved(selection));
+          } else void openFile(moved(selection), true);
         }
         void loadBookmarks(true);
         if (renamed.trackingIncomplete) confirmedElsewhere();
