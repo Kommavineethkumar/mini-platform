@@ -30,16 +30,23 @@ export function Screenshots({ shots }: { shots: Screenshot[] }) {
   );
 }
 
+function LightboxImage({ url, alt, more }: { url: string; alt: string; more: boolean }) {
+  const [unavailable, setUnavailable] = useState(false);
+  return unavailable
+    ? <p class="lb-unavailable" role="status">Couldn’t load this screenshot.{more && " You can view another screenshot."}</p>
+    : <img src={url} alt={alt} onError={() => setUnavailable(true)} />;
+}
+
 function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, { onEscape: onClose, trap: true, autofocus: true, restore: true });
-  const s = shots[index];
+  const s = shots[index], url = src(s);
   const go = (d: number) => onIndex((index + d + shots.length) % shots.length);
   return (
     <div class="lightbox" ref={root} role="dialog" aria-modal="true" aria-label={`Screenshot ${index + 1} of ${shots.length}`} onClick={onClose}
       onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); go(1); } else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } }}>
       <figure onClick={(e) => e.stopPropagation()}>
-        <img src={src(s)} alt={s.alt} />
+        <LightboxImage key={JSON.stringify([url, s.alt])} url={url} alt={s.alt} more={shots.length > 1} />
         <figcaption>{s.alt}<span class="muted num"> · {index + 1} of {shots.length}</span></figcaption>
       </figure>
       <button type="button" class="lb-x" aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><Icon name="x" size={16} /></button>
