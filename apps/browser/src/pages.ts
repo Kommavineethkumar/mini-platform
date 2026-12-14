@@ -1927,6 +1927,8 @@ export function startPageEffects() {
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // A reopened page's queued scroll must not carry into an address the person chooses instead.
+  if (tab.url !== url) scrollRestore.delete(tabId);
   // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
   void readOnGoing(tabId).catch(() => false);
   pageLeftBy(tabId, "browser");

@@ -720,6 +720,25 @@ describe("controls, find, eval, reader", () => {
     expect(S.tabs.peek().activeId).toBe("remaining");
   });
 
+  it.each(["original address", "different address"] as const)("keeps reopened scroll only for the original address (%s)", async destination => {
+    const original = "https://docs.fixture.invalid/article";
+    const different = "https://docs.fixture.invalid/other";
+    const restore = "window.scrollTo(0, 640)";
+    await open("reopened", original);
+    await vi.waitFor(() => expect(P.pages.peek().reopened?.wvId).toBe("wv1"));
+    P.restoreScrollOnLoad("reopened", { x: 0, y: 640 });
+    expect(wv.eval).not.toHaveBeenCalledWith("wv1", restore);
+
+    const next = destination === "different address" ? different : original;
+    await P.navigate("reopened", next);
+    expect(wv.navigate).toHaveBeenCalledWith("wv1", next);
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: next });
+    await flush();
+    if (destination === "different address") expect(wv.eval).not.toHaveBeenCalledWith("wv1", restore);
+    else expect(wv.eval).toHaveBeenCalledWith("wv1", restore);
+    expect(S.tabs.peek().tabs.find(tab => tab.id === "reopened")?.url).toBe(next);
+  });
+
   it("navigate uses webview.navigate; controls map to ops; zoom is clamped and stored", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
