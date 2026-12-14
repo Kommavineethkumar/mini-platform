@@ -345,3 +345,35 @@ it("explains that turning partner review back on restores eligible shares but no
     root.remove();
   }
 });
+
+it("opens only the finished manual partner reference, including activation in the composition-end turn", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const final = "mini-share:partner.test/psh_final";
+  shareFixture.open.mockReset().mockResolvedValue(normOpened({ share: { title: "Verified fixture note", id: "fixture", origin: "partner.test", kind: "note", content: "fixture", readOnly: true } }));
+  try {
+    await act(() => render(h(OpenPartnerShare, { Body: () => null }), root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Share reference"]');
+    const open = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open");
+    if (!input || !open) throw new Error("Missing partner reference controls");
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("mini-share:partner.test/psh_original"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("partial");
+      open.click();
+    });
+    await act(() => open.click());
+    expect(shareFixture.open).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = final;
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      open.click();
+    });
+    await vi.waitFor(() => expect(shareFixture.open).toHaveBeenCalledExactlyOnceWith(final));
+    expect(root.textContent).toContain("Verified fixture note");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    shareFixture.open.mockReset();
+  }
+});
