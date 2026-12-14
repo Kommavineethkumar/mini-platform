@@ -898,8 +898,19 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
   const ctxWs = bare(mini.context?.workspace);
   const [scope, setScope] = useState(() => scopes.find((x) => x.value === `workspace:${ctxWs}`)?.value ?? scopes[0]?.value ?? "");
   const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [mailText, paintMailText] = useState({ subject: "", body: "" });
+  const currentMailText = useRef(mailText);
+  const setMailText = (next: typeof mailText) => { currentMailText.current = next; paintMailText(next); };
+  const editMailText = (field: keyof typeof mailText, value: string) => setMailText({ ...currentMailText.current, [field]: value });
+  const composingMail = useRef<keyof typeof mailText>();
+  const [unfinishedMail, setUnfinishedMail] = useState(false);
+  const startMailText = (field: keyof typeof mailText) => { composingMail.current = field; setUnfinishedMail(true); };
+  const finishMailText = (field: keyof typeof mailText, text: string) => {
+    if (composingMail.current !== field) return;
+    editMailText(field, text);
+    composingMail.current = undefined;
+    setUnfinishedMail(false);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false), live = useRef(false);
@@ -914,7 +925,8 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
     destinationRevision.current++;
     if (discard) {
       mailTo.reset(); channelMembers.reset();
-      setSubject(""); setBody(""); setTitle("");
+      setMailText({ subject: "", body: "" }); setTitle("");
+      composingMail.current = undefined; setUnfinishedMail(false);
     }
     editedDmRecipient.current = false;
     dmTo.reset(recipient);
@@ -924,7 +936,8 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
     if (seenLink.current === initialTo) return;
     seenLink.current = initialTo;
     if (!initialTo) return;
-    const hasDraft = editedDmRecipient.current || [body, subject, title, mailTo.text, channelMembers.text].some(value => value.trim()) ||
+    const { subject, body } = currentMailText.current;
+    const hasDraft = !!composingMail.current || editedDmRecipient.current || [body, subject, title, mailTo.text, channelMembers.text].some(value => value.trim()) ||
       mailTo.chips.length > 0 || channelMembers.chips.length > 0;
     if (hasDraft || submitting.current) {
       destinationRevision.current++;
@@ -932,7 +945,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
     } else switchTo(initialTo);
   }, [initialTo]);
   const changeDestination = <T,>(set: (value: T) => void, value: T) => {
-    if (submitting.current) return;
+    if (submitting.current || composingMail.current) return;
     destinationRevision.current++;
     set(value);
     setError("");
@@ -949,7 +962,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
   const outsideHint = outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${s.org.name} does not exchange mail with other organisations, so only people here can be reached.`;
 
   const submit = async () => {
-    if (submitting.current || !live.current || pendingTarget.current || reviewedDestination !== destinationRevision.current) return;
+    if (submitting.current || !live.current || pendingTarget.current || composingMail.current || reviewedDestination !== destinationRevision.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -969,6 +982,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
         if (live.current) onOpened(conversation);
       } else {
+        const { subject, body } = currentMailText.current;
         const to = mailTo.commit();
         if (!to) return;
         if (!to.length) { setError("Add at least one person to mail."); return; }
@@ -987,7 +1001,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target || unfinishedMail} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       {target && <div role="status">
         <p>A link to message {target} arrived. Your draft still has its original recipients.</p>
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) setTarget(""); }}>Keep editing draft</Button>
@@ -1010,8 +1024,13 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         <>
           <RecipientPicker r={mailTo} id="msg-new-to" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />
           <OutsideRoute hosts={outsideHosts(mailTo.chips.map((c) => c.address))} />
-          <Field label="Subject" value={subject} onInput={setSubject} />
-          <TextArea label="Message" rows={5} value={body} onInput={setBody} />
+          <Field label="Subject" value={mailText.subject} onInput={value => editMailText("subject", value)}
+            onCompositionStart={() => startMailText("subject")} onCompositionEnd={value => finishMailText("subject", value)} />
+          <div onCompositionStart={() => startMailText("body")} onCompositionEnd={event => {
+            if (event.target instanceof HTMLTextAreaElement) finishMailText("body", event.target.value);
+          }}>
+            <TextArea label="Message" rows={5} value={mailText.body} onInput={value => editMailText("body", value)} />
+          </div>
         </>
       )}
       </fieldset>

@@ -758,6 +758,43 @@ describe("new conversations", () => {
     expect(calls()).toHaveLength(2);
   });
 
+  it.each(["Subject","Message"] as const)("waits for finished %s composition in new mail", async field => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to")!;
+    await type(to, "user:bea");
+    await key(to, "Enter");
+    const label = (name: string) => [...dialog().querySelectorAll("label")].find(l => l.textContent === name)!;
+    const subject = document.getElementById(label("Subject").htmlFor) as HTMLInputElement;
+    const message = document.getElementById(label("Message").htmlFor) as HTMLTextAreaElement;
+    await type(subject, "Reviewed subject");
+    await type(message, "Reviewed content");
+    const composing = field === "Subject" ? subject : message;
+    const send = button(/^Send mail$/);
+    await act(() => {
+      composing.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+      composing.value = "途中";
+      composing.dispatchEvent(new Event("input", { bubbles:true }));
+      send.click();
+    });
+    const deliveries = () => world.calls.filter(([call]) => call === "mail.send");
+    expect(deliveries(), "Unfinished composition must not send new mail").toEqual([]);
+    expect(send.disabled).toBe(true);
+    await act(() => {
+      composing.value = "確認済み";
+      composing.dispatchEvent(new Event("compositionend", { bubbles:true }));
+    });
+    expect(composing.value).toBe("確認済み");
+    expect(deliveries()).toEqual([]);
+    expect(send.disabled).toBe(false);
+    await act(() => send.click());
+    expect(deliveries()).toEqual([["mail.send", {
+      to:["user:bea"], subject:field === "Subject" ? "確認済み" : "Reviewed subject",
+      body:field === "Message" ? "確認済み" : "Reviewed content",
+    }]]);
+  });
+
   it("closes confirmed mail without resending when opening its thread fails", async () => {
     await mount();
     await newOne();
