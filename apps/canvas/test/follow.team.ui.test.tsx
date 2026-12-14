@@ -146,6 +146,25 @@ describe("following a presenter", () => {
     expect(mine(asha)).toBeNull();
   });
 
+  it("does not let an already-queued Follow activation replace the user's own show", async () => {
+    await mount("member");
+    await shows(asha, { slide: F2, index: 1 });
+    const present = button("Present frames as slides"), follow = button("Follow");
+    if (!present || !follow) throw new Error("Missing Present or Follow controls");
+    const sent = net.log.length;
+    await act(() => {
+      present.click();
+      // The peer's notice is still on screen until Preact paints the locally started presentation.
+      expect(follow.isConnected).toBe(true);
+      follow.click();
+    });
+    await cross();
+    expect(following()).toBe(false);
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(mine(asha)).toMatchObject({ slide: F1, index: 0 });
+    expect(net.log.length).toBe(sent);
+  });
+
   it("can be stopped at any time, and the view comes back as it was", async () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });

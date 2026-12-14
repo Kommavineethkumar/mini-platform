@@ -206,8 +206,9 @@ export function useNavigation(host: NavigationHost): Navigation {
     setShow({ from });
   };
   const follow = (who: { session: string; name: string }) => {
+    // A notice can still receive an activation in the turn that entered another presentation.
+    if (before.current || !live.current.peers?.some(peer => peer.session === who.session && livePresent(peer))) return;
     enter();
-    if (show) live.current.present?.(null);
     setShow(null);
     slide.current = { slide: null, index: 0 };
     setFollowed({ session: who.session, name: who.name });
