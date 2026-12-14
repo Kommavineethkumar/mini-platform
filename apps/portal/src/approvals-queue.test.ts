@@ -154,6 +154,23 @@ describe("Approvals queue", () => {
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
   });
 
+  it("never applies the previous catalog decision after selecting another listing before repaint", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    const details = () => root.querySelector(".pt-queue-detail");
+    const approve = () => [...(details()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Approve");
+    const oldApprove = approve();
+    const next = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Listings"] button')]
+      .find(button => button.textContent?.includes("Notes"));
+    expect(oldApprove).toBeDefined();
+    expect(next).toBeDefined();
+    await act(async () => { next?.click(); oldApprove?.click(); });
+    expect(state.posts).toEqual([]);
+    expect(details()?.textContent).toContain("Notes");
+    await act(async () => approve()?.click());
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l2/decide", body: { decision: "approve" } }]));
+  });
+
   it("will not deny an agent request without a reason", async () => {
     state.listings = [];
     mount();

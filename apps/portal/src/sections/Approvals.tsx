@@ -73,6 +73,16 @@ export function Approvals() {
   const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
   const kind = picked ?? defaultKind(counts, false);
   const curListing = listingList.find((l) => l.id === listingSel) ?? listingList[0];
+  const activeListing = useRef<typeof curListing>();
+  activeListing.current = kind === "listings" ? curListing : undefined;
+  const pickQueue = (next: QueueKind) => {
+    if (next !== kind) activeListing.current = undefined;
+    setPicked(next);
+  };
+  const pickListing = (id: string) => {
+    if (id !== curListing?.id) activeListing.current = undefined;
+    setListingSel(id);
+  };
 
   const after = (r: { reload: () => Promise<unknown> }) => async () => { await r.reload(); await s.refreshBadges(); };
   const refresh = after(res);
@@ -85,7 +95,7 @@ export function Approvals() {
             <PageHead title="Approvals" count={projectRows ? totalWaiting(counts) : undefined} />
             <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
               : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
-            <QueueChips counts={counts} kind={kind} onPick={setPicked} projectCountKnown={!!projectRows} />
+            <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
           </div>
           {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
         </div>
@@ -107,7 +117,7 @@ export function Approvals() {
             </div>
           )}
         </Async>
-        ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={setListingSel} />
+        ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={pickListing} />
           : kind === "devices" ? <DeviceRows list={deviceList} onDecided={after(devices)} />
           : kind === "joint" ? <JointRows list={jointList} />
           : projectRows ? <ProjectAccessRows list={projectList} onDecided={after(project)} />
@@ -123,7 +133,8 @@ export function Approvals() {
         {kind === "agent" ? (cur ? <Detail key={checkKey} r={cur} now={now} onDecided={refresh}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
-        )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} listing={curListing} onDecided={after(listings)} /> : null}
+        )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} listing={curListing}
+          isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings)} /> : null}
       </div>
     </div>
   );
