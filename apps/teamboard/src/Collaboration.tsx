@@ -211,7 +211,13 @@ export function BoardMentions({
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
+  const scope = useMemo(() => ({
+    live: false, read: 0, marking: new Set<string>(), acknowledged: new Map<string, { taskId: string; commentId: string }>(),
+  }), [account, org, open]);
+  const readUpdateSent = (item: OrgNotification) => {
+    const acknowledged = scope.acknowledged.get(item.id);
+    return item.kind === "task" && acknowledged?.taskId === item.taskId && acknowledged.commentId === item.commentId;
+  };
   const refresh = async () => {
     if (!scope.live) return;
     const read = ++scope.read;
@@ -246,9 +252,13 @@ export function BoardMentions({
         if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
         return;
       }
-      if (item.readAt) return;
-      await mini.portal.request(account, "POST",
+      if (item.readAt || readUpdateSent(item)) return;
+      const receipt = await mini.portal.request<{ ok?: boolean }>(account, "POST",
         `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
+      // Acknowledgement is enough to avoid replaying this update in this visit, not to infer readAt.
+      if (active() && item.kind === "task" && receipt?.ok === true) {
+        scope.acknowledged.set(item.id, { taskId: item.taskId, commentId: item.commentId });
+      }
       await refresh();
     } catch (e) {
       if (active()) setError(String(e));
@@ -277,7 +287,7 @@ export function BoardMentions({
           >
             Open task
           </button>
-          {!item.readAt && " · Unread"}
+          {!item.readAt && (readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread")}
         </p>
       ))}
     </details>

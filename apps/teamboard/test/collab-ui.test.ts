@@ -2731,6 +2731,57 @@ it("keeps a task draft and leaves another task's mention unread until deliberate
   expect(mark).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("keeps mention readback honest when the read update acknowledgement is %s", async acknowledged => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const mention = { id: "mention-exact", kind: "task", taskId: "t2", commentId: "c2", body: "Please review these release notes",
+    sender: "Teammate", workspaceId: null, projectId: null, title: "Write release notes", createdAt: 10, readAt: null };
+  const adjacent = { ...mention, id: "mention-adjacent", taskId: "t1", commentId: "c1", body: "Follow up on login" };
+  let readState: "initial" | "unavailable" | "confirmed" = "initial";
+  const mark = vi.fn(), list = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "orgs/org_1/notifications" && method === "GET") {
+      list();
+      if (readState === "unavailable") throw new Error("Mentions check unavailable");
+      return { notifications: [{ ...mention, readAt: readState === "confirmed" ? 20 : null }, adjacent] };
+    }
+    if (path === "orgs/org_1/notifications/mention-exact/read" && method === "POST") {
+      mark(account, body);
+      readState = "unavailable";
+      return acknowledged ? { ok: true } : {};
+    }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const details = must([...host.querySelectorAll("details")]
+    .find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  const row = (body: string) => must([...details.querySelectorAll("p")]
+    .find(el => el.textContent?.includes(body)), body);
+  const openMention = () => must(button("Open task", row(mention.body)), "exact open mention");
+  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  await vi.waitFor(() => expect(row(mention.body).textContent).toContain("Unread"));
+  const firstListCount = list.mock.calls.length;
+  await act(() => openMention().click());
+  await vi.waitFor(() => expect(details.textContent).toContain("Mentions check unavailable"));
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Write release notes");
+  expect(mark.mock.calls).toEqual([["acct", {}]]);
+  expect(list).toHaveBeenCalledTimes(firstListCount + 1);
+
+  await act(() => openMention().click());
+  await flush();
+  expect(mark).toHaveBeenCalledTimes(acknowledged ? 1 : 2);
+  expect(list).toHaveBeenCalledTimes(firstListCount + (acknowledged ? 1 : 2));
+  expect(row(mention.body).textContent).toContain(acknowledged ? "Read update sent; status not yet confirmed" : "Unread");
+  expect(row(adjacent.body).textContent).toContain("Unread");
+
+  readState = "confirmed";
+  await act(() => must(button("Retry mentions", details)).click());
+  await vi.waitFor(() => expect(details.textContent).not.toContain("Mentions check unavailable"));
+  expect(row(mention.body).textContent).not.toMatch(/Unread|status not yet confirmed/);
+  expect(row(adjacent.body).textContent).toContain("Unread");
+  expect(list).toHaveBeenCalledTimes(firstListCount + (acknowledged ? 2 : 3));
+  expect(mark).toHaveBeenCalledTimes(acknowledged ? 1 : 2);
+});
+
 it.each(["present", "removed"] as const)("uses the latest confirmed board when a mentioned teammate task is %s after lookup", async state => {
   const initial = must(sdk.mini.portal.request.getMockImplementation());
   const target = mk("newly-mentioned", "Write release notes", "todo", 8, { notes: "Exact teammate task" });
