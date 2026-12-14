@@ -29,6 +29,41 @@ it("shows only the recipient preview and hides it immediately when the project c
   expect(root.textContent).toContain("active project changed");
   expect(request.mock.calls).toHaveLength(1);
 });
+it.each([true, false])("keeps handoff Retry focus local only when it was focused (%s)", async ownsFocus => {
+  let finish!: (value: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
+  const request = vi.fn().mockRejectedValueOnce(new Error("Saved preview read unavailable")).mockReturnValueOnce(held);
+  const catalog = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog } };
+  const outside = document.body.appendChild(document.createElement("button"));
+  document.body.append(root);
+  try {
+    await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Saved preview read unavailable"));
+    const retry = need([...root.querySelectorAll("button")].find(el => el.textContent === "Check again"), "retry");
+    const main = need(root.querySelector("main"), "handoff region");
+    await act(() => {
+      (ownsFocus ? retry : outside).focus();
+      retry.click();
+      retry.click();
+    });
+    expect(document.activeElement).toBe(ownsFocus ? main : outside);
+    expect(main.querySelector('[role="status"]')?.textContent ?? "").toContain("Checking the accepted handoff…");
+    expect(request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["recipient", "GET", "/orgs/org/handoffs/accepted/continuation"]));
+    outside.focus();
+    await act(async () => { finish(receipt); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
+    expect(root.textContent).not.toContain("Checking the accepted handoff…");
+    expect(document.activeElement).toBe(outside);
+    expect(catalog).not.toHaveBeenCalled();
+  } finally {
+    finish(receipt);
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
+  }
+});
+
 it("will not ask Portal for a handoff from another account or accept a different receipt", async () => {
   const request = vi.fn(async () => ({ preview: { ...receipt.preview, handoffId: "another" } }));
   const mini = { context, portal: { request: request as never } };
