@@ -193,6 +193,35 @@ it("waits for a composing goal to finish before starting a rewrite", async () =>
   expect(c.text.mock.calls[0][0].keep).toEqual([matching]);
 });
 
+it("keeps each tab’s finished rewrite goal independent of an unfinished composition", async () => {
+  const second = { ...article, url: "https://rewrite-fixture.invalid/rails", title: "Rail notes",
+    blocks: [{ t: "p" as const, text: "The next ferry leaves from the east platform." }] };
+  openRewrite("t2", second, false);
+  setAsk("t2", { mode: "goal", goal: "ferry", local: true });
+  setAsk("t1", { mode: "goal", goal: "pasta water", local: true });
+  await show(null);
+  const goal = () => must(root.querySelector<HTMLInputElement>(".rw-ask input[type=text]"));
+  const first = goal();
+  await act(() => {
+    first.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    first.value = "oven";
+    first.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(true);
+
+  await act(() => { render(h(RewriteView, { tabId: "t2", article: second, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root); });
+  expect(goal().value).toBe("ferry");
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(false);
+  await rewriteNow();
+  expect(root.querySelector(".rw-out")?.textContent).toContain("The next ferry leaves from the east platform.");
+  expect(rewriteFor("t1", article)?.status).toBe("asking");
+
+  await show(null);
+  expect(goal().value).toBe("pasta water");
+  expect(goal()).not.toBe(first);
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(false);
+});
+
 it("offers only rewrites on this device once the model didn't answer, and says why", async () => {
   modelMissing.value = "no model is set up";
   const c = condenser("unused");
