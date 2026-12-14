@@ -662,6 +662,39 @@ it("keeps each workspace’s project rows with its current workspace through loa
   }
 });
 
+it("does not show a cached empty project list while checking a workspace or after the read fails", async () => {
+  state.role = "member";
+  state.workspaces = [ws("product", "Product", "member")];
+  state.meWorkspaces = state.workspaces;
+  const path = "/workspaces/product/projects";
+  const empty = "No projects in this workspace yet.";
+  let finish!: (value: unknown) => void;
+  let fail!: (error: unknown) => void;
+  const held = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+  let reads = 0;
+  state.projectRead = async target => {
+    expect(target).toBe(path);
+    if (++reads === 1) return { projects: [] };
+    if (reads === 2) return held;
+    return { projects: [{ id: "first-project", slug: "first-project", name: "First teammate project" }] };
+  };
+  try {
+    await act(() => render(h(Harness, { workspace: "product" }), root));
+    await findText(empty);
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(root.textContent, "cached empty projects are not current during refresh").not.toContain(empty);
+    await act(async () => { fail({ status: 503, message: "Fixture project read failed" }); await held.catch(() => {}); });
+    await findText("Fixture project read failed");
+    expect(root.textContent).not.toContain(empty);
+    await click("Try again");
+    await findText("First teammate project");
+    expect(root.textContent).not.toContain(empty);
+    expect(state.requests.filter(request => request === `GET ${path}`)).toHaveLength(3);
+    expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
+  } finally { finish({ projects: [] }); }
+});
+
 it("closes the old Agent tools menu when switching to another workspace", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin"), ws("platform", "Platform", "admin")];

@@ -277,8 +277,10 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
 function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
   const s = useSession();
   const res = useResource(() => api.projects(bare(ws.id)), [ws.id]);
+  const visible = res.data?.length === 0 && (res.loading || res.error)
+    ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
-    <Async res={res} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>No projects in this workspace yet.</div>}>
+    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>No projects in this workspace yet.</div>}>
       {(items) => (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
