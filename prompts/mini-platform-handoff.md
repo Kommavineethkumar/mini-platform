@@ -24204,3 +24204,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the snapshot draft open when the reply lacks matching saved ID, title, report type, visibility, or exact workspace/project. Ask the sender to check Portal Shared before sending again. Do not change audience or resend automatically.
 
 **Verification:** Two old rendered fixture cases incorrectly reported success. All 70 focused tests and scoped TypeScript passed; three opt-ins skipped. Confirms acknowledgement handling, not recipient delivery.
+
+## Prompt 2829: Retry the current Files folder without disturbing an unsaved original
+
+**Status:** Verified on main (3c3ae1f16643c04e3a8c2d0d4b487660ece2ac86). Not deployed.
+
+**Prompt:** After saving a copy and encountering a temporary list failure, retrying the exact current folder must not ask to discard or replace the open draft. Keep the unsaved-edit guard for navigation to another folder.
+
+**Verification:** Old rendered case asked for Discard; 177 focused tests and scoped TypeScript passed. One saved copy, no second write, and the exact same editor draft were verified in the fixture.
+
+## Prompt 2830: Retry the saved onboarding template check after a temporary read failure
+
+**Status:** Verified on main (3f481f41494688365617f8cee013f49d240df4a4). Not deployed.
+
+**Prompt:** Give Portal Onboarding Templates a one-at-a-time, read-only retry for the exact saved creation check. Confirmed empty storage can unlock editing; any recovered pending creation still requires its normal outcome check before Save.
+
+**Verification:** Two old fixture cases lacked the control. All 18 focused tests and scoped TypeScript passed. The retry made no storage writes or Portal mutations; no live or installed verification.
+
+## Prompt 2831: Keep keyboard focus and show accurate progress during Browser History Undo
+
+**Status:** Verified on main (0c9cc9ce9fe1d18390192f48ee21150092717750). Not deployed.
+
+**Prompt:** Keep the focused Undo button in place while History is restoring, announce restoration rather than deletion, and allow retry after a lost reply without duplicate visits. Return focus to the History heading only when Undo still has focus.
+
+**Verification:** Two old rendered cases lost focus. All 152 focused tests and scoped TypeScript passed on exact source; no native keyboard or address-bar click-away verification.
