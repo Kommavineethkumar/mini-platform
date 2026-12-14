@@ -202,6 +202,42 @@ describe("the side chat panel", () => {
     expect((root.querySelector('[role="alert"]') as HTMLElement).textContent).toBe("No key");
   });
 
+  it.each([false, true])("restores only the exact stopped or failed question into an empty draft (%s)", async stopped => {
+    let finish!: (answer: SideAnswer) => void;
+    const pending = new Promise<SideAnswer>(resolve => { finish = resolve; });
+    const askAside = vi.fn((_q: string) => pending);
+    await act(() => render(<SideChat c={{ askAside }} onClose={() => {}} />, root));
+    const original = "Which draft should I review?\nInclude the deciding detail.";
+    await type(original);
+    const box = root.querySelector("textarea")!;
+    const input = (value: string) => {
+      box.value = value;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => input("Newer unfinished follow-up"));
+    await act(async () => { finish(stopped ? { ok: false, stopped: true } : { ok: false, error: "Fixture unavailable" }); });
+    const recover = [...root.querySelectorAll("button")].find(b => b.textContent === "Edit question in draft");
+    expect(recover).toBeDefined();
+    expect(recover?.disabled).toBe(true);
+    expect(box.value).toBe("Newer unfinished follow-up");
+
+    await act(() => input(""));
+    expect(recover?.disabled).toBe(false);
+    await act(() => { input("Latest follow-up before repaint"); recover?.click(); });
+    expect(box.value).toBe("Latest follow-up before repaint");
+
+    await act(() => input(""));
+    await act(() => { box.dispatchEvent(new Event("compositionstart", { bubbles: true })); recover?.click(); });
+    expect(box.value).toBe("");
+    expect(recover?.disabled).toBe(true);
+    await act(() => { box.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await act(() => { recover?.click(); recover?.click(); });
+    expect(box.value).toBe(original);
+    expect(document.activeElement).toBe(box);
+    expect(askAside).toHaveBeenCalledExactlyOnceWith(original, expect.anything());
+    expect(root.querySelectorAll(".ag-aside-q")).toHaveLength(1);
+  });
+
   it.each(["composition event", "legacy key code", "composing flag"] as const)(
     "keeps the Side Question draft when Escape belongs to the %s",
     async (signal) => {
