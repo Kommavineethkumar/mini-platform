@@ -8,6 +8,7 @@ import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
 import { canMarkdownLink } from "./tabsMarkdown";
+import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
@@ -38,8 +39,8 @@ export const MORE_PLACE_RESTORE = "restorePlace:";
 export const ADD_PLACE = "addPlace";
 
 /**
- * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the moves to other groups go first (from the
- * last), then the engine choices and the tidy row, then the end of the list.
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the two "copy links" rows go first, then the
+ * moves to other groups (from the last), then the engine choices and the tidy row, then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
   if (out.length <= max) return out;
@@ -48,7 +49,8 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
     return next;
   };
-  let next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", out);
+  let next = drop((a) => a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
+  next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
   next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION, next);
   return next.slice(0, max);
 }
@@ -147,7 +149,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -180,6 +182,14 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     out.push({ id: "copyLink", label: "Copy link" });
     // The same test the planner uses, so a row is never offered for an address the action then refuses (too long, not on the web).
     if (canMarkdownLink(t.url)) out.push({ id: "copyMarkdownLink", label: "Copy as Markdown link" });
+    // Only with 2 or more different links to copy; the caller that builds many menus passes the answer it worked out once.
+    // Known exception to the ~10-row menu budget (docs/dev/SIMPLE_FIRST.md): this host menu has no "More…" row. These are the
+    // first rows fitActions drops. Another copy row belongs behind "More…" together with these, not as a third row here.
+    if (!t.agent) {
+      const rows = copy ?? copyRowsOf(t, copyLinkFlags(s));
+      if (rows.group) out.push({ id: COPY_LINKS_GROUP, label: "Copy links for this group" });
+      if (rows.all) out.push({ id: COPY_LINKS_WINDOW, label: "Copy all tab links" });
+    }
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
@@ -228,7 +238,7 @@ export const indexState = (s: TabsState): StateIndex => ({
   groups: groupMapOf(s.groups),
 });
 
-export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s)): SidebarEntry {
+export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s), copy?: CopyLinkRows): SidebarEntry {
   const g = t.group ? ix.groups.get(t.group) : undefined;
   const parent = t.parentId && t.parentId !== t.id && ix.tabs.has(t.parentId) ? t.parentId : undefined;
   const e: SidebarEntry = {
@@ -239,7 +249,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -324,6 +334,8 @@ interface CachedTabEntry {
   inspect: boolean;
   reopenAll: boolean;
   tidyReady: boolean;
+  copyAll: boolean;
+  copyGroup: boolean;
   siteMute: boolean | undefined;
   entry: SidebarEntry;
   thumb: string | undefined;
@@ -352,6 +364,7 @@ interface HoistedEnv {
   readonly enginesRules: EngineMenuCtx["rules"] | undefined;
   readonly closedCount: number;
   readonly tidyReady: boolean;
+  readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
 }
 
@@ -376,6 +389,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     enginesRules: eng?.rules,
     closedCount: env.closedCount ?? 0,
     tidyReady: env.tidyReady === true,
+    copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
   };
 }
@@ -404,6 +418,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
   const reopenAll = h.closedCount >= REOPEN_ALL_MIN && !t.private;
   const tidyReady = h.tidyReady && !t.private && !t.agent;
+  const copyRows = copyRowsOf(t, h.copy);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
 
   let icon: string | undefined;
@@ -445,19 +460,21 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.inspect === inspect &&
     prev.reopenAll === reopenAll &&
     prev.tidyReady === tidyReady &&
+    prev.copyAll === copyRows.all &&
+    prev.copyGroup === copyRows.group &&
     prev.siteMute === siteMute
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
   }
 
-  const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix);
+  const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, siteMute, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -928,6 +945,8 @@ export type Effect =
   | { kind: "retryMute"; id: string }
   | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string; markdown?: boolean }
+  /** Copy the addresses of several tabs (core/tabLinks.ts): `text` is built when the action is planned, `count` is how many lines it has. */
+  | { kind: "copyLinks"; id: string; text: string; count: number }
   /** Bring back every tab this Browser view closed today (`reopenClosed`); the view reads the ring when it performs. */
   | { kind: "reopenClosedAll"; id: string }
   /** Close the inactive tabs in one step (`tidyTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
@@ -1224,6 +1243,16 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.private) throw new CommandError("conflict", "Private tabs can't be copied as a link.");
       if (!canMarkdownLink(t.url)) throw new CommandError("conflict", "This page can't be copied as a Markdown link.");
       return { actions: [], effects: [{ kind: "copyLink", id: t.id, markdown: true }] };
+    case COPY_LINKS_GROUP: case COPY_LINKS_WINDOW: {
+      if (t.private) throw new CommandError("conflict", "Private tabs can't copy other tabs' links.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't copy other tabs' links.");
+      const inGroup = action === COPY_LINKS_GROUP;
+      if (inGroup && !t.group) throw new CommandError("conflict", "This tab isn't in a group.");
+      // Built here, once per press, from the tabs as they are now.
+      const links = linksOf(s, inGroup && t.group ? { group: t.group } : "window");
+      if (links.length < 2) throw new CommandError("conflict", inGroup ? "There are no other links to copy in this group." : "There are no other links to copy.");
+      return { actions: [], effects: [{ kind: "copyLinks", id: t.id, text: linksText(links), count: links.length }] };
+    }
     case REOPEN_ALL_ACTION:
       if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");
       return { actions: [], effects: [{ kind: "reopenClosedAll", id: t.id }] };

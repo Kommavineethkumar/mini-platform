@@ -19,6 +19,7 @@ import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
 import { TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, canRenameTab } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
@@ -253,6 +254,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const toAgent = pairTab && canPair(AGENT_APP);
   const front = pairTab ? frontTab(e) : null;
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
+  const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   // Kin, round one hundred and ninety-five: a page an Agent run cited. "Open" opens its chat, as a press on the row does, so
   // the page itself is offered too: its tab brought forward, or opened in the Browser (kinFoundPage.ts). Reading the switch
   // here keeps the menu in step with it.
@@ -291,6 +293,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
+      {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {shownActs.length > 0 && <MenuSep />}
       {shownActs.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); if (a.id === TAB_RENAME_ACTION && canRenameTab(e)) askToRename(e); else void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
       {runActs.length > 0 && <MenuSep />}
