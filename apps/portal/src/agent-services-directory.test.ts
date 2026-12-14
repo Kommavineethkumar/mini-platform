@@ -624,3 +624,20 @@ it("keeps the unsent work order on Refresh until its current draft is deliberate
   expect(sent()).toHaveLength(0);
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
 });
+
+it("keeps the service directory retryable when Portal did not return an offered list", async () => {
+  fx.request.mockResolvedValueOnce({ canManage: true, managed: [] })
+    .mockResolvedValueOnce({ offered: [listing] });
+  await show();
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Portal did not confirm the offered services."));
+  expect(root.textContent).not.toContain("No Agent services are offered");
+  expect(button("Manage services")).toBeUndefined();
+  expect(fx.request).toHaveBeenCalledTimes(1);
+  await click("Refresh directory");
+  await vi.waitFor(() => expect(button("Review Release review")).toBeDefined());
+  expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/workspaces/support/agent-services"],
+    ["GET", "/workspaces/support/agent-services"],
+  ]);
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+});

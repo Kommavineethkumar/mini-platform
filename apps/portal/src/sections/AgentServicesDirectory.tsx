@@ -66,6 +66,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   };
   const load = async () => {
     const result = await agentServices.list(account, workspace);
+    if (!Array.isArray(result?.offered)) throw new Error("Portal did not confirm the offered services.");
     if (current()) { setOffered(result.offered); setDirectory(result); }
   };
   const reload = (fresh = false) => run(async () => {
