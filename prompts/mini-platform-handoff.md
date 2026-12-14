@@ -28166,3 +28166,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show the exact decision title captured at the deliberate Record action together with the acknowledged version in the immediate work-card receipt. When decisions share a version, the receipt still identifies the reviewed one even through a stale history read or later rename. Do not claim it is still current or change requests or authorization.
 
 **Verification:** Old UI omitted the title during both held and failed history readback. All 58 focused offline tests and Team Board TypeScript passed. One fake write only, no native or deployment check.
+
+## Prompt 3323: Reader returns focus to the PDF path after keyboard Close
+
+**Status:** Verified on main (0ae25d1bdb8d057d79a1051c98d936362e690f19). Not deployed.
+
+**Prompt:** When the exact active Close PDF menu item owns keyboard focus and the action opens the idle workspace, focus the path field if nobody has moved focus. Do not wait for optional reading-progress writes or recent-list refresh, and never focus a later workspace or PDF. Preserve progress and recent-file behavior.
+
+**Verification:** Old keyboard cases left focus on body. Candidate passed all 42 focused offline Reader tests and Reader TypeScript, including an outside focus control and later navigation. No native or deployment check.
+
+## Prompt 3324: Portal retries only local cleanup after confirmed verification
+
+**Status:** Verified on main (f5cad4279dcacea86d03552173acd4895eb1cec6). Not deployed.
+
+**Prompt:** After Portal confirms the exact verification receipt, preserve that confirmation if clearing Mini’s local check fails. Retry only the original local compare-and-exchange, never touch a competing marker, and issue no additional Portal request. Keep the exact Check Portal path for genuinely unconfirmed replies.
+
+**Verification:** Two old-source regressions failed; all three scoped offline checkpoint tests and scoped Portal TypeScript passed. The old lost-reply control still works; 34 unrelated cases outside scope. No actual Portal write, native test, or deployment.
+
+## Prompt 3325: Agent Replay distinguishes unconfirmed saved files from an empty list
+
+**Status:** Verified on main (9c0cb553125d4a765042b0424b99e73f5c6227c3). Not deployed.
+
+**Prompt:** When See its files cannot confirm the exact saved Replay step, say it could not be confirmed instead of claiming there were no saved files. Keep a verified empty result, actual files, partial data, and existing retryable errors distinct. Do not auto-reload, launch a run or change stored files.
+
+**Verification:** One old-source rendered regression failed as intended. All 14 focused offline tests and Agent TypeScript passed. Exact deliberate reopening only; no actual file mutation, provider run, native verification or deployment.
