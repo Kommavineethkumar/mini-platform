@@ -270,15 +270,25 @@ describe("following a presenter", () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });
     await click("Follow");
+    const count = () => view()?.querySelector(".canvas-present-count");
+    const writes = net.log.length;
+    expect(count()?.textContent).toBe("1 of 2");
     // The presenter moves to a frame this board does not have yet.
     await shows(asha, { slide: F3, index: 2 });
     expect(title()).toBe("Following Asha | Intro");
-    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe("Waiting for the frame Asha is showing to arrive on this board.");
-    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.");
+    expect(count(), "a retained frame is not the presenter's numbered slide").toBeNull();
+    const waiting = "Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.";
+    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe(waiting);
+    expect(said()).toBe(waiting);
+    expect(button("Stop following")).toBeTruthy();
+    expect(mine(asha)).toBeNull();
+    expect(net.log).toHaveLength(writes);
     await act(async () => { await asha.batch([{ op: "set", id: F3, value: frame("e", 2000, "Next steps"), ifSeq: 0 }]); });
     await cross();
     expect(said()).toBe("Slide 3 of 3: Next steps");
+    expect(count()?.textContent).toBe("3 of 3");
     expect(view()?.querySelector(".canvas-present-empty")).toBeNull();
+    expect(net.log).toHaveLength(writes + 1); // Only the teammate put the frame on the board.
     // Deleted under the follower: they stay on the board, on nothing, until the presenter moves somewhere that is here.
     await act(async () => { await asha.batch([{ op: "del", id: F3 }]); });
     await cross();
