@@ -189,8 +189,13 @@ function closeAfter<T>(id: string, ready: Promise<T>, finish: (v: T) => Promise<
  * very tab back (flow TAB-03); a private, agent or blank tab is never kept and answers false.
  */
 export async function closeTab(id: string): Promise<boolean> {
+  return await closeTabOutcome(id) === "remembered";
+}
+
+/** Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. */
+export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo"> {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (!t || pagesClosing.has(id)) return false;
+  if (!t || pagesClosing.has(id)) return "no-undo";
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
@@ -199,20 +204,20 @@ export async function closeTab(id: string): Promise<boolean> {
   const capture = closing(t);
   const stored = closedSerial(async () => {
     const entry = await capture;
-    if (!entry) return false;
+    if (!entry) return "no-undo" as const;
     // Do not rewrite the saved ring from a failed or partial read. The tab still closes without Undo.
     const next = pushClosed(await readStored(true), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
-    return entry.tabId === id;
-  }).catch(() => false);
+    return entry.tabId === id ? "remembered" as const : "no-undo" as const;
+  }).catch(() => "history-unconfirmed" as const);
   const page = closeAfter(id, capture, async () => {
     await dispatch(...closeActions(t));
     await reading;
     await closePage(id);
   });
-  const [kept] = await Promise.all([stored, page]);
-  return kept;
+  const [outcome] = await Promise.all([stored, page]);
+  return outcome;
 }
 
 /**

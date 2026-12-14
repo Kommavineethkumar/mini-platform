@@ -128,6 +128,35 @@ it("Undo pressed after the tab came back another way says so on the failure toas
   expect(say).toHaveBeenCalledTimes(1);
 });
 
+it.each(["read", "write"] as const)("notices an ordinary close with an unconfirmed history %s without offering Undo", async failure => {
+  const { mini } = await import("../mini");
+  const { KV } = await import("../core/types");
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_closed_without_undo";
+  const prior = [{ tabId: "t_earlier", title: "Kept", url: "https://earlier.example/", closedAt: Date.now() }];
+  await mini.kv.set(KV.closed, prior);
+  await dispatch({ type: "open", id, url: "https://outline.example/", title: "Outline", now: Date.now() });
+  const get = mini.kv.get.bind(mini.kv), set = mini.kv.set.bind(mini.kv);
+  const reader = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+    if (key === KV.closed && failure === "read") throw new Error("Read refused");
+    return get(key, ...args);
+  });
+  const writer = vi.spyOn(mini.kv, "set").mockImplementation(async (key, ...args) => {
+    if (key === KV.closed && failure === "write") throw new Error("Write refused");
+    return set(key, ...args);
+  });
+  const say = vi.fn<typeof quietToast>(), fail = vi.fn();
+  try {
+    const close = closeTabWithUndo(id, { toast: say, toastError: fail });
+    const duplicate = closeTabWithUndo(id, { toast: say, toastError: fail });
+    expect(await Promise.all([close, duplicate])).toEqual([false, false]);
+    expect(tabs.peek().tabs.some(t => t.id === id)).toBe(false);
+    expect(await get(KV.closed)).toEqual(prior);
+    expect(say).not.toHaveBeenCalled(); // No invented Undo.
+    expect(fail).toHaveBeenCalledExactlyOnceWith("Closed “Outline”. Browser couldn’t confirm it was saved for reopening.");
+  } finally { reader.mockRestore(); writer.mockRestore(); }
+});
+
 it("reports an unconfirmed Undo and lets the user reopen a retained entry", async () => {
   const { mini } = await import("../mini");
   const { KV } = await import("../core/types");

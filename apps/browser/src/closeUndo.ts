@@ -9,7 +9,7 @@ import { pageTitle } from "./core/url";
 import { quietToast } from "./live";
 import { mini } from "./mini";
 import { tabs } from "./state";
-import { closeTab, closeUnpinnedTabs, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
+import { closeTabOutcome, closeUnpinnedTabs, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
 
 export { canCloseUnpinned, UNDO_CLOSE_ACTION } from "./tabActions";
 /** How long the toast's Undo stays up (the tab stays in recently closed tabs much longer). */
@@ -26,10 +26,15 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return false;
   const words = closedWords(t);
-  const kept = await closeTab(id);
-  if (!kept) return false;
-  const say = deps.toast ?? quietToast;
+  const { account, workspace, project } = mini.context ?? {};
+  const outcome = await closeTabOutcome(id);
   const fail = deps.toastError ?? ((text: string) => mini.ui.toastError(text));
+  if (outcome === "history-unconfirmed" && mini.context?.account === account && mini.context?.workspace === workspace &&
+      mini.context?.project === project && !tabs.peek().tabs.some(row => row.id === id)) {
+    fail(`${words} Browser couldn’t confirm it was saved for reopening.`);
+  }
+  if (outcome !== "remembered") return false;
+  const say = deps.toast ?? quietToast;
   say(words, {
     label: "Undo",
     run: () => {
