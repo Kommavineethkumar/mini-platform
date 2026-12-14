@@ -664,3 +664,45 @@ it.each(["pending", "failed"] as const)("does not present a cached portfolio sum
     root.remove();
   }
 });
+
+it("keeps Mark reviewed inactive through the ordinary portfolio refresh and uses the freshly displayed version", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const mark = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Mark reviewed");
+  const info: PortfolioData = {
+    portfolio: { id: "review", name: "Team commitments", leadUserId: "lead" },
+    view: "lead", projects: [], items: [], dependencies: [], reviewVersion: "previous-version",
+  };
+  const updated: PortfolioData = { ...info, reviewVersion: "current-version" };
+  let reads = 0, finish!: (value: PortfolioData) => void;
+  const held = new Promise<PortfolioData>(resolve => { finish = resolve; });
+  const list = "orgs/org/portfolios", detail = "portfolios/review";
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === list) return { portfolios: [{ id: "review", name: info.portfolio.name, role: "lead" }] };
+    if (method === "GET" && path === detail) return ++reads === 1 ? info : reads === 2 ? held : updated;
+    if (method === "POST" && path === detail + "/reviews") return { review: { id: "saved" } };
+    throw new Error("Unexpected fixture request");
+  });
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
+    const before = mark()!;
+    await act(() => { window.dispatchEvent(new Event("focus")); before.click(); });
+    expect(reads).toBe(2);
+    expect(writes()).toEqual([]);
+    expect(root.textContent).toContain("Checking current portfolio summary.");
+    expect(mark()?.disabled).toBe(true);
+    await act(() => mark()?.click());
+    expect(writes()).toEqual([]);
+
+    await act(async () => { finish(updated); await held; });
+    await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
+    await act(() => { const button = mark()!; button.click(); button.click(); });
+    expect(writes()).toEqual([["fixture", "POST", detail + "/reviews", { reviewVersion: "current-version" }]]);
+    await vi.waitFor(() => expect(reads).toBe(3)); // Initial view, focus refresh and normal post-review read.
+  } finally {
+    await act(() => render(null, root));
+    finish(updated);
+    root.remove();
+  }
+});

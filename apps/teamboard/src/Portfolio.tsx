@@ -45,6 +45,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const reviewNeedsRefresh = useRef(false);
   const setNeedsRefresh = (value: boolean) => { reviewNeedsRefresh.current = value; paintNeedsRefresh(value); };
   const readGeneration = useRef(0);
+  const activeDetailRead = useRef<{ api: typeof api; id: string; request: number }>();
   const denied = useMemo(() => new Set<string>(), [api]);
   const current = useRef({ api, id });
   current.current = { api, id };
@@ -64,6 +65,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const load = useCallback(async (portfolio: string) => {
     const request = ++readGeneration.current;
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
+    if (isCurrent()) activeDetailRead.current = { api, id: portfolio, request };
     const snapshot = acceptedDetail.current;
     const lastSummary = snapshot?.portfolio.id === portfolio && snapshot.view === "lead" ? snapshot : undefined;
     const retry = detailRetryRef.current;
@@ -93,6 +95,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         if (snapshot?.portfolio.id !== portfolio && !denied.has(portfolio)) setDetailRetry({ api, id: portfolio, checking: false });
       }
       setError(explain(e));
+    } finally {
+      if (activeDetailRead.current?.request === request) activeDetailRead.current = undefined;
     }
   }, [api, denied, setDetailRetry]);
 
@@ -152,6 +156,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
     if (!id || denied.has(id) || reviewing.has(id) || reviewNeedsRefresh.current || !stillHere() || data?.portfolio.id !== id || !version) return;
+    const checking = activeDetailRead.current;
+    if ((checking?.api === api && checking.id === id) || acceptedDetail.current !== data) return;
     reviewing.add(id);
     updateReviewStatus(n => n + 1);
     try {
@@ -182,7 +188,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
-            <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
+            <Button kind="primary" icon="check" disabled={busy || needsRefresh || summaryPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
           </>}
         </div>
         {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
