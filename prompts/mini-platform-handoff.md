@@ -26324,3 +26324,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not mark the latest message read while the reader is scrolled back. Keep the unread indicator and defer Retry until the reader returns to the newest message; existing single-flight marking, visibility and scope checks remain.
 
 **Verification:** Old rendered cases marked a hidden message and enabled an out-of-view retry. 160 focused offline tests and independent Team Board TypeScript passed (2 opted out). No real messages.
+
+## Prompt 3093: Reader rejects a retired Print control when the PDF is replaced
+
+**Status:** Verified on main (c6cd6382807613520f422ed6d43214799b36efcd). Not deployed.
+
+**Prompt:** Bind the Print click to the current opening and PDF generation. A retired button may not read old or replacement pages. Fresh Print can prepare the current document; keep existing native printing behavior unchanged.
+
+**Verification:** Old rendered fixture issued an obsolete page read. Reconnected Mac recovered final numbered receipts: 109 focused offline tests and independent Reader TypeScript passed. No native print.
