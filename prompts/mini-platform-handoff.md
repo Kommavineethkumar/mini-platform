@@ -22952,3 +22952,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not let a held Enter choose a provider or submit a draft after the Search with picker moves focus. A fresh Enter should still confirm the provider and a subsequent fresh Enter submit.
 
 **Verification:** Two intended failures before the fix; 162 offline tests and Browser TypeScript passed. Synthetic defaults only; no real search, native keyboard or click-away check.
+
+## Prompt 2673: Portal Rehearsals preserves unsent feedback across list controls
+
+**Status:** Verified on main (6d6bf312a6636b24302a74a68c53030cea07b3ad). Not deployed.
+
+**Prompt:** Protect feedback text and active composition when switching between Sent and Received or opening older rehearsals. Finish or explicitly cancel the draft before using these controls.
+
+**Verification:** Two intended failures and two passing controls before the fix; 15 focused offline tests and Portal TypeScript passed. No decision writes or extra requests.
