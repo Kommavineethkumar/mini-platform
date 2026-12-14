@@ -1158,7 +1158,7 @@ it.each([false, true])("retries the saved rehearsal share check without sending 
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
 });
 
-it.each(["same row with feedback", "another row during composition"])("keeps unsent feedback when opening %s", async scenario => {
+it.each(["same row with feedback", "another row during composition", "Sent rehearsals", "Older rehearsals"])("keeps unsent feedback when navigating %s", async scenario => {
   const row = (id: string, name: string) => ({ id, service: { id: "svc", name, revision: 1 },
     decision: null, publishedAt: 1, otherWorkspaceName: "Provider" });
   const a = row("asr_fixture_first", "First review"), b = row("asr_fixture_second", "Second review");
@@ -1174,7 +1174,7 @@ it.each(["same row with feedback", "another row during composition"])("keeps uns
     expect(method).toBe("GET");
     const target = [a, b].find(r => path.endsWith(`/${r.id}`));
     return Promise.resolve(target ? { publication: publication(target), decision: null, feedbackVersion: 1 }
-      : { rehearsals: [a, b], nextBefore: null });
+      : { rehearsals: [a, b], nextBefore: "fixture-cursor" });
   });
   const priorCAS = fx.kv.compareExchange.mock.calls.length;
   await show("reviewer-account", "reviewer", "ops", true);
@@ -1190,7 +1190,10 @@ it.each(["same row with feedback", "another row during composition"])("keeps uns
   });
   else await typeFeedback(draft);
   const readsBefore = fx.request.mock.calls.length;
-  await click(composing ? /Open Second review/ : /Open First review/);
+  const direction = scenario === "Sent rehearsals";
+  const paging = scenario === "Older rehearsals";
+  const navigation = direction || paging ? scenario : composing ? /Open Second review/ : /Open First review/;
+  await click(navigation);
   expect(text()).toContain("Finish or cancel this feedback draft");
   expect(editor()).toBe(field);
   expect(field.value).toBe(draft);
@@ -1198,9 +1201,12 @@ it.each(["same row with feedback", "another row during composition"])("keeps uns
   if (composing) await act(async () => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
   await click("Cancel decision");
   expect(text()).not.toContain("Finish or cancel this feedback draft");
-  await click(/Open Second review/);
+  await click(direction || paging ? navigation : /Open Second review/);
   await vi.waitFor(() => expect(fx.request.mock.calls).toHaveLength(readsBefore + 1));
-  expect(fx.request.mock.calls.at(-1)?.[2]).toMatch(/\/asr_fixture_second$/);
+  const target = fx.request.mock.calls.at(-1)?.[2];
+  if (direction) expect(target).toMatch(/direction=sent$/);
+  else if (paging) expect(target).toMatch(/direction=received&before=fixture-cursor$/);
+  else expect(target).toMatch(/\/asr_fixture_second$/);
   expect(fx.kv.compareExchange.mock.calls).toHaveLength(priorCAS);
   expect(editor()).toBeNull();
 });

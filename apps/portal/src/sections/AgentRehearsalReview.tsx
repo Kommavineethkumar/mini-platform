@@ -433,14 +433,14 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       else setPending(saved);
     }
   });
-  const openFromList = (summary: RehearsalSummary) => {
+  const navigateReviews = (navigate: () => void) => {
     if (!current() || running.current) return;
     const draft = decisionDraft.current;
     if (draft.choice === "request_changes" && (draft.feedback !== "" || feedbackComposition.current)) {
       setFeedbackNavigationBlocked(true);
       return;
     }
-    void open(summary);
+    navigate();
   };
   const openPrior = () => {
     if (!link || !opened || link.publicationId === opened.publication.id) return;
@@ -593,22 +593,22 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     onClose={closeReview} footer={<Button onClick={closeReview}>Close</Button>}>
     {followUp && renderFollowUp ? renderFollowUp(followUp, () => setFollowUp(undefined)) : <>
     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
-      <Button size="sm" disabled={busy} onClick={() => load("sent")}>Sent rehearsals</Button>
-      {canReceive && <Button size="sm" disabled={busy} onClick={() => load("received")}>Received rehearsals</Button>}
+      <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void load("sent"))}>Sent rehearsals</Button>
+      {canReceive && <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void load("received"))}>Received rehearsals</Button>}
     </div>
     <h3>{direction === "sent" ? "Sent" : "Received"} by you</h3>
     {busy && <p role="status">Checking Portal…</p>}
     {error && <p role="alert">{error}</p>}
-    {feedbackNavigationBlocked && <p role="status">Finish or cancel this feedback draft before opening a review.</p>}
+    {feedbackNavigationBlocked && <p role="status">Finish or cancel this feedback draft before leaving this review.</p>}
     {page?.rehearsals.length === 0 && <p>No rehearsals in this list.</p>}
     {page && page.rehearsals.length > 0 && <ul class="portal-list gap" aria-label="Saved rehearsals">
       {page.rehearsals.map(row => <li key={row.id}>
-        <Button size="sm" disabled={busy} onClick={() => openFromList(row)}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
+        <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void open(row))}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
         <span class="muted"> {row.otherWorkspaceName} · {fmtTime(row.publishedAt)} · {outcome(row.decision)}
           {usableDigestHint(row.digestHint) && <> · Comparison <code>{row.digestHint}</code></>}</span>
       </li>)}
     </ul>}
-    {page?.nextBefore && <Button size="sm" disabled={busy} onClick={() => load(direction, page.nextBefore ?? undefined)}>Older rehearsals</Button>}
+    {page?.nextBefore && <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void load(direction, page.nextBefore ?? undefined))}>Older rehearsals</Button>}
     {opened && <section aria-label="Opened rehearsal" ref={openedSection} tabIndex={-1}>
       <RehearsalEvidence publication={opened.publication} />
       <RehearsalServiceRevision key={JSON.stringify([account, person, workspace, direction, selectedGeneration, opened.publication.id,
