@@ -22328,3 +22328,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the Board’s existing completion column in both Table date displays. For a completed task, show its stored target date without claiming it is currently overdue or that it was completed on time. Reopened and active tasks keep their normal due labels; sort and filter are unchanged.
 
 **Verification:** Two rendered baseline failures. 87 related offline tests and Team Board TypeScript passed; two opt-ins and one unchanged baseline Portal-resync fixture were excluded. No real task updates, native testing or deployment.
+
+## Prompt 2595: Don’t call a repeated Portal Project Search empty while it is still running
+
+**Status:** Verified on main (286da4513a136790a01556fbaf7d0c5cd5d8570d). Not deployed.
+
+**Prompt:** When a person repeats the exact same search, replace the previous empty message with a progress status while the current request is pending. Retire the status when the query changes or finishes, without changing Search, Open or Ask behavior.
+
+**Verification:** Both targeted baseline cases failed; six focused offline tests and scoped Portal TypeScript passed. A broader three-file run retained the exact same eight baseline failures. No actual data access, native test or deployment.
