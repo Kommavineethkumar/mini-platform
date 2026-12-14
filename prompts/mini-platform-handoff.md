@@ -25552,3 +25552,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the first receipt is unusable, use the existing fresh read for that exact account, organization, and proposal on Retry. Keep initial reads, confirmed absence, receipt checks and read-only behavior unchanged.
 
 **Verification:** Old code did not request a fresh read. All 25 synthetic partner tests and Portal TypeScript passed; no real snapshot opens or Portal mutations.
+
+## Prompt 2997: Agent waits for input composition before restoring a saved message
+
+**Status:** Verified on main (d2d9ae399b485d01ad104b8d891424043ceb4f29). Not deployed.
+
+**Prompt:** Block failed-message Restore while the user is composing text even if the native box still looks empty. Ignore a same-turn stale activation; after composition preserve the ordinary empty-composer restore flow.
+
+**Verification:** The old regression invoked Restore at composition start. All 37 offline Composer cases and Agent TypeScript passed. No send, storage, provider, or deployment changes.
+
+## Prompt 2998: Browser opens Gathered highlights in the Reader source profile
+
+**Status:** Verified on main (fbad80b517874a68f794fdd44b7a4f24faa83f69). Not deployed.
+
+**Prompt:** Reuse a same-address tab only in the Reader source profile. Otherwise open the link explicitly in that profile; never extract or highlight in a same-address tab in another profile.
+
+**Verification:** Old rendered case opened the wrong profile. All 114 focused offline tests and Browser TypeScript passed. No live or native test.
+
+## Prompt 2999: Canvas prevents duplicate new frame comments when returning during a send
+
+**Status:** Verified on main (4f5de36bdcb15eb32df6b72e520b8431a8cf66bb). Not deployed.
+
+**Prompt:** Keep the fallback new comment send tied to the exact board scope and frame across navigation. Returning to the sending frame should show its pending state; only its unchanged draft clears when the send completes. Do not leak the draft to another frame.
+
+**Verification:** A held synthetic teammate relay recorded two posts on old code and one with the fix. 170 collaboration tests and Canvas TypeScript passed; three opt-ins skipped. No real board messages.
