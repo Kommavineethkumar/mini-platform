@@ -25398,3 +25398,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim required apps were already present when the join template report is missing or only includes suggestions. Apply late in-scope reports and preserve confirmed arrivals and deliberate Add.
 
 **Verification:** Both rendered regressions failed on prior code; 25 synthetic tests and scoped Shell TypeScript passed. No actual installs or network calls.
+
+## Prompt 2978: Agent proposal sharing distinguishes uncertainty from a refusal
+
+**Status:** Verified on main (2f95765c1490bcb6278b6a7d7068d4d5b790c818). Not deployed.
+
+**Prompt:** For lost or mismatched share receipts, show Share not confirmed and keep the precise attempted wording available without resending. Retain the authoritative reason for a definite refusal. No lookup API or new send; proposal 2954 remains separate.
+
+**Verification:** Three old UI regressions failed as intended; 21 offline rendered tests and Agent TypeScript passed. No live calls or deployment.
+
+## Prompt 2979: Browser Reader keeps its reading position across tab switches
+
+**Status:** Verified on main (038ff7420947d8f46ec224c2f451e8f02a5cb60a). Not deployed.
+
+**Prompt:** Restore scroll for the exact open Reader extraction after returning to its tab. Start a fresh same-URL reload at the top; a deliberate Gathered highlight link must take precedence over the old position.
+
+**Verification:** Old rendered test restored 0 instead of 420; 102 focused offline tests and Browser TypeScript then passed. No native verification.
