@@ -350,6 +350,31 @@ describe("Files view", () => {
     expect(apiMocks.read.mock.calls).toHaveLength(reads);
   });
 
+  it("retries the requested Files folder instead of showing a different folder reply", async () => {
+    const entry = (path: string, kind: "file" | "dir") => ({
+      path, name: path.split("/").at(-1)!, kind, size: 1, mtime: 1, hidden: false, blocked: false,
+    });
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("Plans", "dir")] })
+      .mockResolvedValueOnce({ path: "Archive", entries: [entry("Archive/unrelated.md", "file")] })
+      .mockResolvedValueOnce({ path: "Plans", entries: [entry("Plans/current.md", "file")] });
+    const lists = apiMocks.list.mock.calls.length, reads = apiMocks.read.mock.calls.length;
+    await mount();
+    const folder = host.querySelector<HTMLButtonElement>('.file-row[title="Plans"]')!;
+    await act(() => folder.click());
+    const retry = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
+    await vi.waitFor(() => expect(retry()?.disabled).toBe(false));
+    expect(host.textContent).toContain("The listing did not confirm the requested folder.");
+    expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textContent).not.toContain("Archive");
+    expect(host.textContent).not.toContain("unrelated.md");
+
+    await act(() => { retry()?.click(); retry()?.click(); });
+    await vi.waitFor(() => expect(host.textContent).toContain("current.md"));
+    expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textContent).toContain("Plans");
+    expect(retry()).toBeUndefined();
+    expect(apiMocks.list.mock.calls.slice(lists)).toEqual([["", true], ["Plans", true], ["Plans", true]]);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
+  });
+
   it("keeps the newer folder open when an earlier listing arrives late", async () => {
     const entry = (path: string, kind: string) => ({ path, name: path.split("/").at(-1)!, kind, size: 1, mtime: 1, hidden: false, blocked: false });
     let finish!: (v: Awaited<ReturnType<typeof apiMocks.list>>) => void;

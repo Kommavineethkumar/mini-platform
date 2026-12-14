@@ -333,7 +333,8 @@ export function App() {
       if (typeof result?.path !== "string" || !Array.isArray(result.entries)) {
         throw new Error("Files could not read this folder listing.");
       }
-      if (recovering && folderFailureNow.current === recovering && result.path === folder) setFolderFailure();
+      if (result.path !== normalizePath(folder)) throw new Error("The listing did not confirm the requested folder.");
+      if (recovering && folderFailureNow.current === recovering) setFolderFailure();
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
