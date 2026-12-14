@@ -16615,8 +16615,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "0d4405ab292f56be15c6e664e358b448c137e93fe7aa0efd7803dbd0d341dfc8",
-    "size": 178499,
+    "sha256": "37d2eea1f7c96fb76d34b85818693e0b03740c61b27412670acd385e2bec5500",
+    "size": 180957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -16652,11 +16652,11 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+          "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
         },
         {
           "id": "shell.views",
-          "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+          "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links"
         },
         {
           "id": "notify",
