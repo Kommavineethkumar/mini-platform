@@ -1200,7 +1200,7 @@ export function App() {
         // In a text field this chord is the editor's native Redo, not Files Rewind.
         if (event.defaultPrevented || (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]:not([contenteditable=false])"))) return;
         event.preventDefault();
-        openCheckpoints();
+        if (!event.repeat) openCheckpoints();
       }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
     };

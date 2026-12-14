@@ -747,6 +747,43 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.write.mock.calls).toHaveLength(writes);
   });
 
+  it.each(["Control", "Meta"] as const)("reads Files Rewind only once while %s+Shift+Z is held", async modifier => {
+    let finish!: (value: { checkpoints: typeof CPS }) => void;
+    const waiting = new Promise<{ checkpoints: typeof CPS }>(resolve => { finish = resolve; });
+    apiMocks.checkpoints.mockReturnValueOnce(waiting);
+    const reads = apiMocks.checkpoints.mock.calls.length, restores = apiMocks.restore.mock.calls.length;
+    await mount();
+    const list = host.querySelector<HTMLElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const history = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+    const key = async (target: HTMLElement, repeat = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Z", shiftKey: true, ctrlKey: modifier === "Control",
+        metaKey: modifier === "Meta", repeat, bubbles: true, cancelable: true });
+      await act(() => { target.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(true);
+    };
+    try {
+      list.focus();
+      await key(list);
+      expect(history()?.textContent).toContain("Reading checkpoints…");
+      const close = history()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+      close.focus();
+      await key(close, true);
+      await key(close, true);
+      expect(apiMocks.checkpoints.mock.calls.slice(reads)).toEqual([["README.md"]]);
+      expect(history()?.textContent).toContain("Reading checkpoints…");
+      await act(async () => { finish({ checkpoints: CPS }); await waiting; });
+      expect(history()?.textContent).toContain("Manual checkpoint");
+      expect(apiMocks.restore.mock.calls).toHaveLength(restores);
+
+      await click(close);
+      expect(history()).toBeNull();
+      await key(list);
+      expect(apiMocks.checkpoints.mock.calls.slice(reads)).toEqual([["README.md"], ["README.md"]]);
+    } finally {
+      await act(async () => { finish({ checkpoints: CPS }); await waiting; });
+    }
+  });
+
   it.each(["Control", "Meta", "composition", "name dialog", "wide", "wide composition", "wide name dialog"] as const)(
     "focuses the visible Files filter from the existing search shortcut (%s)",
     async route => {
