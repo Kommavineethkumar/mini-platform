@@ -227,7 +227,7 @@ it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as so
   expect(close).toHaveBeenCalledTimes(2);
 });
 
-it.each(["workspace changes", "source stays current"])("splits a new link tab only if its source is still current (%s)", async (change) => {
+it.each(["workspace changes", "another active tab", "switched away and back", "source stays current"])("splits a new link tab only while its source still owns the pane (%s)", async (change) => {
   const menu = vi.fn();
   hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
   await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
@@ -243,7 +243,18 @@ it.each(["workspace changes", "source stays current"])("splits a new link tab on
     after: "a", parentId: "a", private: false, activate: false,
   });
   if (change === "workspace changes") scope.workspace = "fixture/new-workspace";
+  if (change === "another active tab" || change === "switched away and back") {
+    await act(() => {
+      tabs.value = { activeId: "b", tabs: [...tabs.peek().tabs, { id: "b", url: "https://other.fixture.invalid/", title: "B" }] };
+      if (change === "switched away and back") tabs.value = { ...tabs.peek(), activeId: "a" };
+    });
+    expect(tabs.peek().tabs.some((row: { id: string }) => row.id === "a")).toBe(true);
+  }
   await act(async () => opened("opened-background-tab"));
-  if (change === "workspace changes") expect(splitTab).not.toHaveBeenCalled();
-  else expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
+  if (change === "source stays current") expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
+  else expect(splitTab).not.toHaveBeenCalled();
+  expect(openTab).toHaveBeenCalledOnce();
+  if (change === "another active tab" || change === "switched away and back") {
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("Link kept in a background tab. It wasn’t opened in a split pane.");
+  }
 });

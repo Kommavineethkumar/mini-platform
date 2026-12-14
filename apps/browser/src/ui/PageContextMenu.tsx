@@ -48,9 +48,20 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       {tab && !tab.agent && <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Peek Link</MenuItem>}
       {/* parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab. */}
       <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Link in New Tab</MenuItem>
-      <MenuItem onClick={() => run(async () => { const id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab });
+      <MenuItem onClick={() => run(async () => {
+        if (tabs.peek().activeId !== tabId) return;
+        let stayed = true;
+        const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });
+        let id: string;
+        try { id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab }); }
+        finally { stopWatching(); }
         if (!current()) {
           quietToast("The page or workspace changed. The link was not moved into a split pane.");
+          return;
+        }
+        // Keep the already opened tab, but don't rearrange the pane after the person changed tabs.
+        if (!stayed || tabs.peek().activeId !== tabId) {
+          quietToast("Link kept in a background tab. It wasn’t opened in a split pane.");
           return;
         }
         await splitTab(id);
