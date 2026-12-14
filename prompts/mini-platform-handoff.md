@@ -27558,3 +27558,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Allow one read-only retry for the exact open packet and current account with a failed review read. Block duplicate and retired clicks, retain the bounded scan and existing visibility, and show only the current review data.
 
 **Verification:** Two intended old duplicate/stale scan failures reproduced. 36 scoped tests and Portal TypeScript passed; six opt-ins skipped. No actual collaborator requests or writes.
+
+## Prompt 3247: Agent Research Report: retire obsolete copy attempts after a refresh
+
+**Status:** Verified on main (9219acf6af3489c4181f72684c37b38f6cdf4f7d). Not deployed.
+
+**Prompt:** Keep copied text and completion feedback bound to the exact answer and citations shown when Copy was activated. If a pending clipboard attempt later needs fallback, a same-run report change or close must retire that fallback and its toast; an unchanged repaint and a fresh user copy must still work. Never claim to cancel a write already issued.
+
+**Verification:** 16 focused offline fake-clipboard tests and Agent TypeScript passed; three regressions failed before the change. No native clipboard or provider test.
+
+## Prompt 3248: Browser: explain when a closed tab may not be recoverable
+
+**Status:** Verified on main (1b138c548901388f80b918f3283da9b8061eecb9). Not deployed.
+
+**Prompt:** After an ordinary tab closes, distinguish unconfirmed history from intended no-Undo outcomes. Quietly preserve private, blank and duplicate behavior. Never offer invented Undo, hold the close open, or replace saved history after a failed read.
+
+**Verification:** 80 offline Browser tests and Browser TypeScript passed. Fake read and write failures failed before the fix; no native Browser claim.
+
+## Prompt 3249: Canvas Present: keep keyboard focus usable while a slide change is pending
+
+**Status:** Verified on main (62780a5703bae13f961138f2a3ac9710858ddb8f). Not deployed.
+
+**Prompt:** When a shared Show/Skip update disables the exact slide checkbox holding keyboard focus, transfer focus to the enabled Slides control. Keep the same deck and current slide, do not steal outside focus or refocus on receipt, and issue no additional writes.
+
+**Verification:** 88 offline Navigation tests and Canvas TypeScript passed. Old rendered control retained focus while disabled; the test now verifies the enabled destination and unchanged slide. No native or live collaboration claim.
