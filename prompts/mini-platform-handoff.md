@@ -24868,3 +24868,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire a selected severity when the current report no longer contains it. Do not silently revive the obsolete filter when that severity returns. Keep manual refiltering available.
 
 **Verification:** Old fixture recovered only 1 of 6 findings; all 8 focused rendered tests and Agent TypeScript passed on candidate. No live provider or native test.
+
+## Prompt 2912: Keep unsent Canvas replies attached to their thread
+
+**Status:** Verified on main (8c85f8278664b64ac74f4ad5bbae078e9f9aa9fc). Not deployed.
+
+**Prompt:** Preserve separate private in-memory reply drafts while same-room Comments navigation hides their thread. Clear them when the room is replaced and never send them on navigation.
+
+**Verification:** Baseline lost the draft. 84 focused offline tests and Canvas TypeScript passed; no installed, native, or deployed verification.
+
+## Prompt 2913: Confirm a Team Board card move before offering Undo
+
+**Status:** Verified on main (b69dfaec469d9a569fb033e52af825f1dc3787e1). Not deployed.
+
+**Prompt:** For an ordinary shared Board cross-column move, show Moved and Undo only for an exact task, board and destination receipt. On mismatch reload once without repeating the move.
+
+**Verification:** Old implementation offered Undo for wrong state, task and board; 141 focused offline tests and Team Board TypeScript passed. Two opt-ins skipped; no installed or deployed test.
