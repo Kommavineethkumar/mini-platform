@@ -773,7 +773,7 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
       setActive(0);
       return;
     }
-    if (e.key === "Backspace" && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
+    if (e.key === "Backspace" && !e.repeat && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
     if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
   };
   return (

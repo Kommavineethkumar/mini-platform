@@ -614,6 +614,31 @@ describe("new conversations", () => {
     expect(world.calls.filter(([op]) => op === "create")).toEqual([["create", { kind: "dm", members: ["user:cameron"] }]]);
   });
 
+  it("keeps channel recipients when Backspace repeats after erasing the query", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    const members = dialog().querySelector<HTMLInputElement>("#msg-new-members")!;
+    const chips = () => [...dialog().querySelectorAll(".msg-chip")].map(chip => chip.getAttribute("title"));
+    for (const address of ["bea@acme.test", "user:alex"]) {
+      await type(members, address);
+      await key(members, "Enter");
+    }
+    expect(chips()).toEqual(["user:bea", "user:alex"]);
+    await type(members, "typo");
+    await key(members, "Backspace");
+    await type(members, "");
+    const backspace = (repeat: boolean) => act(() => {
+      members.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", repeat, bubbles: true, cancelable: true }));
+    });
+    await backspace(true);
+    await backspace(true);
+    expect(chips()).toEqual(["user:bea", "user:alex"]);
+    await backspace(false);
+    expect(chips()).toEqual(["user:bea"]);
+    expect(world.calls.filter(([op]) => op === "create" || op === "send")).toEqual([]);
+  });
+
   it("starts a channel in a workspace or project", async () => {
     await mount();
     await newOne();
