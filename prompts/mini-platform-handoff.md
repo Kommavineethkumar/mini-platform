@@ -23240,3 +23240,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Compare sharing record finds exactly one historical partner share, show its delivery while explicitly leaving the newest attempt unconfirmed.
 
 **Verification:** A fictional earlier Delivered record proved the old text lacked that distinction. All 26 focused offline tests and Portal TypeScript passed. No additional reads, new attempts, real sharing, or deployment.
+
+## Prompt 2709: Reader: return locally to an unsent review comment
+
+**Status:** Verified on main (c0107e444b0480ffa598dc9a9e0fc7f33bdcc7bc). Not deployed.
+
+**Prompt:** On an already-open verified PDF, let Return to draft page keep the same unsent text and move locally without Portal access. Ignore stale controls after navigation and leave cross-revision opens unchanged.
+
+**Verification:** Closes only the local return-to-active-draft part of #105. Two old-source regressions made unnecessary reads. 279 offline tests and Reader TypeScript passed; two live opt-ins skipped. No actual sends, native runs, or permission changes.
