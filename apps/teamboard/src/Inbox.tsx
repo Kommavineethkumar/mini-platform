@@ -20,6 +20,12 @@ import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
+type InboxRow = MailItem & { acknowledgedRead?: number };
+
+const sameInboxConversation = (a: Conversation, b: Conversation) =>
+  a.id === b.id && a.org === b.org && a.kind === b.kind &&
+  a.scope.kind === b.scope.kind && a.scope.id === b.scope.id &&
+  (a.scope.kind !== "project" || (b.scope.kind === "project" && a.scope.workspaceId === b.scope.workspaceId));
 
 /** Words for a failure; a missing grant says which one, since Messages needs a capability the board's others do not. */
 const say = (e: unknown): string => {
@@ -168,7 +174,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const msgs = mini.messages;
   const dir = useDirectory(ctx, id);
 
-  const [convs, setConvs] = useState<MailItem[]>([]);
+  const [convs, setConvs] = useState<InboxRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<{ source: "conversations" | "mail-previews"; message: string } | null>(null);
   const [extraNames, setExtraNames] = useState<Names>({});
@@ -195,11 +201,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         const alreadyShown = new Map(previous.map(c => [c.id, c]));
         return list.map(c => {
           const preview = (c as MailItem).last ?? last.get(c.id);
-          const held = alreadyShown.get(c.id);
+          const prior = alreadyShown.get(c.id);
+          const held = prior && sameInboxConversation(prior, c) ? prior : undefined;
+          const acknowledgedRead = c.members.includes(me) && c.mine.filter(reader => reader.address === me).length === 1
+            ? held?.acknowledgedRead : undefined;
           // Use the returned rows and members, but do not roll back a newer live message for that same conversation.
-          if (held && held.head > c.head && held.org === c.org && held.kind === c.kind &&
-              held.scope.kind === c.scope.kind && held.scope.id === c.scope.id &&
-              (held.scope.kind !== "project" || (c.scope.kind === "project" && c.scope.workspaceId === held.scope.workspaceId))) {
+          if (held && held.head > c.head) {
             const mine = c.mine.map(reader => {
               const known = held.mine.find(other => other.address === reader.address);
               if (!known) return reader;
@@ -207,10 +214,16 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               return { ...reader, unread: Math.max(0, known.unread - (reader.readSeq - known.readSeq)) };
             });
             const newest = [held.last, preview].find(item => item?.seq === held.head);
-            return { ...c, head: held.head, lastAt: held.lastAt, mine, unread: Math.max(0, ...mine.map(row => row.unread)), last: newest };
+            return { ...c, acknowledgedRead, head: held.head, lastAt: held.lastAt, mine, unread: Math.max(0, ...mine.map(row => row.unread)), last: newest };
           }
+          // A delayed list can report an older cursor without an older message head.
+          const through = acknowledgedRead !== undefined && held?.head === c.head ? Math.min(acknowledgedRead, c.head) : undefined;
+          const mine = through !== undefined && through > readSeqOf(c, me)
+            ? c.mine.map(reader => reader.address === me ? { ...reader, readSeq: through, unread: c.head - through } : reader)
+            : c.mine;
           // A mailbox response or cached excerpt can lag the conversation's confirmed head.
-          return { ...c, last: preview?.seq === c.head ? preview : undefined };
+          return { ...c, acknowledgedRead, mine, unread: mine === c.mine ? c.unread : Math.max(0, ...mine.map(row => row.unread)),
+            last: preview?.seq === c.head ? preview : undefined };
         }).sort(byRecent);
       });
       setState("ready");
@@ -219,7 +232,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       if (listRead.current !== ticket) return;
       setError({ source: "conversations", message: say(e) }); setState((x) => (x === "ready" ? x : "error"));
     }
-  }, [msgs]);
+  }, [msgs, me]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
   const refreshRetry = useRef(false);
   const [retryingRefresh, setRetryingRefresh] = useState(false);
@@ -330,9 +343,17 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     return off;
   }, [msgs, load]);
 
-  const markedRead = useCallback((cid: string, seq: number) => {
+  const markedRead = useCallback((conversation: Conversation, seq: number) => {
     if (!navigation.open) return;
-    setConvs((list) => list.map((c) => (c.id !== cid ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
+    setConvs(list => list.map(c => {
+      if (!sameInboxConversation(c, conversation) || !c.members.includes(me) ||
+          c.mine.filter(reader => reader.address === me).length !== 1) return c;
+      return { ...c, acknowledgedRead: Math.max(c.acknowledgedRead ?? 0, seq), mine: c.mine.map(reader => {
+        if (reader.address !== me) return reader;
+        const readSeq = Math.max(reader.readSeq, seq);
+        return { ...reader, readSeq, unread: Math.max(0, c.head - readSeq) };
+      }) };
+    }));
   }, [me, navigation]);
 
   const [kind, setKind] = useState<KindFilter>("all");
@@ -461,7 +482,7 @@ type Msgs = typeof mini.messages;
 
 function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
   cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
-  onRead: (id: string, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
+  onRead: (conversation: Conversation, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
   const [items, paintItems] = useState<ChatMessage[]>([]);
@@ -557,7 +578,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const [readMarkFailed, setReadMarkFailed] = useState(false);
   const mark = async (retry = false) => {
     const h = handle.current;
-    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
+    if (!h || !conv || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
     const scope = readMark.current?.handle === h ? readMark.current
       : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
@@ -569,7 +590,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
       scope.confirmed = seq;
       scope.refused = false;
       // The original row can settle after a thread switch; only update thread-local state for this open handle.
-      onRead(cid, seq);
+      onRead(conv, seq);
       if (handle.current === h) setReadSeq(current => Math.max(seq, current));
     } catch {
       scope.refused = true;

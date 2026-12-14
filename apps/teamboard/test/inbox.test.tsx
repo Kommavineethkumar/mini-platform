@@ -1376,3 +1376,46 @@ it.each(["finished edits before repaint", "subject composition", "message compos
     } finally { send.mockReset(); }
   },
 );
+
+it("does not make an acknowledged Team Board message unread again when an older same-head list settles", async () => {
+  seedTeam();
+  const channel = need(fake.convs[0]);
+  const sibling = { ...need(fake.convs[1]), mine: [{ address: ME, readSeq: 0, unread: 1 }] };
+  fake.convs[1] = sibling;
+  const historical = [{ ...channel, title: "Design review renamed" }, sibling, need(fake.convs[2])];
+  let release!: (value: typeof fake.convs) => void;
+  const held = new Promise<typeof fake.convs>(resolve => { release = resolve; });
+  const list = vi.spyOn(sdk.mini.messages, "conversations");
+  const hidden = vi.spyOn(document, "visibilityState", "get");
+  const row = (id: string) => need(rows().find(button => button.dataset.conversation === id));
+  try {
+    await mount(TEAM);
+    expect(row("c1").getAttribute("aria-label")).toContain("2 unread");
+    list.mockReturnValueOnce(held);
+    await emitHost("visibility", true);
+    expect(list).toHaveBeenCalledTimes(2);
+
+    await click(row("c1"));
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+    expect(row("c1").getAttribute("data-unread")).toBeNull();
+    await act(async () => { release(historical); await held; });
+    await vi.waitFor(() => expect(row("c1").textContent).toContain("Design review renamed"));
+    expect(row("c1").getAttribute("data-unread")).toBeNull();
+    expect(row("c2").getAttribute("aria-label")).toContain("1 unread");
+
+    hidden.mockReturnValue("hidden");
+    const latest = msg("c1", 4, PRIYA, "A new teammate reply after the read", 8_000);
+    await act(() => sdk.emitMsg("c1", latest));
+    await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c1", seq: 4, message: latest } });
+    expect(row("c1").getAttribute("aria-label")).toContain("1 unread");
+    expect(row("c1").textContent).toContain(latest.body);
+    expect(row("c2").getAttribute("aria-label")).toContain("1 unread");
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release(historical);
+    list.mockRestore();
+    hidden.mockRestore();
+  }
+});
