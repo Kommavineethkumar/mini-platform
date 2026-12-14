@@ -391,3 +391,16 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From** desktop, following the Linux compatibility review.
 - **Status** implemented in the host, desktop and SDK. `RunningHost::attach_desktop_capabilities` registers a weak provider after the host starts. The authenticated `GET /api/v1/desktop/capabilities` route and `mini.desktopCapabilities()` return the typed snapshot or null. `Delivery::platform_state` reads the in-memory notification state without loading preferences.
+
+## cef-C1 — app-visible fields the Chromium (CEF) engine work will add to the contract
+
+- **From:** the CEF integration work (plan `docs/research/cef-integration-2026-12-14/00-PLAN.md`, phase C1)
+- **Why:** the engine phases add new, optional fields to the `host.webview` contract. They are all additive, and the Browser app treats a missing field as false, so no phase breaks if this row is applied late. `docs/CONTRACT.md` belongs to the integrator, so the phases do not edit it.
+- **Needs:** integrator: add these to `docs/CONTRACT.md` (`host.webview`) and `sdk/types` when the phase that builds each one lands.
+  - `features.page.evalReturnsValues` (added by C4, set to true by C5).
+  - `features.page.download`, `popupWidgets`, `contextMenu`, `find` and `fullscreen`, each added by the phase that builds it.
+  - `features.media` (C19) and `features.sandbox` (C16).
+  - `fellBackFrom` on the `create` response (C23).
+  - Events `contextMenu`, `fullscreen`, `focus` and `certError` (C21, C35, C38, C53), and the `create` flags `contextMenu: true`, `fullscreen: true` and `shellKeys: true`. The host emits `contextMenu`, `fullscreen` and `focus` only when `create` asked for them.
+- **Not part of this row:** `ack`, `evalResult` and `cdp` are messages on the private socket between `crates/mini-host/src/engines/cef.rs` and the helper. They are not part of the app contract and need no entry.
+- **Status:** open

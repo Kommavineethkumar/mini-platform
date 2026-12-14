@@ -9,7 +9,7 @@
 //! transparently falls back to the existing CDP headless Chromium stream.
 
 use crate::state::HostState;
-use mini_contract::{new_id, Event, MiniError, MiniResult};
+use mini_contract::{new_id, ErrorCode, Event, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -120,7 +120,7 @@ pub enum MemoryTier {
     Low,
     /// <= 6.0 GB physical RAM: 8-live-tab pool, 6 renderers max, 384 MB V8 cap, 120 FPS.
     Balanced,
-    /// > 6.0 GB physical RAM: 16-live-tab pool, 12 renderers max, default V8 heap, 120 FPS.
+    /// > 6.0 GB physical RAM: 16–48 live tabs based on RAM, 12 renderers max, default V8 heap, 120 FPS.
     Performance,
 }
 
@@ -224,10 +224,21 @@ pub fn detect_memory_budget() -> MemoryBudget {
             _ => {}
         }
     }
-    if let Ok(mb) = std::env::var("MINI_MEMORY_MB").ok().and_then(|s| s.parse::<u64>().ok()).ok_or(()) {
-        return MemoryTier::from_total_bytes(mb.saturating_mul(1024 * 1024)).budget();
+    let bytes = std::env::var("MINI_MEMORY_MB").ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|mb| mb.saturating_mul(1024 * 1024))
+        .unwrap_or_else(detect_total_memory_bytes);
+    budget_for_ram(bytes)
+}
+
+fn budget_for_ram(bytes: u64) -> MemoryBudget {
+    let mut budget = MemoryTier::from_total_bytes(bytes).budget();
+    // Above 8 GiB, allow two live pages per GiB, bounded even on large machines.
+    // Renderer limits and critical pressure eviction remain independent.
+    if budget.tier == MemoryTier::Performance {
+        budget.max_live_tabs = (bytes / (512 * 1024 * 1024)).clamp(16, 48) as usize;
     }
-    MemoryTier::from_total_bytes(detect_total_memory_bytes()).budget()
+    budget
 }
 
 pub fn detect_total_memory_bytes() -> u64 {
@@ -702,7 +713,7 @@ fn cef_root_dir(profile: &Path) -> PathBuf {
 /// Locate an already-installed CEF helper bundle under `<profile>/engines/cef/current`.
 pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
     let cur = cef_root_dir(profile).join("current");
-    let fw_dir = cur.join("Release").join("Chromium Embedded Framework.framework");
+    let fw_dir = cur.join("MiniCefHelper.app/Contents/Frameworks/Chromium Embedded Framework.framework");
     let fw_lib = fw_dir.join("Chromium Embedded Framework");
     let helper_exe = cur.join("MiniCefHelper.app").join("Contents").join("MacOS").join("MiniCefHelper");
     let subproc_exe = cur
@@ -722,7 +733,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "11";
+const HELPER_BUILD_REV: &str = "14";
 
 #[cfg(any(test, target_os = "macos"))]
 fn copy_archive(
@@ -887,8 +898,17 @@ fn build_macos_helper_bundle(cef_dir: &Path) -> MiniResult<()> {
     let fw_dst = frameworks.join("Chromium Embedded Framework.framework");
     let _ = std::fs::remove_file(&fw_dst);
     let _ = std::fs::remove_dir_all(&fw_dst);
-    std::os::unix::fs::symlink(Path::new("../../../Release/Chromium Embedded Framework.framework"), &fw_dst)
-        .map_err(|e| MiniError::internal(format!("fw symlink: {e}")))?;
+    // A link outside the bundle fails strict signature verification. Clone on
+    // APFS so the framework can be signed without changing the downloaded copy.
+    let copied = Command::new("/bin/cp")
+        .arg("-cR")
+        .arg(cef_dir.join("Release/Chromium Embedded Framework.framework"))
+        .arg(&fw_dst)
+        .status()
+        .map_err(|e| MiniError::internal(format!("copy CEF framework: {e}")))?;
+    if !copied.success() {
+        return Err(MiniError::internal("Could not bundle the Chromium framework."));
+    }
 
     for suffix in ["", " (GPU)", " (Renderer)", " (Plugin)", " (Alerts)"] {
         let name = format!("MiniCefHelper Helper{suffix}");
@@ -915,11 +935,123 @@ fn build_macos_helper_bundle(cef_dir: &Path) -> MiniResult<()> {
             .map_err(|e| MiniError::internal(format!("helper plist: {e}")))?;
     }
 
-    let _ = Command::new("/usr/bin/codesign")
-        .args(["--force", "--deep", "--sign", "-", &app.to_string_lossy()])
-        .status();
-    let _ = std::fs::write(cef_dir.join("helper.rev"), HELPER_BUILD_REV);
-    Ok(())
+    for args in [["--force", "--deep", "--sign", "-"], ["--verify", "--strict", "--deep", "--verbose=1"]] {
+        let status = Command::new("/usr/bin/codesign").args(args).arg(&app).status()
+            .map_err(|e| MiniError::internal(format!("codesign CEF helper: {e}")))?;
+        if !status.success() {
+            return Err(MiniError::internal("Could not sign or verify the Chromium helper."));
+        }
+    }
+    std::fs::write(cef_dir.join("helper.rev"), HELPER_BUILD_REV)
+        .map_err(|e| MiniError::internal(format!("save CEF helper revision: {e}")))
+}
+
+// ---- Helper start and shutdown ----
+
+/// How long a freshly launched helper has to connect and prove itself before the start is given up and the helper killed.
+const HELPER_START_DEADLINE: Duration = Duration::from_secs(15);
+/// How long a helper that was told to quit has to exit by itself (close browsers, flush cookies) before it is killed.
+/// The helper's own shutdown deadline is one second, so this is always longer.
+const HELPER_SHUTDOWN_GRACE: Duration = Duration::from_millis(1500);
+/// The environment variable that carries the launch token to the helper. The helper removes it after reading it.
+const HELPER_TOKEN_ENV: &str = "MINI_CEF_TOKEN";
+
+/// Why a helper start was given up.
+#[derive(Debug)]
+enum HandshakeFailure {
+    /// The helper did not connect and identify itself in time.
+    Timeout,
+    /// The helper process ended before it connected (bad framework, Gatekeeper, missing bundle).
+    Exited(String),
+    /// The control socket itself failed.
+    Socket(String),
+}
+
+impl HandshakeFailure {
+    fn into_error(self) -> MiniError {
+        match self {
+            HandshakeFailure::Timeout => MiniError::new(
+                ErrorCode::Timeout,
+                "The browser engine did not start in time. Try again in a moment.",
+            )
+            .with_detail(json!({ "reason": "helper_start_timeout" })),
+            HandshakeFailure::Exited(status) => {
+                MiniError::internal("The browser engine stopped while starting. Reinstalling the engine may fix this.")
+                    .with_detail(json!({ "reason": "helper_exited", "status": status }))
+            }
+            HandshakeFailure::Socket(e) => MiniError::internal(format!("cef helper did not connect: {e}")),
+        }
+    }
+}
+
+/// A fresh directory only this user can enter, and the socket path inside it. Unix socket paths are short (104 bytes
+/// on macOS), so the directory goes under the temp dir unless that path is too long.
+#[cfg(unix)]
+fn make_ctl_socket_path() -> MiniResult<(PathBuf, PathBuf)> {
+    use std::os::unix::fs::DirBuilderExt;
+    let base = {
+        let td = std::env::temp_dir();
+        if td.as_os_str().len() <= 70 { td } else { PathBuf::from("/tmp") }
+    };
+    let short_id = new_id("c");
+    let short_tag = &short_id[short_id.len().saturating_sub(8)..];
+    let dir = base.join(format!("mcef-{}-{short_tag}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| MiniError::internal(format!("cef ctl socket dir: {e}")))?;
+    let sock = dir.join("ctl.sock");
+    Ok((dir, sock))
+}
+
+/// Waits for the helper to connect on `listener` and send `token` as its first line.
+///
+/// The listener must be non-blocking. A connection that sends the wrong token, or nothing, is dropped and the wait
+/// goes on, so a stray local process cannot take the helper's place. The wait ends with an error when `deadline` passes
+/// or when `child` exits first. Blocking: call off the async workers.
+#[cfg(unix)]
+fn accept_helper(
+    listener: &std::os::unix::net::UnixListener,
+    child: &mut Child,
+    token: &str,
+    deadline: Duration,
+) -> Result<std::os::unix::net::UnixStream, HandshakeFailure> {
+    use std::io::Read;
+    const POLL: Duration = Duration::from_millis(20);
+    const TOKEN_READ_LIMIT: Duration = Duration::from_secs(1);
+    let end = Instant::now() + deadline;
+    let expected = format!("{token}\n");
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let left = end.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+                let verified = stream.set_nonblocking(false).is_ok()
+                    && stream.set_read_timeout(Some(left.min(TOKEN_READ_LIMIT))).is_ok()
+                    && {
+                        // Exactly the token and its newline: reading no further keeps the helper's first events in the stream.
+                        let mut got = vec![0u8; expected.len()];
+                        stream.read_exact(&mut got).is_ok() && got == expected.as_bytes()
+                    };
+                if verified && stream.set_read_timeout(None).is_ok() {
+                    return Ok(stream);
+                }
+                // Wrong token or silent peer: drop it and keep waiting for the real helper.
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                match child.try_wait() {
+                    Ok(Some(status)) => return Err(HandshakeFailure::Exited(status.to_string())),
+                    Ok(None) => {}
+                    Err(e) => return Err(HandshakeFailure::Socket(format!("wait for helper: {e}"))),
+                }
+                if Instant::now() >= end {
+                    return Err(HandshakeFailure::Timeout);
+                }
+                std::thread::sleep(POLL);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(HandshakeFailure::Socket(e.to_string())),
+        }
+    }
 }
 
 // ---- Running Helper Process & 500+ Tab Hibernation Pool ----
@@ -939,13 +1071,41 @@ impl HelperProc {
         }
     }
 
-    fn send_json(&self, v: &Value) {
+    /// Queues one JSON line for the helper. Returns false when the line could not be queued because the helper is gone
+    /// (or the line could not be written as JSON), so a caller that waits for a reply can stop waiting at once.
+    fn send_json(&self, v: &Value) -> bool {
         if !self.alive.load(Ordering::Relaxed) {
-            return;
+            return false;
         }
-        if let Ok(mut s) = serde_json::to_string(v) {
-            s.push('\n');
-            let _ = self.tx.send(CefTxMsg::Json(s));
+        match serde_json::to_string(v) {
+            Ok(mut s) => {
+                s.push('\n');
+                self.tx.send(CefTxMsg::Json(s)).is_ok()
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Waits up to `grace` for the helper process to exit by itself. True when it has exited (or there is no process).
+    /// Blocking.
+    fn wait_for_exit(&self, grace: Duration) -> bool {
+        let end = Instant::now() + grace;
+        loop {
+            {
+                let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.as_mut() {
+                    None => return true,
+                    Some(c) => {
+                        if !matches!(c.try_wait(), Ok(None)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
@@ -963,6 +1123,10 @@ impl Drop for HelperProc {
         }
         if !self.sock_path.as_os_str().is_empty() {
             let _ = std::fs::remove_file(&self.sock_path);
+            // The socket has a private directory of its own (see `make_ctl_socket_path`); it is empty by now.
+            if let Some(dir) = self.sock_path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
         }
     }
 }
@@ -1074,11 +1238,65 @@ pub struct CefStats {
     pub crash_recoveries: u64,
 }
 
+/// What a request to the helper settles into: the helper's own reply (the whole `ack` or `evalResult` event), or the
+/// narrowest [`MiniError`] that says why there is none.
+type HelperReply = MiniResult<Value>;
+
+/// Host requests that have been sent to the helper and are still waiting for a reply, keyed by `reqId`.
+type PendingRequests = HashMap<u64, tokio::sync::oneshot::Sender<HelperReply>>;
+
+/// The error for a request that the helper cannot answer because it is gone (crashed, closed, or shut down).
+fn helper_gone_error() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "The browser engine stopped before it could answer. Try again.")
+        .with_detail(json!({ "reason": "helper_gone" }))
+}
+
+/// The error for a request whose deadline passed with no reply.
+fn request_timeout_error(op: &str) -> MiniError {
+    MiniError::new(ErrorCode::Timeout, "The browser engine did not answer in time.")
+        .with_detail(json!({ "reason": "timeout", "op": op }))
+}
+
+/// Turns the `error` of an `ack` with `ok: false` into the narrowest error. The statuses are the ones
+/// `cef_helper_mac.m` sends (`OpStatus`): `unknown_op`, `no_tab`, `not_ready` and `bad_args`.
+fn ack_error(status: &str) -> MiniError {
+    match status {
+        "no_tab" => MiniError::new(ErrorCode::NotFound, "That page is not open in the browser engine.")
+            .with_detail(json!({ "reason": "no_tab" })),
+        "not_ready" => MiniError::new(ErrorCode::Conflict, "The page is still starting. Try again in a moment.")
+            .with_detail(json!({ "reason": "not_ready" })),
+        "bad_args" => MiniError::new(ErrorCode::InvalidInput, "The browser engine could not understand that request.")
+            .with_detail(json!({ "reason": "bad_args" })),
+        "unknown_op" => MiniError::new(ErrorCode::UnsupportedRole, "This browser engine cannot do that.")
+            .with_detail(json!({ "reason": "unknown_op" })),
+        // A status this host does not know (a newer helper than the host). Keep a short copy of it for the log.
+        other => MiniError::new(ErrorCode::Internal, "The browser engine could not do that.")
+            .with_detail(json!({ "reason": "helper_error", "status": other.chars().take(64).collect::<String>() })),
+    }
+}
+
+/// Removes a request from the pending map when its caller stops waiting for any reason (reply, timeout, or the caller
+/// dropping the future), so a late reply finds nothing and is dropped.
+struct PendingGuard<'a> {
+    pending: &'a Mutex<PendingRequests>,
+    req_id: u64,
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.req_id);
+    }
+}
+
 pub struct CefRuntime {
     profile: PathBuf,
     state: OnceLock<Weak<HostState>>,
     presenter: Mutex<Option<Arc<dyn CefSurfacePresenter>>>,
     helper: Mutex<Option<Arc<HelperProc>>>,
+    /// Requests sent with [`CefRuntime::request`] that wait for an `ack` or `evalResult`. Never held across an await.
+    pending: Mutex<PendingRequests>,
+    /// Source of `reqId` values. Starts at 1 so that 0 never names a request.
+    next_req_id: AtomicU64,
     starting: tokio::sync::Mutex<()>,
     pool: Mutex<CefTabTable>,
     preconnect_seen: Mutex<HashMap<String, Instant>>,
@@ -1104,6 +1322,8 @@ impl CefRuntime {
             state: OnceLock::new(),
             presenter: Mutex::new(None),
             helper: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
+            next_req_id: AtomicU64::new(1),
             starting: tokio::sync::Mutex::new(()),
             pool: Mutex::new(CefTabTable::default()),
             preconnect_seen: Mutex::new(HashMap::new()),
@@ -1321,8 +1541,76 @@ impl CefRuntime {
         true
     }
 
-    /// Called when `MiniCefHelper` disconnects unexpectedly: clears dead handle and marks live tabs hibernated in O(live)
-    /// so subsequent user interactions transparently respawn the helper instead of hanging forever.
+    /// Sends one JSON command to the helper and waits for its reply: the `ack` for a plain op, or the `evalResult`
+    /// for an op that answers later. Returns the whole reply event on success.
+    ///
+    /// Every path ends in exactly one outcome: the reply; `Timeout` (408) when `timeout` passes first; `Conflict` with
+    /// `detail.reason = "helper_gone"` when the helper is missing or disconnects; or the narrowest error for an `ack`
+    /// with `ok: false` (see [`ack_error`]). The pending entry is removed on every exit, including when the caller
+    /// drops the future, so a late reply is ignored.
+    // C1 adds the channel; the first callers (C2 onward) land in later phases, and the tests below exercise it.
+    #[allow(dead_code)]
+    pub(crate) async fn request(&self, op: &str, mut cmd: Value, timeout: Duration) -> MiniResult<Value> {
+        let helper = self
+            .helper
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|h| h.alive.load(Ordering::Relaxed))
+            .ok_or_else(helper_gone_error)?;
+        // A command that is not an object cannot carry `op` and `reqId`, so refuse it now instead of waiting out the
+        // deadline for a reply that can never come.
+        if !cmd.is_object() {
+            return Err(MiniError::new(ErrorCode::InvalidInput, "A browser engine request must be a JSON object."));
+        }
+        let req_id = self.next_req_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        // Register before sending so a reply that beats us back still finds its entry.
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(req_id, tx);
+        let _guard = PendingGuard { pending: &self.pending, req_id };
+        // The helper may have died between the check above and the insert: its disconnect sweep would have missed us.
+        if !helper.alive.load(Ordering::Relaxed) {
+            return Err(helper_gone_error());
+        }
+        if let Some(obj) = cmd.as_object_mut() {
+            obj.insert("op".into(), Value::String(op.to_owned()));
+            obj.insert("reqId".into(), json!(req_id));
+        }
+        // If the line could not be queued the helper is already gone, so do not wait out the deadline.
+        if !helper.send_json(&cmd) {
+            return Err(helper_gone_error());
+        }
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(reply)) => reply,
+            // The sender was dropped without a reply: the pending map was cleared.
+            Ok(Err(_)) => Err(helper_gone_error()),
+            Err(_) => Err(request_timeout_error(op)),
+        }
+    }
+
+    /// Settles the request a helper reply names. A reply with no `reqId`, an unknown one (late, duplicate, or already
+    /// timed out) or one whose caller has gone is dropped.
+    fn resolve_request(&self, is_ack: bool, reply: Value) {
+        let Some(req_id) = reply.get("reqId").and_then(Value::as_u64) else { return };
+        let Some(tx) = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&req_id) else { return };
+        let outcome = if is_ack && reply.get("ok").and_then(Value::as_bool) != Some(true) {
+            Err(ack_error(reply.get("error").and_then(Value::as_str).unwrap_or("")))
+        } else {
+            Ok(reply)
+        };
+        let _ = tx.send(outcome);
+    }
+
+    /// Fails every request that is waiting on the helper that just went away.
+    fn fail_pending_requests(&self) {
+        let waiting: Vec<_> = self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
+        for (_, tx) in waiting {
+            let _ = tx.send(Err(helper_gone_error()));
+        }
+    }
+
+    /// Called when `MiniCefHelper` disconnects unexpectedly: clears dead handle and marks live tabs hibernated so
+    /// subsequent user interactions transparently respawn the helper instead of hanging forever.
     fn on_helper_disconnected(&self, dead: &Arc<HelperProc>) {
         dead.alive.store(false, Ordering::Relaxed);
         let cleared = {
@@ -1337,6 +1625,7 @@ impl CefRuntime {
         if !cleared {
             return;
         }
+        self.fail_pending_requests();
         self.crash_recoveries.fetch_add(1, Ordering::Relaxed);
         let presenter = self.presenter();
         let affected: Vec<(String, String, bool)> = {
@@ -1406,23 +1695,22 @@ impl CefRuntime {
             .await
             .map_err(|e| MiniError::internal(format!("cef install join: {e}")))??;
 
-        let sock_dir = {
-            let td = std::env::temp_dir();
-            if td.as_os_str().len() <= 70 { td } else { PathBuf::from("/tmp") }
-        };
-        let short_id = new_id("c");
-        let short_tag = &short_id[short_id.len().saturating_sub(8)..];
-        let sock_path = sock_dir.join(format!("mcef-{}-{short_tag}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&sock_path);
-        let listener = std::os::unix::net::UnixListener::bind(&sock_path)
-            .map_err(|e| MiniError::internal(format!("cef ctl socket bind: {e}")))?;
+        // The socket lives in a directory only this user can enter, so no other process can even reach it.
+        let (sock_dir, sock_path) = make_ctl_socket_path()?;
+        let listener = std::os::unix::net::UnixListener::bind(&sock_path).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&sock_dir);
+            MiniError::internal(format!("cef ctl socket bind: {e}"))
+        })?;
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
         }
-        listener
-            .set_nonblocking(false)
-            .map_err(|e| MiniError::internal(format!("cef ctl socket: {e}")))?;
+        listener.set_nonblocking(true).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&sock_dir);
+            MiniError::internal(format!("cef ctl socket: {e}"))
+        })?;
+        // The helper proves it is the process we launched by sending this token as the first line on the socket.
+        let token = format!("{:032x}", rand::random::<u128>());
 
         let cache_dir = cef_root_dir(&self.profile).join("cache");
         std::fs::create_dir_all(&cache_dir).ok();
@@ -1437,6 +1725,7 @@ impl CefRuntime {
             .arg(format!("--mini-mach-service={mach_name}"))
             .arg(format!("--mini-cache={}", cache_dir.display()))
             .args(&chromium_args)
+            .env(HELPER_TOKEN_ENV, &token)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
@@ -1445,17 +1734,30 @@ impl CefRuntime {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let child = cmd
-            .spawn()
-            .map_err(|e| MiniError::internal(format!("spawn MiniCefHelper failed: {e}")))?;
+        let child = cmd.spawn().map_err(|e| {
+            let _ = std::fs::remove_dir_all(&sock_dir);
+            MiniError::internal(format!("spawn MiniCefHelper failed: {e}"))
+        })?;
 
-        let (stream, _) = tokio::task::spawn_blocking(move || {
-            listener.set_nonblocking(false).ok();
-            listener.accept()
+        // The helper gets a fixed time to connect. If it dies first, or the time runs out, the whole process group is
+        // killed and the `starting` lock is released, so the next call can start over instead of waiting forever.
+        let (child, accepted) = tokio::task::spawn_blocking(move || {
+            let mut child = child;
+            let accepted = accept_helper(&listener, &mut child, &token, HELPER_START_DEADLINE);
+            (child, accepted)
         })
         .await
-        .map_err(|e| MiniError::internal(format!("cef accept join: {e}")))?
-        .map_err(|e| MiniError::internal(format!("cef helper did not connect: {e}")))?;
+        .map_err(|e| MiniError::internal(format!("cef accept join: {e}")))?;
+        let stream = match accepted {
+            Ok(stream) => stream,
+            Err(failure) => {
+                super::kill_group(Some(child.id()), true);
+                let mut child = child;
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&sock_dir);
+                return Err(failure.into_error());
+            }
+        };
 
         let mut writer = stream.try_clone().map_err(|e| MiniError::internal(format!("cef clone sock: {e}")))?;
         let reader = BufReader::new(stream);
@@ -1566,6 +1868,12 @@ impl CefRuntime {
             tracing::info!(tier = self.memory_budget().tier.as_str(), "MiniCefHelper runtime ready");
             return;
         }
+        // Replies to a host request carry a `reqId` and no tab id, so they are settled before the tab lookup below.
+        // They are never relayed to the app as a `webview.event`.
+        if matches!(ev_name, "ack" | "evalResult") {
+            self.resolve_request(ev_name == "ack", v);
+            return;
+        }
         let Some(id) = v.get("id").and_then(Value::as_str) else { return };
         let app_id = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1662,41 +1970,19 @@ impl CefRuntime {
         n
     }
 
-    /// React immediately to OS `memoryPressure` (`"warning"` or `"critical"`) in O(live_tabs):
-    /// - `"warning"`: hibernates half of hidden live tabs (min 1) and sends `CEF_BIN_MEM_TRIM(1)`.
-    /// - `"critical"`: hibernates ALL hidden live tabs (keeping only visible tabs alive) and sends `CEF_BIN_MEM_TRIM(2)`.
+    /// On warning, trim rendering resources and let the Browser choose idle pages
+    /// with access to activity, audio and form state. Critical pressure still
+    /// evicts every hidden, uninspected browser, even if the app is unresponsive.
     pub fn on_memory_pressure(&self, level: &str) -> usize {
-        let trim_code: u8 = match level {
+        let trim_code = match level {
             "critical" => 2,
             "warning" => 1,
-            _ => 0,
+            _ => return 0,
         };
         if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             h.send_bin(encode_bin_cmd(CEF_BIN_MEM_TRIM, trim_code, 0, 0, 0, 0, 0, 0, 0));
         }
-        if trim_code == 0 || self.live_count.load(Ordering::Relaxed) == 0 {
-            return 0;
-        }
-        let (visible_live, hidden_live) = {
-            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-            let mut vis = 0usize;
-            let mut hid = 0usize;
-            for id in &pool.live_ids {
-                if let Some(t) = pool.tabs.get(id) {
-                    if t.visible { vis += 1; } else { hid += 1; }
-                }
-            }
-            (vis, hid)
-        };
-        if hidden_live == 0 {
-            return 0;
-        }
-        let target_live = if trim_code >= 2 {
-            visible_live
-        } else {
-            visible_live + (hidden_live / 2)
-        };
-        self.enforce_live_budget(target_live, None)
+        if trim_code == 2 { self.enforce_live_budget(0, None) } else { 0 }
     }
 
     /// Spawn the underlying CEF browser & surface for a newly live or revived tab.
@@ -1926,10 +2212,12 @@ impl CefRuntime {
             let new_s = (t.scale * 100.0).round() as i32;
             let new_pos = (bounds.0.round() as i32, bounds.1.round() as i32);
             let moved = old_pos != new_pos || old_w != new_w || old_h != new_h || old_s != new_s;
-            if !moved {
+            // Fast desktop resizes can move the mounted view without updating this
+            // snapshot. Reapply both position and renderer size before revealing it.
+            if !moved && t.visible {
                 return Ok(());
             }
-            (t.page_key, t.scale as f64, t.lifecycle == TabLifecycle::Live, old_w != new_w || old_h != new_h || old_s != new_s)
+            (t.page_key, t.scale as f64, t.lifecycle == TabLifecycle::Live, !t.visible || old_w != new_w || old_h != new_h || old_s != new_s)
         };
         if !live {
             return Ok(());
@@ -2239,11 +2527,22 @@ impl CefRuntime {
             .collect()
     }
 
+    /// Tells the helper to quit and waits for it to close its browsers and flush cookies. A helper that has not exited
+    /// after [`HELPER_SHUTDOWN_GRACE`] is killed with its whole process group (in `HelperProc::drop`), so no renderer or
+    /// GPU process outlives the host. Blocking: the wait is bounded.
     pub fn shutdown(&self) {
-        if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            h.send_json(&json!({ "op": "quit" }));
-            h.alive.store(false, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(20));
+        self.shutdown_within(HELPER_SHUTDOWN_GRACE);
+    }
+
+    fn shutdown_within(&self, grace: Duration) {
+        let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        h.send_json(&json!({ "op": "quit" }));
+        h.alive.store(false, Ordering::Relaxed);
+        self.fail_pending_requests();
+        if !h.wait_for_exit(grace) {
+            tracing::warn!("MiniCefHelper did not exit within {grace:?} of quit; killing its process group");
         }
     }
 }
@@ -2251,6 +2550,163 @@ impl CefRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A runtime with a fake helper: commands the runtime sends arrive on the returned receiver, and the test plays the
+    /// helper by calling `on_helper_event`.
+    fn runtime_with_fake_helper() -> (Arc<CefRuntime>, Arc<HelperProc>, std::sync::mpsc::Receiver<CefTxMsg>) {
+        let rt = CefRuntime::new(PathBuf::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let helper = Arc::new(HelperProc { child: Mutex::new(None), tx, sock_path: PathBuf::new(), alive: AtomicBool::new(true) });
+        *rt.helper.lock().unwrap() = Some(helper.clone());
+        (rt, helper, rx)
+    }
+
+    /// Reads the next command the runtime sent and returns it as JSON.
+    async fn next_cmd(rx: &std::sync::mpsc::Receiver<CefTxMsg>) -> Value {
+        for _ in 0..200 {
+            if let Ok(CefTxMsg::Json(s)) = rx.try_recv() {
+                return serde_json::from_str(s.trim()).expect("command is JSON");
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the runtime sent no command");
+    }
+
+    /// Starts a request on its own task, so the test can play the helper while the request waits.
+    fn spawn_request(
+        rt: &Arc<CefRuntime>,
+        op: &'static str,
+        cmd: Value,
+        timeout: Duration,
+    ) -> tokio::task::JoinHandle<MiniResult<Value>> {
+        let rt = rt.clone();
+        tokio::spawn(async move { rt.request(op, cmd, timeout).await })
+    }
+
+    #[tokio::test]
+    async fn request_resolves_on_matching_ack() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let waiter = spawn_request(&rt, "show", json!({ "id": "cef_1" }), Duration::from_secs(5));
+        let cmd = next_cmd(&rx).await;
+        assert_eq!(cmd["op"], "show");
+        assert_eq!(cmd["id"], "cef_1");
+        let req_id = cmd["reqId"].as_u64().expect("reqId is an integer");
+        assert!(req_id >= 1);
+        rt.on_helper_event(json!({ "event": "ack", "reqId": req_id, "ok": true }));
+        let reply = waiter.await.unwrap().expect("ack resolves the request");
+        assert_eq!(reply["event"], "ack");
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn request_maps_ack_failures_to_narrow_errors() {
+        for (status, code) in [
+            ("no_tab", ErrorCode::NotFound),
+            ("not_ready", ErrorCode::Conflict),
+            ("bad_args", ErrorCode::InvalidInput),
+            ("unknown_op", ErrorCode::UnsupportedRole),
+            ("something_new", ErrorCode::Internal),
+        ] {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let waiter = spawn_request(&rt, "nav", json!({}), Duration::from_secs(5));
+            let req_id = next_cmd(&rx).await["reqId"].as_u64().unwrap();
+            rt.on_helper_event(json!({ "event": "ack", "reqId": req_id, "ok": false, "error": status }));
+            let err = waiter.await.unwrap().expect_err("a failed ack is an error");
+            assert_eq!(err.code, code, "status {status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn request_resolves_on_eval_result() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let waiter = spawn_request(&rt, "eval", json!({ "id": "cef_1" }), Duration::from_secs(5));
+        let req_id = next_cmd(&rx).await["reqId"].as_u64().unwrap();
+        rt.on_helper_event(json!({ "event": "evalResult", "reqId": req_id, "value": 42 }));
+        let reply = waiter.await.unwrap().expect("evalResult resolves the request");
+        assert_eq!(reply["value"], 42);
+    }
+
+    #[tokio::test]
+    async fn request_times_out_and_ignores_the_late_reply() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let err = rt
+            .request("show", json!({}), Duration::from_millis(30))
+            .await
+            .expect_err("no reply means a timeout");
+        assert_eq!(err.code, ErrorCode::Timeout);
+        let req_id = next_cmd(&rx).await["reqId"].as_u64().unwrap();
+        assert!(rt.pending.lock().unwrap().is_empty(), "a timed-out request leaves nothing behind");
+        // The late reply finds nothing: no panic, no effect.
+        rt.on_helper_event(json!({ "event": "ack", "reqId": req_id, "ok": true }));
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn request_cleans_up_when_the_caller_drops_the_future() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let waiter = spawn_request(&rt, "show", json!({}), Duration::from_secs(60));
+        let _ = next_cmd(&rx).await;
+        waiter.abort();
+        let _ = waiter.await;
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn request_fails_when_the_helper_disconnects() {
+        let (rt, helper, rx) = runtime_with_fake_helper();
+        let waiters: Vec<_> = (0..2)
+            .map(|_| spawn_request(&rt, "show", json!({}), Duration::from_secs(60)))
+            .collect();
+        let _ = next_cmd(&rx).await;
+        let _ = next_cmd(&rx).await;
+        rt.on_helper_disconnected(&helper);
+        for w in waiters {
+            let err = w.await.unwrap().expect_err("a disconnect fails the request");
+            assert_eq!(err.code, ErrorCode::Conflict);
+            assert_eq!(err.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("helper_gone"));
+        }
+        assert!(rt.pending.lock().unwrap().is_empty());
+        // With the helper gone, a new request fails at once instead of waiting.
+        let err = rt.request("show", json!({}), Duration::from_secs(60)).await.expect_err("no helper");
+        assert_eq!(err.code, ErrorCode::Conflict);
+    }
+
+    #[tokio::test]
+    async fn request_ids_are_distinct_and_replies_are_not_crossed() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let a = spawn_request(&rt, "a", json!({}), Duration::from_secs(5));
+        let first = next_cmd(&rx).await;
+        let b = spawn_request(&rt, "b", json!({}), Duration::from_secs(5));
+        let second = next_cmd(&rx).await;
+        let (ra, rb) = (first["reqId"].as_u64().unwrap(), second["reqId"].as_u64().unwrap());
+        assert_ne!(ra, rb);
+        // Answer out of order; each caller still gets its own reply. A reply with no reqId is ignored.
+        rt.on_helper_event(json!({ "event": "ack", "ok": true }));
+        rt.on_helper_event(json!({ "event": "evalResult", "reqId": rb, "value": "b" }));
+        rt.on_helper_event(json!({ "event": "evalResult", "reqId": ra, "value": "a" }));
+        assert_eq!(a.await.unwrap().unwrap()["value"], "a");
+        assert_eq!(b.await.unwrap().unwrap()["value"], "b");
+    }
+
+    #[tokio::test]
+    async fn request_refuses_a_command_that_is_not_an_object() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let err = rt.request("show", json!("nope"), Duration::from_secs(60)).await.expect_err("not an object");
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        assert!(rx.try_recv().is_err(), "nothing was sent");
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn request_fails_at_once_when_the_command_cannot_be_queued() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        // The writer side has gone away but the helper is not yet marked gone.
+        drop(rx);
+        let err = rt.request("show", json!({}), Duration::from_secs(60)).await.expect_err("send fails");
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(err.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("helper_gone"));
+        assert!(rt.pending.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn archive_progress_tracks_written_bytes_and_rejects_truncation() {
@@ -2318,6 +2774,33 @@ mod tests {
         assert!(args.iter().any(|a| a == "--enable-quic"));
         assert!(args.iter().any(|a| a == "--enable-parallel-downloading"));
         assert!(args.iter().any(|a| a.contains("BackForwardCache") && a.contains("AsyncDns") && a.contains("MemorySaverMode")));
+    }
+
+    #[test]
+    fn larger_machines_keep_a_working_set_beyond_sixteen_pages() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(budget_for_ram(GIB).max_live_tabs, 2);
+        assert_eq!(budget_for_ram(8 * GIB).max_live_tabs, 16);
+        assert_eq!(budget_for_ram(64 * GIB).max_live_tabs, 48);
+        let rt = CefRuntime::new(PathBuf::new());
+        rt.set_memory_budget(budget_for_ram(24 * GIB));
+        let mut ids = Vec::new();
+        for _ in 0..24 {
+            let (id, _, life) = rt.register_tab_in_pool("cef", "browser", "v", "main",
+                "about:blank", (0.0, 48.0, 1764.0, 1040.0), 2.0, false);
+            assert_eq!(life, TabLifecycle::Live);
+            ids.push(id);
+        }
+        for id in ids.iter().cycle().take(120) {
+            rt.set_visible(id, true).unwrap();
+            rt.set_visible(id, false).unwrap();
+        }
+        assert_eq!(rt.stats().live_tabs, 24);
+        assert_eq!(rt.stats().evictions, 0);
+        assert_eq!(rt.on_memory_pressure("critical"), 24);
+        let inset = (310.0, 48.0, 1454.0, 1040.0);
+        rt.set_bounds(&ids[0], inset, None, 0.0).unwrap();
+        assert_eq!(rt.pool.lock().unwrap().tabs[&ids[0]].bounds_f64(), inset);
     }
 
     #[test]
@@ -2482,14 +2965,13 @@ mod tests {
         rt.inspect(&ids[1], "open", None).unwrap();
         rt.inspect(&ids[1], "pick", Some((120, 240))).unwrap();
 
-        // Warning pressure: 1 visible + 5 hidden -> target_live = 1 + 5/2 = 3 -> evicts 3 hidden non-inspected tabs
-        let evicted_warn = rt.on_memory_pressure("warning");
-        assert_eq!(evicted_warn, 3);
-        assert_eq!(rt.stats().live_tabs, 3);
+        for _ in 0..3 {
+            assert_eq!(rt.on_memory_pressure("warning"), 0);
+            assert_eq!(rt.stats().live_tabs, 6);
+        }
 
-        // Critical pressure: evicts remaining non-inspected hidden tab(s), keeps visible tab 0 and inspected tab 1
-        let evicted_crit = rt.on_memory_pressure("critical");
-        assert_eq!(evicted_crit, 1);
+        // Critical pressure keeps visible tab 0 and inspected tab 1.
+        assert_eq!(rt.on_memory_pressure("critical"), 4);
         assert_eq!(rt.stats().live_tabs, 2);
 
         // Disabling developer mode closes all DevTools; tab 1 can now be evicted under critical pressure
@@ -2703,5 +3185,139 @@ mod tests {
         assert_eq!(p_cpu.trim_level, 2);
         assert_eq!(evicted_cpu, 5, "CPU spike must hibernate all 5 background tabs even with 12 GB RAM free");
         assert_eq!(rt_hi.stats().live_tabs, 1);
+    }
+
+    // ---- Helper start and shutdown (C2) ----
+
+    #[cfg(unix)]
+    mod lifecycle {
+        use super::*;
+        use std::os::unix::net::{UnixListener, UnixStream};
+
+        const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+        fn sleeper() -> Child {
+            use std::os::unix::process::CommandExt;
+            Command::new("sleep").arg("30").process_group(0).spawn().expect("spawn sleep")
+        }
+
+        fn listener() -> (PathBuf, PathBuf, UnixListener) {
+            let (dir, sock) = make_ctl_socket_path().unwrap();
+            let l = UnixListener::bind(&sock).unwrap();
+            l.set_nonblocking(true).unwrap();
+            (dir, sock, l)
+        }
+
+        fn alive(pid: u32) -> bool {
+            unsafe { libc::kill(pid as i32, 0) == 0 }
+        }
+
+        #[test]
+        fn socket_dir_is_private_to_the_user() {
+            use std::os::unix::fs::PermissionsExt;
+            let (dir, sock) = make_ctl_socket_path().unwrap();
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+            assert_eq!(sock.parent(), Some(dir.as_path()));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_helper_that_never_connects_times_out_instead_of_hanging() {
+            let (dir, _sock, l) = listener();
+            let mut child = sleeper();
+            let t = Instant::now();
+            let err = accept_helper(&l, &mut child, TOKEN, Duration::from_millis(150)).expect_err("nobody connects");
+            assert!(matches!(err, HandshakeFailure::Timeout), "{err:?}");
+            assert!(t.elapsed() < Duration::from_secs(5));
+            assert_eq!(err.into_error().code, ErrorCode::Timeout);
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_helper_that_exits_before_connecting_fails_at_once() {
+            let (dir, _sock, l) = listener();
+            let mut child = Command::new("sh").args(["-c", "exit 3"]).spawn().unwrap();
+            let t = Instant::now();
+            let err = accept_helper(&l, &mut child, TOKEN, Duration::from_secs(30)).expect_err("the helper is gone");
+            assert!(matches!(err, HandshakeFailure::Exited(_)), "{err:?}");
+            assert!(t.elapsed() < Duration::from_secs(5), "must not wait for the deadline");
+            assert_eq!(err.into_error().code, ErrorCode::Internal);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_connection_with_the_wrong_token_is_dropped_and_the_real_helper_still_gets_in() {
+            let (dir, sock, l) = listener();
+            let mut child = sleeper();
+            let intruder = {
+                let sock = sock.clone();
+                std::thread::spawn(move || {
+                    let mut s = UnixStream::connect(&sock).unwrap();
+                    s.write_all(b"ffffffffffffffffffffffffffffffff\n").unwrap();
+                    s
+                })
+            };
+            let silent = UnixStream::connect(&sock).unwrap(); // connects, says nothing
+            let real = {
+                let sock = sock.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(100));
+                    let mut s = UnixStream::connect(&sock).unwrap();
+                    s.write_all(format!("{TOKEN}\n").as_bytes()).unwrap();
+                    s.write_all(b"{\"event\":\"ready\"}\n").unwrap();
+                    s
+                })
+            };
+            let stream = accept_helper(&l, &mut child, TOKEN, Duration::from_secs(10)).expect("the real helper is accepted");
+            let _real = real.join().unwrap();
+            // Only the token was consumed: the helper's first event is still in the stream.
+            let mut line = String::new();
+            BufReader::new(stream).read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), "{\"event\":\"ready\"}");
+            drop((intruder.join().unwrap(), silent));
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn shutdown_kills_a_helper_that_ignores_quit_and_does_not_orphan_it() {
+            let (rt, helper, _rx) = runtime_with_fake_helper();
+            let child = sleeper();
+            let pid = child.id();
+            *helper.child.lock().unwrap() = Some(child);
+            let started = Instant::now();
+            let rt2 = rt.clone();
+            tokio::task::spawn_blocking(move || rt2.shutdown_within(Duration::from_millis(200))).await.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(rt.helper.lock().unwrap().is_none());
+            drop(helper); // the test's own handle was the last one keeping the process object alive
+            assert!(!alive(pid), "the helper process must be gone");
+        }
+
+        #[tokio::test]
+        async fn shutdown_returns_as_soon_as_the_helper_exits_by_itself() {
+            let (rt, helper, _rx) = runtime_with_fake_helper();
+            let child = Command::new("sh").args(["-c", "sleep 0.1"]).spawn().unwrap();
+            *helper.child.lock().unwrap() = Some(child);
+            let started = Instant::now();
+            let rt2 = rt.clone();
+            tokio::task::spawn_blocking(move || rt2.shutdown_within(Duration::from_secs(20))).await.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(5), "an exiting helper must not cost the whole grace");
+        }
+
+        #[tokio::test]
+        async fn shutdown_sends_quit_and_fails_waiting_requests() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let waiter = spawn_request(&rt, "show", json!({}), Duration::from_secs(60));
+            let _ = next_cmd(&rx).await;
+            let rt2 = rt.clone();
+            tokio::task::spawn_blocking(move || rt2.shutdown_within(Duration::from_millis(50))).await.unwrap();
+            assert_eq!(next_cmd(&rx).await["op"], "quit");
+            assert!(waiter.await.unwrap().is_err(), "a request in flight at shutdown gets an error, not a hang");
+        }
     }
 }

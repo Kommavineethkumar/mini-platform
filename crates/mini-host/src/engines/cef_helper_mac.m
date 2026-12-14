@@ -30,7 +30,9 @@
 #include "include/capi/cef_app_capi.h"
 #include "include/capi/cef_browser_capi.h"
 #include "include/capi/cef_client_capi.h"
+#include "include/capi/cef_callback_capi.h"
 #include "include/capi/cef_command_line_capi.h"
+#include "include/capi/cef_cookie_capi.h"
 #include "include/capi/cef_display_handler_capi.h"
 #include "include/capi/cef_life_span_handler_capi.h"
 #include "include/capi/cef_load_handler_capi.h"
@@ -50,6 +52,8 @@ static void (*p_cef_quit_message_loop)(void) = NULL;
 static void (*p_cef_shutdown)(void) = NULL;
 static int (*p_cef_browser_host_create_browser)(const cef_window_info_t *, cef_client_t *, const cef_string_t *, const cef_browser_settings_t *, cef_dictionary_value_t *, cef_request_context_t *) = NULL;
 static int (*p_cef_post_task)(cef_thread_id_t, cef_task_t *) = NULL;
+static int (*p_cef_post_delayed_task)(cef_thread_id_t, cef_task_t *, int64_t) = NULL;
+static cef_cookie_manager_t *(*p_cef_cookie_manager_get_global_manager)(cef_completion_callback_t *) = NULL;
 static int (*p_cef_string_utf8_to_utf16)(const char *, size_t, cef_string_utf16_t *) = NULL;
 static void (*p_cef_string_utf16_clear)(cef_string_utf16_t *) = NULL;
 
@@ -75,6 +79,8 @@ static int load_cef_framework(const char *path) {
   LOAD_SYM(cef_shutdown);
   LOAD_SYM(cef_browser_host_create_browser);
   LOAD_SYM(cef_post_task);
+  LOAD_SYM(cef_post_delayed_task);
+  LOAD_SYM(cef_cookie_manager_get_global_manager);
   LOAD_SYM(cef_string_utf8_to_utf16);
   LOAD_SYM(cef_string_utf16_clear);
 #undef LOAD_SYM
@@ -100,6 +106,15 @@ static int g_ctl_fd = -1;
 static int g_default_fps = 120;
 static pthread_mutex_t g_ctl_write_mu = PTHREAD_MUTEX_INITIALIZER;
 static NSMutableDictionary<NSString *, NSValue *> *g_tabs = nil;
+
+// Orderly shutdown state. All of it is touched on the CEF UI thread only. The "quit" op closes every browser, flushes the
+// cookie store to disk, then leaves the message loop; shutdown_advance moves it one step each time something finishes.
+static int g_open_browsers = 0;  // browsers created and not yet closed
+static int g_quitting = 0;       // "quit" has run
+static int g_flush_started = 0;
+static int g_flush_done = 0;
+static int g_loop_quit = 0;      // cef_quit_message_loop has been called
+static void shutdown_advance(void);
 
 // ---- Fast control-socket JSON writer ----
 
@@ -663,7 +678,7 @@ static void CEF_CALLBACK rq_on_render_process_terminated(
     const cef_string_t *error_string) {
   (void)browser;
   MiniRequestHandler *self = (MiniRequestHandler *)self_base;
-  NSString *detail = ns_from_cef(error_string);
+  (void)error_string; // May contain only the numeric signal. Keep errorCode for diagnostics.
   const char *reason = (status == TS_PROCESS_OOM) ? "out_of_memory"
                      : (status == TS_PROCESS_CRASHED) ? "crashed"
                      : (status == TS_PROCESS_WAS_KILLED) ? "killed"
@@ -674,7 +689,7 @@ static void CEF_CALLBACK rq_on_render_process_terminated(
     @"crashed": @YES,
     @"reason": [NSString stringWithUTF8String:reason],
     @"errorCode": @(error_code),
-    @"error": detail.length > 0 ? detail : [NSString stringWithUTF8String:reason],
+    @"error": @"crashed",
   });
   send_simple_loading_event(self->page_id, 0, 0, 0);
 }
@@ -766,6 +781,7 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
   if (!browser) return;
   browser->base.add_ref(&browser->base);
   self->browser = browser;
+  g_open_browsers++;
   cef_browser_host_t *host = browser->get_host(browser);
   MiniClient *cl = self->owner;
   if (cl) {
@@ -821,11 +837,16 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
 static void CEF_CALLBACK ls_on_before_close(cef_life_span_handler_t *self_base, cef_browser_t *browser) {
   (void)browser;
   MiniLifeSpanHandler *self = (MiniLifeSpanHandler *)self_base;
+  int requested = self->owner && self->owner->pending_close;
   if (self->browser) {
     self->browser->base.release(&self->browser->base);
     self->browser = NULL;
   }
-  send_simple_closed_event(self->page_id);
+  // Host-initiated hibernation closes the renderer, but the logical tab
+  // survives and may already have been revived with the same page id.
+  if (!requested) send_simple_closed_event(self->page_id);
+  if (g_open_browsers > 0) g_open_browsers--;
+  shutdown_advance();
 }
 
 static cef_render_handler_t *CEF_CALLBACK cl_get_render_handler(cef_client_t *base) {
@@ -965,6 +986,71 @@ static void close_client_on_ui(MiniClient *client, NSString *pageIdOpt) {
   cl_release(&client->client.base);
 }
 
+// ---- Orderly shutdown ----
+// The callback and the task below are static singletons: CEF only calls add_ref and release on them, so they ignore both.
+static void CEF_CALLBACK st_add_ref(cef_base_ref_counted_t *base) { (void)base; }
+static int CEF_CALLBACK st_release(cef_base_ref_counted_t *base) { (void)base; return 0; }
+static int CEF_CALLBACK st_has_one_ref(cef_base_ref_counted_t *base) { (void)base; return 1; }
+static int CEF_CALLBACK st_has_at_least_one_ref(cef_base_ref_counted_t *base) { (void)base; return 1; }
+
+static void CEF_CALLBACK flush_on_complete(cef_completion_callback_t *self) {
+  (void)self;
+  g_flush_done = 1;
+  shutdown_advance();
+}
+
+// Fires one second after "quit" no matter what is still pending, so the host's own wait always ends. Whatever has not
+// finished by then is abandoned: the host kills the process group if this process is still alive.
+static void CEF_CALLBACK shutdown_deadline_execute(cef_task_t *self) {
+  (void)self;
+  if (g_loop_quit) return;
+  fprintf(stderr, "mini-cef-helper: shutdown deadline hit with %d browser(s) open\n", g_open_browsers);
+  g_loop_quit = 1;
+  p_cef_quit_message_loop();
+}
+
+static cef_completion_callback_t g_flush_callback = {
+  .base = {
+    .size = sizeof(cef_completion_callback_t),
+    .add_ref = st_add_ref,
+    .release = st_release,
+    .has_one_ref = st_has_one_ref,
+    .has_at_least_one_ref = st_has_at_least_one_ref,
+  },
+  .on_complete = flush_on_complete,
+};
+
+static cef_task_t g_shutdown_deadline_task = {
+  .base = {
+    .size = sizeof(cef_task_t),
+    .add_ref = st_add_ref,
+    .release = st_release,
+    .has_one_ref = st_has_one_ref,
+    .has_at_least_one_ref = st_has_at_least_one_ref,
+  },
+  .execute = shutdown_deadline_execute,
+};
+
+// Moves "quit" along: once every browser has closed, flush the cookie store, and once that is done leave the loop.
+static void shutdown_advance(void) {
+  if (!g_quitting || g_loop_quit || g_open_browsers > 0) return;
+  if (!g_flush_started) {
+    g_flush_started = 1;
+    cef_cookie_manager_t *mgr = p_cef_cookie_manager_get_global_manager(NULL);
+    int started = 0;
+    if (mgr) {
+      started = mgr->flush_store(mgr, &g_flush_callback);
+      mgr->base.release(&mgr->base);
+    }
+    if (started) return;  // flush_on_complete carries on from here
+    g_flush_done = 1;     // the store cannot be reached, so there is nothing to wait for
+  }
+  if (g_flush_done) {
+    g_loop_quit = 1;
+    p_cef_quit_message_loop();
+  }
+}
+
 // ---- UI-thread JSON command execution via cef_post_task (cold path: create, navigate, eval, find, quit) ----
 
 typedef struct {
@@ -985,16 +1071,80 @@ static int CEF_CALLBACK tk_release(cef_base_ref_counted_t *base) {
   return 0;
 }
 
-static void CEF_CALLBACK tk_execute(cef_task_t *base) {
-  @autoreleasepool {
-    MiniCmdTask *self = (MiniCmdTask *)base;
-    NSDictionary *cmd = (__bridge NSDictionary *)self->cmd_dict;
-    NSString *op = cmd[@"op"];
-    NSString *pageId = cmd[@"id"];
-    if (!op) return;
-    if (!g_tabs) g_tabs = [NSMutableDictionary new];
+// ---- Request and acknowledgement channel ----
+//
+// The host may put an integer "reqId" on any JSON command. The helper then answers that command exactly once, so
+// the host can tell "it ran" from "it failed" from "the helper never saw it":
+//   {"event":"ack","reqId":N,"ok":true}
+//   {"event":"ack","reqId":N,"ok":false,"error":"<status>"}
+// where <status> is one of: unknown_op, no_tab, not_ready, bad_args.
+// A command without a "reqId" behaves exactly as it did before this channel existed and is never answered.
+//
+// "reqId" belongs to the host-to-helper pair only. It is not the "requestId" the app sees on a dialog or permission
+// event, and not the "cbId" this helper will use for a held CEF callback.
 
-    if ([op isEqualToString:@"create"] && pageId) {
+typedef enum {
+  OP_OK,         // The op ran, or its effect was queued for a browser that is still being created.
+  OP_PENDING,    // The op answers later with its own event (only ops listed in op_is_async). No ack is sent.
+  OP_UNKNOWN,    // The op name is not one this helper knows.
+  OP_NO_TAB,     // The tab id is not in g_tabs.
+  OP_NOT_READY,  // The tab exists but its browser (or the browser's host) does not exist yet.
+  OP_BAD_ARGS,   // A required field is missing or has the wrong type.
+} OpStatus;
+
+static const char *op_status_name(OpStatus status) {
+  switch (status) {
+    case OP_OK: return "ok";
+    case OP_PENDING: return "pending";
+    case OP_UNKNOWN: return "unknown_op";
+    case OP_NO_TAB: return "no_tab";
+    case OP_NOT_READY: return "not_ready";
+    case OP_BAD_ARGS: return "bad_args";
+  }
+  return "bad_args";
+}
+
+// Ops that must not get the automatic ack because they answer later with their own event (`evalResult`). The set is
+// empty until `eval` and `cdp` become asynchronous. The rule for a member: it returns OP_PENDING only after it has
+// arranged for exactly one later reply on every path, and it returns an error status (so an ack carries the failure)
+// when it cannot start.
+static BOOL op_is_async(NSString *op) {
+  static NSSet<NSString *> *async_ops;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    async_ops = [NSSet set];
+  });
+  return [async_ops containsObject:op];
+}
+
+// The "reqId" of a command, or nil when the command carries none (or carries something that is not a number).
+static NSNumber *cmd_req_id(NSDictionary *cmd) {
+  id value = cmd[@"reqId"];
+  return [value isKindOfClass:[NSNumber class]] ? value : nil;
+}
+
+// Safe from any thread: send_event_json serialises writes with g_ctl_write_mu.
+static void send_ack(NSNumber *req_id, OpStatus status) {
+  if (!req_id) return;
+  if (status == OP_OK) {
+    send_event_json(@{@"event": @"ack", @"reqId": req_id, @"ok": @YES});
+  } else {
+    send_event_json(@{@"event": @"ack", @"reqId": req_id, @"ok": @NO, @"error": @(op_status_name(status))});
+  }
+}
+
+// Runs one JSON command on the CEF UI thread and says how it went. It never sends an ack itself: tk_execute does that
+// once, from the returned status, so no path can answer twice or not at all.
+static OpStatus run_op(NSDictionary *cmd) {
+  NSString *op = [cmd[@"op"] isKindOfClass:[NSString class]] ? cmd[@"op"] : nil;
+  NSString *pageId = [cmd[@"id"] isKindOfClass:[NSString class]] ? cmd[@"id"] : nil;
+  if (!op) return OP_BAD_ARGS;
+  if (!g_tabs) g_tabs = [NSMutableDictionary new];
+
+  @autoreleasepool {
+    if ([op isEqualToString:@"create"]) {
+      if (!pageId) return OP_BAD_ARGS;
+      if (g_quitting) return OP_NOT_READY;  // the helper is shutting down
       int w = [cmd[@"w"] intValue] ?: 1280;
       int h = [cmd[@"h"] intValue] ?: 800;
       float scale = [cmd[@"scale"] floatValue];
@@ -1033,23 +1183,33 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
         send_simple_loading_event(pageId.UTF8String, 0, 0, 0);
       }
       p_cef_string_utf16_clear(&url_cef);
-      return;
+      // CEF refused to start creating the browser, so the engine is not ready to hold this tab.
+      return ok ? OP_OK : OP_NOT_READY;
     }
 
     if ([op isEqualToString:@"quit"]) {
-      p_cef_quit_message_loop();
-      return;
+      if (!g_quitting) {
+        g_quitting = 1;
+        // Closing a client removes it from g_tabs, so walk a copy of the keys.
+        for (NSString *key in [g_tabs allKeys]) {
+          NSValue *tab = g_tabs[key];
+          if (tab) close_client_on_ui((MiniClient *)tab.pointerValue, key);
+        }
+        p_cef_post_delayed_task(TID_UI, &g_shutdown_deadline_task, 1000);
+        shutdown_advance();
+      }
+      return OP_OK;
     }
 
     if ([op isEqualToString:@"preconnect"]) {
       NSString *origin = cmd[@"origin"];
-      if (!origin || origin.length < 10 || origin.length > 256) return;
+      if (!origin || origin.length < 10 || origin.length > 256) return OP_BAD_ARGS;
       const char *o = origin.UTF8String;
-      if (!o || (strncmp(o, "https://", 8) != 0 && strncmp(o, "http://", 7) != 0)) return;
+      if (!o || (strncmp(o, "https://", 8) != 0 && strncmp(o, "http://", 7) != 0)) return OP_BAD_ARGS;
       // Reject any quote, backslash, control, or whitespace character so JS injection is impossible.
       for (const char *p = o; *p; p++) {
         unsigned char ch = (unsigned char)*p;
-        if (ch <= 0x20 || ch >= 0x7F || ch == '\'' || ch == '"' || ch == '\\' || ch == '<' || ch == '>') return;
+        if (ch <= 0x20 || ch >= 0x7F || ch == '\'' || ch == '"' || ch == '\\' || ch == '<' || ch == '>') return OP_BAD_ARGS;
       }
       // Pick the currently active/MRU live browser to trigger Chromium NetworkService DNS + TLS/QUIC preconnect.
       MiniClient *target = (g_mru_client && g_mru_client->life && g_mru_client->life->browser) ? g_mru_client : NULL;
@@ -1085,14 +1245,20 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
           frame->base.release(&frame->base);
         }
       }
-      return;
+      return OP_OK;
     }
 
-    NSValue *val = pageId ? g_tabs[pageId] : nil;
-    if (!val) return;
+    // Every op below works on one existing tab.
+    if (!pageId) return OP_BAD_ARGS;
+    NSValue *val = g_tabs[pageId];
+    if (!val) return OP_NO_TAB;
     MiniClient *client = (MiniClient *)val.pointerValue;
     cef_browser_t *browser = client->life->browser;
     cef_browser_host_t *host = browser ? browser->get_host(browser) : NULL;
+    // Ops that only record state (show, hide, zoom, mute, inspect, navigate, resize) succeed while the browser is
+    // still being created: the state is applied when the browser appears. Ops that need a live browser answer
+    // OP_NOT_READY instead of silently doing nothing.
+    OpStatus status = OP_OK;
 
     if ([op isEqualToString:@"resize"]) {
       int w = [cmd[@"w"] intValue];
@@ -1118,6 +1284,8 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
           frame->load_url(frame, &u);
           p_cef_string_utf16_clear(&u);
           frame->base.release(&frame->base);
+        } else {
+          status = OP_NOT_READY;
         }
       } else {
         if (client->pending_url) free(client->pending_url);
@@ -1140,20 +1308,22 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
         host->was_hidden(host, 1);
         host->set_windowless_frame_rate(host, 1);
       }
-    } else if ([op isEqualToString:@"back"] && browser) {
-      browser->go_back(browser);
-    } else if ([op isEqualToString:@"forward"] && browser) {
-      browser->go_forward(browser);
-    } else if ([op isEqualToString:@"reload"] && browser) {
-      browser->reload(browser);
-    } else if ([op isEqualToString:@"stop"] && browser) {
-      browser->stop_load(browser);
+    } else if ([op isEqualToString:@"back"]) {
+      if (browser) browser->go_back(browser); else status = OP_NOT_READY;
+    } else if ([op isEqualToString:@"forward"]) {
+      if (browser) browser->go_forward(browser); else status = OP_NOT_READY;
+    } else if ([op isEqualToString:@"reload"]) {
+      if (browser) browser->reload(browser); else status = OP_NOT_READY;
+    } else if ([op isEqualToString:@"stop"]) {
+      if (browser) browser->stop_load(browser); else status = OP_NOT_READY;
     } else if ([op isEqualToString:@"zoom"]) {
       double factor = [cmd[@"factor"] doubleValue];
       if (factor > 0.0) {
         client->has_pending_zoom = 1;
         client->pending_zoom = factor;
         if (host) host->set_zoom_level(host, log(factor) / log(1.2));
+      } else {
+        status = OP_BAD_ARGS;
       }
     } else if ([op isEqualToString:@"mute"]) {
       int m = [cmd[@"muted"] boolValue] ? 1 : 0;
@@ -1174,43 +1344,91 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
         client->pending_inspect_x = ix;
         client->pending_inspect_y = iy;
       }
-    } else if ([op isEqualToString:@"find"] && host) {
-      NSString *text = cmd[@"text"] ?: @"";
-      if (text.length == 0) {
-        host->stop_finding(host, 1);
+    } else if ([op isEqualToString:@"find"]) {
+      if (!host) {
+        status = OP_NOT_READY;
       } else {
-        cef_string_t q;
-        cef_str_set_ns(&q, text);
-        host->find(host, &q, [cmd[@"backwards"] boolValue] ? 0 : 1, 0, 1);
-        p_cef_string_utf16_clear(&q);
+        NSString *text = cmd[@"text"] ?: @"";
+        if (text.length == 0) {
+          host->stop_finding(host, 1);
+        } else {
+          cef_string_t q;
+          cef_str_set_ns(&q, text);
+          host->find(host, &q, [cmd[@"backwards"] boolValue] ? 0 : 1, 0, 1);
+          p_cef_string_utf16_clear(&q);
+        }
       }
-    } else if ([op isEqualToString:@"eval"] && browser) {
-      cef_frame_t *frame = browser->get_main_frame(browser);
-      if (frame) {
-        cef_string_t js, url;
-        cef_str_set_ns(&js, cmd[@"script"] ?: @"");
-        cef_str_set_ns(&url, @"about:blank");
-        frame->execute_java_script(frame, &js, &url, 0);
-        p_cef_string_utf16_clear(&js);
-        p_cef_string_utf16_clear(&url);
-        frame->base.release(&frame->base);
+    } else if ([op isEqualToString:@"eval"]) {
+      // Fire and forget today: the script's value is not sent back. Becomes an async op (OP_PENDING) when C5 lands.
+      NSString *script = [cmd[@"script"] isKindOfClass:[NSString class]] ? cmd[@"script"] : nil;
+      if (!script) {
+        status = OP_BAD_ARGS;
+      } else if (!browser) {
+        status = OP_NOT_READY;
+      } else {
+        cef_frame_t *frame = browser->get_main_frame(browser);
+        if (frame) {
+          cef_string_t js, url;
+          cef_str_set_ns(&js, script);
+          cef_str_set_ns(&url, @"about:blank");
+          frame->execute_java_script(frame, &js, &url, 0);
+          p_cef_string_utf16_clear(&js);
+          p_cef_string_utf16_clear(&url);
+          frame->base.release(&frame->base);
+        } else {
+          status = OP_NOT_READY;
+        }
       }
     } else if ([op isEqualToString:@"close"]) {
       if (host) {
         host->base.release(&host->base);
         host = NULL;
       }
+      // After this call `client` may be freed: nothing below may touch it.
       close_client_on_ui(client, pageId);
-      return;
+    } else {
+      status = OP_UNKNOWN;
     }
 
     if (host) host->base.release(&host->base);
+    return status;
   }
 }
 
+static void CEF_CALLBACK tk_execute(cef_task_t *base) {
+  @autoreleasepool {
+    MiniCmdTask *self = (MiniCmdTask *)base;
+    NSDictionary *cmd = (__bridge NSDictionary *)self->cmd_dict;
+    NSNumber *req_id = cmd_req_id(cmd);
+    OpStatus status = run_op(cmd);
+    if (status == OP_PENDING) {
+      // The op promised its own later reply. Only the ops in op_is_async may do that.
+      if (!op_is_async(cmd[@"op"])) {
+        fprintf(stderr, "mini-cef-helper: op %s returned pending but is not an async op\n",
+                [[cmd[@"op"] description] UTF8String]);
+      }
+      return;
+    }
+    // An async op that returned plain ok broke its rule (pending, or an error). The ack still goes out so the host
+    // does not wait for a reply that will never come.
+    if (status == OP_OK && op_is_async(cmd[@"op"])) {
+      fprintf(stderr, "mini-cef-helper: async op %s returned ok instead of pending\n", [[cmd[@"op"] description] UTF8String]);
+    }
+    // The ack goes out here, at the very end of the UI-thread block, so that the op's effect is already visible
+    // when the host hears about it.
+    send_ack(req_id, status);
+  }
+}
+
+// Hands one JSON command to the UI thread. When the command cannot even be queued (no memory, or the UI thread no
+// longer takes tasks), a command that carries a "reqId" is answered at once with `not_ready`, so the host does not
+// wait for its whole deadline. This runs on the control-socket thread, which is why send_ack must work from any thread.
 static void post_cmd_dict(NSDictionary *dict) {
   MiniCmdTask *t = calloc(1, sizeof(MiniCmdTask));
-  if (!t) return;
+  if (!t) {
+    send_ack(cmd_req_id(dict), OP_NOT_READY);
+    return;
+  }
   t->task.base.size = sizeof(cef_task_t);
   t->task.base.add_ref = tk_add_ref;
   t->task.base.release = tk_release;
@@ -1221,6 +1439,7 @@ static void post_cmd_dict(NSDictionary *dict) {
   t->cmd_dict = CFRetain((__bridge CFTypeRef)dict);
   if (!p_cef_post_task(TID_UI, &t->task)) {
     tk_release(&t->task.base);
+    send_ack(cmd_req_id(dict), OP_NOT_READY);
   }
 }
 
@@ -1727,6 +1946,23 @@ int main(int argc, char **argv) {
       addr.sun_family = AF_UNIX;
       strlcpy(addr.sun_path, ctl_path, sizeof(addr.sun_path));
       if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+        // The first line on the socket is the launch token from the environment, which tells the host this really is
+        // the process it started. The token is dropped from the environment so renderers and the GPU process never see it.
+        const char *token = getenv("MINI_CEF_TOKEN");
+        size_t token_len = token ? strlen(token) : 0;
+        BOOL sent = token_len > 0;
+        for (size_t off = 0; sent && off < token_len;) {
+          ssize_t n = write(fd, token + off, token_len - off);
+          if (n <= 0) sent = NO;
+          else off += (size_t)n;
+        }
+        sent = sent && write(fd, "\n", 1) == 1;
+        unsetenv("MINI_CEF_TOKEN");
+        if (!sent) {
+          close(fd);
+          fprintf(stderr, "mini-cef-helper: could not send the launch token\n");
+          return 2;
+        }
         g_ctl_fd = fd;
       } else {
         close(fd);
@@ -1740,7 +1976,7 @@ int main(int argc, char **argv) {
     settings.size = sizeof(settings);
     settings.no_sandbox = 1;
     settings.windowless_rendering_enabled = 1;
-    settings.log_severity = LOGSEVERITY_DISABLE;
+    settings.log_severity = LOGSEVERITY_FATAL;
     settings.persist_session_cookies = 1;
     if (rdp_arg && atoi(rdp_arg) > 0) {
       settings.remote_debugging_port = atoi(rdp_arg);
