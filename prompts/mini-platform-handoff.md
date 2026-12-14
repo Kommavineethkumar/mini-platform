@@ -24100,3 +24100,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the exact changed inline text as a private, copyable draft when a teammate removes the edited shape. Leave an untouched edit alone and do not restore or write the shape.
 
 **Verification:** Old two-editor fixture lost the draft. All 38 focused tests and scoped TypeScript passed. Only the teammate’s simulated removal reached the board; no native, package, or deployment verification.
+
+## Prompt 2816: Keep a Team Board decision selected if recording is unconfirmed
+
+**Status:** Verified on main (f0a4dbc35082546c40ae5075c551d8f38905e67d). Not deployed.
+
+**Prompt:** Only clear a chosen decision after a usable receipt for the exact work item and a numbered version. On incomplete replies, keep the selection with an unconfirmed message and refresh review history read-only without resending.
+
+**Verification:** Two old rendered cases incorrectly cleared the decision. All 113 offline tests and scoped TypeScript passed; one unrelated opt-in skipped. No deployed Portal decision.
