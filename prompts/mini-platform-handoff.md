@@ -22568,3 +22568,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not move keyboard focus back to the Find input after the selected match button receives a result. Keep existing restoration from the page or body.
 
 **Verification:** Two intended test failures; 16 targeted offline tests and Browser TypeScript passed. One pre-existing IME failure reproduced unchanged and remains open. No native address-bar or keyboard verification.
+
+## Prompt 2625: Portal Team Skills keeps an active search visible after refresh
+
+**Status:** Verified on main (5e663d4f439397bbe8d44233d812e6a12d2009c9). Not deployed.
+
+**Prompt:** Do not hide an occupied search field when the refreshed team list gets shorter. Preserve clearing, reveal remaining items, and keep short-list defaults when there is no query.
+
+**Verification:** One intended failure; four focused tests and Portal TypeScript passed. No additional reads, writes or navigation.
