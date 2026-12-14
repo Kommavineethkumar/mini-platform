@@ -107,22 +107,33 @@ describe("composer drafts", () => {
     } finally { release(""); outside.remove(); }
   });
 
-  it("does not restore a stale draft after the user clears text while it loads", async () => {
+  it("protects the saved draft from input until the composer is editable", async () => {
     let resolveDraft!: (value: string) => void;
     const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    const saveDraft = vi.fn();
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
-      loadSkills: async () => {}, draftOf: () => pending, saveDraft: () => {}, consumePrefill: () => {},
+      loadSkills: async () => {}, draftOf: () => pending, saveDraft, consumePrefill: () => {},
     };
-    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
     await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
     const input = root.querySelector("textarea")!;
+    expect(input.readOnly).toBe(true);
+    // A real user cannot type into this field yet. Force a DOM input event to verify it cannot erase the saved words.
     await act(() => {
-      input.value = "typed"; input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.value = "typed early"; input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => { resolveDraft("stale draft"); await pending; });
-    expect(input.value).toBe("hand-off");
+    expect(input.value).toBe("");
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    await act(async () => { resolveDraft("kept draft"); await pending; });
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe("kept draft\n\nhand-off");
+    expect(saveDraft).toHaveBeenCalledExactlyOnceWith("a", input.value);
+
+    await act(() => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input.value).toBe("");
+    expect(saveDraft).toHaveBeenLastCalledWith("a", "");
   });
 
   it("restores an unsent new-chat draft after visiting another chat and clears it on send", async () => {
