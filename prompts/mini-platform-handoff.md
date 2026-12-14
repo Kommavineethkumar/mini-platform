@@ -22536,3 +22536,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Associate the unsaved status with the active text field and say that the draft was kept. Preserve exact Retry, Escape, and remote conflict behavior.
 
 **Verification:** One intended missing-status failure; 76 offline tests and Canvas TypeScript passed. No extra writes or native screen-reader check.
+
+## Prompt 2621: Agent Timeline labels a reviewed step’s recorded error accurately
+
+**Status:** Verified on main (e6113b67c9bc9869f0a954ee1df60d4c7d372387). Not deployed.
+
+**Prompt:** Show Error recorded rather than Allowed when the step record is an error; do not infer what was approved or whether an external action completed.
+
+**Verification:** One intended rendered failure; nine focused tests and Agent TypeScript passed. Other labels, navigation, and permissions unchanged.
