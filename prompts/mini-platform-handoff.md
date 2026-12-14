@@ -23280,3 +23280,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep unsent project check-in text and changed health when Escape, backdrop or header Close is incidental; make intentional Cancel discard and keep clean closure unchanged.
 
 **Verification:** One old-source regression lost the draft on a same-turn outside click. 24 focused offline tests and Portal TypeScript passed; one opt-in skipped. Zero posts in this test, no live or native behavior verified.
+
+## Prompt 2714: Notes: confirm History restores the text you reviewed
+
+**Status:** Verified on main (c7b39e8881072f94d75cccaac6ee3433290c036f). Not deployed.
+
+**Prompt:** Confirm a personal Notes History restore only when the same note returns the exact reviewed revision text; keep editor and preview intact for a mismatched result.
+
+**Verification:** The old same-note response replaced the preview despite incorrect text. All 48 focused offline tests and Notes TypeScript passed. Exact correct and prior wrong-ID behavior retained; no native session or live restoration exercised.
