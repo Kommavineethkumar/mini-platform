@@ -56,6 +56,20 @@ function exactCheckedDecision(record: DecisionRecord | null, scope: DecisionImpa
       record.versions.filter(v => v.version === current.version).length === 1;
 }
 
+/** Portal appends a numbered suggestion and echoes the fields as stored. A fulfilled POST alone is not a receipt. */
+function confirmsSuggestion(reply: unknown, taskId: string, authorId: string, prior: number, sent: DecisionVersionIn): boolean {
+  const v = (reply as { version?: Partial<DecisionVersion> } | null)?.version;
+  // Match Portal's trim, optional date, and first-occurrence ordering for unique evidence links.
+  const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  const evidence = [...new Set(sent.evidence.map(e => JSON.stringify([e.kind, trim(e.id)])))];
+  return !!v && v.taskId === taskId && v.createdBy?.id === authorId &&
+    typeof v.version === "number" && Number.isSafeInteger(v.version) && v.version > prior &&
+    v.status === "suggested" && v.baseVersion === sent.baseVersion && v.owner?.id === trim(sent.ownerId) &&
+    v.outcome === trim(sent.outcome) && v.rationale === trim(sent.rationale) && v.reviewDate === (trim(sent.reviewDate ?? "") || null) &&
+    Array.isArray(v.evidence) && evidence.length === v.evidence.length &&
+    evidence.every((link, i) => JSON.stringify([v.evidence![i]?.kind, v.evidence![i]?.id]) === link);
+}
+
 /** The record of a task labelled "Decision". */
 type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[];
   draftDirty?: { current: boolean }; maySubmitDraft?: () => boolean;
@@ -285,7 +299,13 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           const exact = latest.current;
           if ((!draftVisit.current || currentDraftVisit(draftVisit.current)) && (maySubmitDraft?.() ?? true) &&
             rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) {
-            void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+            const prior = rec.versions.reduce((latest, version) => Math.max(latest, version.version), exact.baseVersion ?? 0);
+            void act(async () => {
+              const reply = await api.suggestDecision(task.id, exact);
+              if (!confirmsSuggestion(reply, task.id, meId, prior, exact)) {
+                throw new Error("Team Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
+              }
+            }, () => { if (latest.current === exact) setDraft(null); });
           }
         }}>
           {canCheckDraft && <Button size="sm" type="button" disabled={busy || read.status === "loading"}

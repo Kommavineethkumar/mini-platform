@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 
 import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
 import type { Task } from "../src/core";
-import type { DecisionRecord, DecisionVersion, WorkDecision } from "../src/decisions";
+import type { DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "../src/decisions";
 
 const impactHost = vi.hoisted(() => ({
   context: undefined as { account: string; org: string; workspace: string; project: string } | undefined,
@@ -74,9 +74,17 @@ const record = (o: Partial<DecisionRecord> = {}): DecisionRecord => ({
   canSuggest: true, ...o,
 });
 
+const suggestionReply = async (taskId: string, draft: DecisionVersionIn) => ({
+  version: ver((draft.baseVersion ?? 0) + 1, {
+    taskId, status: "suggested", baseVersion: draft.baseVersion, decidedBy: null, decidedAt: null,
+    owner: { id: draft.ownerId, name: draft.ownerId }, outcome: draft.outcome.trim(), rationale: draft.rationale.trim(),
+    reviewDate: draft.reviewDate ?? null, evidence: draft.evidence.map(e => ({ ...e, readable: true })),
+  }),
+});
+
 const api = (o: Record<string, unknown> = {}) => ({
   decision: vi.fn(async () => record()),
-  suggestDecision: vi.fn(async () => ({})),
+  suggestDecision: vi.fn(suggestionReply),
   decideDecision: vi.fn(async () => ({})),
   recordDecisionReview: vi.fn(async () => ({})),
   taskDecisions: vi.fn(async (): Promise<WorkDecision[]> => []),
@@ -143,7 +151,7 @@ describe("the decision record on a decision task", () => {
   it("submits the latest suggestion once and keeps it editable on refusal", async () => {
     let refuse!: (error: Error) => void;
     const held = new Promise<never>((_, reject) => { refuse = reject; });
-    const suggest = vi.fn().mockReturnValueOnce(held).mockResolvedValue({});
+    const suggest = vi.fn().mockReturnValueOnce(held).mockImplementation(suggestionReply);
     await showRecord(api({ suggestDecision: suggest }));
     await click(btn("Suggest a change"));
     const form = host.querySelector<HTMLFormElement>(".dr-form") as HTMLFormElement;
@@ -371,6 +379,57 @@ const typeDecisionDraft = async () => {
     outcome.closest("form")!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
   }) };
 };
+
+it.each(["empty", "different rationale", "different evidence", "already known", "exact"] as const)(
+  "needs the exact new suggestion receipt before clearing the draft (%s)", async mode => {
+    const version = ver(mode === "already known" ? 2 : 4, {
+      baseVersion: 2, status: "suggested", decidedBy: null, decidedAt: null,
+      owner: priya, outcome: "My proposed outcome",
+      rationale: mode === "different rationale" ? "Another draft rationale" : "Keep my private rationale",
+      reviewDate: "2028-10-10",
+      evidence: [{ kind: "task", id: mode === "different evidence" ? "wb" : "wa", readable: true, title: "Ship sync v1" }],
+    });
+    const read = vi.fn(async () => record()).mockResolvedValueOnce(record());
+    if (mode === "exact") read.mockResolvedValueOnce(record({ versions: [version, v2, v1] }));
+    const suggest = vi.fn(async () => mode === "empty" ? {} : { version });
+    const a = api({ decision: read, suggestDecision: suggest });
+    await showRecord(a);
+    const draft = await typeDecisionDraft();
+    const reviewBy = host.querySelector<HTMLInputElement>('.dr-form input[type="date"]')!;
+    const evidence = [...host.querySelectorAll<HTMLLabelElement>(".dr-pick label")].find(x => x.textContent?.includes("Ship sync v1"))!
+      .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(reviewBy).toBeTruthy();
+    expect(evidence).toBeTruthy();
+    await act(() => {
+      draft.rationale.value = "  Keep my private rationale  ";
+      draft.rationale.dispatchEvent(new Event("input", { bubbles: true }));
+      reviewBy.value = "2028-10-10";
+      reviewBy.dispatchEvent(new Event("input", { bubbles: true }));
+      evidence.click();
+    });
+    await draft.submit();
+    await flush();
+
+    expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", {
+      baseVersion: 2, ownerId: "priya", outcome: "My proposed outcome", rationale: "  Keep my private rationale  ",
+      reviewDate: "2028-10-10", evidence: [{ kind: "task", id: "wa" }],
+    });
+    expect(read.mock.calls).toHaveLength(2);
+    if (mode === "exact") {
+      expect(host.querySelector(".dr-form")).toBeNull();
+      expect(text()).toContain("Version 4");
+      expect(text()).not.toContain("could not confirm your suggestion");
+    } else {
+      expect(host.querySelector("#dr-outcome")).toBe(draft.outcome);
+      expect(draft.outcome.value).toBe("My proposed outcome");
+      expect(draft.rationale.value).toBe("  Keep my private rationale  ");
+      expect(draft.owner.value).toBe("priya");
+      expect(reviewBy.value).toBe("2028-10-10");
+      expect(evidence.checked).toBe(true);
+      expect(text()).toContain("could not confirm your suggestion");
+    }
+  },
+);
 
 it("checks the approved decision before posting an open draft and adopts no version automatically", async () => {
   const a = api();
@@ -645,7 +704,7 @@ it("keeps a decision draft after its base is superseded and only submits on an e
   const read = vi.fn(async () => record({ current, versions: [current, v2, v1] })).mockResolvedValueOnce(record());
   const suggest = vi.fn()
     .mockRejectedValueOnce(new Error("This decision changed since you opened it."))
-    .mockResolvedValueOnce({});
+    .mockImplementationOnce(suggestionReply);
   await showRecord(api({ decision: read, suggestDecision: suggest }));
   await click(btn("Suggest a change"));
   const outcome = host.querySelector<HTMLInputElement>("#dr-outcome");
