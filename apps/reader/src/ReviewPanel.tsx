@@ -717,7 +717,7 @@ function ReviewPane(p: ReviewPanelProps) {
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <LinkButton size="inline" disabled={busy} onClick={() => openRef(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              ? <LinkButton size="inline" disabled={busy} onClick={() => returnToDraftPage(saved.draft.ref, saved.hash)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
               : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">

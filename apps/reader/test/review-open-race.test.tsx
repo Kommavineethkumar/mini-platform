@@ -687,6 +687,38 @@ it.each(["current project", "different project"] as const)("returns to a private
   });
 });
 
+it.each(["current project", "different project"] as const)("returns to a kept draft page in the open verified PDF only for its %s", async scope => {
+  await withEarlierReview(async () => {
+    const findButton = (label: string) => [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+    const draft = historyDraft();
+    fx.historyKv?.compareExchange.mockResolvedValueOnce(true);
+    await act(() => {
+      draft.value = "A private device draft from page two";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const keep = findButton("Keep draft on device");
+    if (!keep) throw new Error("Missing Keep draft on device");
+    await act(() => keep.click());
+    await vi.waitFor(() => expect(findButton("Restore saved draft")?.disabled).toBe(false));
+    expect(fx.historyKv?.compareExchange).toHaveBeenCalledTimes(1);
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true })); });
+    expect(pageNumber()).toBe("1");
+    const back = findButton("Return to saved draft page 2");
+    if (!back) throw new Error("Missing saved draft page");
+    if (scope === "different project") fx.context.project = "other-fixture-project";
+    fx.request.mockRejectedValue(new Error("Fixture Portal unavailable"));
+    await act(() => { back.click(); });
+    expect(pageNumber()).toBe(scope === "current project" ? "2" : "1");
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.freshRequest).not.toHaveBeenCalled();
+    expect(fx.actions).not.toHaveBeenCalled();
+    expect(fx.historyKv?.compareExchange).toHaveBeenCalledTimes(1);
+    expect(historyDraft()).toBe(draft);
+    expect(draft.value).toBe("");
+    if (scope === "current project") expect(findButton("Restore saved draft")?.disabled).toBe(false);
+  });
+});
+
 it("opens an exact uncommented earlier PDF from a clean review, without any request for disclosure or sending", async () => {
   await withEarlierReview(async () => {
     earlierReplies();
