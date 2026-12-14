@@ -200,7 +200,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
-  const engine = env.engines?.engines.find((eng) => eng.id === (owner?.engine ?? env.engines?.effective(t.id)));
+  const engine = engineByIdFrom(env.engines?.engines, owner?.engine ?? env.engines?.effective(t.id));
   if (engine && !engine.builtIn) e.badge = shortName(engine);
   if (owner) e.ownerInstance = owner.instance;
   if (t.private) e.subtitle = "Private";
@@ -362,12 +362,83 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix
   return entry;
 }
 
+const engineIndexCache = new WeakMap<readonly NonNullable<EntryEnv["engines"]>["engines"][number][], Map<string, NonNullable<EntryEnv["engines"]>["engines"][number]>>();
+function engineByIdFrom(list: NonNullable<EntryEnv["engines"]>["engines"] | undefined, id: string | undefined) {
+  if (!list || !id) return undefined;
+  let m = engineIndexCache.get(list);
+  if (!m) {
+    m = new Map();
+    for (let i = 0; i < list.length; i++) m.set(list[i]!.id, list[i]!);
+    engineIndexCache.set(list, m);
+  }
+  return m.get(id);
+}
+
+/** Memoize the >MAX_ENTRIES selection when only non-ranking fields (e.g. title, url, loading, muted) changed. */
+let lastCapSrc: readonly Tab[] | null = null;
+let lastCapActive: string | null | undefined = null;
+let lastCapNowBucket = -1;
+let lastCapOut: Tab[] | null = null;
+let lastCapPos: Int32Array | null = null; // maps src index -> out index (-1 if excluded)
+
+function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined, now: number): readonly Tab[] {
+  const nowBucket = Math.floor(now / 60_000);
+  if (lastCapSrc && lastCapOut && lastCapPos && lastCapActive === activeId && lastCapNowBucket === nowBucket && lastCapSrc.length === tabs.length) {
+    let sameRank = true;
+    let nextOut: Tab[] | null = null;
+    for (let i = 0; i < tabs.length; i++) {
+      const a = lastCapSrc[i]!;
+      const b = tabs[i]!;
+      if (a === b) continue;
+      if (a.id !== b.id || a.pinned !== b.pinned || a.snoozedUntil !== b.snoozedUntil || a.lastActive !== b.lastActive) {
+        sameRank = false;
+        break;
+      }
+      const pos = lastCapPos[i]!;
+      if (pos >= 0) {
+        if (!nextOut) nextOut = lastCapOut.slice();
+        nextOut[pos] = b;
+      }
+    }
+    if (sameRank) {
+      lastCapSrc = tabs;
+      if (nextOut) lastCapOut = nextOut;
+      return lastCapOut;
+    }
+  }
+  const ranked = tabs.slice().sort((a, b) =>
+    Number(b.id === activeId) - Number(a.id === activeId) ||
+    Number((a.snoozedUntil ?? 0) > now) - Number((b.snoozedUntil ?? 0) > now) ||
+    Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
+  );
+  const keep = new Set<string>();
+  for (let i = 0; i < MAX_ENTRIES && i < ranked.length; i++) keep.add(ranked[i]!.id);
+  const out: Tab[] = [];
+  const pos = new Int32Array(tabs.length);
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i]!;
+    if (keep.has(t.id)) {
+      pos[i] = out.length;
+      out.push(t);
+    } else {
+      pos[i] = -1;
+    }
+  }
+  lastCapSrc = tabs;
+  lastCapActive = activeId;
+  lastCapNowBucket = nowBucket;
+  lastCapOut = out;
+  lastCapPos = pos;
+  return out;
+}
+
 const EMPTY_TAB_MAP: ReadonlyMap<string, Tab> = new Map();
 
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let hasPeek = false;
-  for (const t of s.tabs) {
+  for (let i = 0; i < s.tabs.length; i++) {
+    const t = s.tabs[i]!;
     if (t.peek) {
       hasPeek = true;
       if (t.id === env.activeId) env = { ...env, activeId: t.parentId };
@@ -375,12 +446,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   }
   let tabs: readonly Tab[] = hasPeek ? s.tabs.filter(t => !t.peek) : s.tabs;
   if (tabs.length > MAX_ENTRIES) {
-    const keep = new Set([...tabs].sort((a, b) =>
-      Number(b.id === env.activeId) - Number(a.id === env.activeId) ||
-      Number((a.snoozedUntil ?? 0) > env.now) - Number((b.snoozedUntil ?? 0) > env.now) ||
-      Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
-    ).slice(0, MAX_ENTRIES).map((t) => t.id));
-    tabs = tabs.filter((t) => keep.has(t.id));
+    tabs = selectTopTabs(tabs, env.activeId, env.now);
   }
   // Build the id -> Tab map lazily only if a tab references parentId or forkedFrom.
   const ix: StateIndex = { tabs: EMPTY_TAB_MAP, groups: groupMapOf(s.groups) };

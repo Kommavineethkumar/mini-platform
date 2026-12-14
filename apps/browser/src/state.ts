@@ -6,7 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
+import { emptyTabs, findTab, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
 import { loadIcons } from "./icons";
@@ -27,7 +27,7 @@ export const bookmarks = signal<BookmarksState>(emptyBookmarks());
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 export const ready = signal(false);
 
-export const activeTab = computed<Tab | null>(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId) ?? null);
+export const activeTab = computed<Tab | null>(() => findTab(tabs.value.tabs, tabs.value.activeId) ?? null);
 export const anyAgentTab = computed(() => tabs.value.tabs.some((t) => t.agent));
 
 export function readSettings(raw: Record<string, unknown> | undefined): Settings {

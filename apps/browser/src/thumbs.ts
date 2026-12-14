@@ -222,6 +222,24 @@ export function dropThumbs(live: ReadonlySet<string>) {
   });
 }
 
+/** Immediately drop oldest in-memory thumbnails under memory pressure (0 drops all on critical pressure). */
+export function trimThumbs(maxKeep: number) {
+  const cur = thumbs.peek();
+  const keys = Object.keys(cur);
+  if (keys.length <= maxKeep) return;
+  if (maxKeep <= 0) {
+    thumbs.value = {};
+    return;
+  }
+  const keep = keys.slice(-maxKeep);
+  const next: Record<string, string> = {};
+  for (let i = 0; i < keep.length; i++) {
+    const k = keep[i]!;
+    next[k] = cur[k]!;
+  }
+  thumbs.value = next;
+}
+
 export async function loadThumbs() {
   try { const v = await mini.kv.get<Record<string, string>>(KV.thumbs); if (v && typeof v === "object") thumbs.value = Object.fromEntries(Object.entries(v).filter(([, u]) => typeof u === "string" && u.length <= MAX_THUMB_BYTES)); } catch { /* none */ }
 }

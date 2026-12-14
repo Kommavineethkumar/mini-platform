@@ -21,7 +21,7 @@ import { seamPassages, withPassage } from "./seamPassage";
 import { KV, type Tab } from "./core/types";
 import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
-import { dropThumbs, maybeCapture } from "./thumbs";
+import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
@@ -1693,6 +1693,7 @@ export function startPageEffects() {
   const lifecycle = createTabManager({
     view: lifeView,
     settings: () => settings.value,
+    totalMemoryBytes: () => ("hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined),
     paneBudget: (max) => {
       const local = new Set<string>();
       for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
@@ -1704,7 +1705,16 @@ export function startPageEffects() {
     onPressure: (cb) => {
       // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
       // it to apps (or a test double without an event stream) simply never calls back.
-      try { return mini.on("memoryPressure", (e: unknown) => { const l = pressureLevelOf(e); if (l) cb(l); }); } catch { return () => {}; }
+      try {
+        return mini.on("memoryPressure", (e: unknown) => {
+          const l = pressureLevelOf(e);
+          if (l) {
+            if (l === "critical") trimThumbs(0);
+            else if (l === "warning") trimThumbs(8);
+            cb(l);
+          }
+        });
+      } catch { return () => {}; }
     },
   });
   setLocalOcclusion(occludeOwnPage);
