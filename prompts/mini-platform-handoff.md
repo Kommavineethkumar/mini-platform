@@ -25374,3 +25374,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep blocking a currently open editor. After it is deliberately closed, let Review Queue open the exact other frame and retain the original private draft without posting.
 
 **Verification:** Both old fixtures kept the queue action disabled. 88 candidate comments tests and Canvas TypeScript passed; synthetic two-actor only.
+
+## Prompt 2975: Team Board New Mail uses the latest finished draft
+
+**Status:** Verified on main (04dae5e4be5589b9156bf934a83c1d642867d4e1). Not deployed.
+
+**Prompt:** Read the latest finished subject and message at first Send, block sends during input composition, and preserve the latest draft if sending is refused. Keep picker, recipient and pending-send semantics unchanged.
+
+**Verification:** Three exact regressions failed before correction; 126 offline rendered tests passed (2 opt-ins skipped), and Team Board TypeScript passed. No real mail was sent.
+
+## Prompt 2976: Closing the Reader More menu retires saved-place controls
+
+**Status:** Verified on main (f582e017fcec62c8caebe6703ca49fd5220b9f28). Not deployed.
+
+**Prompt:** Bind Pin, Unpin, Remember, and Keep another place to the exact open More menu, PDF generation, and page. Dismissing the menu must retire stale actions even on the same PDF; fresh actions should still work once.
+
+**Verification:** Four stale actions wrote before the fix; 37 offline rendered tests and Reader TypeScript passed with the fix. Native Reader was not tested.
+
+## Prompt 2977: Portal onboarding separates a missing template report from zero reported installs
+
+**Status:** Verified on main (6343608f5eef722427794eebe1e9f68c3c3efd8e). Not deployed.
+
+**Prompt:** Do not claim required apps were already present when the join template report is missing or only includes suggestions. Apply late in-scope reports and preserve confirmed arrivals and deliberate Add.
+
+**Verification:** Both rendered regressions failed on prior code; 25 synthetic tests and scoped Shell TypeScript passed. No actual installs or network calls.
