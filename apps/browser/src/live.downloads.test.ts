@@ -31,6 +31,38 @@ describe("failDownloadsFor", () => {
   });
 });
 
+it.each(["older saved history", "unreadable history", "partial history"] as const)(
+  "does not lose %s when a download finishes before the list loads", async stored => {
+    vi.useFakeTimers();
+    downloads.value = [];
+    const disk = row("older", "previous-session", "completed");
+    const get = vi.spyOn(mini.kv, "get");
+    const write = vi.spyOn(mini.kv, "set");
+    get.mockReset();
+    if (stored === "unreadable history") get.mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+    else get.mockResolvedValueOnce(stored === "partial history" ? [disk, null] : [disk]);
+    write.mockClear();
+    try {
+      noteDownload({ state: "completed", downloadId: "new-finish", suggestedFilename: "report.pdf" }, { wvId: "current-page" });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(downloads.peek().map(download => download.name)).toEqual(["report.pdf"]);
+      if (stored === "older saved history") {
+        expect(write).toHaveBeenCalledExactlyOnceWith("browser.downloads", [
+          expect.objectContaining({ state: "completed", name: "report.pdf" }), disk,
+        ]);
+      } else {
+        expect(write).not.toHaveBeenCalled();
+        get.mockResolvedValueOnce([disk]);
+        noteDownload({ state: "completed", downloadId: "later-finish", suggestedFilename: "second-report.pdf" }, { wvId: "current-page" });
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(write).toHaveBeenCalledExactlyOnceWith("browser.downloads", [
+          expect.objectContaining({ name: "second-report.pdf" }), expect.objectContaining({ name: "report.pdf" }), disk,
+        ]);
+      }
+    } finally { get.mockReset().mockResolvedValue(null); vi.useRealTimers(); }
+  },
+);
+
 it("keeps live bytes current without writing history or flagging new activity on every progress tick", async () => {
   vi.useFakeTimers();
   vi.mocked(mini.kv.set).mockClear();

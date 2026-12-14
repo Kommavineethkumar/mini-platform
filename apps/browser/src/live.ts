@@ -19,9 +19,23 @@ let historyRevision = 0;
 let dismissalWrite: Promise<boolean> | undefined;
 let historyWrite: Promise<boolean> | undefined;
 
-function saveDownloadHistory(): Promise<boolean> {
+function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boolean> {
   const snapshot = storable(downloads.value);
-  const persist = () => mini.kv.set(KV.downloads, snapshot).then(() => true, () => false);
+  const workspace = mini.context?.workspace;
+  const persist = async () => {
+    try {
+      let rows = snapshot;
+      if (mode === "append") {
+        // A transfer can finish before this view has loaded the saved list.
+        if (mini.context?.workspace !== workspace) return false;
+        const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads));
+        if (!saved || mini.context?.workspace !== workspace) return false;
+        rows = storable([...snapshot, ...missingSavedDownloads(saved, snapshot)]);
+      }
+      await mini.kv.set(KV.downloads, rows);
+      return true;
+    } catch { return false; }
+  };
   const write = historyWrite ? historyWrite.then(persist) : persist();
   historyWrite = write;
   void write.then(() => { if (historyWrite === write) historyWrite = undefined; });
@@ -30,7 +44,7 @@ function saveDownloadHistory(): Promise<boolean> {
 
 function saveDismissedHistory() {
   historyRevision++;
-  const write = saveDownloadHistory();
+  const write = saveDownloadHistory("dismiss");
   dismissalWrite = write;
   void write.then((confirmed) => {
     if (dismissalWrite !== write) return;
@@ -187,21 +201,29 @@ function isSavedDownload(value: unknown): value is SavedDownload {
     [d.private, d.blocked].every(v => v === undefined || typeof v === "boolean");
 }
 
+function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
+  if (raw == null) return [];
+  return Array.isArray(raw) && raw.every(isSavedDownload) ? raw : undefined;
+}
+
+function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly Download[]): Download[] {
+  return saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
+    .map(d => ({ ...d, url: d.url ?? "" }));
+}
+
 export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
     if (revision !== historyRevision) return false;
-    const saved = await mini.kv.get<unknown>(KV.downloads);
+    const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads));
     if (revision !== historyRevision) return false;
-    if (saved == null) return true;
     // An incomplete snapshot is not an empty history. Keep live rows intact and let the UI offer a read-only retry.
-    if (!Array.isArray(saved) || !saved.every(isSavedDownload)) return false;
+    if (!saved) return false;
+    if (!saved.length) return true;
     const live = downloads.value;
-    const older = saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
-      .map(d => ({ ...d, url: d.url ?? "" }));
-    downloads.value = retainDownloads([...live, ...older]);
+    downloads.value = retainDownloads([...live, ...missingSavedDownloads(saved, live)]);
     return true;
   } catch { return false; }
 }
