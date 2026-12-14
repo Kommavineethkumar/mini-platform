@@ -25262,3 +25262,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Clear the stale next-page failure only when a search jump has successfully appended the missing saved output. Leave it intact on failure and do not add more reads or change focus.
 
 **Verification:** Original renderer kept Retry after recovery. Eight candidate tests and Agent TypeScript passed; synthetic only.
+
+## Prompt 2961: Keep Browser bookmark drafts from saving after a project switch
+
+**Status:** Verified on main (7d6344245cd7a76c6b9d0a77cb869ae52f18d139). Not deployed.
+
+**Prompt:** When the active project changes, keep unsaved Add or Edit Bookmark text visible, but require reopening the dialog before saving. Leave Remove behavior and storage unchanged.
+
+**Verification:** Old rendered Add and Edit wrote after switching. 104 candidate tests and TypeScript passed. Synthetic storage only; native Mini untested.
+
+## Prompt 2962: Block queued Canvas Chat sends during the close confirmation
+
+**Status:** Verified on main (bdde6cb95af3935d97539651fd88cc8bc91e6729). Not deployed.
+
+**Prompt:** While the private draft discard review is active, do not submit from an older Enter or Send click. Keep the exact text and allow one fresh send only after explicit Keep.
+
+**Verification:** Both originals called mock send. 35 dedicated tests, 22 neighboring teammate Chat tests and Canvas TypeScript passed. No real send or native test.
+
+## Prompt 2963: Open only current assignments from Team Board My Tasks
+
+**Status:** Verified on main (82c180050f235759a5760bd94c4e1784295efca8). Not deployed.
+
+**Prompt:** Keep cached rows readable but do not open them when a failed refresh, reassignment, or project move makes them stale. Open only the unique current assignment in the displayed scope after a deliberate click.
+
+**Verification:** Three old renderer cases opened an obsolete project. 27 candidate tests and TypeScript passed; one opt-in skipped, with no new reads or writes.
