@@ -170,7 +170,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             ) : (
               <Button size="sm" kind="ghost" icon="pin" label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} pressed={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)}>{it.pinned ? "Unpin" : "Pin"}</Button>
             )}
-            {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }}>Edit</Button>}
+            {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
+              onClick={() => { if (!savingEdit.current && currentEdit.current === undefined) changeEdit(it.text); }}>Edit</Button>}
             {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move scope: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
             {sendBack && <Button size="sm" kind="ghost" label={`${sendBack}: ${it.text}`} onClick={() => void c.sendBackMemory(it.id)}>{sendBack}</Button>}
             <Button size="sm" kind="ghost" icon="trash" label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)}>Forget</Button>

@@ -184,6 +184,28 @@ describe("the Memory sheet's Files and History tabs", () => {
     } finally { await act(async () => { finish(false); }); }
   });
 
+  it("does not replace an unsaved Memory edit when Edit is pressed again", async () => {
+    const item = { id: "fixture", text: "Original synthetic note", type: "fact", scope: "workspace", status: "active",
+      author: "person", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
+    const { c, ui } = make({}, { items: [item] } as unknown as Partial<UiState["memory"]>);
+    c.editMemory.mockResolvedValue(true);
+    await show(ui);
+    const edit = () => must(root.querySelector<HTMLButtonElement>('button[aria-label="Edit: Original synthetic note"]'));
+    await click(edit());
+    const field = must(root.querySelector<HTMLInputElement>(".mem-item input"));
+    await act(() => {
+      field.value = "Keep my unsaved correction";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => edit().click());
+    expect(field.value).toBe("Keep my unsaved correction");
+    expect(edit().disabled).toBe(true);
+    expect(c.editMemory).not.toHaveBeenCalled();
+    await click(button("Save"));
+    expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Keep my unsaved correction");
+    await vi.waitFor(() => expect(edit().disabled).toBe(false));
+  });
+
   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
     const note = (id: string, text: string, author: string) => ({
       id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,
