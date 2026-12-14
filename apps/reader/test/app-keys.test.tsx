@@ -608,6 +608,46 @@ it.each([false, true])("submits the actual PDF password field without waiting fo
   }
 });
 
+it.each(["submit", "cancel"] as const)("retires the old Reader password form when another PDF opens (%s)", async action => {
+  const reader = session(), before = reader.state;
+  const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
+  const close = vi.spyOn(reader, "close").mockResolvedValue(undefined);
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]')!;
+  const cancel = (input: HTMLInputElement) => [...input.form!.querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel")!;
+  const send = (input: HTMLInputElement) => input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  try {
+    await act(() => {
+      reader.state = { ...before, status:"password", name:"old-fixture.pdf" };
+      reader.observe(149);
+    });
+    const old = field();
+    const oldCancel = cancel(old);
+    old.value = "example for the old fixture";
+    await act(() => {
+      reader.state = { ...reader.state, status:"password", name:"next-fixture.pdf", generation:before.generation + 1 };
+      reader.observe(148);
+      if (action === "submit") send(old);
+      else oldCancel.click();
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("next-fixture.pdf is password protected.");
+    const next = field();
+    expect(next).not.toBe(old);
+    expect(next.value).toBe("");
+    await act(() => {
+      if (action === "submit") { next.value = "example for the next fixture"; send(next); }
+      else cancel(next).click();
+    });
+    if (action === "submit") expect(submit).toHaveBeenCalledExactlyOnceWith("example for the next fixture");
+    else expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    submit.mockRestore();
+    close.mockRestore();
+    await act(() => { reader.state = before; reader.observe(149); });
+  }
+});
+
 it("flushes reading progress when the Shell parks the view or the document hides", async () => {
   const flush = vi.spyOn(session(), "flushSave");
   const hidden = vi.spyOn(document, "hidden", "get");

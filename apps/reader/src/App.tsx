@@ -1245,7 +1245,12 @@ export function App() {
       {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
       <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
     </div>;
-    if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
+    if (s.status === "password") {
+      const current = () => session.state.generation === s.generation && session.state.status === "password";
+      return <PasswordForm key={s.generation} name={s.name} retry={s.passwordRetry}
+        onSubmit={(pw) => { if (current()) void session.submitPassword(pw); }}
+        onCancel={() => { if (current()) void session.close(); }} />;
+    }
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
