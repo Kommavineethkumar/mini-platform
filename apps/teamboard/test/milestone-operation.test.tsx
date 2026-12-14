@@ -151,10 +151,11 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
   const root = document.body.appendChild(document.createElement("div"));
   const original: Milestone = { id: "one", title: "Initial title", description: "Initial notes", dueDate: "2040-04-05", status: "open" };
   let saved = { ...original };
+  const changed = vi.fn();
   const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { saved = { ...saved, ...patch }; return saved; });
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
   const show = () => act(() => render(<MilestoneManager milestones={[saved]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
-    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
   try {
     await show();
     const title = must(root.querySelector<HTMLInputElement>("#ms-title"), "the title field");
@@ -165,6 +166,7 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
     await act(async () => { submit.click(); });
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" });
     expect(saved).toMatchObject({ title: "My title", description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" });
+    expect(changed).toHaveBeenCalledOnce();
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -314,7 +316,7 @@ it("does not close a newer milestone editor when an older save finishes", async 
   const second: Milestone = { ...first, id: "two", title: "Second milestone" };
   let resolve!: (value: Milestone) => void;
   const pending = new Promise<Milestone>(finish => { resolve = finish; });
-  const save = vi.fn<BoardApi["updateMilestone"]>(async () => second).mockReturnValueOnce(pending);
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => ({ ...second, ...patch })).mockReturnValueOnce(pending);
   const changed = vi.fn();
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
   const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
@@ -449,7 +451,7 @@ it("does not accept unsavable edits while a milestone save is in flight", async 
   const pending = new Promise<never>((_, fail) => { reject = fail; });
   void pending.catch(() => {});
   const save = vi.fn<BoardApi["updateMilestone"]>()
-    .mockReturnValueOnce(pending).mockResolvedValueOnce(milestone);
+    .mockReturnValueOnce(pending).mockImplementationOnce(async (_id, patch) => ({ ...milestone, ...patch }));
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
   const changed = vi.fn();
   const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
@@ -512,6 +514,66 @@ it("keeps a milestone draft when Back and the previous Discard are clicked after
     root.remove();
   }
 });
+
+it.each(["stale title", "stale description", "old due date", "missing due date", "stale status", "exact"] as const)(
+  "keeps the milestone edit until the same-ID reply confirms its changed fields (%s)", async outcome => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const original: Milestone = { id: "one", title: "Original release", description: "Old plan", dueDate: "2040-04-05", status: "open" };
+    const rawNotes = "  Align the two teams before release  ";
+    const patched = { ...original, title: "Beta handoff", description: rawNotes.trim(), dueDate: null, status: "closed" as const };
+    const reply = { milestone: {
+      ...patched,
+      ...(outcome === "stale title" ? { title: original.title } : {}),
+      ...(outcome === "stale description" ? { description: original.description } : {}),
+      ...(outcome === "old due date" ? { dueDate: original.dueDate } : {}),
+      ...(outcome === "missing due date" ? { dueDate: undefined } : {}),
+      ...(outcome === "stale status" ? { status: original.status } : {}),
+    } };
+    const request = vi.fn(async () => reply);
+    const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
+    const changed = vi.fn();
+    const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+    const input = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      await act(() => render(<MilestoneManager milestones={[original]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+        onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+      const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+      const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+      const status = must(root.querySelector<HTMLSelectElement>("#ms-status"));
+      const date = must(root.querySelector<HTMLInputElement>('input[aria-label="Target date"]'));
+      await act(() => {
+        input(title, patched.title);
+        input(notes, rawNotes);
+        status.value = "closed";
+        status.dispatchEvent(new Event("change", { bubbles: true }));
+        button("Clear").click();
+      });
+      const save = button("Save");
+      await act(async () => { save.click(); save.click(); });
+      await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
+      expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", {
+        title: patched.title, description: rawNotes, dueDate: null, status: "closed",
+      });
+      if (outcome === "exact") {
+        expect(changed).toHaveBeenCalledOnce();
+        expect(root.querySelector("#ms-title")).toBeNull();
+      } else {
+        expect(root.querySelector("#ms-title")).toBe(title);
+        expect(root.querySelector("#ms-desc")).toBe(notes);
+        expect([title.value, notes.value, date.value, status.value]).toEqual([patched.title, rawNotes, "", "closed"]);
+        expect(root.textContent).toContain("could not confirm this save");
+        expect(changed).not.toHaveBeenCalled();
+        expect(save.disabled).toBe(false);
+      }
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
 
 it.each([
   "missing milestone", "no reply record", "invalid id", "different date", "different description", "exact",
