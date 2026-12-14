@@ -22,8 +22,11 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
   const composingInput = useRef<HTMLInputElement>();
-  const finishComposition = (e: { currentTarget: HTMLInputElement }) => {
-    if (composingInput.current === e.currentTarget) composingInput.current = undefined;
+  const finishComposition = (input: HTMLInputElement, commit: boolean) => {
+    if (composingInput.current !== input) return;
+    composingInput.current = undefined;
+    // The finished value can arrive on compositionend before a separate input event.
+    if (commit) setText(input.value);
   };
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
@@ -181,7 +184,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
             onInput={(e) => setText((e.target as HTMLInputElement).value)}
             onCompositionStart={e => { composingInput.current = e.currentTarget; }}
-            onCompositionEnd={finishComposition} onBlur={finishComposition}
+            onCompositionEnd={e => finishComposition(e.currentTarget, true)} onBlur={e => finishComposition(e.currentTarget, false)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || composingInput.current === e.currentTarget || e.isComposing || e.keyCode === 229 || e.repeat) return;
               e.preventDefault();

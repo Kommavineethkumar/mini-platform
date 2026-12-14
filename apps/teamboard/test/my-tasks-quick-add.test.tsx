@@ -186,6 +186,44 @@ it("keeps candidate-confirmation Enter from posting unfinished input when key fl
   expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "候補を確認", assignee: "user:usr_fixture" });
 });
 
+it.each(["confirmed", "refused"] as const)("keeps the final composition-only My Tasks title until creation is %s", async outcome => {
+  const input = await mount();
+  await inputText(input, "候");
+  const finished = "候補を確認";
+  let finish = () => {};
+  const pending = new Promise<ReturnType<typeof created>>((resolve, reject) => {
+    finish = () => outcome === "confirmed" ? resolve(created(finished)) : reject(new Error("Fixture task creation refused"));
+  });
+  test.create.mockReturnValueOnce(pending);
+  try {
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      enter(input);
+    });
+    expect(test.create).not.toHaveBeenCalled();
+
+    await act(() => {
+      input.value = finished;
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      // Some composition commits expose their finished value here without a separate input event first.
+      enter(input);
+      enter(input);
+    });
+    expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: finished, assignee: "user:usr_fixture" });
+    expect(input.readOnly).toBe(true);
+    expect.soft(input.value).toBe(finished);
+
+    await act(async () => { finish(); await pending.catch(() => {}); });
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe(outcome === "confirmed" ? "" : finished);
+    if (outcome === "refused") expect(test.toastError).toHaveBeenCalledWith("Fixture task creation refused");
+    expect(test.create).toHaveBeenCalledTimes(1);
+  } finally {
+    finish();
+    await pending.catch(() => {});
+  }
+});
+
 it.each(["missing", "already listed", "exact new task"] as const)("clears a My Tasks draft only for a confirmed new assignment: %s", async outcome => {
   const title = "Review the release checklist";
   const assignee = "user:usr_fixture";
