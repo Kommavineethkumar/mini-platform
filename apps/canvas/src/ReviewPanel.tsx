@@ -6,6 +6,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
+import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
 import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
@@ -30,6 +31,7 @@ export interface ReviewPanelProps {
   readOnly: boolean;
   /** Writes the change as one undoable step; false when nothing was written. */
   onWrite(ops: DocOp[]): boolean;
+  onWriteConfirmed?(ops: DocOp[]): Promise<EditConfirmation>;
   /** The frame a comment on the one selected shape belongs to (the shape itself when it is a frame). */
   frame: ShapeId | null;
   frameName(id: ShapeId): string;
@@ -158,6 +160,8 @@ export function ReviewPanel(p: ReviewPanelProps) {
                     const ops = patchOps(p.doc, editable, r.patch);
                     setProblem(null);
                     if (!ops.length) return "reset";
+                    if (p.onWriteConfirmed) return p.onWriteConfirmed(ops).then(
+                      result => result === "confirmed" ? "applied" : "refused", () => "refused");
                     if (p.onWrite(ops)) return "applied";
                     setProblem(`${label}: Could not save. Your edit is here. Press Enter to try again.`);
                     return "refused";
@@ -199,7 +203,7 @@ function Section(p: { title: string; children: ComponentChildren }) {
 type NumberCommit = "applied" | "reset" | "refused";
 
 /** Ordinary edits commit on Enter or blur. A newer board value needs deliberate review first. */
-function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCancel(): void; onCommit(raw: string): NumberCommit }) {
+function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCancel(): void; onCommit(raw: string): NumberCommit | Promise<NumberCommit> }) {
   type Draft = { text: string; base: number };
   const [draft, paintDraft] = useState<Draft | null>(null);
   const draftNow = useRef<Draft | null>(null);
@@ -211,27 +215,56 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   useLayoutEffect(() => () => { live.current = false; }, []);
   const last = useRef<{ text: string; against: number; accepted: boolean } | null>(null);
   const composing = useRef(false);
+  const pending = useRef<Draft | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const board = String(p.value);
   const conflict = !!draft && draft.base !== p.value && draft.text.trim() !== board;
   const setDraft = (next: Draft | null) => { draftNow.current = next; paintDraft(next); };
-  const update = (text: string) => setDraft({ text, base: draftNow.current?.base ?? p.value });
+  const update = (text: string) => {
+    setUnconfirmed(false);
+    setDraft({ text, base: draftNow.current?.base ?? p.value });
+  };
   const reset = () => {
     last.current = null;
+    setUnconfirmed(false);
     setDraft(null);
     if (field.current) field.current.value = board;
   };
   useLayoutEffect(() => {
-    if (!composing.current && draft?.text.trim() === board) reset();
-  }, [draft, board]);
+    if (!pending.current && !unconfirmed && !composing.current && draft?.text.trim() === board) reset();
+  }, [draft, board, waiting, unconfirmed]);
   const commit = (el: HTMLInputElement, explicit = false, reviewed?: Draft) => {
-    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current) return;
+    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current || pending.current) return;
     const editing = draftNow.current;
     if (editing && editing.base !== p.value && reviewed !== editing) return;
     if (el.value.trim() === board || (el.value === last.current?.text && last.current.against === p.value &&
         (last.current.accepted || !explicit))) return;
     const result = p.onCommit(el.value);
-    if (result === "reset") reset();
-    else last.current = { text: el.value, against: p.value, accepted: result === "applied" };
+    if (typeof result === "string") {
+      if (result === "reset") reset();
+      else last.current = { text: el.value, against: p.value, accepted: result === "applied" };
+      return;
+    }
+    const submitted = editing ?? { text: el.value, base: p.value };
+    if (!editing) setDraft(submitted);
+    pending.current = submitted;
+    setWaiting(true);
+    void result.then(outcome => {
+      if (!live.current || pending.current !== submitted) return;
+      pending.current = null;
+      setWaiting(false);
+      // A late receipt can retire only the submitted draft, not newer typing.
+      if (draftNow.current !== submitted) return;
+      if (outcome === "applied" || outcome === "reset") {
+        last.current = null;
+        setUnconfirmed(false);
+        setDraft(null);
+      } else {
+        last.current = { text: submitted.text, against: p.value, accepted: false };
+        setUnconfirmed(true);
+      }
+    });
   };
   return (
     <div>
@@ -249,7 +282,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
               e.preventDefault();
               if (!e.repeat) commit(e.currentTarget, true);
             }
-            if (e.key === "Escape") {
+            if (e.key === "Escape" && !pending.current) {
               e.preventDefault();
               reset();
               p.onCancel();
@@ -257,7 +290,9 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
           }} />
         <span class="review-unit" aria-hidden="true">{p.unit}</span>
       </label>
-      {conflict && <div>
+      {waiting && <p class="review-hint" role="status">Waiting to confirm {p.label.toLowerCase()}…</p>}
+      {!waiting && unconfirmed && !conflict && <p class="review-hint" role="status">Mini could not confirm this edit. Your edit was kept.</p>}
+      {!waiting && conflict && <div>
         <p class="review-hint" id={conflictId} role="status">{p.label} changed on the board to {p.value}{p.unit}. Your edit was kept.</p>
         <Button size="sm" kind="ghost" onClick={() => {
           if (live.current && boardNow.current === p.value && draft === draftNow.current) { reset(); p.onCancel(); }

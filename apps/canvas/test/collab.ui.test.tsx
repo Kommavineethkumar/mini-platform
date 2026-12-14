@@ -4380,6 +4380,58 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(boardWrites + 2);
   });
 
+  it("keeps a submitted Inspect width when a teammate wins the in-flight write", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const shape = rect();
+    await asha.update(id, shape);
+    let release!: () => void, writes = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const open = net.driver;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === id && (op.value as Shape).w === 240)) {
+          writes++;
+          await gate;
+        }
+        return driver.send(ops);
+      } };
+    });
+    mocks.settings = { labsReviewRound: true };
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointerup", 50, 50);
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const width = () => host.querySelector<HTMLInputElement>('.review input[aria-label="Width in pixels"]');
+    await waitFor(() => expect(width()?.value).toBe("100"));
+    const edit = must(width());
+    const enter = () => edit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true, bubbles: true }));
+    try {
+      edit.focus();
+      await act(() => {
+        edit.value = "240";
+        edit.dispatchEvent(new Event("input", { bubbles: true }));
+        enter();
+      });
+      await waitFor(() => expect(writes).toBe(1));
+      await act(() => { enter(); });
+      expect(writes).toBe(1);
+      expect(asha.get(id)?.value).toMatchObject({ w: 100 });
+      await act(async () => { await asha.update(id, { ...shape, w: 180 }); });
+      await act(() => release());
+      await waitFor(() => expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept."));
+      expect(width()?.value).toBe("240");
+      expect(host.textContent).toContain("Width changed on the board to 180px");
+      await act(() => { enter(); edit.blur(); });
+      expect(writes).toBe(1);
+      expect(asha.get(id)?.value).toMatchObject({ w: 180 });
+      await click(button("Apply my width"));
+      await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ w: 240 }));
+      expect(writes).toBe(2);
+    } finally { release(); }
+  });
+
   it("recovers the exact version history in Inspect without placing or sharing anything", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
