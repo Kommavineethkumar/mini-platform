@@ -430,6 +430,26 @@ describe("Past chats on the bot's profile", () => {
     expect((await c.store.getConversation(id))?.title).toBe("Scout");
   });
 
+  it("shows one pending Past chats list retry and allows another after failure", async () => {
+    const { c, id } = await setup();
+    let fail = () => {};
+    const pending = new Promise<BotPastChatSummary[]>((_, reject) => { fail = () => reject(new Error("Still offline")); });
+    const read = vi.spyOn(c.store, "listBotPastChats").mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(pending);
+    await profile(c, id);
+    const retry = button("Retry", past() ?? undefined);
+    if (!retry) throw new Error("Missing list Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(past()?.querySelector('[role="status"]')?.textContent).toContain("Loading");
+    expect(past()?.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { fail(); await settle(); });
+    expect(past()?.querySelector('[role="alert"]')?.textContent).toContain("Still offline");
+    await click(button("Retry", past() ?? undefined));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(past()?.textContent).toContain("None yet.");
+  });
+
   it("says so when the list cannot be read, instead of showing none, and reads it again on Retry", async () => {
     const { c, id } = await setup();
     await chatted(c, id);

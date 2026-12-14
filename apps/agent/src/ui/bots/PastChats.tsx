@@ -148,18 +148,28 @@ function PastChatsForBot({ c, s, conv }: PastChatsProps) {
   const [asking, setAsking] = useState<BotPastChatSummary | undefined>();
   // Only the newest read counts: a slow one that fails after a later one worked must not say the list is missing.
   const reads = useRef(0);
-  const load = useCallback(async () => {
+  const pending = useRef(false);
+  const [retrying, setRetrying] = useState(false);
+  const load = useCallback(async (retry = false) => {
+    if (!active.current || pending.current) return;
+    pending.current = true;
+    setRetrying(retry);
     const mine = ++reads.current;
     try {
       await c.loadBotPastChats(conv.id);
       if (mine === reads.current) setFailed("");
     } catch (e) {
       if (mine === reads.current) setFailed(errText(e));
+    } finally {
+      if (mine === reads.current) {
+        pending.current = false;
+        setRetrying(false);
+      }
     }
   }, [c, conv.id]);
   useEffect(() => {
     void load();
-    return () => { reads.current++; };
+    return () => { reads.current++; pending.current = false; };
   }, [load]);
 
   const name = conv.title.trim() || "this bot";
@@ -167,7 +177,8 @@ function PastChatsForBot({ c, s, conv }: PastChatsProps) {
   return (
     <section class="bs-card" aria-label="Past chats">
       <div class="bs-card-title">Past chats</div>
-      {failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load()} />
+      {retrying ? <div class="muted bs-note" role="status">Loading…</div>
+        : failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load(true)} />
         : !list ? <div class="muted bs-note" role="status">Loading…</div>
         : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet." body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
         : (
