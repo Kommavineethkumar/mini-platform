@@ -27078,3 +27078,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the conversation list usable if its separate mail preview read fails. Offer explicit Retry only for missing previews; a rapid repeat must not launch duplicate reads or open/read/send a thread.
 
 **Verification:** Rendered source regression: intended red, 52 passing and one opt-in skipped, scoped Portal TypeScript passed. No real mail or installed app tested.
+
+## Prompt 3187: Keep keyboard focus during Bot Studio version restore
+
+**Status:** Verified on main (0b27a22da600e2c37dc798fe401a3e7382d8b5ee). Not deployed.
+
+**Prompt:** When an expanded History row's focused Restore this version button becomes disabled or disappears during restoration, move focus to that exact row's existing Close control. Do not steal newer focus or refocus at completion.
+
+**Verification:** Rendered source regression: intended red, 33 passing, scoped Agent TypeScript passed. No provider, native app or deployment.
+
+## Prompt 3188: Keep newly grouped or snoozed tabs open during Tidy
+
+**Status:** Verified on main (cbcc3540b9cf1e24e9e857d0c4855e8bdd563e22). Not deployed.
+
+**Prompt:** Recheck each candidate after asynchronous saves; tabs grouped or snoozed in the meantime stay open while other idle tabs close. Do not record an Undo entry for a tab that stayed open.
+
+**Verification:** Both intended old regressions reproduced; 93 Browser tests passed across five suites, scoped TypeScript passed. Fake-browser host, not native.
+
+## Prompt 3189: Canvas Mermaid copy keeps the latest selection
+
+**Status:** Verified on main (f21ac7560be546736f01b3c4d9ad722d22cb75e5). Not deployed.
+
+**Prompt:** Fence older Mermaid copy fallback and announcements by the latest copy intent in the same board visit. Preserve the latest copy's normal fallback and existing cross-board protection; do not claim to cancel native writes already issued.
+
+**Verification:** Two intended regressions reproduced; 69 Mermaid and Navigation tests passed, scoped TypeScript passed. Synthetic clipboard only.
