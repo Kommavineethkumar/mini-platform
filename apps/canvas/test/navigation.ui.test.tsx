@@ -414,6 +414,34 @@ describe("presenting", () => {
     }
   });
 
+  it.each([false, true])("returns focus to Slides when a teammate removes the focused deck row (outside: %s)", async outside => {
+    const pane = document.body.appendChild(document.createElement("div"));
+    const other = document.body.appendChild(document.createElement("button"));
+    const onSkip = vi.fn();
+    const show = (order: readonly ShapeId[]) => act(() => {
+      render(<PresentMode order={order} skipped={new Set()} name={id => id === F1 ? "One" : "Two"}
+        onSlide={() => {}} onExit={() => {}} onSkip={onSkip} />, pane);
+    });
+    try {
+      await show([F1, F2]);
+      const slides = need(pane.querySelector<HTMLButtonElement>('button[aria-label="Slides"]'), "Slides");
+      await act(() => slides.click());
+      const row = need(pane.querySelector<HTMLInputElement>('input[aria-label="Show One"]'), "first slide checkbox");
+      (outside ? other : row).focus();
+      await show([F1, F2]);
+      expect(document.activeElement).toBe(outside ? other : row);
+      await show([F2]);
+      expect(row.isConnected).toBe(false);
+      expect(document.activeElement).toBe(outside ? other : slides);
+      expect(slides.getAttribute("aria-expanded")).toBe("true");
+      expect(pane.querySelector('input[aria-label="Show Two"]')).toBeTruthy();
+      expect(onSkip).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, pane));
+      pane.remove(); other.remove();
+    }
+  });
+
   it("shows someone who cannot edit which frames are skipped, without letting them change it", async () => {
     const onSkipless = document.createElement("div");
     document.body.append(onSkipless);
