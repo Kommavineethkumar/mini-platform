@@ -22080,3 +22080,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Add a project profile, report an empty accepted project list separately from a nonempty list where every project already has a profile. Failed reads keep Retry, even without a message; don’t infer account permissions or change the existing read.
 
 **Verification:** Two intended old-source failures, 58 related offline tests and Browser TypeScript passed. No extra reads, profile writes, actual account access, native test or deployment.
+
+## Prompt 2564: Keep a composing Files editor through a confirmed rename
+
+**Status:** Verified on main (db4312b649e9876fd7fd3b3db95d716472761beb). Not deployed.
+
+**Prompt:** If text composition starts after a rename was confirmed but its folder refresh is still running, keep the exact editor and switch its path only. Preserve the final draft and leave the normal clean-file reopen, scope fences and write behavior unchanged.
+
+**Verification:** The old synthetic editor disappeared before composition completed. 126 related offline tests and Files TypeScript passed; the clean control still reads the moved file once. No native IME, actual rename or deployment tested.
