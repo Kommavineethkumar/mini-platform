@@ -22856,3 +22856,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When reopening Shorter or Plainer settings from a focused Change button, put focus on the selected mode without overriding focus already moved elsewhere.
 
 **Verification:** Two intended failures reproduced; 83 offline Browser tests and TypeScript passed. Goal and provider behavior unchanged. Not native or assistive-technology verification.
+
+## Prompt 2661: Portal keeps a stale snapshot hidden during Retry
+
+**Status:** Verified on main (e9987712f8b436b10e009098af9b0acdf8564f22). Not deployed.
+
+**Prompt:** Keep shared snapshot contents and Copy hidden while an explicit retry verifies the exact failed snapshot; ignore duplicate clicks and late replies after changing sheets.
+
+**Verification:** Two intended failures before the fix; 32 offline tests passed, six existing opt-ins skipped, and Portal TypeScript passed. Synthetic author and reader; no live access or mutation.
