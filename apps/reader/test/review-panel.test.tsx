@@ -1053,6 +1053,48 @@ describe("review panel", () => {
     } finally { await act(() => render(null, peer)); }
   });
 
+  it("does not claim Reader comment cleanup failed after its exact private check was cleared", async () => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const device = draftDevice();
+    const originalGet = device.get.bind(device);
+    const exchange = device.compareExchange.bind(device);
+    const storageKey = "reader.review-drafts.v1:acct";
+    let cleared = false;
+    let readsAfterClear = 0;
+    device.get = async <T,>(key: string, workspace?: string) => {
+      if (key === storageKey && cleared && ++readsAfterClear === 1) throw new Error("Temporary Reader device read failure");
+      return originalGet<T>(key, workspace);
+    };
+    const writes = vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      const result = await exchange(...args);
+      if (result && args[0] === storageKey && Array.isArray(args[1]) && args[1].some(row => row.state === "pending") &&
+          (!Array.isArray(args[2]) || !args[2].some(row => row.state === "pending"))) cleared = true;
+      return result;
+    });
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) => method === "POST"
+      ? { requestId:(body as {requestId: string}).requestId, comment:{ id:"posted-note", revision:1, contentHash:hash, anchor:{ page:2 } } }
+      : reviewed);
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => "two percent"} />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await type(field, "Separate private review draft");
+    await press("Keep draft on device");
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    await type(field, "New public review comment");
+    await submit(must(field.form));
+    await vi.waitFor(() => expect(cleared).toBe(true));
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    expect(host.textContent).not.toContain("couldn't clear this device's check");
+    expect(control("Retry local cleanup")).toBeUndefined();
+    expect(control("Check Portal")).toBeUndefined();
+    expect(readsAfterClear).toBe(0);
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(writes).toHaveBeenCalledTimes(3);
+    expect(await originalGet(storageKey, "fixture")).toMatchObject([{ state:"saved", draft:{ body:"Separate private review draft" } }]);
+  });
+
   it.each(["direct", "recovered"])("does not call a confirmed Reader comment uncertain after local cleanup fails (%s)", async (confirmation) => {
     const hash = "a".repeat(64);
     const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };

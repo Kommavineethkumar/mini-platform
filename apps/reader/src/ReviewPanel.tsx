@@ -537,8 +537,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const clearConfirmedComment = async (id: string) => {
     if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;
     try {
-      await storage.clearPending(id);
-      const rows = await storage.list();
+      const rows = await storage.clearPending(id);
       if (scopeCurrent() && !closed.current) {
         confirmedCommentChecks.current.delete(id);
         setStored(rows);

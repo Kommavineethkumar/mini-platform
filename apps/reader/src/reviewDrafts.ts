@@ -89,9 +89,10 @@ export function reviewDraftStore(kv: DraftKv, account: string, workspace: string
     },
     async clearPending(id: string) {
       const before = await read();
-      if (before?.some(x => x.id === id && x.state === "pending")) {
-        await replace(before, before.filter(x => x.id !== id));
-      }
+      if (!before?.some(x => x.id === id && x.state === "pending")) return before ?? [];
+      const next = before.filter(x => x.id !== id);
+      await replace(before, next);
+      return next;
     },
   };
 }
