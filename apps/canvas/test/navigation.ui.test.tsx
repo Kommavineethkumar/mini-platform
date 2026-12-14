@@ -561,13 +561,81 @@ describe("a link to another board", () => {
     });
     await arrive(linkParams([C1], COPY));
     expect(probes).toBe(1);
-    return async () => {
+    return async (assertWaiting = true) => {
       await act(async () => { release(); });
       await tick(60);
-      expect(probes, "do not open the copy behind a newer interaction").toBe(1);
+      if (assertWaiting) expect(probes, "do not open the copy behind a newer interaction").toBe(1);
       return () => probes;
     };
   };
+
+  it.each(["typed", "first composition", "unconfirmed"] as const)("waits for a newer inline draft before opening a checked Canvas copy (%s)", async mode => {
+    const finish = await holdCopy();
+    await act(async () => { need(button("Text"), "the Text tool").click(); });
+    await pointer("pointerdown", 300, 300); await pointer("pointerup", 300, 300);
+    await tick();
+    const editor = need(el.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new inline editor");
+    const text = "  This newer text should stay\n完成した文字  ";
+    if (mode !== "first composition") {
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    } else {
+      await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    }
+    const opens = await finish(false);
+    expect(el.querySelector("textarea.text-edit"), "a delayed link must not retire a newer inline editor").toBe(editor);
+    expect(opens()).toBe(1);
+    expect(el.textContent).toContain("Finish editing to open this Canvas link.");
+    if (mode === "first composition") {
+      await act(() => {
+        editor.value = text;
+        editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+      });
+    }
+    expect(editor.value).toBe(text);
+    const savedText = async () => {
+      const original = await open();
+      const value = original.entries().filter(row => row.value.kind === "text").map(row => (row.value as { text?: string }).text);
+      original.close();
+      return value;
+    };
+    expect(await savedText()).not.toContain(text);
+    expect(opens()).toBe(1);
+    const set = kv.set.bind(kv);
+    let started = 0, release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if ((value as { value?: { text?: string } } | undefined)?.value?.text === text) {
+        started++;
+        await held;
+        if (mode === "unconfirmed") throw new Error("Synthetic missing text receipt");
+      }
+      return set(key, value);
+    });
+    try {
+      await act(() => { editor.blur(); }); // The original canvas' normal, explicit edit finish.
+      await vi.waitFor(() => expect(started).toBe(1));
+      expect(el.textContent).toContain("Waiting for Canvas to confirm your text");
+      expect(opens()).toBe(1);
+    } finally { await act(() => release()); }
+    if (mode === "unconfirmed") {
+      const recovery = () => el.querySelector<HTMLTextAreaElement>('[aria-label="Your unsaved shape text"]');
+      await vi.waitFor(() => expect(recovery()?.value).toBe(text));
+      expect(el.textContent).toContain("Review or dismiss the unsaved text");
+      expect(opens()).toBe(1);
+      expect(await savedText()).not.toContain(text);
+      await act(() => { need(button("Dismiss unsaved text"), "dismiss recovery").click(); });
+    }
+    await vi.waitFor(() => expect(opens()).toBe(2));
+    await settled("1 selected");
+    expect(el.querySelector("textarea.text-edit")).toBeNull();
+    expect(el.textContent).not.toContain("Finish editing to open this Canvas link.");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected"); // The exact copy has one shape, unlike the source.
+    expect(opens()).toBe(2);
+    expect(started).toBe(1);
+    if (mode !== "unconfirmed") expect(await savedText()).toEqual([text]);
+    else expect(await savedText()).not.toContain(text);
+  });
 
   it("keeps a copied-board link waiting while a later Mermaid draft is open", async () => {
     const finish = await holdCopy();

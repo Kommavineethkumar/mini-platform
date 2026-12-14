@@ -59,6 +59,8 @@ export interface NavigationHost {
   openBoard: (board: string | null) => void;
   /** Put away what a link would otherwise lose or hide before it is followed: the text being typed is kept, board history is left. */
   settle: () => void;
+  /** Don't replace the board underneath a newer inline edit, its confirmation, or its unsaved text copy. */
+  inlineLinkHold?: "editing" | "saving" | "recovery" | null;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
   say: (text: string) => void;
@@ -378,11 +380,13 @@ export function useNavigation(host: NavigationHost): Navigation {
       setChecked(arrived);
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
-  // A slow copy check can finish after a dialog opens. Keep the checked link, not a second device lookup.
+  // A slow copy check can finish after another editor opens. Keep the checked link, not a second device lookup.
+  const editHoldingLink = checked && currentLink(checked) ? host.inlineLinkHold : null;
   useEffect(() => {
     if (!checked) return;
     if (!currentLink(checked)) { setChecked(null); return; }
     const h = live.current;
+    if (h.inlineLinkHold) return; // Only the person finishes the edit or dismisses its private recovery copy.
     if (dialogOpen()) {
       h.toast(LINK_HELD);
       return afterDialog(() => setDialogs(n => n + 1));
@@ -390,7 +394,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     setChecked(null);
     if (checked.board !== h.board) h.openBoard(checked.board);
     setPending(checked);
-  }, [checked, dialogs]);
+  }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const waitingForLink = !!(pending && host.ready && host.boardOffline && pending.board === host.board &&
     currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
@@ -478,6 +482,9 @@ export function useNavigation(host: NavigationHost): Navigation {
   }
   const overlay = (
     <>
+      {editHoldingLink && <p class="chat-note" role="status">{editHoldingLink === "editing" ? "Finish editing to open this Canvas link."
+        : editHoldingLink === "saving" ? "Waiting for Canvas to confirm your text before opening this link."
+          : "Review or dismiss the unsaved text before opening this Canvas link."}</p>}
       {waitingForLink && <div class="chat-note">
         <p role="status">Waiting to check this Canvas link after reconnecting.</p>
         <Button size="sm" kind="ghost" onClick={() => {

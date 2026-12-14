@@ -129,6 +129,7 @@ export function App() {
   const [editing, setEditing] = useState<ShapeId | null>(null);
   const [draft, setDraft] = useState("");
   const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
+  const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
@@ -500,8 +501,11 @@ export function App() {
           rememberLabel(original, epoch, text, "unconfirmed");
         }
       };
+      const attempt = { room: original, epoch };
+      setInlineTextWrites(writes => [...writes, attempt]);
       void edit.commitConfirmed([{ op: "update", id, patch }], extend)
-        .then(result => { if (result !== "confirmed") keep(); }, keep);
+        .then(result => { if (result !== "confirmed") keep(); }, keep)
+        .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
@@ -637,6 +641,9 @@ export function App() {
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
+    inlineLinkHold: editing !== null ? "editing"
+      : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
+      : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
