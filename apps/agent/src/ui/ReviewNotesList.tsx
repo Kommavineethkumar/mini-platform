@@ -74,6 +74,14 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     if (trigger && document.activeElement === trigger) focusChange.current = { from: trigger, to: "editor" };
     setEditing({ id: note.id, text: note.text, original: noteVersion(note), token: Symbol() });
   };
+  const remove = (id: string) => {
+    const edit = activeEdit.current;
+    if (edit?.id === id) {
+      if (hasDraft(edit)) return;
+      setEditing(null);
+    }
+    onRemove(id);
+  };
   const editLocked = hasDraft(editing) || !!orphan;
   const protectPending = hasDraft(editing, "pending");
   const protectSent = hasDraft(editing, "sent");
@@ -110,6 +118,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
               {notes.filter((n) => n.path === path).map((n) => {
                 const where = `${n.side === "old" ? "old " : ""}line ${n.line}`;
                 const draft = editing?.id === n.id ? editing : null;
+                const protectDelete = hasDraft(draft);
                 const next = draft?.text.trim() ?? "";
                 const changed = draft !== null && !matchesNoteVersion(n, draft.original);
                 return (
@@ -120,7 +129,8 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                       {n.stale && <Pill kind="warn">Stale</Pill>}
                       <span style={{ flex: 1 }} />
                       <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} disabled={editLocked} onClick={(e) => openEdit(n, e.currentTarget)} />
-                      <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} onClick={() => { if (activeEdit.current?.id === n.id) setEditing(null); onRemove(n.id); }} />
+                      <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} disabled={protectDelete}
+                        title={protectDelete ? "Save or cancel this edit before deleting the comment." : undefined} onClick={() => remove(n.id)} />
                     </div>
                     <blockquote class="ag-note-quote">{n.excerpt}</blockquote>
                     {draft === null ? <div class="ag-note-text">{n.text}</div> : (
@@ -159,7 +169,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                             if (onEdit(edit.original, text)) closeEdit(e.currentTarget);
                           }}>Save</Button>
                         </div>
-                        {editLocked && <div class="muted" role="status">Save or cancel this edit before opening another comment.</div>}
+                        {editLocked && <div class="muted" role="status">Save or cancel this edit before opening another comment. {protectDelete && "This also lets you delete this comment."}</div>}
                       </div>
                     )}
                   </li>

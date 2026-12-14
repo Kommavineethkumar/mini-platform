@@ -218,6 +218,39 @@ describe("the review notes list", () => {
     expect(h.onRemove).toHaveBeenCalledWith("n1");
   });
 
+  it.each(["typing", "composition"] as const)("does not delete the exact comment with a local edit during %s", async mode => {
+    const h = await show(queue({}, { line: 8, text: "Unrelated saved comment" }));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    const deleting = byLabel("Delete comment on src/a.ts line 2") as HTMLButtonElement;
+    const other = byLabel("Delete comment on src/a.ts line 8") as HTMLButtonElement;
+    const draft = mode === "typing" ? "Keep my exact unsent wording" : editor.value;
+    expect(deleting.disabled).toBe(false);
+    await act(() => {
+      if (mode === "typing") {
+        editor.value = draft;
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      } else editor.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      deleting.click();
+    });
+    expect(h.onRemove).not.toHaveBeenCalled();
+    expect(deleting.disabled).toBe(true);
+    expect(byLabel("Edit comment")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(other.disabled).toBe(false);
+    await click(other);
+    expect(h.onRemove.mock.calls).toEqual([["n2"]]);
+    if (mode === "composition") {
+      await act(() => { editor.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    }
+    await click(byText("Cancel"));
+    expect(deleting.disabled).toBe(false);
+    await click(deleting);
+    expect(h.onRemove.mock.calls).toEqual([["n2"], ["n1"]]);
+    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(h.onSend).not.toHaveBeenCalled();
+  });
+
   it("turns sending off while busy, saying why during a run, and leaves editing and deleting on", async () => {
     await show(queue({}, { path: "b.ts" }), { sendDisabled: true, running: true });
     expect((byText("Send 2 comments to agent") as HTMLButtonElement).disabled).toBe(true);
