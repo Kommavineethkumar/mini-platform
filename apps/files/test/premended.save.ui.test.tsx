@@ -344,6 +344,43 @@ describe("a failed save in Files", () => {
     }
   });
 
+  it("does not copy older Files edits through a late clipboard fallback", async () => {
+    act(() => premended.setPremended(true));
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const originalFallback = Object.getOwnPropertyDescriptor(document, "execCommand");
+    let fail!: (error: Error) => void;
+    const attempted = new Promise<void>((_resolve, reject) => { fail = reject; });
+    const writeText = vi.fn().mockReturnValueOnce(attempted).mockRejectedValue(new Error("Fixture clipboard denied"));
+    const fallback = vi.fn((_command: string) => {
+      expect(root.ownerDocument.querySelector<HTMLTextAreaElement>(".copy-buffer")?.value).toBe("# Keep newer edits");
+      return true;
+    });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    try {
+      apiMocks.write.mockRejectedValueOnce(coded("not_found", "/w does not exist"));
+      await editAndSave("# Keep original edits");
+      await press("Copy your edits");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("# Keep original edits");
+      const editor = root.querySelector("textarea")!;
+      await act(() => { editor.value = "# Keep newer edits"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { fail(new Error("Fixture clipboard denied")); await attempted.catch(() => {}); });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(sdk.toast).not.toHaveBeenCalled();
+      expect(editor.value).toBe("# Keep newer edits");
+
+      await press("Copy your edits");
+      expect(writeText).toHaveBeenLastCalledWith("# Keep newer edits");
+      expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+      expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Copied your edits.");
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    } finally {
+      fail(new Error("Fixture cleanup"));
+      if (originalFallback) Object.defineProperty(document, "execCommand", originalFallback); else Reflect.deleteProperty(document, "execCommand");
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("the card goes back to the line when the lab is turned off", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("network_error", "Failed to fetch"));

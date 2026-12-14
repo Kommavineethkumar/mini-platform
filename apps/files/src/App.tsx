@@ -1370,7 +1370,14 @@ export function App() {
               : failCard.action === "copy" && selection ? { label: "Save a copy", icon: "file", onClick: () => openNameDialog("copy", selection) }
               : failCard.action === "copyText" ? { label: "Copy your edits", icon: "copy", onClick: () => {
                 if (deferWhileComposing()) return;
-                void copyText(currentDraft.current).then((ok) => mini.ui.toast(ok ? "Copied your edits." : "Files could not copy your edits."));
+                const opening = editOpening.current, revision = draftRevision.current;
+                const preview = previewRequest.current, workspace = mini.context?.workspace;
+                const current = () => mounted.current && !!opening && editOpening.current === opening &&
+                  draftRevision.current === revision && previewRequest.current === preview &&
+                  mini.context?.workspace === workspace && !fileTextComposing();
+                void copyText(currentDraft.current, current).then((ok) => {
+                  if (current()) mini.ui.toast(ok ? "Copied your edits." : "Files could not copy your edits.");
+                });
               } }
               : undefined} />
         </div>
