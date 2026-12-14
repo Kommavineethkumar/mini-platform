@@ -708,7 +708,10 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
   room: WorkshopRoom; request?: PortalRequest }) {
   const id = ballotId(session.id, me.id);
   const own = state.entries.find(e => e.id === id && e.by === me.id && e.value.kind === "ballot" && validEntry(id, e.value) === null);
-  const available = state.status === "live" && !(own && "pending" in own && own.pending === true);
+  const live = state.status === "live";
+  const pending = !!(own && "pending" in own && own.pending === true);
+  const available = live && !pending;
+  const latest = available ? own?.seq : undefined;
   const seal = workshopSeal(session.voteCloseSeal) ? session.voteCloseSeal : undefined;
   if (own?.value.kind !== "ballot" && (!seal || !request)) return null;
   const ideas = own?.value.kind === "ballot" ? own.value.ideas : [];
@@ -717,7 +720,8 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
     <section class="wk-section" aria-label="Your saved ballot">
       <h3>Your saved ballot</h3>
       {!available
-        ? <p class="chat-note" role="status">Reconnect to check your latest saved ballot.</p>
+        ? <p class="chat-note" role="status">{live ? "Waiting for Portal to confirm your latest saved ballot."
+          : "Reconnect to check your latest saved ballot."}</p>
         : <>
           <p class="chat-note" role="status">{seal && request
             ? "The latest saved ballot can differ from the version counted when voting closed."
@@ -725,9 +729,9 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
           {titles.length > 0 && <ul>{titles.map(r => <li key={r.idea}>{r.text}</li>)}</ul>}
           {titles.length < ideas.length && <p class="chat-note">Some saved choices are not listed in these results.</p>}
           {!ideas.length && <p class="chat-note">No choices on the latest saved ballot.</p>}
-          {seal && request && <BallotReceipt key={JSON.stringify([room.scope.key, me.id, session.id, seal, own?.seq])}
-            isOpen={isOpen} room={room} me={me.id} workshop={session.id} seal={seal} latest={own?.seq} request={request} />}
         </>}
+      {live && seal && request && <BallotReceipt key={JSON.stringify([room.scope.key, me.id, session.id, seal, latest])}
+        isOpen={isOpen} room={room} me={me.id} workshop={session.id} seal={seal} latest={latest} request={request} />}
     </section>
   );
 }

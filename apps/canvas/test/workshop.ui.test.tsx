@@ -1470,6 +1470,65 @@ describe("a facilitated workshop", () => {
     expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
   });
 
+  it("can check the frozen counted ballot while a newer private ballot awaits confirmation", async () => {
+    const net = relay();
+    const workshop = net.room(WORKSHOP_ROOM);
+    const open = workshop.driver;
+    let holdLater = false, held = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(workshop, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (holdLater && ctx.scope.self?.id === ben.id && ops.some(op => op.op === "set" && op.id.startsWith("v:"))) {
+          held++;
+          await gate;
+        }
+        return driver.send(ops);
+      } };
+    });
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Earlier choice");
+    await a.addIdea("Late choice");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["Earlier choice", "Late choice"]));
+    await b.click("Vote for: Earlier choice");
+    const session = must(sessionIn(net)), ballot = ballotId(session.id, ben.id);
+    const counted = must(workshop.entries.get(ballot)).seq;
+    holdLater = true;
+    try {
+      await b.click("Vote for: Late choice");
+      await vi.waitFor(() => expect(held).toBe(1));
+      await a.click("Close voting");
+      const frozen = must(sessionIn(net));
+      const seal = `voteclose_${"b".repeat(32)}`;
+      await act(async () => {
+        await a.room.update(sessionId(asha.id), { ...frozen, voteCloseSeal: seal } satisfies Session);
+      });
+      const route = vi.fn();
+      const request: PortalRequest = async <T,>(method: string, path: string) => {
+        route(method, path);
+        return { workshopId: session.id, seal, countedBallotSeq: counted } as T;
+      };
+      const view = await mountWorkshop(b.room, b.kv, ben, undefined, undefined, undefined, request);
+      const own = () => view.host.querySelector('[aria-label="Your saved ballot"]');
+      await vi.waitFor(() => expect(own()?.textContent).toContain("Waiting for Portal to confirm your latest saved ballot."));
+      expect(own()?.textContent).not.toContain("Reconnect");
+      expect(own()?.querySelector("li")).toBeNull();
+      const writes = workshop.log.length;
+      await view.click("Check counted ballot");
+      await vi.waitFor(() => expect(own()?.textContent).toContain("Portal counted a ballot from you. That version is not shown here."));
+      expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
+      expect(workshop.log).toHaveLength(writes);
+      expect(sessionIn(net)?.results).toEqual(frozen.results);
+      await act(() => release());
+      await vi.waitFor(() => expect([...own()!.querySelectorAll("li")].map(el => el.textContent)).toEqual(["Earlier choice", "Late choice"]));
+      expect(sessionIn(net)?.results).toEqual(frozen.results);
+      expect(workshop.log).toHaveLength(writes + 1);
+      expect(held).toBe(1);
+    } finally { release(); }
+  });
+
   it("distinguishes my saved ballot from the frozen totals after a late change and reconnect", async () => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
