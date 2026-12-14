@@ -121,8 +121,8 @@ export async function closeTab(id: string): Promise<boolean> {
   const stored = closedSerial(async () => {
     const entry = await capture;
     if (!entry) return false;
-    // A failed read is not an empty history: keep the already saved entries intact.
-    const next = pushClosed(await readStored(), entry);
+    // Do not rewrite the saved ring from a failed or partial read. The tab still closes without Undo.
+    const next = pushClosed(await readStored(true), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
     return entry.tabId === id;
