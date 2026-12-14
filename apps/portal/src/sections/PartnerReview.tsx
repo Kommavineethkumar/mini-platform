@@ -32,6 +32,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<{ for: string; recipient: string }>();
   const [checkNote, setCheckNote] = useState("");
+  const [dismissBlocked, setDismissBlocked] = useState(false);
   const [busy, wrap] = useBusy();
   const live = useRef(false);
   const working = useRef(false);
@@ -45,7 +46,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     return () => { live.current = false; confirmation.current?.abort(); };
   }, [scope]);
   const edit = () => {
-    revision.current++; setPreview(null); setUnconfirmed(undefined); setCheckNote(""); confirmation.current?.abort();
+    revision.current++; setDismissBlocked(false); setPreview(null); setUnconfirmed(undefined); setCheckNote(""); confirmation.current?.abort();
   };
   const close = () => { live.current = false; confirmation.current?.abort(); onClose(); };
   const request = { snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) };
@@ -69,6 +70,13 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     }
   });
   const pendingCheck = unconfirmed?.for === key ? unconfirmed : undefined;
+  const dismiss = () => {
+    if (pendingCheck && isCurrent()) {
+      setDismissBlocked(true);
+      return;
+    }
+    close();
+  };
   const check = () => one(async () => {
     if (!pendingCheck) return;
     setCheckNote("");
@@ -120,7 +128,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   });
 
   return (
-    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={close}
+    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={dismiss}
       footer={<>
         <Button onClick={close}>Cancel</Button>
         <span style={{ flex: 1 }} />
@@ -134,6 +142,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
         <Note icon="eye">Check whether a matching share is recorded. This does not send again.</Note>
         <Button disabled={busy} onClick={check}>Check sharing record</Button>
         {checkNote && <p role="status">{checkNote}</p>}
+        {dismissBlocked && <p role="status">This share is still unconfirmed. Use Cancel if you want to close this check.</p>}
       </> : !current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
     </Dialog>
   );
