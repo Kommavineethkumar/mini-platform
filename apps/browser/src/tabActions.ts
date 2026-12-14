@@ -276,8 +276,9 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
   return { closed: [...ring.values()].filter((id) => !back.has(id)), evicted };
 }
 
-/** Tidy inactive tabs: a tab that was used, pinned or brought to the front since it was picked stays open. */
-export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && cur.lastActive === was.lastActive);
+/** Tidy inactive tabs: also keep tabs the person just grouped or scheduled to reopen while the batch was saving. */
+export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, activeId) =>
+  cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
 export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);

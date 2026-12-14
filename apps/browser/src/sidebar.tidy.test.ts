@@ -204,6 +204,28 @@ describe("one press", () => {
     expect(closedPages()).toEqual(["wvB"]);
   });
 
+  it.each(["group", "snooze"] as const)("keeps a tab protected by %s while closed history is being written", async (protect) => {
+    await idle("a"); await idle("b");
+    live("a", "wvA"); live("b", "wvB");
+    expect(hasRow()).toBe(true);
+    const until = Date.now() + DAY;
+    kvSet.mockImplementationOnce(async (key: string, value: unknown) => {
+      expect(key).toBe(KV.closed);
+      store.set(key, JSON.parse(JSON.stringify(value)));
+      await S.dispatch(protect === "group"
+        ? { type: "createGroup", id: "g_1", name: "Work", tabId: "a" }
+        : { type: "snooze", id: "a", until, now: Date.now() });
+    });
+    await tidy();
+    expect(openIds()).toEqual(["a", "front"]);
+    const kept = S.tabs.value.tabs.find(t => t.id === "a");
+    expect(protect === "group" ? kept?.group : kept?.snoozedUntil).toBe(protect === "group" ? "g_1" : until);
+    expect(ring().map(e => e.tabId)).toEqual(["b"]);
+    expect(TA.closedList.value.map(e => e.tabId)).toEqual(["b"]);
+    expect(closedPages()).not.toContain("wvA");
+    expect(toast).toHaveBeenCalledWith("Tidied 1 tab.", "Bring back");
+  });
+
   it("closes the pages of the tidied tabs, and only those", async () => {
     await idle("a", 20); await idle("b", 12); await idle("pin", 30, { pinned: true });
     live("a", "wvA"); live("b", "wvB"); live("pin", "wvP"); live("front", "wvF");
