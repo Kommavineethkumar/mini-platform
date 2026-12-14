@@ -3,7 +3,7 @@ import { effect } from "@preact/signals";
 import { Button, IconButton } from "@mini/kit";
 import { activeTab, dispatch, noteVisit, tabs } from "../state";
 import { hidePageNow, pages, visible } from "../pages";
-import { splitTab } from "../tabActions";
+import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
 import { hostOf } from "../core/url";
 import type { Tab } from "../core/types";
@@ -14,9 +14,7 @@ export function dismissPeek(expectedId?: string) {
   const tab = activeTab.peek();
   if (!tab?.peek || (expectedId !== undefined && tab.id !== expectedId)) return;
   hidePageNow(tab.id);
-  const close = { type: "close" as const, id: tab.id };
-  const parent = tabs.peek().tabs.find(t => t.id === tab.parentId && !t.snoozedUntil);
-  return parent ? dispatch(close, { type: "activate", id: parent.id, now: Date.now() }) : dispatch(close);
+  return dispatch(...closeActions(tab, tab.parentId ?? undefined));
 }
 
 export async function keepPeek(tab: Tab, split: boolean) {

@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { activeTab, boot, dispatch, flushTabs, history, tabs } from "../state";
 import { buildEntries } from "../core/sidebar";
-import { pages, visible } from "../pages";
+import { owners, pages, visible } from "../pages";
 import { wv, type WebviewEvent } from "../webview";
 import { StartPage, startersHidden } from "./Pages";
 import * as actions from "../tabActions";
@@ -54,6 +54,27 @@ it("accepts only the active visible page, hides Peek from sidebar, and returns o
   emit({ ...request, event: "peekDismiss", id: "preview" });
   expect(current().id).toBe(source);
   expect(tabs.peek().tabs.some(t => t.peek)).toBe(false);
+});
+
+it.each(["local tab remains", "all other tabs moved"] as const)("dismisses Peek without activating its moved opener when %s", async scenario => {
+  const local = await actions.openTab("mini://bookmarks", { activate: false });
+  await peekLink(source, url);
+  const preview = current();
+  const opened = new Set(tabs.peek().tabs.map(t => t.id));
+  const previous = owners.peek();
+  try {
+    owners.value = Object.fromEntries(tabs.peek().tabs
+      .filter(t => t.id !== preview.id && (scenario !== "local tab remains" || t.id !== local))
+      .map(t => [t.id, { at: Date.now(), instance: "other-fixture-pane" }]));
+    await dismissPeek();
+    expect(tabs.peek().tabs.some(t => t.id === preview.id)).toBe(false);
+    expect(tabs.peek().tabs.some(t => t.id === source)).toBe(true);
+    if (scenario === "local tab remains") expect(current().id).toBe(local);
+    else {
+      expect(current()).toMatchObject({ url: "mini://newtab", profile: preview.profile });
+      expect(opened.has(current().id)).toBe(false);
+    }
+  } finally { owners.value = previous; }
 });
 
 it("keeps the same live page on promotion and returns to the source for a split", async () => {
