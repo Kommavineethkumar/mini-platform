@@ -28654,3 +28654,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A numbered incoming review link must not open returned PDF bytes if the response revision differs from the requested number. Preserve the visible PDF or idle view and leave a deliberate exact read-only Retry that can open the requested revision and page. Leave permissions and other routes unchanged.
 
 **Verification:** Two old-source cases opened the wrong PDF. Candidate passed 163 offline tests and Reader TypeScript, two opt-ins skipped. Synthetic data only.
+
+## Prompt 3384: Keep saved Portal promotion checks visible when a rollout is absent
+
+**Status:** Verified on main (db79379bcbccbdc72335a9336463648e50fa0a35). Not deployed.
+
+**Prompt:** If an already-loaded saved promotion check belongs to the active scope but its exact rollout is absent from a confirmed list, show a neutral notice without disclosing identity. Do not add actions or reads or let a same-version neighbor substitute. Restore existing Check only when the exact row returns.
+
+**Verification:** Old interface hid the local state. Candidate passed 43 offline tests with one opt-in skipped and scoped Portal TypeScript. No new requests or writes.
+
+## Prompt 3385: Restore owned keyboard focus after saving an Agent checkpoint
+
+**Status:** Verified on main (ab29ed43440016a76666ad6e4ce8f4cf3ab26bff). Not deployed.
+
+**Prompt:** After a named checkpoint is saved, return focus to Add a checkpoint only if the exact still-current form owns focus. Keep the pending name read-only without blurring it and use existing duplicate and composition guards. Do not change storage or rewind behavior.
+
+**Verification:** Two old-source cases lost owned focus. Candidate passed 44 offline tests and Agent TypeScript with deferred synthetic Add only.
+
+## Prompt 3386: Retire Browser project-link reviews after a workspace switch
+
+**Status:** Verified on main (4e7d8650a5d32f393766c5d841db03e4a87e3cbf). Not deployed.
+
+**Prompt:** Tie a displayed project-link profile choice to its original continuous workspace visit. A transition retires the old review, even if the user returns before a setup reply. Explain how to reopen it, do not open a tab from the stale review or repeat or undo setup already issued, and preserve fresh explicit choices.
+
+**Verification:** Two old-source stale opens reproduced. Candidate passed 85 offline checks and Browser TypeScript using fake contexts and profiles only.
