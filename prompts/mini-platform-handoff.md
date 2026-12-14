@@ -26204,3 +26204,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the recommendation action separate from Host catalog or Updates refresh and package download. Keep recommendations visible as Offer not confirmed unless there is a side-effect-free receipt for the exact Portal, member, workspace, listing, version, and digest. Leave Get/install separate and do not treat generic version-list metadata as member eligibility.
 
 **Acceptance:** In a disposable Host/Portal fixture, let ordinary Library entry settle, then hold background reconciliation and stage a matching rollback. Review recommendations and verify no additional catalog/update/download request, no installed bytes, grants, history, or owned-work changes. An explicit Updates read is a separate positive control using the existing Host rollback fixture (`crates/mini-host/tests/updates.rs:553–578`). Include a same-package offer from the wrong Portal and an older pinned version alongside a visible newer offer. No real installs, workspaces, or native launch are required.
+
+## Prompt 3078: Browser Region Lasso keeps captures tied to an exact page visit
+
+**Status:** Verified on main (a960ef3ea97b61696b1bcd81295d6cb1dd6deb5d). Not deployed.
+
+**Prompt:** Retire a pending capture or visible card when the exact tab reloads at the same address. Preserve the selection on ordinary progress from the same visit. The new visit can deliberately start a fresh capture.
+
+**Verification:** Two intended old stale-capture regressions reproduced. 37 focused offline tests in three suites and independent Browser TypeScript passed. Native capture and clipboard not exercised.
+
+## Prompt 3079: Canvas History stops at an unavailable selected moment
+
+**Status:** Verified on main (be2fcfecc014d4535dd902c29bada8fa33c6edea). Not deployed.
+
+**Prompt:** If retention prunes an explicitly chosen moment, show it as unavailable instead of substituting latest. Keep copy and restore unavailable until an explicit selection; distinguish a missing cached moment offline. Default follow-latest stays unchanged.
+
+**Verification:** Old rendered retention case silently substituted a later moment. 135 History tests across five suites and independent Canvas TypeScript passed. Synthetic only.
+
+## Prompt 3080: Team Board recovers unsaved notes after an open shared task is removed
+
+**Status:** Verified on main (1878af85b32fc7b85384ea620243da4c425869e5). Not deployed.
+
+**Prompt:** When an exact same-board refresh confirms removal, keep genuine unsaved Notes separately copyable from unsent comments. Do not expose untouched notes or a save still in flight. Never attach text to a same-title replacement or add local storage.
+
+**Verification:** Notes-only and combined draft recovery failed on old code. 189 focused offline tests and independent Team Board TypeScript passed (4 opted out). No live tasks or writes.
