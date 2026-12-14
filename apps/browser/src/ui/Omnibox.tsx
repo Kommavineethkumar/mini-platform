@@ -130,7 +130,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     const current = () => id === paste.current && from === tabNow.current && !!box.current && canCommit?.() !== false;
     if (!current()) return;
     const settle = (f: () => void) => {
-      const apply = () => { if (current()) f(); };
+      const apply = () => {
+        const active = document.activeElement;
+        if (current() && (box.current?.contains(active) || (held.current && active === document.body))) f();
+      };
       if (menuUp.current) afterClose.current = apply;
       else apply();
     };
@@ -241,6 +244,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     const region = box.current;
     if (!region) return;
     const reset = () => {
+      supersedePaste();
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);

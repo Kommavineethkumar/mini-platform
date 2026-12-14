@@ -808,6 +808,31 @@ describe("Omnibox paste and go", () => {
     } finally { resolve(""); }
   });
 
+  it.each([true, false])("leaves another Browser control alone after a delayed Paste and go (read succeeds=%s)", async ok => {
+    vi.useFakeTimers();
+    const s = spies();
+    let resolve!: (text: string) => void, reject!: (error: Error) => void;
+    const waiting = new Promise<string>((yes, no) => { resolve = yes; reject = no; });
+    clip(() => waiting);
+    const other = document.body.appendChild(document.createElement("input"));
+    try {
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      await act(() => { other.focus(); });
+      await act(async () => {
+        if (ok) resolve("https://example.org/old");
+        else reject(new Error("Fixture clipboard unavailable"));
+        await waiting.catch(() => undefined);
+      });
+      expect(s.onGo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(other);
+      expect(status()).toBeUndefined();
+    } finally { resolve(""); other.remove(); }
+  });
+
   it("does nothing when the tab changes while the read is pending", async () => {
     const s = spies();
     let resolve!: (t: string) => void;
