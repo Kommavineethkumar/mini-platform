@@ -22968,3 +22968,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a teammate changes the due date during your exact active drag, say that your move was not applied. A fresh drag should still save once and a canceled or unrelated pointer should remain silent.
 
 **Verification:** One intended failure, three focused Board checks and 37 Timeline controls passed, plus TypeScript. No request on stale release. Synthetic only, not the full planning suite.
+
+## Prompt 2675: Canvas keeps deck keyboard focus when a slide disappears
+
+**Status:** Verified on main (e3152c26e35b89776c73e78563cfbcbd250ddbea). Not deployed.
+
+**Prompt:** When a remote edit removes the focused checkbox from an open slide deck, return focus to Slides without closing the deck or changing the current slide. Leave outside focus alone.
+
+**Verification:** One intended failure and a passing outside-focus control; 67 offline Canvas navigation and follow tests plus TypeScript passed. No native or live collaboration claim.
