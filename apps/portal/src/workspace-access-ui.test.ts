@@ -186,6 +186,46 @@ it.each(["still pending", "not in the queue"])("checks without resending an unco
   expect(state.posts).toHaveLength(outcome === "still pending" ? 1 : 0);
 });
 
+it.each(["in flight", "unconfirmed"] as const)("keeps the same workspace decision fenced through a failed list refresh (%s)", async phase => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  state.decisionUnavailable = true;
+  if (phase === "in flight") state.holdDecision = pending;
+  mount();
+  try {
+    await findText("Ines Ferreira wants to join Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    press("Approve");
+    await vi.waitFor(() => expect(state.attempts).toBe(1));
+    if (phase === "unconfirmed") await findText("Portal did not confirm this decision");
+    state.listStatus = 503;
+    await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await findText("Could not check workspace access requests.");
+    expect(root.textContent).not.toContain("Ines Ferreira wants to join Platform");
+    state.waiting.unshift({ ...waiting()[0], id: "war_2", requester: { userId: "u_dana", name: "Dana" } });
+    state.listStatus = 200;
+    press("Retry workspace requests");
+    await findText("Ines Ferreira wants to join Platform");
+    await findText("Dana wants to join Platform");
+    const approve = (name = "Ines Ferreira") => [...root.querySelectorAll(".decide-row")]
+      .find(row => row.textContent?.includes(name))?.querySelectorAll("button");
+    const approvalButton = (name?: string) => [...approve(name) ?? []].find(button => button.textContent === "Approve");
+    expect(approvalButton()?.disabled).toBe(true);
+    expect(approvalButton("Dana")?.disabled).toBe(false);
+    if (phase === "in flight") await act(async () => { release(); await pending; });
+    await findText("Portal did not confirm this decision");
+    press("Approve");
+    expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
+    expect(state.attempts).toBe(1);
+    press("Check pending request");
+    await findText("This exact request is still pending");
+    expect(approvalButton()?.disabled).toBe(false);
+    expect(state.attempts).toBe(1);
+    expect(state.posts).toEqual([]);
+  } finally { release(); }
+});
+
 it("words who the request goes to, and copes with a portal that does not know the endpoint", () => {
   expect(approverWords(["Priya Nair"])).toBe("Request goes to Priya Nair");
   expect(approverWords(["A", "B", "C"])).toBe("Request goes to A, B and C");
