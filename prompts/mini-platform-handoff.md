@@ -24908,3 +24908,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh untouched title and manager fields from current Person data while retaining the admin’s typed field. Send only the genuine edit on Save.
 
 **Verification:** Old case overwrote a teammate’s update in either direction; 14 focused UI tests and Portal TypeScript passed. Same-field concurrent writes and live deployment are not covered.
+
+## Prompt 2917: Keep unsaved Agent Memory corrections on repeated Edit
+
+**Status:** Verified on main (e1cd0af25ced22285fbc83b21549da5c32916925). Not deployed.
+
+**Prompt:** When a Memory note editor is already open, make its Edit action inert so that the exact private draft is not reset to saved text. Save explicitly, then allow re-edit.
+
+**Verification:** Old fixture lost the private draft; all 30 focused UI tests and Agent TypeScript passed. No provider or native test.
