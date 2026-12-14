@@ -13,12 +13,13 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, unknown>, collab: undefined as unknown, kv: undefined as unknown, settings: {} as Record<string, unknown>,
   settingsCbs: new Set<(s: unknown) => void>(), openView: vi.fn(), toast: vi.fn(),
   call: undefined as undefined | ((action: string, input: unknown) => Promise<unknown>),
+  cap: undefined as CapCaller["cap"] | undefined,
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "ws_1" }; },
-    get settings() { return mocks.settings; }, get call() { return mocks.call; }, view: { get params() { return mocks.params; } },
+    get settings() { return mocks.settings; }, get call() { return mocks.call; }, get cap() { return mocks.cap; }, view: { get params() { return mocks.params; } },
     on: (event: string, cb: (s: unknown) => void) => {
       if (event !== "settings") return () => {};
       mocks.settingsCbs.add(cb);
@@ -28,9 +29,10 @@ vi.mock("@mini/sdk", async (actual) => ({
     activeInterval: () => () => {},
   },
 }));
-import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { makeKv, type CapCaller } from "../../../sdk/js/src/caps";
 import { App } from "../src/App";
-import { queueKey, type AgentLaunch } from "../src/annotate";
+import { enqueue, MAX_QUEUE, queueKey, readQueue, storedQueue, type AgentLaunch } from "../src/annotate";
 import { sentKey, storedSent } from "../src/agentReplies";
 import { CANVAS_ROOM, readRoom, type Coords } from "../src/collab";
 import { makeCanvasDuplicate } from "../src/duplicate";
@@ -75,7 +77,7 @@ const HEADING = "abc:1", BOX = "abc:2";
 const host = document.createElement("div");
 document.body.append(host);
 let collab: MiniCollab | undefined, kv: ReturnType<typeof fakeKv>;
-afterEach(() => { render(null, host); mocks.params = {}; mocks.call = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
+afterEach(() => { render(null, host); mocks.params = {}; mocks.call = undefined; mocks.cap = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** A canvas with an "Event heading" text and a rectangle, the Labs switch as given. */
@@ -281,6 +283,162 @@ describe("Comments to the Agent, switched on", () => {
     await click(pill());
     await click(button("Remove #1"));
     expect(pill()).toBeNull();
+  });
+
+  it.each(["competing pane", "uncertain receipt", "full queue"] as const)("keeps private Canvas annotations during a %s", async race => {
+    await mount(true);
+    await enterComments();
+    const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    let peer = enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
+      "Private wording from the other pane", "peer-first", 1)!;
+    if (race === "full queue") {
+      peer = Array.from({ length: MAX_QUEUE }, (_, i) => ({ ...peer[0]!, id: `peer-${i}`, n: i + 1 }));
+    }
+    const ours = "  Private wording from this pane.  ";
+    const saved = () => readQueue(kv.store.get(key));
+    let attempt = 0;
+    const swap = vi.fn(async (where: string, expected: unknown, next: unknown, _work?: string): Promise<boolean | undefined> => {
+      expect(where).toBe(key);
+      if (++attempt === 1) {
+        if (race === "competing pane") { await kv.set(key, storedQueue(peer)); return false; }
+        if (race === "uncertain receipt") { await kv.set(key, next); return undefined; }
+      }
+      if (JSON.stringify(kv.store.get(where)) !== JSON.stringify(expected)) return false;
+      await kv.set(where, next);
+      return true;
+    });
+    Object.assign(kv, { compareExchange: swap });
+    if (race === "full queue") await kv.set(key, storedQueue(peer));
+    await clickAt(450, 150);
+    await type(ours);
+    await press({ key: "Enter", metaKey: true });
+
+    if (race === "full queue") {
+      expect(saved()).toEqual(peer);
+      expect(composer()?.value).toBe(ours);
+      expect(swap).not.toHaveBeenCalled();
+      expect(mocks.openView).not.toHaveBeenCalled();
+      return;
+    }
+    if (race === "uncertain receipt") {
+      expect(composer()?.value).toBe(ours);
+      expect(saved().map(entry => entry.text)).toEqual([ours.trim()]);
+      expect(swap).toHaveBeenCalledTimes(1);
+      await press({ key: "Enter", metaKey: true }); // Explicitly check the same append ID.
+      expect(swap).toHaveBeenCalledTimes(1);
+    } else {
+      expect(saved().map(entry => entry.text)).toEqual([peer[0]?.text, ours.trim()]);
+      expect(swap).toHaveBeenCalledTimes(2);
+    }
+    expect(composer()).toBeNull();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await mount(true, true);
+    await click(pill());
+    const queuedTexts = [...host.querySelectorAll(".annot-row")].map(row => row.textContent);
+    expect(queuedTexts).toHaveLength(race === "competing pane" ? 2 : 1);
+    expect(queuedTexts.at(-1)).toContain(ours.trim());
+    expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing operation", "malformed committed", "malformed uncommitted", "non-boolean acknowledgment", "permission refusal", "transport failure"] as const)(
+    "distinguishes an SDK-shaped annotation queue host with %s", async scenario => {
+      await mount(true);
+      await enterComments();
+      const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+      const prior = enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
+        "Prior draft from another pane", "peer-cas", 1)!;
+      const exactDraft = "  New private annotation  ";
+      let compares = 0;
+      const cap = vi.fn(async (name: string, op: string, args: {
+        key: string; expectedWorkspace?: string; value?: unknown;
+        expected?: { present: boolean; value?: unknown }; replacement?: { present: boolean; value?: unknown };
+      }) => {
+        expect(name).toBe("storage.kv");
+        expect(args.expectedWorkspace).toBe("ws_1");
+        if (op === "getGuarded") return { value: kv.store.get(args.key) };
+        if (op === "setGuarded") { kv.store.set(args.key, args.value); return {}; }
+        if (op !== "compareExchange") throw new Error(`unexpected operation ${op}`);
+        expect(args.key).toBe(key);
+        if (++compares === 1) {
+          if (scenario === "missing operation") {
+            // An old Host returns this before applying anything. A different pane wrote meanwhile.
+            kv.store.set(key, storedQueue(prior));
+            throw new MiniApiError("not_found", "storage.kv has no operation compareExchange.", 404);
+          }
+          if (scenario === "permission refusal") throw new MiniApiError("forbidden", "This workspace could not be written.", 403);
+          if (scenario === "transport failure") throw new MiniApiError("network_error", "The response was lost.");
+          if (scenario === "malformed committed") kv.store.set(key, args.replacement?.value);
+          return scenario === "non-boolean acknowledgment" ? { swapped: "unsupported" } : {};
+          // A success envelope without a usable acknowledgment is not an unknown-op signal.
+        }
+        const previous = args.expected?.present ? args.expected.value : undefined;
+        if (JSON.stringify(kv.store.get(key)) !== JSON.stringify(previous)) return { swapped: false };
+        kv.store.set(key, args.replacement?.value);
+        return { swapped: true };
+      });
+      mocks.cap = cap as CapCaller["cap"];
+      const typedKv = makeKv({ cap: mocks.cap, capStream: async function* () {}, request: async () => { throw new Error("unexpected request"); },
+        fetch: async () => { throw new Error("unexpected fetch"); } });
+      expect(typeof typedKv.compareExchange).toBe("function");
+      Object.assign(kv, typedKv);
+      const saved = () => readQueue(kv.store.get(key));
+      const plain = () => cap.mock.calls.filter(([, op]) => op === "setGuarded");
+      const ids = () => cap.mock.calls.filter(([, op]) => op === "compareExchange").map(([, , args]) => readQueue(args.replacement?.value).at(-1)?.id);
+      await clickAt(450, 150);
+      await type(exactDraft);
+      await press({ key: "Enter", metaKey: true });
+      if (scenario === "missing operation") {
+        expect(saved().map(row => row.text)).toEqual([prior[0]?.text, exactDraft.trim()]);
+        expect(plain()).toHaveLength(1);
+        expect(compares).toBe(1);
+      } else {
+        expect(composer()?.value).toBe(exactDraft);
+        expect(plain()).toHaveLength(0);
+        expect(saved()).toHaveLength(scenario === "malformed committed" ? 1 : 0);
+        const id = ids()[0];
+        expect(id).toBeTruthy();
+        await press({ key: "Enter", metaKey: true });
+        expect(saved().map(row => [row.id, row.text])).toEqual([[id, exactDraft.trim()]]);
+        expect(ids()).toEqual(scenario === "malformed committed" ? [id] : [id, id]);
+        expect(plain()).toHaveLength(0);
+      }
+      expect(composer()).toBeNull();
+      expect(mocks.openView).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps both exact private drafts when typing continues during an uncertain queue append", async () => {
+    await mount(true);
+    await enterComments();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const swap = vi.fn(async () => { await held; return undefined; });
+    Object.assign(kv, { compareExchange: swap });
+    const previous = "  Earlier annotation  ", newer = "  New wording in the editor  ";
+    try {
+      await clickAt(450, 150);
+      await type(previous);
+      await press({ key: "Enter", metaKey: true });
+      await vi.waitFor(() => expect(swap).toHaveBeenCalledTimes(1));
+      await type(newer);
+      await act(async () => { release(); await held; });
+      const copies = () => host.querySelector<HTMLTextAreaElement>('[aria-label="Previous annotation draft"]');
+      expect(composer()?.value).toBe(newer);
+      await vi.waitFor(() => expect(copies()?.value).toBe(previous));
+      const disclosure = must(copies()?.closest("details"));
+      await click(must(disclosure.querySelector("summary")));
+      expect(copies()?.value).toBe(previous);
+      expect(copies()?.readOnly).toBe(true);
+      await press({ key: "Enter", metaKey: true });
+      expect(swap).toHaveBeenCalledTimes(1);
+      expect(composer()?.value).toBe(newer);
+      expect(copies()?.value).toBe(previous);
+      await click([...disclosure.querySelectorAll("button")].find(button => button.textContent?.trim() === "Dismiss draft copy") ?? null);
+      expect(copies()).toBeNull();
+      expect(composer()?.value).toBe(newer);
+      expect(mocks.openView).not.toHaveBeenCalled();
+    } finally { release(); }
   });
 
   it("reports only the latest annotation queue write and preserves text if it fails", async () => {
