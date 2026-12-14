@@ -28,17 +28,17 @@ function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): Ne
   return { id: r.id, at: r.at, who, kind: "Announcement", title: String(d.title ?? "Announcement"), body: String(d.message ?? d.body ?? d.text ?? "") };
 }
 
-function useScopedApps<T>(key: string, read: () => Promise<T>) {
+function useScopedApps<T>(key: string, read: () => Promise<T>, skip = false) {
   const res = useResource(async () => {
     try { return { key, items: await read(), error: null }; }
     catch (error) { return { key, items: undefined, error: toPortalError(error) }; }
-  }, [key], false, ["catalog"]);
-  const current = res.data?.key === key ? res.data : undefined;
+  }, [key], skip, ["catalog"]);
+  const current = !skip && res.data?.key === key ? res.data : undefined;
   return {
     ...res,
     data: current?.items,
     error: res.loading ? null : current?.error ?? null,
-    loading: res.loading || !current,
+    loading: !skip && (res.loading || !current),
     loadedAt: current ? res.loadedAt : undefined,
     set: (items: Awaited<T>) => res.set({ key, items, error: null }),
   };
@@ -54,10 +54,17 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
   const wsList = s.org.workspaces;
-  const wanted = s.nav.params.workspace;
+  const wanted = bare(s.nav.params.workspace);
   const today = isoDay();
-  const [wsId, setWsId] = useState<string>(bare(wsList.find((w) => bare(w.id) === wanted)?.id) || bare(wsList[0]?.id));
-  useEffect(() => { if (wanted && wsList.some((w) => bare(w.id) === wanted)) setWsId(wanted); }, [wanted]);
+  const selectionScope = JSON.stringify([s.account, s.me.user.id, org, wanted]);
+  const [pick, setPick] = useState<{ scope: string; workspace: string }>();
+  const selected = pick?.scope === selectionScope ? pick.workspace : wanted;
+  // On a first membership update the automatic default follows the current list.
+  // Explicit links and picks remain exact, even if that workspace is no longer listed.
+  const wsId = selected || bare(wsList[0]?.id);
+  const ws = wsList.find(w => bare(w.id) === wsId);
+  const workspaceUnavailable = !!selected && !ws;
+  const setWsId = (workspace: string) => setPick({ scope: selectionScope, workspace });
 
   // Announcements come from the audit log, which only admins and approvers may read; everyone else skips the call.
   const notes = useResource(async () => {
@@ -90,9 +97,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
   }, [org, canApprove], false, ["catalog"]);
   // Policy you can read (Labs): the same published policy, as sentences.
   const readable = usePolicyReadSwitch();
-  const appsScope = JSON.stringify([s.account, org, wsId]);
-  const effective = useScopedApps(appsScope, () => api.effectiveTemplate(org, wsId || undefined));
-  const catalog = useScopedApps(appsScope, () => api.catalog({ org, workspace: wsId || undefined }));
+  const appsScope = JSON.stringify([s.account, s.me.user.id, org, wsId, workspaceUnavailable]);
+  const effective = useScopedApps(appsScope, () => api.effectiveTemplate(org, wsId || undefined), workspaceUnavailable);
+  const catalog = useScopedApps(appsScope, () => api.catalog({ org, workspace: wsId || undefined }), workspaceUnavailable);
   const catalogScope = JSON.stringify([appsScope, s.me.user.id]);
   const catalogRetry = useRef<{ scope: string; pending: boolean }>({ scope: catalogScope, pending: false });
   if (catalogRetry.current.scope !== catalogScope) catalogRetry.current = { scope: catalogScope, pending: false };
@@ -106,7 +113,6 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const checkingCatalogRetry = catalog.loading && retryScope.pending;
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
-  const ws = wsList.find((w) => bare(w.id) === wsId);
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
   const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
@@ -119,7 +125,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const hasShared = (shared.data?.length ?? 0) > 0 || !!shared.error;
   // With several workspaces the picker stays, so an empty one can be swapped for another; with one, an empty panel is hidden.
   const checkingWorkspaceApps = wsList.length === 1 && effective.loading && effective.data === undefined;
-  const hasApps = checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
+  const hasApps = workspaceUnavailable || checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
   const hasCatalog = checkingCatalogRetry || (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
@@ -239,8 +245,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
           )}
 
           {hasApps && (
-            <Section title="Apps for your workspace" right={wsList.length > 1 ? <Select label="" width={170} value={wsId} options={wsList.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={setWsId} /> : undefined}>
-              {checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
+            <Section title="Apps for your workspace" right={!workspaceUnavailable && wsList.length > 1 ? <Select label="" width={170} value={wsId} options={wsList.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={setWsId} /> : undefined}>
+              {workspaceUnavailable ? <p class="muted" role="status">The selected workspace isn't in your current list. Choose a workspace from Your workspaces and projects to check its apps.</p>
+                : checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
                 {(items) => (
                   <div style={{ display: "flex", flexDirection: "column" }}>
                     {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i) => (
