@@ -479,9 +479,16 @@ export function App() {
     // The results panel opens beside the text only when there is room; on a phone it would cover what is being searched.
     focusFind: () => {
       const L = layers.current;
+      const doc = rootRef.current?.ownerDocument, focused = doc?.activeElement;
+      const generation = session.state.generation;
       L.findOpen = true; setFindOpen(true);
       if (widthRef.current >= 760) { setTab("results"); L.sidebar = true; setSidebar(true); }
-      setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0);
+      setTimeout(() => {
+        const field = findRef.current;
+        if (!field || session.state.generation !== generation || doc?.activeElement !== focused) return;
+        field.focus();
+        field.select();
+      }, 0);
     },
     toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
     selectionText,

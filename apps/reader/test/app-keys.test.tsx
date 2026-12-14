@@ -1258,6 +1258,25 @@ describe("a web link", () => {
   });
 });
 
+it.each(["original", "newer"] as const)("respects %s focus while Reader Find opens", async route => {
+  vi.useFakeTimers();
+  const stage = host.querySelector<HTMLElement>("main.stage")!;
+  const newer = host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+  try {
+    await act(() => {
+      stage.focus();
+      key("f", { ctrlKey: true });
+      if (route === "newer") newer.focus();
+    });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    expect(field).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(document.activeElement === (route === "newer" ? newer : field)).toBe(true);
+    expect(host.contains(field)).toBe(true);
+    expect(session().state.page).toBe(150);
+  } finally { vi.useRealTimers(); }
+});
+
 it.each(["escape", "close button", "elsewhere"] as const)("returns focus only when Reader Find owned it (%s)", async dismissal => {
   const opener = host.querySelector<HTMLButtonElement>('button[aria-label="Find in PDF"]')!;
   await act(() => { opener.focus(); opener.click(); });
