@@ -4,6 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import { AppFrame } from "./AppFrame";
+import { notifyPlaced } from "./layer/placed";
 import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
@@ -60,4 +61,26 @@ it("binds iframe tab drags to the registered instance and releases the hold on u
   expect(tabDrag.value?.sourceInstance).toBe(item.id); expect(occlusionReasons.value).toContain("browser-tab-drag");
   act(() => render(null, root));
   expect(tabDrag.value).toBeNull(); expect(occlusionReasons.value).not.toContain("browser-tab-drag");
+});
+
+it("flushes the last predicted page rect once even if the slide rounded to its endpoint early", async () => {
+  vi.stubGlobal("__MINI__", { desktop: true });
+  vi.stubGlobal("ipc", { postMessage: vi.fn() });
+  root.className = "shell sb-sliding";
+  await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
+  const frame = frameById(item.id)!;
+  const post = vi.spyOn(frame.win, "postMessage");
+  const iframe = root.querySelector("iframe")!;
+  const rect = vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue(new DOMRect(276, 48, 924, 650));
+  await frame.handler({ type: "requestRect" });
+  await frame.handler({ type: "webview.bounds", pageId: "page", bounds: { x: 276, y: 48, w: 924, h: 650 } });
+  post.mockClear();
+  rect.mockReturnValue(new DOMRect(3, 48, 1197, 650));
+  notifyPlaced(item.id, { left: 3, top: 48, right: 1200, bottom: 698 });
+  expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ type: "rect" }), "*");
+  root.classList.remove("sb-sliding");
+  window.dispatchEvent(new Event("mini:sidebar-settled"));
+  window.dispatchEvent(new Event("mini:sidebar-settled"));
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "rect", x: 3, w: 1197 }), "*");
+  expect(post.mock.calls.filter(([m]) => m.type === "rect")).toHaveLength(1);
 });

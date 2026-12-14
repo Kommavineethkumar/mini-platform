@@ -1,18 +1,10 @@
-// Synchronized 0-hop live glide controller for sidebar toggle/collapse (Cmd+S / Cmd+\).
-//
-// Why this exists:
-//  * Animating CSS `left`/`width` with a separate `CABasicAnimation` or `clip-path` causes flicker on
-//    out-of-process `WKWebView`s (blank left edge while WebContent paints a new width, or right-edge
-//    content clipped out of view then snapping back when the animation ends).
-//  * Instead, we interpolate `--sbw` smoothly over 160ms in a single `requestAnimationFrame` loop,
-//    gliding the sidebar rigidly via `translate3d(w - fullW, 0, 0)` while calling `syncFrameLayerNow()`
-//    each frame. With 0-hop `predictPageBounds()` (35ns) -> direct `webview.bounds` IPC -> macOS
-//    `CATransaction::setDisableActions(true)`, the sidebar, shell chrome, iframes, and native WKWebViews
-//    move in 1:1 pixel lockstep with zero blank left edge, zero right-edge overflow, and zero end flicker.
+// The sidebar and pane share one visible width per animation frame. A sidebar
+// of width W translated by w - W has its right edge at w. Place the app frames
+// after writing that same w to the shell, even when a glide reverses.
 import { signal } from "@preact/signals";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
-import { sidebarToggleStyle, type SidebarMode } from "../state/store";
+import { sidebarToggleStyle, sidebarWidth, type SidebarMode } from "../state/store";
 import { syncFrameLayerNow } from "./layer/placeNow";
 
 export const SLIDE_DURATION_MS = 180;
@@ -67,7 +59,7 @@ export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, 
 /**
  * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes in `"slide"` mode and drives a
  * synchronized 0-hop `--sbw` glide with smooth sidebar content fade/slide, smooth topbar toggle fold
- * (`--sb-p`), and full support on Reduce Motion machines (calm 130ms glide when Slide is explicitly selected).
+ * (`--sb-p`), and full support on Reduce Motion machines (180ms glide when Slide is explicitly selected).
  */
 export function useSidebarSlide(
   shellRef: RefObject<HTMLDivElement>,
@@ -76,7 +68,7 @@ export function useSidebarSlide(
   liveDrag: boolean,
   enabled: boolean,
 ): void {
-  const prevRef = useRef<{ mode: SidebarMode; w: number } | null>(null);
+  const prevRef = useRef<SidebarMode | null>(null);
   const glideRef = useRef<{
     raf: number;
     fromW: number;
@@ -87,7 +79,6 @@ export function useSidebarSlide(
     startAt: number;
     lastNow: number;
     lastW: number;
-    cachedSb: HTMLElement | null;
     finish: () => void;
   } | null>(null);
 
@@ -95,25 +86,23 @@ export function useSidebarSlide(
     const el = shellRef.current;
     const curW = widthFor(mode, fullWidth);
     const prev = prevRef.current;
-    prevRef.current = { mode, w: curW };
+    prevRef.current = mode;
 
-    if (!enabled || !el || !prev) return;
-    if (prev.mode === mode) {
+    if (!el || !prev) return;
+    if (!enabled || liveDrag || sidebarToggleStyle.peek() !== "slide") {
+      if (glideRef.current) glideRef.current.finish();
+      else if (prev !== mode) syncFrameLayerNow(true);
+      sidebarGlidingOut.value = false;
+      sidebarGlidingIn.value = false;
+      return;
+    }
+    if (prev === mode && (!glideRef.current || glideRef.current.toW === curW)) {
       // Even number of rapid toggles in the same microtask returned to the original mode before render:
       // ensure glide signals never stay stuck if no animation is active.
       if (!glideRef.current) {
         if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
         if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
       }
-      return;
-    }
-
-    if (sidebarToggleStyle.peek() !== "slide") {
-      // Instant / Overlay mode: 0ms page animation, commit new frame bounds in 1 atomic frame.
-      if (glideRef.current) glideRef.current.finish();
-      if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
-      if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
-      syncFrameLayerNow(true);
       return;
     }
 
@@ -145,7 +134,9 @@ export function useSidebarSlide(
     }
 
     // Honor explicit "slide" toggle style even when OS Reduce Motion is enabled (using a calmer, crisper duration).
-    const plan = planSidebarSlide(prev.w, curW, liveDrag, false);
+    // Grip changes update the width signal without re-rendering Frame.
+    const fromW = widthFor(prev, fullWidth);
+    const plan = planSidebarSlide(fromW, curW, liveDrag, false);
     if (!plan) {
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
@@ -153,7 +144,6 @@ export function useSidebarSlide(
       return;
     }
 
-    const fromW = prev.w;
     const toW = curW;
     const fullW = Math.max(fullWidth, fromW, toW, 1);
     const isHiding = toW === 0;
@@ -176,7 +166,6 @@ export function useSidebarSlide(
       startAt: 0,
       lastNow: 0,
       lastW: -1,
-      cachedSb: el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)"),
       finish: () => {},
     };
 
@@ -188,11 +177,6 @@ export function useSidebarSlide(
       const openFrac = w <= 0 ? 0 : w >= state.fullW ? 1 : w / state.fullW;
       el.style.setProperty("--sbw", `${w}px`);
       el.style.setProperty("--sb-p", openFrac.toFixed(4));
-      if (!state.cachedSb?.isConnected) state.cachedSb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
-      if (state.cachedSb) {
-        state.cachedSb.style.transform = w < state.fullW ? `translate3d(${w - state.fullW}px, 0, 0)` : "";
-        state.cachedSb.style.opacity = openFrac < 1 ? openFrac.toFixed(4) : "";
-      }
       // Drive FrameLayer + 0-hop native webview.bounds exactly once per vsync.
       syncFrameLayerNow(true);
     };
@@ -202,11 +186,9 @@ export function useSidebarSlide(
       glideRef.current = null;
       liveSlideW = null;
       if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
-      if (state.cachedSb?.isConnected) {
-        state.cachedSb.style.transform = "";
-        state.cachedSb.style.opacity = "";
-      }
-      el.style.setProperty("--sbw", `${state.toW}px`);
+      // A keyboard step, drag or mode change may have superseded the initial target.
+      const finalW = widthFor(prevRef.current ?? mode, sidebarWidth.peek());
+      el.style.setProperty("--sbw", `${finalW}px`);
       el.style.removeProperty("--sb-full-w");
       el.style.removeProperty("--sb-p");
       el.classList.remove("sb-anim", "sb-live", "sb-sliding");
@@ -239,7 +221,7 @@ export function useSidebarSlide(
     };
 
     state.raf = requestAnimationFrame(step);
-  }, [mode, enabled]);
+  }, [mode, enabled, liveDrag, fullWidth]);
 
   // Clean up on unmount.
   useLayoutEffect(() => () => { glideRef.current?.finish(); }, []);

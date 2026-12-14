@@ -140,8 +140,6 @@ export interface Surface {
   tabId: string;
   canvas: HTMLCanvasElement | null;
   ctx?: CanvasRenderingContext2D | ImageBitmapRenderingContext | null;
-  cssW?: number;
-  cssH?: number;
   cssCursor?: string;
   /** The page's viewport in CSS pixels, from the frames (pixels / scale). */
   viewport: { width: number; height: number };
@@ -245,10 +243,11 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
             : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
         }
       }
-      if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
-      if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
-      if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+      // Each assignment clears the bitmap, even if the value is unchanged.
+      // CSS owns the display box while a new frame is in flight.
+      if (c.width !== f.width) c.width = f.width;
+      if (c.height !== f.height) c.height = f.height;
       if (s.ctx && "transferFromImageBitmap" in s.ctx && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) {
         s.ctx.transferFromImageBitmap(img);
         transferred = true;
@@ -278,8 +277,6 @@ export function attachCanvas(wvId: string, canvas: HTMLCanvasElement | null) {
   if (s.canvas && s.canvas !== canvas) { s.canvas.width = 0; s.canvas.height = 0; }
   s.canvas = canvas;
   s.ctx = null;
-  s.cssW = undefined;
-  s.cssH = undefined;
   s.cssCursor = undefined;
   // A canvas mounted after the frame arrived (switching back to the tab): paint what the host sent last.
   if (canvas && s.latest) {
@@ -597,9 +594,6 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     if (typeof document !== "undefined" && document.hidden) return;
     if (s.canvas !== canvas || !s.latest) return;
     const latest = s.latest;
-    // Clear cached CSS size so any OS compositor purge/clip while unfocused is immediately corrected.
-    s.cssW = undefined;
-    s.cssH = undefined;
     void s.decode(latest).then((img) => {
       if (s.canvas === canvas && s.latest === latest) paint(s, img, latest);
       else (img as ImageBitmap).close?.();

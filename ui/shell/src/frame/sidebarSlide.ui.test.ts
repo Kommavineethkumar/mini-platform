@@ -134,8 +134,8 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
     expect(midW).toBeGreaterThan(0);
     expect(midW).toBeLessThan(252);
-    expect(Number.parseFloat(sbDuring.style.opacity)).toBeCloseTo(0.5, 1);
-    expect(sbDuring.style.transform).toContain("translate3d(");
+    expect(Number.parseFloat(shell.style.getPropertyValue("--sb-p"))).toBeCloseTo(0.5, 1);
+    expect(shell.style.getPropertyValue("--sb-full-w")).toBe("252px");
 
     // Finish (t >= 180ms)
     act(() => flushRaf(1000 + SLIDE_DURATION_MS + 10));
@@ -177,6 +177,23 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(shell.classList.contains("sb-anim")).toBe(false);
     expect(shell.classList.contains("sb-live")).toBe(false);
     expect(root.querySelector(".topband .tb-sb-slot")).toBeNull();
+  });
+
+  it("keeps the pane at the visible edge when the saved width changes during expansion", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    act(() => toggleSidebar());
+    act(() => flushRaf(100));
+    act(() => flushRaf(400));
+    act(() => toggleSidebar());
+    act(() => flushRaf(500));
+    act(() => { sidebarWidth.value = 310; });
+    expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
+    act(() => flushRaf(501)); // Same rounded width. No DOM repair from the animation.
+    expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
+    act(() => flushRaf(800));
+    expect(shell.style.getPropertyValue("--sbw")).toBe("310px");
+    act(() => toggleSidebar());
+    expect(shell.style.getPropertyValue("--sbw")).toBe("310px");
   });
 
   it("works on machines with Reduce Motion enabled (smooth 180ms glide when Slide is explicitly selected)", () => {
