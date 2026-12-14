@@ -27726,3 +27726,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A saved Agent answer pin must not drop the exact current annotation, interrupt input composition, or close a pending append. Keep the draft and explain when appropriate; opening a pin with no pending draft still shows the same saved answer. Do not add storage reads, writes, or model calls.
 
 **Verification:** 79 offline Canvas tests and TypeScript passed. Two prior composer-loss cases reproduced and clean opening verified with leftover writes and calls both zero.
+
+## Prompt 3268: Team Board: label exact active filters when sharing a snapshot
+
+**Status:** Verified on main (15fa702b7b964d4c357deb820ad905503dfe846a). Not deployed.
+
+**Prompt:** Show exact named or No milestone and task-type filters in the snapshot review and generated title. Include optional exact filter identity when detecting a changed frozen review, even when two lists happen to contain the same rows. Preserve existing rows, audience, notes, publish semantics and unfiltered shape.
+
+**Verification:** 145 offline tests and scoped Team Board TypeScript passed; three opt-ins skipped. Six baseline regressions reproduced. Portal reader compatibility checked in source only; no live publication or recipient UI.
+
+## Prompt 3269: Files: check an unconfirmed copy instead of trying to create it again
+
+**Status:** Verified on main (6204dec41087e17f3891c19a370a82767f0bd230). Not deployed.
+
+**Prompt:** After a copy’s outcome is uncertain, preserve the submitted name and draft. Offer an exact read-only Check and report whether the readable destination contents match without attributing the write. Do not retry the same Create, reopen the source, widen permissions, or write Recent history. Allow a different new name as a separate deliberate action.
+
+**Verification:** 201 offline Files tests and TypeScript passed. Six intended prior failures reproduced. Large, binary or unreadable copies remain unverified; no native filesystem test.
+
+## Prompt 3270: Mini onboarding: recheck the workspace after a confirmed invite
+
+**Status:** Verified on main (0ee771dc33f38ce386b7f454fb084da15e49da8c). Not deployed.
+
+**Prompt:** When an invite acceptance returns the exact account but its workspace lookup fails or lags, offer Check workspace without repeating registration. Only use the exact connected account result. Do not persist credentials or automatically activate another account; preserve genuine join failures and historical response behavior.
+
+**Verification:** 40 offline onboarding tests and scoped Shell TypeScript passed. Old fixture exposed a second registration. Corrected fixture coalesces one deliberate read and issues no repeat join or activation; no live account used.
