@@ -1314,6 +1314,18 @@ export async function catalog(f: { org: string; workspace?: string; project?: st
   return asList(await req("GET", `/catalog${qs({ org: f.org, workspace: f.workspace, project: f.project, q: f.q })}`), "listings", "catalog").map(normCatalog);
 }
 export const catalogBundle = async (): Promise<BundleStatus> => (await req("GET", "/catalog/bundle")) as BundleStatus;
+export async function checkCatalogBundle(targetAccount: string): Promise<BundleStatus> {
+  const status = await readPortalReviewFresh<BundleStatus>(targetAccount, "/catalog/bundle");
+  const last = status?.lastImport;
+  if (!status?.origins || typeof status.origins !== "object" || Array.isArray(status.origins) ||
+    (status.highestBundleVersion !== null && !Number.isSafeInteger(status.highestBundleVersion)) ||
+    (last !== null && (!last || typeof last.outcome !== "string" || typeof last.reason !== "string" ||
+      !Number.isFinite(last.checkedAt) || !Array.isArray(last.packages) ||
+      !last.packages.every(pkg => typeof pkg?.appId === "string" && typeof pkg.version === "string")))) {
+    throw new Error("Portal did not return a bundle status.");
+  }
+  return status;
+}
 export const pkg = async (id: string) => { const r: any = await req("GET", `/packages/${enc(id)}`); return (r?.package ?? r) as PackageInfo; };
 export async function packageVersions(id: string): Promise<PackageVersion[]> {
   return asList<PackageVersion>(await req("GET", `/packages/${enc(id)}/versions`), "versions");
