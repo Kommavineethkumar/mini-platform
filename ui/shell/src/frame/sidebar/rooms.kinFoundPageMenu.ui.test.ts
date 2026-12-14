@@ -97,7 +97,8 @@ describe("a found page's own row menu", () => {
     drawMenu(menuOf(PAGE));
     const words = items().map((b) => b.querySelector(".t")?.firstChild?.textContent);
     expect(words.slice(0, 2)).toEqual(["Open", "Open Durable queues in the Browser"]);
-    expect(must(itemNamed("Open Durable queues in the Browser"), "page item").querySelector(".mi-sub")?.textContent).toBe("example.com");
+    expect(must(itemNamed("Open Durable queues in the Browser"), "page item").querySelector(".mi-sub")?.textContent).toBe(", example.com");
+    // Round two hundred and seventy-three: the comma before it is for screen readers only (rows.tsx `SubWords`), so the two are not read as one word.
     // Open still does what a press on the row does (the Agent opens the chat).
     act(() => { must(itemNamed("Open"), "Open").click(); });
     expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(PAGE, "activate");

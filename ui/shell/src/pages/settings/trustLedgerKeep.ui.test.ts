@@ -157,7 +157,8 @@ describe("Forgive keeps your place", () => {
     expect(tickAt(T1)).toBeNull();
     expect(document.activeElement).toBe(tickAt(T2));
     expect(document.activeElement?.tagName).toBe("BUTTON");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(`Forgive the rewind on ${defaultFormatDay(T2)}`);
+    // Round two hundred and seventy-four: the tick's name now also names the line it is on, after its own words.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(`Forgive the rewind on ${defaultFormatDay(T2)}: ${sentenceOf("k1")}`);
   });
 
   it("a refused forgive keeps the keyboard on the tick, with the error line and no status", async () => {

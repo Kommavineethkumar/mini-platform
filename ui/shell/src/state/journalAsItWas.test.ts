@@ -3,7 +3,7 @@
 // the desk back as it stood in one undo step, through Desk Tape's restore path; a room that still keeps the arrangement is
 // entered, one that changed is never rewritten; the Tape's moment is used when Tape is on, and its private panes stay empty;
 // a gap (a private window) is never reopened.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAPE_KEY } from "./deskTape";
 import { __resetTapeForTests } from "./deskTapeStore";
 import type { JournalEntry, JournalPane } from "./journal";
@@ -34,6 +34,9 @@ function put(e: Partial<JournalEntry> & { panes: JournalPane[] }) {
 }
 
 beforeEach(() => {
+  // The desk ten minutes after AT, on any day: the Tape keeps a moment only thirty days, so against the real clock the
+  // Tape's moment below would be gone from January 2027. Only Date is faked, and it moves with real time.
+  vi.useFakeTimers({ toFake: ["Date"], now: AT + 10 * 60_000, shouldAdvanceTime: true });
   localStorage.clear(); sessionStorage.clear();
   winW.value = 1400;
   apps.value = [app(BROWSER_APP, "Browser"), app("notes", "Notes"), app("term", "Terminal"), app("ed", "Editor")];
@@ -44,7 +47,7 @@ beforeEach(() => {
   labTape.value = false;
   __resetTapeForTests(); __resetRoomsForTests(""); __resetJournalForTests("");
 });
-afterEach(() => { labTape.value = false; __resetTapeForTests(); __resetRoomsForTests(""); __resetJournalForTests(""); });
+afterEach(() => { vi.useRealTimers(); labTape.value = false; __resetTapeForTests(); __resetRoomsForTests(""); __resetJournalForTests(""); });
 
 describe("Journal › Reopen as it was", () => {
   it("reading the line changes nothing on screen", () => {

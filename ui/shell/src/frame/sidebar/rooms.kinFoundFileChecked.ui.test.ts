@@ -204,11 +204,12 @@ describe("a found file deleted before any press", () => {
     await settle();
     expect(politeText.value).toBe("queue.ts is no longer in the workspace, so nothing opened.");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
-    // A row nobody said was gone, and no longer offered, opens nothing and says nothing, as before.
+    // A row nobody said was gone, and no longer offered, opens nothing. Round two hundred and seventy-three: it says so too,
+    // rather than nothing (it named no row listed now, so it is "That file").
     politeText.value = "";
     expect(runKinFileCommand(`${kinFileName(FILE)}x`)).toBe(false);
     await settle();
-    expect(politeText.value).toBe("");
+    expect(politeText.value).toBe("That file is no longer listed by its chat, so nothing opened.");
   });
 
   it("asks nothing, reads nothing and keeps nothing with the lab off", async () => {

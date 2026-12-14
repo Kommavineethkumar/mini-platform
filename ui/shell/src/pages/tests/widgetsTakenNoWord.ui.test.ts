@@ -17,7 +17,7 @@ import { labTouch, resetLabsForTest } from "../../state/labs";
 import { GLANCE_TEXT_MAX } from "../../state/glanceModel";
 import { glanceWidgets } from "../../state/glanceBoot";
 import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
-import { readWidget, sidebarWidgets, topbarWidgets, unwatchWidgets, widgetStates, wireWidgets } from "../../state/widgets";
+import { readWidget, sidebarWidgets, topbarWidgets, unwatchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import {
   checkWidgetRefusal, noteWidgetAccess, noteWidgetRefused, refusedNeed, resetWidgetsTakenForTest, takenGlanceText, takenWidgetText, widgetsTaken,
@@ -64,6 +64,11 @@ const answer = (appId: string, widget: string): WidgetState => {
 };
 
 beforeEach(() => {
+  // One afternoon, pinned so "today" holds on any day and at any hour (round one hundred and nine's line says "Not updated
+  // since 15:31." only while 15:31 is today). Only Date is faked, and it moves with real time, because a recheck keeps a
+  // record made in the same millisecond its read started; widgetNow, read once when its module loaded, is set to it too.
+  vi.useFakeTimers({ toFake: ["Date"], now: updatedAt + 29 * 60_000, shouldAdvanceTime: true, advanceTimeDelta: 1 });
+  widgetNow.value = Date.now();
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
   resetLabsForTest();
   labTouch.value = true;
@@ -83,6 +88,7 @@ beforeEach(() => {
   wireWidgets();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   act(() => { render(null, root); });
   root.remove();
   await unwatchWidgets("sidebar");

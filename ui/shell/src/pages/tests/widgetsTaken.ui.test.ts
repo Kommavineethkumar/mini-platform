@@ -53,6 +53,11 @@ const updatedAt = new Date(2026, 11, 13, 15, 31).getTime();
 const st = (appId: string, widget: string, o: Partial<WidgetState> = {}): WidgetState => ({ key: instanceKey(appId, widget), appId, widget, status: "ok", data: chart as never, updatedAt, refreshSec: 30, effectiveRefreshSec: 30, throttled: false, visible: true, ...o });
 
 beforeEach(() => {
+  // One afternoon, pinned so "today" holds on any day and at any hour (round one hundred and nine's line says "Not updated
+  // since 15:31." only while 15:31 is today). Only Date is faked, and it moves with real time, because a recheck keeps a
+  // record made in the same millisecond its read started; widgetNow, read once when its module loaded, is set to it too.
+  vi.useFakeTimers({ toFake: ["Date"], now: updatedAt + 29 * 60_000, shouldAdvanceTime: true, advanceTimeDelta: 1 });
+  widgetNow.value = Date.now();
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
   resetLabsForTest();
   labTouch.value = true;
@@ -69,6 +74,7 @@ beforeEach(() => {
   wireWidgets();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   act(() => { render(null, root); });
   root.remove();
   await unwatchWidgets("sidebar");

@@ -96,6 +96,12 @@ export interface ReadOutputOptions {
   grep?: string;
   /** The viewer searches for the text typed, without regex or fallback widening. */
   literalGrep?: boolean;
+  /**
+   * Round two hundred and seventy-two (Stain): with `literalGrep`, a line the text typed is not in is matched again as the
+   * viewer shows it (each card or routing number's digits hidden in place, one character for each of the line's), so words
+   * copied from the screen ("card •••• 4242") find their line too. What is read and returned is the output as stored.
+   */
+  alsoShown?: (line: string) => string;
 }
 
 export interface ReadOutputResult {
@@ -124,6 +130,20 @@ function originalIndex(line: string, lower: string, at: number): number {
     offset += char.length;
   }
   return offset;
+}
+
+/** Where offset `at` of `shown`, which has one character for each of `line`'s, falls in `line`; -1 stays -1. */
+function sameCharIndex(line: string, shown: string, at: number): number {
+  if (at < 0 || line.length === shown.length) return at;
+  const a = [...line];
+  const b = [...shown];
+  let s = 0;
+  let o = 0;
+  for (let i = 0; i < b.length && s < at; i++) {
+    s += (b[i] ?? "").length;
+    o += (a[i] ?? "").length;
+  }
+  return o;
 }
 
 function literalMatcher(query: string, fold = (text: string) => text.toLowerCase()) {
@@ -182,7 +202,17 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
       return { text: hits.join("\n").slice(0, length), matches };
     };
     if (opts.literalGrep) {
-      const found = search(literalMatcher(query, foldOutputSearchCase), offset);
+      const literal = literalMatcher(query, foldOutputSearchCase);
+      const shown = opts.alsoShown;
+      const locate = shown
+        ? (line: string) => {
+            const at = literal(line);
+            if (at >= 0) return at;
+            const seen = shown(line);
+            return seen === line ? -1 : sameCharIndex(line, seen, literal(seen));
+          }
+        : literal;
+      const found = search(locate, offset);
       return { ...base, ...found, offset, length: found.text.length, remaining: 0 };
     }
     const asked = query.slice(0, 200);

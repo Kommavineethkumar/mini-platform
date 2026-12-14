@@ -78,6 +78,7 @@ describe("Kin in Thread + Lens, lab off", () => {
     expect(root.querySelector(".rm-kin")).toBeNull();
     expect(root.querySelector(".th-list")?.hasAttribute("data-kin")).toBe(false);
     expect(kinTarget()).toBeNull();
+    expect(btnOf("t2").getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Space");
   });
 });
 
@@ -91,6 +92,9 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(rowOf("t2").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Opened from Ring buffers, 2 related");
     expect(btnOf("t2").getAttribute("aria-label")).toContain("Opened from Ring buffers");
     expect(btnOf("t9").getAttribute("aria-label")).not.toContain("related");
+    // Round two hundred and seventy-three: a row with relatives tells assistive technology that K pulls its thread; others do not.
+    expect(btnOf("t2").getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Space K");
+    expect(btnOf("t9").getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Space");
   });
 
   it("offers Show kin in the row menu, lists the thread under the row, dims the rest, and Escape puts it back", async () => {
@@ -101,7 +105,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     act(() => render(h(EntryMenu, { m, onClose: () => {}, onSnooze: () => {} }), host));
-    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Show kin"));
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Show related"));
     act(() => must(item, "Show kin item").click());
     act(() => render(null, host));
     host.remove();

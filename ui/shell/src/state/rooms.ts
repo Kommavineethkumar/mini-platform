@@ -640,13 +640,26 @@ export interface KinRelative {
 
 /**
  * The short label under a relative's title: how it is related to the entry whose kin is shown ("opened it"), or, for a
- * relative further along the thread, to the one next to it (`via`: "opened Durable queues").
+ * relative further along the thread, to the one next to it (`via`: "opened Durable queues"). Round two hundred and
+ * seventy-three: a copy and its original read "copied from it" and "copied into it", as the row's own mark says "Copied
+ * from"; the relation's own name, `forked`, is a word for builders and stays in the data.
  */
 export function kinLabel(rel: KinRel, dir: KinDir, via?: string): string {
   const it = via ?? "it";
-  const from: Record<KinRel, string> = { opened: `opened ${it}`, found: `found ${it}`, cites: `cited by ${it}`, made: `made ${it}`, forked: `forked into ${it}` };
-  const to: Record<KinRel, string> = { opened: `opened from ${it}`, found: `found by ${it}`, cites: `cites ${it}`, made: `made by ${it}`, forked: `forked from ${it}` };
+  const from: Record<KinRel, string> = { opened: `opened ${it}`, found: `found ${it}`, cites: `cited by ${it}`, made: `made ${it}`, forked: `copied into ${it}` };
+  const to: Record<KinRel, string> = { opened: `opened from ${it}`, found: `found by ${it}`, cites: `cites ${it}`, made: `made by ${it}`, forked: `copied from ${it}` };
   return (dir === "from" ? from : to)[rel];
+}
+/**
+ * What a relative is called on a thread, in the palette and in what is said: its title, "A private tab" for a private row, "A
+ * closed tab" (or "A Terminal session that ended", or for another app's row "Something now closed") when nothing is known.
+ * (Rooms.tsx re-exports it; round two hundred and seventy-three moved it here so the palette can name a relative too.)
+ */
+export function kinName(r: Pick<KinRelative, "private" | "title" | "key" | "acrossApps">): string {
+  if (r.private) return "A private tab";
+  if (r.title) return r.title;
+  const closed = closedName(r);
+  return closed.charAt(0).toUpperCase() + closed.slice(1);
 }
 /** A relative's label, wherever it sits in the thread. */
 export const kinRelLabel = (r: Pick<KinRelative, "rel" | "dir" | "depth" | "viaName">): string => kinLabel(r.rel, r.dir, (r.depth ?? 1) > 1 ? r.viaName : undefined);

@@ -54,10 +54,15 @@
 // Round two hundred and sixty-eight: `rulesFailed` (the rules could not be read again, those passed are the last read) shows the
 // same card over the lines, said as last read, where the lines are built from the rules (an older host); `recovered` (the pane's
 // sheet's own failed read of the rules worked) says the ledger loaded and lands the keyboard on it once its lines are read.
+// Round two hundred and seventy-one: the ledgers open in one window share the person's own presses (`joinOwnPresses`), so a
+// strike in a pane's sheet is not said again as made elsewhere by Settings › Trust behind it.
+// Round two hundred and seventy-four: each row's control is named by its words and its line (`rowControlLabel`), the status line
+// says the same words again when they are a new result (`useSaid`), and in a pane's sheet Escape closes a renewal or the ways to end
+// an agent before the sheet (`useEscapeLayer`).
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
@@ -70,13 +75,14 @@ import {
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewGone, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
-  OWN_CHANGE_MS, changedElsewhereText, ledgerChanges, ownChange,
-  expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
+  OWN_CHANGE_MS, changedElsewhereText, ledgerChanges,
+  expiringText, renewSoonLabel, renewingSaid, rowControlLabel, soonestToRenew,
   LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, LOADED_AGAIN, STILL_FAILING, lateFailedText, loadFailedText,
   scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
 } from "./trustLogic";
+import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
@@ -140,6 +146,21 @@ function useSaidAfterTyping(text: string, typedAt: { readonly current: number },
     return () => clearTimeout(t);
   }, [text, query]);
   return heard;
+}
+
+/**
+ * Round two hundred and seventy-four: what the status line says, with a count of how often it was set. The same words set again
+ * (a second Export, a Try again that fails again) are a new result, so the line's text is drawn afresh (`StatusLine`) and a screen
+ * reader hears it again; before, words equal to the last ones changed nothing on screen, so they were not heard at all.
+ */
+export function useSaid(): [{ text: string; n: number }, (text: string) => void] {
+  const [said, set] = useState({ text: "", n: 0 });
+  return [said, (text: string) => set((s) => ({ text, n: s.n + 1 }))];
+}
+
+/** The ledger's status line (a polite live region): each result once, drawn afresh each time it is said. */
+export function StatusLine({ said }: { said: { text: string; n: number } }) {
+  return <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
 }
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
@@ -211,7 +232,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const typedAt = useRef(0);
   const [sort, setSort] = useState<LedgerSort>(opened.sort);
   const [source, setSource] = useState<SourceFilter>(opened.source);
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useSaid();
   const [adding, setAdding] = useState(false);
   const [noLines, setNoLines] = useState(false);
   // The harness line whose two ways to end are showing (TRUST-HOST.md Part 3).
@@ -335,7 +356,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
   // Round two hundred and forty-one: so does a change made elsewhere (`ledgerChanges`), counted from the first read the ledger
   // made itself, so what changed while it was shut (a read kept from before) is never said as new. The lines the person's own
-  // presses here changed (`marks`) are left out: those presses say their own words.
+  // presses here changed (`marks`), or in another ledger open in this window (round two hundred and seventy-one), are left out:
+  // those presses say their own words.
   const seen = useRef<TrustLine[] | undefined>(undefined);
   const changeBase = useRef<{ lines: TrustLine[]; app: string } | undefined>(undefined);
   const marks = useRef(new Map<string, number>());
@@ -344,6 +366,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     for (const [k, t] of marks.current) if (at - t >= OWN_CHANGE_MS) marks.current.delete(k);
     for (const k of [...ls.map((l) => `id:${l.id}`), ...keys]) marks.current.set(k, at);
   };
+  // Round two hundred and seventy-one: a press in another ledger open in this window is the person's own here too.
+  useEffect(() => joinOwnPresses(marks.current), []);
   useEffect(() => {
     const words: string[] = [];
     if (trust.data) {
@@ -359,7 +383,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       const base = changeBase.current;
       changeBase.current = { lines: all, app: forAppKey };
       const text = base && base.app === forAppKey && base.lines !== all
-        ? changedElsewhereText(ledgerChanges(base.lines, all, (l) => ownChange(l, marks.current, Date.now())))
+        ? changedElsewhereText(ledgerChanges(base.lines, all, (l) => ownPressHere(l, marks.current, Date.now())))
         : "";
       if (text) words.push(text);
     }
@@ -572,7 +596,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const box = bar.current?.parentElement;
     const row = a instanceof HTMLElement && box?.contains(a) ? a.closest<HTMLElement>("li.tl-row") : null;
     const line = row ? prev.find((l) => rowIdOf(l.id) === row.id) : undefined;
-    keyboardWas.current = a instanceof HTMLElement && row && line && !ownChange(line, marks.current, Date.now())
+    keyboardWas.current = a instanceof HTMLElement && row && line && !ownPressHere(line, marks.current, Date.now())
       ? { el: a, rowId: row.id, want: ROW_CONTROLS.find((sel) => a.matches(sel)), order: shownRows.current }
       : undefined;
   }
@@ -743,6 +767,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     await trust.reload();
     askFocus(l.id, [...here, "button.tl-tick"]);
   };
+  // Round two hundred and seventy-four: the dialog shows only what its own press says, so an earlier press's refusal is cleared as
+  // it opens; and one it said is cleared as it closes, so the ledger behind it does not say it a second time.
+  const openDisconnect = (target: { id: string; name: string; from: string }) => { act.setError(undefined); setDisconnecting(target); };
   const disconnect = async (target: { id: string; name: string; from: string }) => {
     // Disconnect also strikes the agent's yeses for panes, so every line that names the agent is the person's own change.
     markMine([], [`id:${target.from}`, `who:${target.id}`]);
@@ -798,7 +825,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
     const target = disconnectTarget(l);
     // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
-    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting({ ...target, from: l.id }) });
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
     items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
     return items;
   };
@@ -899,7 +926,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                   <li key={l.id} id={rowIdOf(l.id)} tabIndex={-1}
                     class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id || areaLit.has(l.id) ? " lit" : ""}`}>
                     <div class="tl-main">
-                      <div class="tl-sentence">{l.sentence}</div>
+                      <div class="tl-sentence" id={`${rowIdOf(l.id)}-sentence`}>{l.sentence}</div>
                       {lr && (
                         <div class="tl-leash">
                           <LeashBeads level={lr.level} />
@@ -909,13 +936,13 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                       )}
                       {lr?.because && <div class="tl-because">{lr.because}</div>}
                       {rewindTicks(l).length > 0 && (
-                        <div class="tl-ticks" role="group" aria-label="Rewinds">
+                        <div class="tl-ticks" role="group" aria-label={rowControlLabel("Rewinds", l)}>
                           <span class="muted">Rewinds</span>
                           {rewindTicks(l).map((t) => t.forgiven
                             ? <span key={t.at} class="tl-tick forgiven" role="img" tabIndex={-1} data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} />
-                            : <button key={t.at} type="button" class="tl-tick" data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
+                            : <button key={t.at} type="button" class="tl-tick" data-tick={t.at} aria-label={rowControlLabel(tickLabel(t), l)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
                           {runs.map((r) => (
-                            <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
+                            <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" label={rowControlLabel(replayRunLabel(r, runs.length > 1), l)} title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
                               onClick={() => openReplay(r.run)}>{replayRunLabel(r, runs.length > 1)}</Button>
                           ))}
                         </div>
@@ -934,7 +961,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                         </dl>
                       ); })()}
                       {renewing?.id === l.id && (
-                        <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy}
+                        <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy} line={`${rowIdOf(l.id)}-sentence`} layer={!!forApp}
                           onRenew={(confirm) => renew(l, confirm)} onCancel={() => { const from = renewing.from; setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"], backTo(from)); }} />
                       )}
                     </div>
@@ -943,26 +970,26 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                         : isHarnessLine(l) && l.fromHost ? (
                           // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
                           l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
-                            : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); }} />
-                            : l.decision === "allow" ? <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
+                            : ending === l.id ? <EndChoices busy={act.busy} line={`${rowIdOf(l.id)}-sentence`} layer={!!forApp} onPick={(when) => void strike(l, when)} onCancel={() => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); }} />
+                            : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
                             : null)
                         // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
                         : isConnectionLine(l) && l.fromHost ? (
                           l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask to connect again.</span>
-                            : target ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting({ ...target, from: l.id })}>Disconnect</Button>
+                            : target ? <Button size="sm" label={rowControlLabel("Disconnect", l)} disabled={act.busy} onClick={() => openDisconnect({ ...target, from: l.id })}>Disconnect</Button>
                             : null)
                         // A vouch record (Stain): one send that has happened. Forget is its strike, and it can't come back.
                         : l.source === "vouch" && l.fromHost ? (
                           l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>Forgotten. It was for one send.</span>
-                            : <Button size="sm" class="tl-forget" disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
+                            : <Button size="sm" class="tl-forget" label={rowControlLabel("Forget", l)} disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
                         : l.revocable !== "now" ? null
                         : renewing?.id === l.id ? null
                         : (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired"
-                          ? (renewable(l) ? <Button size="sm" class="tl-renew-btn" disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
-                        : l.status === "revoked" ? <Button size="sm" class="tl-restore" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
+                          ? (renewable(l) ? <Button size="sm" class="tl-renew-btn" label={rowControlLabel("Renew", l)} disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
+                        : l.status === "revoked" ? <Button size="sm" class="tl-restore" label={rowControlLabel("Restore", l)} disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
                         : canStrike(l) ? <>
-                          {isLegacyLine(l) && <Button size="sm" class="tl-keep" disabled={act.busy} onClick={() => void keepLegacy([l], "row")}>Keep {LEGACY_KEEP_DAYS} days</Button>}
-                          <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
+                          {isLegacyLine(l) && <Button size="sm" class="tl-keep" label={rowControlLabel(`Keep ${LEGACY_KEEP_DAYS} days`, l)} disabled={act.busy} onClick={() => void keepLegacy([l], "row")}>Keep {LEGACY_KEEP_DAYS} days</Button>}
+                          <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
                         </>
                         : null}
                       {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={menuFor(l)} />}
@@ -980,12 +1007,13 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
         </section>
       )}
-      <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said}</div>
+      <StatusLine said={said} />
       <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
-      <ErrorNote error={act.error} />
+      {/* While Disconnect asks, a refusal is said by its dialog alone, not again by the ledger behind it. */}
+      <ErrorNote error={disconnecting ? undefined : act.error} />
       {disconnecting && (
         <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
-          onClose={() => setDisconnecting(undefined)} onConfirm={() => void disconnect(disconnecting)}>
+          onClose={() => { setDisconnecting(undefined); act.setError(undefined); }} onConfirm={() => void disconnect(disconnecting)}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
       )}
@@ -1012,21 +1040,38 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
 }
 
 /**
+ * Round two hundred and seventy-four: inside the pane's sheet (a dialog), an open renewal or choice of ends is a layer of its own:
+ * the dialog hears Escape before the row does (its keys are heard first, on the way down), so Escape closed the whole sheet with
+ * the renewal in it. As a layer on top of it, Escape now closes only the renewal (Cancel's own step), and the next one the sheet.
+ * In Settings the row's own Escape stays as it was, so an Escape pressed elsewhere on the page never closes it.
+ */
+function useEscapeLayer(ref: { current: HTMLElement | null }, on: boolean | undefined, onEscape: () => void): void {
+  const latest = useRef(onEscape);
+  latest.current = onEscape;
+  useFocusScope(ref, { onEscape: on ? () => latest.current() : undefined, autofocus: false, restore: false });
+}
+
+/**
  * Renewing a line in place (TRUST-HOST.md Part 6): the host's end, and for a line only the ledger may make (a send, pay, delete,
  * share or install, a high-risk line, a capped payment) its sentence typed back, exactly as in "Add a line". Any other line is
  * one confirm. Esc or Cancel keeps the line as it was.
  */
-function RenewLine({ preview, now, busy, onRenew, onCancel }: {
+function RenewLine({ preview, now, busy, onRenew, onCancel, line, layer }: {
   preview: TrustRenewPreview; now: number; busy: boolean; onRenew: (confirm?: string) => Promise<string | undefined>; onCancel: () => void;
+  /** Round two hundred and seventy-four: the id of the row's sentence, which the group is described by, so it names its line. */
+  line?: string;
+  /** Inside the pane's sheet: Escape closes this renewal first, not the sheet around it (see `useEscapeLayer`). */
+  layer?: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  useEscapeLayer(ref, layer, onCancel);
   useEffect(() => { ref.current?.querySelector<HTMLElement>("input, button")?.focus(); }, []);
   const days = renewDaysTo(preview.expiresAt, now);
   const matches = typedBack(typed, preview.sentence);
   const go = () => { if (!preview.needsConfirm || matches) void onRenew(preview.needsConfirm ? typed.trim() : undefined); };
   return (
-    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this line" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this line" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       {preview.needsConfirm ? <>
         <div class="tl-add-sentence">{preview.sentence}</div>
         <Field label="Type the sentence above to confirm" value={typed} onInput={setTyped} invalid={!!typed && !matches}
@@ -1046,11 +1091,14 @@ function RenewLine({ preview, now, busy, onRenew, onCancel }: {
  * Striking a harness line (TRUST-HOST.md Part 3): Mini ends the agent, after this turn (the default, focused) or now. Esc or
  * Cancel keeps the line.
  */
-function EndChoices({ busy, onPick, onCancel }: { busy: boolean; onPick: (when: TrustRevokeBody["when"]) => void; onCancel: () => void }) {
+function EndChoices({ busy, onPick, onCancel, line, layer }: {
+  busy: boolean; onPick: (when: TrustRevokeBody["when"]) => void; onCancel: () => void; line?: string; layer?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  useEscapeLayer(ref, layer, onCancel);
   useEffect(() => { ref.current?.querySelector<HTMLElement>("button")?.focus(); }, []);
   return (
-    <div class="tl-end" ref={ref} role="group" aria-label="End the agent" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <div class="tl-end" ref={ref} role="group" aria-label="End the agent" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       {HARNESS_ENDS.map((c, i) => (
         <Button key={c.when} size="sm" kind={i === 0 ? "primary" : undefined} disabled={busy} onClick={() => onPick(c.when)}>{c.label}</Button>
       ))}

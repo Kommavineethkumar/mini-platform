@@ -731,7 +731,11 @@ export function privateSince(runs: Readonly<Record<string, FoundRun | undefined>
  * move is kept in `moves` (memory only, with the person's renames' own bounds) and is followed like a rename the person made in
  * Files: it moves a file written before it, whichever run wrote it. Nothing is written, sent or opened; no path leaves the Agent.
  */
-export function gitFollower(c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean }, moves: KinMovesHeard): GitFollow {
+export function gitFollower(
+  c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean },
+  moves: KinMovesHeard,
+  heard: () => readonly HeardMove[] = () => moves.of(c.mini.context?.workspace ?? ""),
+): GitFollow {
   return async (asks, at) => {
     const out = new Map<string, string>();
     const workspace = c.mini.context?.workspace;
@@ -742,17 +746,50 @@ export function gitFollower(c: Pick<Controller, "mini" | "state"> & { folderTake
     // holds exactly the text the untracked file has (`gitRenames`' `exactMovesOf`), and since round two hundred and sixty-four
     // where git would guess a similar rename (a file moved and then edited, `plainMovesOf`).
     const renames = await gitRenames(c, open.map((a) => a.path));
-    if (!renames?.size) return out;
     for (const { path, since } of open) {
-      const to = renames.get(path);
+      const to = renames?.get(path);
       if (!to || out.has(path)) continue;
       if ((await fileState(c, to)) !== "there") continue;
       if (c.mini.context?.workspace !== workspace || privateSince(c.state.runs, since)) continue;
       moves.add({ workspace, from: path, to, at });
       out.set(path, to);
     }
+    // Round two hundred and seventy: a file followed to its new name (a rename the person made in Files, or one git recorded)
+    // and then moved back, in the Terminal say, leaves git nothing to record, so it read as gone. A gone path git did not follow,
+    // which one of the kept renames brought the file to (`movedBackOf`), is followed back to the name it had before that rename,
+    // only when the host says plainly that it is there, the workspace is still the same and no run that may not share did
+    // anything since. Kept like a git move (memory only), so the row names and opens the file there again.
+    for (const { path, since } of open) {
+      if (out.has(path)) continue;
+      const back = movedBackOf(heard(), path, since, c.state.runs);
+      if (!back || (await fileState(c, back)) !== "there") continue;
+      if (c.mini.context?.workspace !== workspace || privateSince(c.state.runs, since)) continue;
+      moves.add({ workspace, from: path, to: back, at });
+      out.set(path, back);
+    }
     return out;
   };
+}
+
+/**
+ * Kin, round two hundred and seventy: the name a found file had before the newest kept rename that brought it to `path` (one
+ * the person made in Files or one git recorded, `heard`, oldest first), made at or after `since` (when the file's run started):
+ * that rename's `from`, or, for a folder renamed, the file's place under the folder's old name (`followRename` the other way).
+ * Undefined when no such rename is kept, or when a run this view holds wrote a file at that old name after the rename (it may
+ * be another file, so it is not taken for this one). A rename a run made itself is never undone here. Pure, tested.
+ */
+export function movedBackOf(heard: readonly HeardMove[], path: string, since: number, runs: Readonly<Record<string, FoundRun | undefined>> | undefined): string | undefined {
+  if (workspacePath(path) !== path) return undefined;
+  for (let i = heard.length - 1; i >= 0; i--) {
+    const m = heard[i];
+    if (!m || m.at < since) continue;
+    const back = followRename(path, m.to, m.from);
+    if (back === path) continue;
+    if (workspacePath(back) !== back) return undefined;
+    for (const r of Object.values(runs ?? {})) for (const f of r?.files ?? []) if (foundFilePath(f) === back && (f?.at ?? 0) > m.at) return undefined;
+    return back;
+  }
+  return undefined;
 }
 
 /** Kin, round two hundred and seven: the action a found note's row offers, "Open in Notes". */
@@ -959,13 +996,14 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   // Kin, round two hundred and thirty-seven: the person's renames in Files heard in this view's workspace, in memory only.
   // Round two hundred and forty-six: and the renames git recorded for files found gone (`gitFollower`), in memory only too.
   const gitMoves = new KinMovesHeard();
-  const follow = gitFollower(c, gitMoves);
   const heardNow = (): HeardMove[] => {
     const workspace = mini.context?.workspace ?? "";
     const git = gitMoves.of(workspace);
     const person = marks.kinMoves?.of(workspace) ?? [];
     return git.length ? [...person, ...git].sort((a, b) => a.at - b.at) : person;
   };
+  // Round two hundred and seventy: the follower reads every kept rename, so a file moved back is followed back.
+  const follow = gitFollower(c, gitMoves, heardNow);
   const resetSent = () => { lastIds = null; lastById = new Map(); };
   const push = () => {
     const s = c.state;

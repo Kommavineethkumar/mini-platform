@@ -92,7 +92,7 @@ describe("Kin in Rooms, lab on", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     act(() => render(h(EntryMenu, { m, onClose: () => {}, onSnooze: () => {} }), host));
-    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Show kin"));
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Show related"));
     expect(item).toBeTruthy();
     act(() => item!.click());
     expect(kinShown.value).toBe("browser\u001ft2");
