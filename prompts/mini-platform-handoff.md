@@ -26300,3 +26300,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a saved comparison branch disappears, explain that the exact choice is unavailable. Drop late old data and require a deliberate selection before reading another fork; do not substitute a matching title.
 
 **Verification:** Old rendered fixture fetched the wrong fork. Eight focused offline tests and independent Agent TypeScript passed. No native or live provider.
+
+## Prompt 3090: Browser keeps the open workspace on incomplete overflow-tab refresh
+
+**Status:** Verified on main (788ebfc9db1a2038f96fd6f2fd4bc8f3b50962fd). Not deployed.
+
+**Prompt:** Do not displace the current tab session when any saved overflow shard is missing, unreadable or malformed during a live refresh. Complete later refresh can reconcile peer edits; leave cold-start partial and save behavior unchanged.
+
+**Verification:** Three old active-tab loss fixtures reproduced. 62 scoped checks and independent Browser TypeScript passed. One unrelated malformed-bookmark fixture failed on both unchanged and candidate sources. No native session.
+
+## Prompt 3091: Canvas toolbar Unpin preserves a newer spot from another pane
+
+**Status:** Verified on main (651a86cad3e259429fd56d8544efa564aab8244d). Not deployed.
+
+**Prompt:** If the exact pin changes before a toolbar Unpin saves, leave the updated pin and unrelated pins untouched, refresh the row and require a fresh deliberate Unpin. Do not claim success for the old attempt.
+
+**Verification:** Old synthetic second-pane conflict deleted the newer spot. All 65 scoped Places tests and independent Canvas TypeScript passed. Toolbar only; sidebar command not changed.
+
+## Prompt 3092: Team Board Inbox keeps new messages unread while reading older history
+
+**Status:** Verified on main (d48eb8b77b6e357013051b8e758911e0eda69c20). Not deployed.
+
+**Prompt:** Do not mark the latest message read while the reader is scrolled back. Keep the unread indicator and defer Retry until the reader returns to the newest message; existing single-flight marking, visibility and scope checks remain.
+
+**Verification:** Old rendered cases marked a hidden message and enabled an out-of-view retry. 160 focused offline tests and independent Team Board TypeScript passed (2 opted out). No real messages.
