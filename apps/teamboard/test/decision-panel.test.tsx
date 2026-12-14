@@ -401,6 +401,55 @@ const typeDecisionDraft = async () => {
   }) };
 };
 
+it("can explicitly remove selected decision evidence that is no longer on the board", async () => {
+  const current = ver(2, { current: true, evidence: [
+    { kind: "snapshot", id: "keep-snapshot", title: "Keep this snapshot", readable: true },
+  ] });
+  const a = api({ decision: vi.fn(async () => record({ current, versions: [current] })) });
+  const show = async (tasks: Task[]) => {
+    await act(() => render(h(DecisionRecordPanel, {
+      task: decision, api: a as never, meId: "rahul", people: people as never, tasks,
+    }), host));
+    await flush();
+  };
+  const checkbox = (title: string) => {
+    const label = must([...host.querySelectorAll(".dr-pick label")].find(row => row.textContent === title), title);
+    return must(label.querySelector<HTMLInputElement>('input[type="checkbox"]'), title);
+  };
+  const decoy = mkTask("same-title", workA.title);
+  await show([decision, workA, workB]);
+  const draft = await typeDecisionDraft();
+  await act(() => { checkbox(workA.title).click(); checkbox(workB.title).click(); });
+  expect(checkbox(workA.title).checked).toBe(true);
+  expect(checkbox(workB.title).checked).toBe(true);
+
+  await show([decision, decoy, workB]);
+  expect(checkbox(decoy.title).checked).toBe(false);
+  expect(checkbox(workB.title).checked).toBe(true);
+  const unavailable = must(btn("Remove unavailable task evidence"), "explicit unavailable evidence removal");
+  expect(unavailable.type).toBe("button");
+  expect(host.querySelector(".dr-pick")?.textContent).toContain("A selected task is no longer listed on this board.");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decision).toHaveBeenCalledTimes(1);
+  expect(impactHost.request).not.toHaveBeenCalled();
+
+  await act(() => { unavailable.click(); unavailable.click(); });
+  await flush();
+  expect(btn("Remove unavailable task evidence")).toBeUndefined();
+  expect(checkbox(decoy.title).checked).toBe(false);
+  expect(checkbox(workB.title).checked).toBe(true);
+  expect(draft.rationale.value).toBe("Keep my private rationale");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decision).toHaveBeenCalledTimes(1);
+  expect(impactHost.request).not.toHaveBeenCalled();
+
+  await draft.submit();
+  expect(a.suggestDecision).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({
+    outcome: "My proposed outcome", rationale: "Keep my private rationale", ownerId: "priya", baseVersion: 2,
+    evidence: [{ kind: "snapshot", id: "keep-snapshot" }, { kind: "task", id: workB.id }],
+  }));
+});
+
 it.each(["empty", "different rationale", "different evidence", "already known", "exact"] as const)(
   "needs the exact new suggestion receipt before clearing the draft (%s)", async mode => {
     const version = ver(mode === "already known" ? 2 : 4, {

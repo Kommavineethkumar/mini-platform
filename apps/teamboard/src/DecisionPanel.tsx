@@ -238,6 +238,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const canCheckDraft = !!draftVisit.current && currentDraftVisit(draftVisit.current);
   const draftVisitExpired = !!draftVisit.current && !canCheckDraft;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
+  const visibleEvidenceIds = new Set(evidenceChoices.map(t => t.id));
+  const unavailableEvidence = draft?.evidence.filter(e => e.kind === "task" && !visibleEvidenceIds.has(e.id)) ?? [];
+  const removeTaskEvidence = (id: string) => editDraft(d => ({
+    ...d, evidence: d.evidence.filter(e => e.kind !== "task" || e.id !== id),
+  }));
   const toggleEvidence = (id: string) => editDraft(d => ({
     ...d,
     evidence: d.evidence.some((e) => e.kind === "task" && e.id === id) ? d.evidence.filter((e) => !(e.kind === "task" && e.id === id)) : [...d.evidence, { kind: "task", id }],
@@ -346,11 +351,19 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
           <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
-          {evidenceChoices.length > 0 && (
+          {(evidenceChoices.length > 0 || unavailableEvidence.length > 0) && (
             <fieldset class="dr-pick" disabled={busy}>
               <legend class="lbl">Evidence from this board</legend>
               {evidenceChoices.map((t) => (
                 <Checkbox key={t.id} checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} label={t.title} />
+              ))}
+              {unavailableEvidence.map((e, index) => (
+                <div key={e.id}>
+                  <span>A selected task is no longer listed on this board.</span>{" "}
+                  <Button type="button" size="sm" onClick={() => removeTaskEvidence(e.id)}>
+                    Remove unavailable task evidence{unavailableEvidence.length > 1 ? ` ${index + 1}` : ""}
+                  </Button>
+                </div>
               ))}
             </fieldset>
           )}
