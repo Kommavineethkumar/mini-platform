@@ -368,3 +368,34 @@ it.each(["recorded", "refused", "left"] as const)("can check the exact goal resp
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
   } finally { finish(recorded); }
 });
+
+it.each([false, true])("returns Goal Review focus only after a focused keyboard-style Back action (keyboard: %s)", async keyboard => {
+  const workspace = "support";
+  const row = { proposalRevision: 1, portfolioName: "Same title", requesterName: "Team",
+    currentProposal: true, decision: null };
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/goal-reviews")) return { workspaceId: workspace, next: null,
+      reviews: [{ ...row, shareId: "decoy" }, { ...row, shareId: "selected" }] };
+    if (!path.endsWith("/selected")) throw new Error("Unexpected review");
+    return { shareId: "selected", currentProposal: true, decisionBinding: null, decision: null,
+      proposal: { portfolio: { name: "Same title" }, requester: { name: "Team" }, recipient: { id: workspace, name: "Support" },
+        proposalRevision: 1, proposedGoal: "Fictional goal", changesApplied: false, impact: [] } };
+  });
+  const rows = () => [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Received goal reviews"] button')];
+  await show(workspace);
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await act(() => rows()[1]?.click());
+  await vi.waitFor(() => expect(button("Back to reviews")?.disabled).toBe(false));
+  const back = need(button("Back to reviews"), "Back to reviews");
+  if (keyboard) back.focus();
+  else need(button("Close"), "Close").focus();
+  await act(() => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: keyboard ? 0 : 1 })); });
+  expect(rows()).toHaveLength(2);
+  expect(document.activeElement).toBe(keyboard ? rows()[1] : button("Close"));
+  expect(document.activeElement).not.toBe(rows()[0]);
+  expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/workspaces/support/goal-reviews"], ["GET", "/workspaces/support/goal-reviews/selected"],
+  ]);
+  expect(fresh).not.toHaveBeenCalled();
+});
