@@ -24916,3 +24916,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a Memory note editor is already open, make its Edit action inert so that the exact private draft is not reset to saved text. Save explicitly, then allow re-edit.
 
 **Verification:** Old fixture lost the private draft; all 30 focused UI tests and Agent TypeScript passed. No provider or native test.
+
+## Prompt 2918: Prevent duplicate Canvas replies during frame navigation
+
+**Status:** Verified on main (c4ffe2054f2fb5e1c90aaf6c10b26b89be9f72ce). Not deployed.
+
+**Prompt:** Keep the in-flight reply guard on the exact thread while frame navigation remounts the editor. Show Sending and permit only one write until the matching attempt finishes.
+
+**Verification:** Paused synthetic relay reproduced two durable replies before the fix and one afterward. 85 focused tests and Canvas TypeScript passed; no native or deployed test.
+
+## Prompt 2919: Keep Team Board unread badges until Portal confirms
+
+**Status:** Verified on main (3e9e0414a2def8236ef16dd204b459fcfe0a9d92). Not deployed.
+
+**Prompt:** In the Inbox keep the exact badge through pending or refused read marks. Offer one manual retry for the displayed sequence and update only the confirmed reader and conversation.
+
+**Verification:** Both early-clear regressions failed before; 123 offline tests and Team Board TypeScript passed. Two opt-ins skipped; no installed or deployed coverage.
