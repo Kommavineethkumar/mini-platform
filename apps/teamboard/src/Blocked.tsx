@@ -51,9 +51,22 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
+  const composingQuery = useRef(false);
+  const [queryComposing, setQueryComposing] = useState(false);
   const queryRevision = useRef(0);
   const shownQuery = queryRevision.current;
   const changeQuery = (next: string) => { queryRevision.current++; setQuery(next); };
+  const startQueryComposition = () => {
+    composingQuery.current = true;
+    queryRevision.current++;
+    setQueryComposing(true);
+  };
+  const finishQueryComposition = (value: string) => {
+    if (!composingQuery.current) return;
+    composingQuery.current = false;
+    changeQuery(value);
+    setQueryComposing(false);
+  };
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +100,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
 
   const add = async (other: Task) => {
-    if (pending.current || queryRevision.current !== shownQuery) return;
+    if (pending.current || composingQuery.current || queryRevision.current !== shownQuery) return;
     pending.current = true;
     setBusy(true); setError(null);
     const reviewedSearch = queryRevision.current;
@@ -157,9 +170,10 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           <span class="tb-ctl dep-find">
             <Icon name="search" size={13} />
             <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => changeQuery(e.currentTarget.value)} />
+              onInput={(e) => changeQuery(e.currentTarget.value)}
+              onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
           </span>
-          {query.trim() && (
+          {!queryComposing && query.trim() && (
             matches.length > 0
               ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
                   <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>

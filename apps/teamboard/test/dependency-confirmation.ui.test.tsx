@@ -177,3 +177,55 @@ it.each(["target still present", "missing list", "missing task", "exact remainin
     }
   },
 );
+
+it.each(["composition starts", "partial input rendered"] as const)(
+  "cannot add a teammate blocker from unfinished search text when %s", async moment => {
+    const task: Task = {
+      id: "task", title: "Prepare launch", boardId: "board", workspaceId: "workspace", projectId: "project",
+      column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+      labels: [], fields: {}, createdBy: { id: "peer", name: "Teammate" }, via: null,
+      createdAt: 1, updatedAt: 1, commentCount: 0,
+    };
+    const prior = { ...task, id: "qa", title: "QA check" };
+    const exact = { ...task, id: "design", title: "設計レビュー" };
+    const confirmed = { ...task, updatedAt: 2, blockedBy: [{ id: exact.id, title: exact.title }] };
+    const add = vi.fn<BoardApi["addDependency"]>().mockResolvedValue(confirmed);
+    const api = { addDependency: add, removeDependency: vi.fn<BoardApi["removeDependency"]>() };
+    const onChanged = vi.fn();
+    const root = document.body.appendChild(document.createElement("div"));
+    try {
+      await act(() => render(<DependencyPicker task={task} tasks={[task, prior, exact]} api={api} canEdit onChanged={onChanged} />, root));
+      const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const input = (value: string) => {
+        search.value = value;
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const results = () => root.querySelector<HTMLButtonElement>(".dep-opt");
+      await act(() => input("QA"));
+      const old = results()!;
+      expect(old.textContent).toContain(prior.title);
+      await act(async () => {
+        search.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        if (moment === "composition starts") old.click();
+        else input("設");
+      });
+      if (moment === "partial input rendered") await act(async () => results()?.click());
+      expect(add).not.toHaveBeenCalled();
+      expect(results()).toBeNull();
+      expect(root.textContent).not.toContain("No other task matches.");
+
+      await act(() => {
+        search.value = "設計レビュー";
+        search.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(search.value).toBe("設計レビュー");
+      expect(results()?.textContent).toContain(exact.title);
+      await act(async () => { const pick = results()!; pick.click(); pick.click(); });
+      expect(add).toHaveBeenCalledExactlyOnceWith(task.id, exact.id);
+      expect(onChanged).toHaveBeenCalledExactlyOnceWith(confirmed);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
