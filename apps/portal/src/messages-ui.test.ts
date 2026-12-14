@@ -241,6 +241,49 @@ describe("the list", () => {
     expect(root.textContent).not.toContain("Old network result");
   });
 
+  it.each(["empty", "cached rows", "filtered"] as const)("allows one same-list retry after a ready refresh fails (%s)", async initial => {
+    const previous = { ...world.convs[0], head: 0, unread: 0, title: "Previous workspace chat" };
+    const current = { ...previous, title: "Current workspace chat" };
+    world.convs = initial === "empty" ? [] : [previous];
+    const count = (kind: string) => world.calls.filter(call => call[0] === kind).length;
+    await mount();
+    if (initial === "empty") expect(root.textContent).toContain("No conversations yet");
+    else if (initial === "filtered") {
+      await type(root.querySelector<HTMLInputElement>('input[type="search"]')!, "Current");
+      expect(root.textContent).toContain("Nothing matches");
+    } else expect(rowFor(/^Channel: Previous workspace chat/)).toBeTruthy();
+    world.listError = new Error("Fixture conversation refresh failed");
+    await act(() => emitPortal("portal.resync", { account: "acct", orgId: "org1" }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture conversation refresh failed"));
+    expect(count("conversations")).toBe(2);
+    expect(root.textContent).not.toContain("No conversations yet");
+    expect(root.textContent).not.toContain("Nothing matches");
+    if (initial === "cached rows") expect(rowFor(/^Channel: Previous workspace chat/)).toBeTruthy();
+
+    let release!: () => void;
+    world.blockedList = new Promise<void>(resolve => { release = resolve; });
+    world.listError = null;
+    world.convs = [current];
+    try {
+      const retry = button(/^Retry conversations$/);
+      if (!retry) throw new Error("Missing conversation-list retry");
+      await act(() => { retry.click(); retry.click(); });
+      expect(count("conversations")).toBe(3);
+      expect(button(/^Checking conversations/).disabled).toBe(true);
+      expect(root.textContent).not.toContain("No conversations yet");
+      expect(root.textContent).not.toContain("Nothing matches");
+      if (initial === "cached rows") expect(rowFor(/^Channel: Previous workspace chat/)).toBeTruthy();
+      await act(() => release());
+      await vi.waitFor(() => expect(rowFor(/^Channel: Current workspace chat/)).toBeTruthy());
+      expect(rowFor(/^Channel: Previous workspace chat/)).toBeUndefined();
+      expect(root.textContent).not.toContain("Fixture conversation refresh failed");
+      expect(count("conversations")).toBe(3);
+      expect(count("inbox")).toBe(3);
+      expect(world.handles).toEqual([]);
+      expect(world.calls.every(([kind]) => kind === "conversations" || kind === "inbox")).toBe(true);
+    } finally { release(); }
+  });
+
   it("keeps a single pending message preview across an unrelated list refresh", async () => {
     let released!: () => void;
     world.previewGate = new Promise<void>(resolve => { released=resolve; });

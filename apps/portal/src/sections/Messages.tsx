@@ -122,6 +122,21 @@ export function Messages() {
       if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
     }
   }, [msgs, me, confirmedReads, observedHeads]);
+  const retryScope = useRef<typeof confirmedReads>();
+  const [retryingScope, setRetryingScope] = useState<typeof confirmedReads>();
+  const retryingList = retryingScope === confirmedReads;
+  const displayedListRead = listRead.current;
+  const retryReadyList = async () => {
+    if (state !== "ready" || !error || activeReadScope.current !== confirmedReads ||
+        retryScope.current === confirmedReads || displayedListRead !== listRead.current) return;
+    retryScope.current = confirmedReads;
+    setRetryingScope(confirmedReads);
+    try { await load(); }
+    finally {
+      if (retryScope.current === confirmedReads) retryScope.current = undefined;
+      if (activeReadScope.current === confirmedReads) setRetryingScope(undefined);
+    }
+  };
   useEffect(() => {
     setState("loading"); void load();
     return () => { listRead.current++; };
@@ -272,8 +287,10 @@ export function Messages() {
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
-      {state === "ready" && error && <ErrorNote error={error} />}
-      {state === "ready" && !shown.length && (
+      {state === "ready" && error && <div class="msg-note"><ErrorNote error={error} />
+        <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>{retryingList ? "Checking conversations…" : "Retry conversations"}</Button>
+      </div>}
+      {state === "ready" && !error && !shown.length && (
         convs.length
           ? <p class="msg-note">Nothing matches. Try another search or show all kinds.</p>
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
