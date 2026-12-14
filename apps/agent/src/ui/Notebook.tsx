@@ -47,6 +47,13 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
       setSaving(false);
     }
   };
+  // Striking or forgetting this line can move it out of the list that owns its editor.
+  const protectEdit = saving || composing || (edit !== undefined && edit !== it.text);
+  const beforeLeavingLine = (action: () => void) => {
+    if (busy.current || composingNow.current || (draft.current !== undefined && draft.current !== it.text)) return;
+    action();
+  };
+  const editHint = protectEdit ? "Save or cancel this edit first." : undefined;
   const proposed = it.status === "proposed";
   const struck = !!it.struck;
   return (
@@ -86,8 +93,10 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
         ) : (
           <>
             {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current && draft.current === undefined) changeEdit(it.text); }} />}
-            <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} onClick={() => void c.strikeMemory(it.id, true)} />
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} disabled={protectEdit} title={editHint}
+              onClick={() => beforeLeavingLine(() => void c.strikeMemory(it.id, true))} />
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} disabled={protectEdit} title={editHint}
+              onClick={() => beforeLeavingLine(() => void c.forgetMemory(it.id))} />
           </>
         )}
       </div>

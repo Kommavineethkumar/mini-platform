@@ -187,6 +187,44 @@ describe("the Notebook tab", () => {
     expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("m_you", "I prefer two short examples");
   });
 
+  it.each(["changed wording", "composition", "pending save"] as const)(
+    "protects only the current Notebook line during %s, including before repaint",
+    async (when) => {
+      const { c, ui } = make({ labsNotebook: true });
+      let settle!: (value: boolean) => void;
+      c.editMemory.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+      await show(ui);
+      await click(button("Edit: I prefer short answers"));
+      const current = root.querySelector<HTMLInputElement>('input[aria-label="Notebook wording"]')!;
+      const strike = button("Strike out: I prefer short answers")!;
+      const forget = button("Forget: I prefer short answers")!;
+      await act(() => {
+        if (when === "composition") {
+          current.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        } else if (when === "changed wording") {
+          current.value = "Use two short examples";
+          current.dispatchEvent(new Event("input", { bubbles: true }));
+        } else {
+          // Even an unchanged open edit has a pending save until the callback settles.
+          button("Save", root)!.click();
+        }
+        strike.click();
+        forget.click();
+      });
+      expect(c.strikeMemory).not.toHaveBeenCalled();
+      expect(c.forgetMemory).not.toHaveBeenCalled();
+      expect(strike.disabled).toBe(true);
+      expect(forget.disabled).toBe(true);
+      expect(current.value).toBe(when === "changed wording" ? "Use two short examples" : "I prefer short answers");
+      await click(button("Strike out: The staging server is called Orion"));
+      expect(c.strikeMemory).toHaveBeenCalledExactlyOnceWith("m_inf", true);
+      if (when === "pending save") await act(async () => { settle(false); });
+      await click(button("Cancel", root));
+      await click(button("Forget: I prefer short answers"));
+      expect(c.forgetMemory).toHaveBeenCalledExactlyOnceWith("m_you");
+    },
+  );
+
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);
     const toggle = button("Show what the last answer used")!;
