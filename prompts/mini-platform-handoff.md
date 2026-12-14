@@ -27150,3 +27150,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For the in-memory frame-comment fallback, retain text and block duplicate Send for queued or ambiguous results. Accept exact numbered confirmation, or retain text and unlock on an exact refusal. No resend, polling, or added storage.
 
 **Verification:** Four intended old failures, 103 selected offline tests passed, six focused checks on final sealed bytes and Canvas TypeScript passed. No real room or persistence across reopening claimed.
+
+## Prompt 3196: Wait for a shared Board Settings column name to finish composing
+
+**Status:** Verified on main (4064c76b4310bb7b4d440ebdc82df7a3b6f9a9d2). Not deployed.
+
+**Prompt:** Block Save from the instant column-title composition starts, before repaint as well as afterward. Use the exact completed value on compositionend and require one deliberate save. Preserve board scope, conflict protection, and normal discard.
+
+**Verification:** Two old failures reproduced; 136 focused tests passed, two opt-ins skipped, scoped Team Board TypeScript passed. No real board settings changed.
+
+## Prompt 3197: Files topbar Checkpoints uses the selected file's scope
+
+**Status:** Verified on main (913fd08e7c5b9ac0fccfb7be18dd19a9776b4b5a). Not deployed.
+
+**Prompt:** Route the topbar action through the same current-file Rewind opener as the Files button. Only show workspace snapshots when no file is selected; opening the list never restores or writes a checkpoint.
+
+**Verification:** Actual registered action in rendered synthetic fixture: intended wrong-scope red, 174 passing, scoped TypeScript passed. No real file actions.
