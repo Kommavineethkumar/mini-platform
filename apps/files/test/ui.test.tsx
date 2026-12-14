@@ -1000,6 +1000,67 @@ describe("Checkpoints rewind", () => {
     apiMocks.write.mockClear();
   });
 
+
+  it.each(["untouched", "typed", "composing", "after receipt"] as const)("keeps a reopened Files editor after an earlier save confirms (%s)", async mode => {
+    const path = "README.md", original = "# Welcome", submitted = "# Submitted edit", later = "# Deliberate newer edit";
+    let finish!: (saved: { path: string; bytes: number; revision: string }) => void;
+    const hold = new Promise<{ path: string; bytes: number; revision: string }>(resolve => { finish = resolve; });
+    const receipt = { path, bytes: new TextEncoder().encode(submitted).byteLength, revision: contentHash(submitted) };
+    const settle = () => act(async () => { finish(receipt); await hold; });
+    apiMocks.write.mockClear().mockReturnValueOnce(hold);
+    sdkMocks.toast.mockClear();
+    const editor = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]');
+    try {
+      await mount();
+      await click(byText("Edit"));
+      const previous = editor()!;
+      await type(previous, submitted);
+      await click(byText("Save file"));
+      expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith(path, submitted, contentHash(original));
+      const reads = apiMocks.read.mock.calls.length;
+
+      await click(byText("Cancel"));
+      expect(byText("Discard changes")).toBeTruthy();
+      await click(byText("Discard changes"));
+      expect(editor()).toBeNull();
+      if (mode === "after receipt") {
+        await settle();
+        expect(editor()).toBeNull(); // Completing the write should not bring a discarded edit back.
+      }
+      await click(byText("Edit"));
+      const reopened = editor()!;
+      expect(reopened).not.toBe(previous);
+      expect(reopened.value).toBe(mode === "after receipt" ? submitted : original);
+      if (mode === "typed") await type(reopened, later);
+      const marked = original + " あ";
+      if (mode === "composing") await act(() => {
+        reopened.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        reopened.value = marked;
+        reopened.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "あ" }));
+      });
+
+      if (mode !== "after receipt") await settle();
+      expect(editor()).toBe(reopened);
+      expect(reopened.value).toBe(mode === "typed" ? later : mode === "composing" ? marked : submitted);
+      expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+      expect(sdkMocks.toast).toHaveBeenLastCalledWith(mode === "typed" ? "Earlier edit saved. Newer typing is still unsaved."
+        : mode === "composing" ? "Earlier edit saved. Finish composing in the editor." : "File saved");
+
+      if (mode === "composing") await act(() => {
+        reopened.value = later;
+        reopened.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      if (mode === "untouched" || mode === "after receipt") await type(reopened, later);
+      await click(byText("Save file"));
+      expect(apiMocks.write.mock.calls).toEqual([
+        [path, submitted, contentHash(original)], [path, later, contentHash(submitted)],
+      ]);
+      expect(editor()).toBeNull();
+      expect(apiMocks.read.mock.calls).toHaveLength(reads);
+    } finally { finish(receipt); apiMocks.write.mockClear(); }
+  });
+
   it.each(["composing", "clean"] as const)(
     "handles a confirmed Files save while the current editor is %s",
     async mode => {

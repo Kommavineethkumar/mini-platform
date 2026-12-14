@@ -153,7 +153,7 @@ export function App() {
   const bookmarkReading = useRef<{ workspace?: string }>();
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [edit, setEdit] = useState(false);
+  const [edit, paintEdit] = useState(false);
   const [draft, paintDraft] = useState("");
   const currentDraft = useRef("");
   const editText = useRef<HTMLTextAreaElement>(null);
@@ -163,6 +163,11 @@ export function App() {
   const [openedRevision, setOpenedRevision] = useState<string>();
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
+  const editOpening = useRef<{ startRevision: number }>();
+  const setEdit = useCallback((next: boolean) => {
+    editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
+    paintEdit(next);
+  }, []);
   const writingFile = useRef<{ preview: number; workspace?: string; text: string }>();
   const renamingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
@@ -342,7 +347,7 @@ export function App() {
       if (reason) { setSelection(null); void showNoFolder(reason); }
       else setPreviewError({ file, workspace, request, message: explain(e) });
     }
-  }, [guard, closeDiskReview]);
+  }, [guard, closeDiskReview, setEdit]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
   const openFirstFile = useCallback((items: FileEntry[]) => {
     const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
@@ -918,7 +923,7 @@ export function App() {
       setSaveError(UNVERIFIED_SAVE);
       return;
     }
-    const revision = draftRevision.current;
+    const revision = draftRevision.current, submittedOpening = editOpening.current;
     const text = currentDraft.current;
     const view = previewRequest.current;
     const sameView = () => mounted.current && view === previewRequest.current;
@@ -942,11 +947,17 @@ export function App() {
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const composing = fileTextComposing();
-      const unchanged = revision === draftRevision.current;
-      if (unchanged && !composing) setEdit(false);
+      const opening = editOpening.current;
+      const originalEditor = !!opening && opening === submittedOpening;
+      const newerTyping = !!opening && draftRevision.current !== (originalEditor ? revision : opening.startRevision);
+      if (!composing && !newerTyping) {
+        // Closing the sent edit is fine. A new or closed editor instead starts from the confirmed bytes.
+        if (originalEditor) setEdit(false);
+        else setDraft(text);
+      }
       setError("");
       mini.ui.toast(composing ? "Earlier edit saved. Finish composing in the editor."
-        : unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
+        : newerTyping ? "Earlier edit saved. Newer typing is still unsaved." : saved.checkpointId ? "Saved with a checkpoint" : "File saved");
     } catch (e) {
       if (!canReport()) return;
       const text = explain(e);
