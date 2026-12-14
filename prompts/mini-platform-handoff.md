@@ -23620,3 +23620,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a tab closes while its new address is being saved, drop the obsolete navigation. Leave remaining tabs unchanged and preserve normal navigation when the tab stays open.
 
 **Verification:** The old fake-bridge regression hit a TypeError. All 135 Browser page tests and Browser TypeScript passed. No live sites or native Browser state used.
+
+## Prompt 2756: Canvas: ask before Escape discards an unsaved chat message
+
+**Status:** Verified on main (93834395eba41da50d5c5f812f71680a25b855d6). Not deployed.
+
+**Prompt:** Route composer Escape through the same exact-draft close check as the header. Close mention suggestions first, and let an unchanged saved draft close without a warning.
+
+**Verification:** Two unsaved cases failed on old code. 33 Chat panel/controller and 22 filtered collaboration tests plus Canvas TypeScript passed; no send or storage change. Not deployed or native-tested.
+
+## Prompt 2757: Agent: return focus to the kept review-note draft
+
+**Status:** Verified on main (322e4f81cda20b5759f1ac2448767afddb5a2e44). Not deployed.
+
+**Prompt:** When Keep my draft dismisses a saved-comment conflict, return keyboard focus to the existing editor only if focus was on the button. Keep unsaved wording and do not write until Save.
+
+**Verification:** Old code lost focus to the body; outside-focus control passed. 37 focused review-note tests and Agent TypeScript passed. No native, live, or deployed confirmation.
