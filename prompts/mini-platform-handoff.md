@@ -23152,3 +23152,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When opening or retrying a project link that is not in the current list, explain that Portal is checking it rather than leaving a blank screen. Preserve all existing refusal and error behavior.
 
 **Verification:** One intended failure before the fix; five offline tests and Portal TypeScript passed. One exact read per attempt; no grants or live service changes.
+
+## Prompt 2698: Schedule explains when a daylight-saving gap blocks a keyboard move
+
+**Status:** Verified on main (2384f0c4fc25e1be4cbf10a77065e2a5a8e63ef3). Not deployed.
+
+**Prompt:** If a shared one-off event’s original clock time does not exist on the target date, explain that the move was not applied. A valid move still saves once and keeps the original time and duration.
+
+**Verification:** One intended failure and a passing viewer control; 118 offline Schedule tests and TypeScript passed. Two synthetic SDK actors only; no live or native claims.
