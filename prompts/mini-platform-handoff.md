@@ -28398,3 +28398,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require the exact selected moment to be present in the current visible History timeline before deriving Copy operations. Retained internal history data is not a visible moment. Keep ordinary visible cached/current Copy, receipt verification, Restore and Undo unchanged.
 
 **Verification:** Deterministic local model acceptance first failed on retained history not eligible for Copy. Candidate passed all 124 offline History tests and Canvas TypeScript. No live/native test or deployment.
+
+## Prompt 3352: Team Board retains conflict choices when repeating the same comparison
+
+**Status:** Verified on main (40a43f5145f97d9fc031606be617f935e1574079). Not deployed.
+
+**Prompt:** On deliberate repeat Compare, retain private choices only if the same full comparison is freshly confirmed in the same writable visit. Block Apply while waiting; a changed or failed comparison drops old choices. Preserve existing Refresh and recovery paths without adding writes.
+
+**Verification:** Old rendered test dropped a choice on a direct unchanged comparison. Candidate passed 63 offline merge and reviewed-edit tests and Team Board TypeScript. No automatic Apply or receipt writes, native test, or deployment.
+
+## Prompt 3353: Reader rejects ambiguous duplicate review targets before sharing
+
+**Status:** Verified on main (ca62f8c3f2d364e315dc61e86e9d54f0f72dd024). Not deployed.
+
+**Prompt:** Treat two returned review rows with the same immutable ID as an unreadable list so a chosen title or revision cannot resolve to the wrong row. Keep the typed title and existing read-only Retry; legitimate empty and unique lists work as before. Do not publish while checking.
+
+**Verification:** Original duplicate-ID fixture offered conflicting revisions. Candidate passed 95 focused offline tests and Reader TypeScript, two opt-ins skipped. No live publication, native test, or deployment.
