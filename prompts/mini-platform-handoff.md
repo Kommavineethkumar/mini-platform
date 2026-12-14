@@ -22632,3 +22632,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the current objective and criteria unless the user chooses Discard draft and refresh. Retire the choice after text changes; clean refresh and saved-request handling are unchanged.
 
 **Verification:** One intended old draft-loss failure; 17 focused offline tests and TypeScript passed. No service request or live provider.
+
+## Prompt 2633: Schedule explains when a teammate’s newer time overrides a stale drag
+
+**Status:** Verified on main (59e0fb718221093639970cf7178fc4370fd020d0). Not deployed.
+
+**Prompt:** Show a notice for the same shared event when a teammate’s confirmed timing change prevents a stale move or resize. Do not write, rebase or retry automatically; let a fresh gesture use the current time.
+
+**Verification:** Two intended failures, 88 affected offline tests and Schedule TypeScript passed. Verified two synthetic SDK clients only, not installed or native.
