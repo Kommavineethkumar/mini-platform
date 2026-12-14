@@ -16,7 +16,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("saves the finished organisation template once and keeps it on refusal", async () => {
   let refuse!: (error: Error) => void;
   const held = new Promise<never>((_, reject) => { refuse = reject; });
-  const saveTemplate = vi.fn().mockReturnValueOnce(held).mockResolvedValue({ id:"fixture-template", name:"Design review" });
+  const saveTemplate = vi.fn().mockReturnValueOnce(held).mockResolvedValue({ id:"fixture-template", name:"Design review", description:"Use after peer review" });
   const onClose = vi.fn();
   document.body.append(root);
   await act(() => { render(<SaveTemplateDialog api={{ saveTemplate } as never}
@@ -54,7 +54,12 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it.each([undefined, { id:"other", name:"Another template" }])("keeps the form open for an unconfirmed template save: %j", async reply => {
+it.each([
+  undefined,
+  { id:"other", name:"Another template" },
+  { id:"fixture-template", name:"New template", description:"Earlier handoff details" },
+  { id:"fixture-template", name:"New template" },
+])("keeps the form open for an unconfirmed template save: %j", async reply => {
   const saveTemplate = vi.fn().mockResolvedValue(reply);
   const onClose = vi.fn();
   document.body.append(root);
@@ -149,6 +154,21 @@ async function templateDraft() {
 }
 
 const dismissGestures = ["Escape", "backdrop", "header Close"] as const;
+
+it.each([
+  { draft: "  Add the reviewer handoff  ", sent: "Add the reviewer handoff", saved: "Add the reviewer handoff" },
+  { draft: "\u0085Handoff notes\u0085", sent: "\u0085Handoff notes\u0085", saved: "Handoff notes" },
+  { draft: "   ", sent: undefined, saved: "" },
+])("closes on the exact saved template description: $saved", async ({ draft, sent, saved }) => {
+  const { name, description, saveTemplate, onClose, set } = await templateDraft();
+  saveTemplate.mockResolvedValue({ id:"fixture-template", name:"New template", description:saved });
+  await act(() => { set(name, "New template"); set(description, draft); });
+  await act(async () => templateButton("Save template").click());
+  expect(saveTemplate).toHaveBeenCalledExactlyOnceWith("New template", sent,
+    { workspaceId:"fixture-ws", projectId:"fixture-p" });
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(onClose).toHaveBeenCalledOnce();
+});
 
 it.each(dismissGestures)("keeps the exact dirty template draft through %s", async gesture => {
   const { name, description, saveTemplate, onClose, set } = await templateDraft();
