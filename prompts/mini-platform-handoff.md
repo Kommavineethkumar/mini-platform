@@ -23908,3 +23908,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recheck the exact original page after the place action loads on either toolbar. If it changed, show a retry message instead of pinning the replacement. A deliberate fresh click still works.
 
 **Verification:** Both original toolbar paths pinned the replacement in the delayed synthetic fixture. All 28 focused tests and Browser TypeScript passed. No native, live, or deployment proof.
+
+## Prompt 2792: Reopen the exact reviewed Agent answer after the recipient Host restarts
+
+**Status:** Proposed acceptance test. Existing fixtures prove the reviewed sender-to-Shared read (#428) and exact source-rendered deep-link routing (#435), not an installed recipient Host restart. The currently available Mac outputs lack a verified compatible provider-disabled Host and coherent Portal/Shell artifacts. Do not substitute the ordinary Mini executable.
+
+**Prompt:** Extend the existing reviewed-answer share rehearsal with a second, disposable recipient Host. Use a prebuilt Host with verified build provenance, providers and agent discovery disabled, a pinned separate Portal, and a matching signed first-party Portal package/catalog and Shell. Reuse the same isolated recipient profile across one clean restart. Through ordinary Portal Shared, open the exact reviewed answer by its confirmed identifier with a different same-title answer as a decoy. Test the already-reviewed synthetic result only; do not run an agent or model, resend a share, or change any grants.
+
+**Acceptance:** Record the verified Host, Portal, Shell and installed package fingerprints and the empty provider list. The exact approved snapshot opens read-only after restart with the same recipient, account and workspace; the decoy is never opened and there are no additional share writes. Distinguish this from an ordinary source-rendered remount, and make no live or deployed claim.
