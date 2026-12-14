@@ -498,15 +498,18 @@ function ReviewPane(p: ReviewPanelProps) {
   const pendingComment = storedHere.find(x => x.state === "pending");
   const saved = pendingComment ?? storedHere.find(x => x.state === "saved");
   const storedElsewhere = availableStored.filter(x => draftKey(x.draft.ref, x.hash) !== key && x.draft.ref.reviewId === active?.view.review.id);
-  const saveLocal = (d: OpenDraft) => run(async () => {
-    if (!storage || !meta || !scopeCurrent() || saved) return;
-    const { ref, body, passage } = d;
+  const saveLocal = (d: OpenDraft, body: string) => run(async () => {
+    if (!storage || !meta || !scopeCurrent() || !currentOpening() || saved || !body.trim()) return;
+    // Track the exact live text being kept, without replacing a later edit.
+    const keeping = body === d.body ? d : { ...d, body };
+    if (keeping !== d) setDrafts(previous => previous[key] === d ? { ...previous, [key]: keeping } : previous);
+    const { ref, passage } = d;
     keepingLocalDraft.current = true;
     try {
       const rows = await storage.keep(meta.sha256, { ref, body, passage });
       if (!scopeCurrent() || !visibleKey.current) return;
       setDrafts(previous => {
-        if (previous[key] !== d) return previous;
+        if (previous[key] !== keeping) return previous;
         const next = { ...previous };
         delete next[key];
         return next;
@@ -785,7 +788,7 @@ function ReviewPane(p: ReviewPanelProps) {
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void; onDraftPage: NonNullable<ReviewPanelProps["onDraftPage"]>;
-  keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
+  keep?: (draft: OpenDraft, body: string) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
   const { draft } = p;
@@ -835,7 +838,13 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
-          onClick={e => { if (e.currentTarget instanceof Element && !p.compositionIn(e.currentTarget.closest("form")) && currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
+          onClick={e => {
+            const input = field.current, current = currentDraft.current, button = e.currentTarget;
+            if (!current || !input?.form || !(button instanceof Element) || !input.form.contains(button) || p.compositionIn(input.form)) return;
+            // Away from the draft page this is only a read-only display of the existing draft.
+            const body = current.ref.page === p.page ? input.value : current.body;
+            if (body.trim()) void p.keep?.(current, body);
+          }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
       <NoteList notes={mine} {...p} />

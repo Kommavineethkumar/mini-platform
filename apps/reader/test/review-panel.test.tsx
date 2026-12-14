@@ -854,6 +854,49 @@ describe("review panel", () => {
     expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET"]);
   });
 
+  it.each(["final paste", "cleared", "interim composition", "old scope"] as const)(
+    "keeps only the exact live Reader comment at activation: %s", async scenario => {
+      const { c, request } = client();
+      const workspace = "test-workspace";
+      const hash = "a".repeat(64);
+      const device = draftDevice();
+      const keep = vi.spyOn(device, "compareExchange");
+      let scopeCurrent = true;
+      const review = active({ view: { ...view, revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] } });
+      await act(() => render(<ReviewPanel {...base} client={c} active={review} selection={() => "two percent"}
+        draftKv={device} draftWorkspace={workspace} isDraftScopeCurrent={() => scopeCurrent} />, host));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+      await type(field, "Earlier private comment");
+      const button = await vi.waitFor(() => {
+        const keep = must(control("Keep draft on device"));
+        expect(keep.disabled).toBe(false);
+        return keep;
+      });
+      const final = scenario === "cleared" ? "" : scenario === "interim composition" ? "途中" : "Final private comment";
+      await act(async () => {
+        if (scenario === "old scope") scopeCurrent = false;
+        if (scenario === "interim composition") field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        field.value = final;
+        // Activation can arrive before Reader has processed the matching input event.
+        button.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      if (scenario === "final paste") {
+        await vi.waitFor(() => expect(control("Restore saved draft")).toBeDefined());
+        expect(keep).toHaveBeenCalledTimes(1);
+        expect(await reviewDraftStore(device, c.account, workspace).list()).toMatchObject([{ hash, state: "saved", draft: {
+          ref: { reviewId: view.review.id, revision: 1, page: 2, quote: "two percent" },
+          body: final, passage: { quote: "two percent" },
+        } }]);
+        expect(field.value).toBe("");
+      } else {
+        expect(keep).not.toHaveBeenCalled();
+        expect(control("Restore saved draft")).toBeUndefined();
+      }
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps newer comment text when the earlier private draft save finishes", async () => {
     const { c, request } = client();
     const hash = "a".repeat(64);
