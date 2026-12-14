@@ -22216,3 +22216,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the existing read delivers an updated shared task, show its current Notes in the already open read-only sheet, including an intentional clear. The review-date reminder should follow that same visible text. Don’t reset writable drafts or change save, access or read behavior.
 
 **Verification:** Two intended baseline cases. All 106 focused offline checks and Team Board TypeScript passed, with one Portal opt-in skipped. No actual task writes, native test or deployment.
+
+## Prompt 2581: Keep an unsent Portal verification choice bound to its accepted revision
+
+**Status:** Verified on main (f2b18ceb4db17737c3e806e008d458ab63bf60b0). Not deployed.
+
+**Prompt:** Retain a pending local outcome choice only on an identical accepted revision number and binding. When either changes, clear the choice and require a new selection before Review. Don’t change reports, submissions or receipt handling.
+
+**Verification:** Two intended baseline regressions; all 5 focused offline tests and scoped Portal TypeScript passed. The broader Work Order fixture retained the same 16 baseline failures and is not claimed green. No actual report, write, native test or deployment.
