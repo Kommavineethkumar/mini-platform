@@ -16615,8 +16615,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "37d2eea1f7c96fb76d34b85818693e0b03740c61b27412670acd385e2bec5500",
-    "size": 180957,
+    "sha256": "19dcfbfd29c80f30f44820c77030b68b08cfb4a6852d8dafa4ff1d756e36d04d",
+    "size": 182012,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -16740,6 +16740,36 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "schedule.event.join.v1",
+          "title": "Join meeting",
+          "description": "Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. Needs Schedule to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Optional. One event to join. Leave it out to join the one starting next."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "joined": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "joined"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
         }
       ],
       "widgets": [
