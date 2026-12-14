@@ -22344,3 +22344,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If recent visits reorder, do not reuse an existing tile control for another address. Keep tile identity tied to the exact URL without changing which visits appear, their order, or navigation behavior.
 
 **Verification:** The old synthetic render recycled one button for a different URL. 147 offline tests and full Browser TypeScript passed, including exact mocked activation of the original address. Native focus and actual page navigation were not tested; nothing deployed.
+
+## Prompt 2597: Keep a missing Reader PDF path editable after Back
+
+**Status:** Verified on main (0ff79ba20040a73d00a95119409a5eb7fe4bab5d). Not deployed.
+
+**Prompt:** When an explicitly typed path gets a confirmed file-not-found reply, Back should keep that same submitted path editable in the original workspace visit. Don’t retain it across workspace changes, incoming links or permission refusals. No automatic read or persistence.
+
+**Verification:** One exact rendered baseline failure; 72 offline tests and Reader TypeScript passed. Same-workspace edits and away/back retirement verified using fake file metadata only; no actual PDFs, native test or deployment.
