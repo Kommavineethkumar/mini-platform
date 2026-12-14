@@ -203,6 +203,54 @@ it("edits a saved bookmark: its folder filled in, Save keeps the changes, Remove
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
 
+it("exposes a stale bookmark Remove as unavailable without replacing the control or draft", async () => {
+  let refuse!: (result: "bookmark-changed") => void;
+  const pending = new Promise<"bookmark-changed">(resolve => { refuse = resolve; });
+  const onRemove = vi.fn(() => pending), onSave = vi.fn(), onClose = vi.fn();
+  const dialog = (key: string) => h(BookmarkDialog, {
+    key, title: "Fixture timetable", folders, onSave, onClose, editing: { folder: "f1", onRemove },
+  });
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => render(dialog("first"), root));
+  const name = must(root.querySelector("input"), "bookmark name");
+  const remove = button("Remove");
+  expect(remove.getAttribute("aria-disabled")).toBeNull();
+  expect(remove.disabled).toBe(false);
+  try {
+    await act(() => {
+      name.value = "Keep this unsaved name";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      remove.focus();
+      remove.click();
+    });
+    expect(remove.disabled).toBe(true);
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { refuse("bookmark-changed"); await pending; });
+  }
+
+  expect(button("Remove")).toBe(remove);
+  expect(remove.getAttribute("aria-disabled")).toBe("true");
+  expect(remove.disabled).toBe(false);
+  expect(root.textContent).toContain("Reopen the bookmark dialog to review what’s saved.");
+  expect(name.value).toBe("Keep this unsaved name");
+  expect(root.querySelector("select")?.value).toBe("f1");
+  expect(button("Save").disabled).toBe(false);
+  expect(button("Cancel").disabled).toBe(false);
+
+  remove.focus();
+  await act(() => remove.click());
+  expect(document.activeElement).toBe(remove);
+  expect(onRemove).toHaveBeenCalledTimes(1);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await act(() => render(dialog("reopened"), root));
+  expect(button("Remove").getAttribute("aria-disabled")).toBeNull();
+  expect(button("Remove").disabled).toBe(false);
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
 it("a new bookmark offers no Remove", async () => {
   await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
   expect([...root.ownerDocument.querySelectorAll("button")].some((b) => b.textContent === "Remove")).toBe(false);
