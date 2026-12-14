@@ -54,7 +54,9 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
   const [expiryCheck, setExpiryCheck] = useState(0);
   const now = Date.now();
-  const widgets = privateTab || !on ? [] : startWidgetsHere(startWidgets.value).filter((w) => now - w.at <= START_WIDGETS_MAX_AGE_MS);
+  const state = startWidgets.value;
+  const cached = privateTab || !on ? [] : startWidgetsHere(state);
+  const widgets = cached.filter(w => now - w.at <= START_WIDGETS_MAX_AGE_MS);
   const nextExpiry = Math.min(...widgets.map(w => Math.floor(w.at + START_WIDGETS_MAX_AGE_MS) + 1));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -68,7 +70,8 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   if (privateTab || !on) return null;
   const openDashboard = () => open({ app: DASHBOARD_APP, view: "main", slot: "full-page" }, "the Dashboard");
   if (!widgets.length) {
-    if (!startWidgetsStaleHere(startWidgets.value)) return null;
+    // Locally expired cards are also known stale, even if Dashboard sent them before they expired.
+    if (!cached.length && !startWidgetsStaleHere(state)) return null;
     return (
       <section class="start-picks start-widgets" aria-label="Your Dashboard">
         <div class="start-picks-head">

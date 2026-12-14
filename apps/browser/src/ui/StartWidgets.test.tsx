@@ -113,7 +113,7 @@ describe("StartWidgets", () => {
     expect(root.querySelector(".start-widgets")).toBeNull();
   });
 
-  it("expires each card in an untouched new tab without asking Dashboard again", async () => {
+  it("offers Dashboard recovery after the last card expires in an untouched new tab", async () => {
     vi.useFakeTimers();
     const now = 1_700_000_000_000;
     vi.setSystemTime(now);
@@ -131,6 +131,18 @@ describe("StartWidgets", () => {
       expect(root.textContent).not.toContain("Widget older");
       expect(root.textContent).toContain("Widget newer");
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(root.querySelector(".start-widgets-row")).toBeNull();
+      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(call).toHaveBeenCalledTimes(1);
+      expect(openView).not.toHaveBeenCalled();
+      await act(() => { root.querySelector<HTMLButtonElement>(".start-widgets .start-link")?.click(); });
+      expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+
+      await mount(true);
+      expect(root.querySelector(".start-widgets")).toBeNull();
+      await mount();
+      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      await act(() => { settings.value = { startWidgets: false }; });
       expect(root.querySelector(".start-widgets")).toBeNull();
       expect(call).toHaveBeenCalledTimes(1);
     } finally {
@@ -139,7 +151,7 @@ describe("StartWidgets", () => {
     }
   });
 
-  it("drops an expired card when the new tab becomes visible before its delayed timer", async () => {
+  it("offers current-workspace Dashboard recovery when visibility catches up with expiry", async () => {
     vi.useFakeTimers();
     const now = 1_700_000_000_000;
     vi.setSystemTime(now);
@@ -150,8 +162,17 @@ describe("StartWidgets", () => {
       // Model a suspended tab: wall time advances, but its timeout has not run.
       vi.setSystemTime(now + 10_000);
       await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
-      expect(root.querySelector(".start-widgets")).toBeNull();
+      expect(root.querySelector(".start-widgets-row")).toBeNull();
+      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
       expect(call).toHaveBeenCalledTimes(1);
+
+      call.mockResolvedValueOnce({ widgets: [] });
+      context.workspace = "w2";
+      await act(async () => { handlers.context?.(); });
+      await flush();
+      expect(root.querySelector(".start-widgets")).toBeNull();
+      expect(call).toHaveBeenCalledTimes(2);
+      expect(openView).not.toHaveBeenCalled();
     } finally {
       await act(() => { render(null, root); });
       vi.useRealTimers();
