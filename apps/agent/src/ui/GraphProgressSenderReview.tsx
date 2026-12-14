@@ -36,6 +36,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   const currentReview = useRef<Review>();
   const setReviewed = (next?: Review) => { currentReview.current = next; paintReviewed(next); };
   const [busy, setBusy] = useState(false);
+  const [pendingCheck, setPendingCheck] = useState<"receipt" | "ended">();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState<boolean>();
   const [receipt, setReceipt] = useState<string>();
@@ -65,7 +66,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
       const seq = ++sequence.current;
       pending.current = false;
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
-      setReceipt(undefined); setEnded(undefined); setUnconfirmed(undefined);
+      setReceipt(undefined); setEnded(undefined); setUnconfirmed(undefined); setPendingCheck(undefined);
       if (!c.canPreviewTaskGraphProgress()) return;
       void readPending(seq);
     };
@@ -75,11 +76,11 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   }, [c, snapshot]);
   if (!c.canPreviewTaskGraphProgress()) return null;
   const selected = people?.find(person => person.userId === to);
-  const work = async <T,>(read: (active: () => boolean) => Promise<T>, apply: (value: T) => void) => {
+  const work = async <T,>(read: (active: () => boolean) => Promise<T>, apply: (value: T) => void, check?: typeof pendingCheck) => {
     if (pending.current) return;
     pending.current = true;
     const seq = ++sequence.current;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setPendingCheck(check);
     try {
       const result = await read(() => sequence.current === seq);
       if (sequence.current === seq && c.canPreviewTaskGraphProgress()) apply(result);
@@ -93,7 +94,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
         } catch { if (sequence.current === seq) setUnconfirmed(undefined); }
       }
     } finally {
-      if (sequence.current === seq) { pending.current = false; setBusy(false); }
+      if (sequence.current === seq) { pending.current = false; setBusy(false); setPendingCheck(undefined); }
     }
   };
   const confirmReceipt = (id: string) => {
@@ -106,10 +107,10 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     currentReview.current = undefined;
     void work(active => c.sendAgentProgress(review.snapshot, review.recipient, active), confirmReceipt);
   };
-  const check = () => void work(active => c.checkAgentProgressSend(active), confirmReceipt);
+  const check = () => void work(active => c.checkAgentProgressSend(active), confirmReceipt, "receipt");
   const checkEnded = () => void work(active => c.checkAgentProgressTerminal(active), state => {
     setUnconfirmed(false); setEnded(state);
-  });
+  }, "ended");
   if (ended) return <section aria-label="Ended progress share">
     <p role="status">Portal confirmed the progress share was {ended}. Nothing was sent again.</p>
     <p>Preview current progress before starting a new share.</p>
@@ -117,7 +118,9 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   const receiptSequence = sequence.current;
   if (receipt) return <SavedGraphProgressReceipt key={receipt} c={c} checkpointId={receipt} current={() => sequence.current === receiptSequence} />;
   if (unconfirmed === true) return <section aria-label="Pending progress send">
-    <p role="status">This send needs checking. Mini won’t send it again.</p>
+    <p role="status">{pendingCheck === "receipt" ? "Checking the saved progress receipt…"
+      : pendingCheck === "ended" ? "Checking whether the progress share ended…"
+      : "This send needs checking. Mini won’t send it again."}</p>
     <Button size="sm" disabled={busy} onClick={check}>Check sent progress</Button>
     <Button size="sm" disabled={busy} onClick={checkEnded}>Check if progress share ended</Button>
     {error && <p role="alert">{error}</p>}
