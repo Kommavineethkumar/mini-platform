@@ -66,6 +66,17 @@ describe("a 1-shot init", () => {
     expect(styleCss()).toContain(`html [data-mini-region="header"]{padding-top:4px!important}`);
   });
 
+  it("marks Motion off from the bundle, and a later bundle without it clears the mark", async () => {
+    const a = start({ motion: "reduced", off: true });
+    await a.mini.ready();
+    expect(a.root.attrs.get("data-motion")).toBe("reduced");
+    expect(a.root.attrs.has("data-motion-off")).toBe(true);
+    const b = start({ motion: "reduced" });
+    b.root.attrs.set("data-motion-off", "");
+    await b.mini.ready();
+    expect(b.root.attrs.has("data-motion-off")).toBe(false);
+  });
+
   it("hands packLook to applyPack, and a bundle without it sets no look", async () => {
     const a = start({ packTokens: { ground: "#07080c" }, packLook: { c: { "btn-r": "12px" }, m: ["soft"] } });
     await a.mini.ready();

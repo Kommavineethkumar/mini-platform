@@ -566,6 +566,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (root && typeof root.setAttribute === "function" && typeof root.removeAttribute === "function") {
       if (m.motion === "full" || m.motion === "reduced") root.setAttribute("data-motion", m.motion);
       else if (m.motion === "system") root.removeAttribute("data-motion");
+      if (m.motion === "reduced" && m.off === true) root.setAttribute("data-motion-off", "");
+      else if (m.motion !== undefined) root.removeAttribute("data-motion-off");
       if (m.visible === false) root.setAttribute("data-frame-hidden", "");
     }
     if (m.layoutOverrides !== undefined) layoutEdit?.runtime.handle({ type: "layoutEdit.apply", overrides: m.layoutOverrides } as LayoutEditToApp);

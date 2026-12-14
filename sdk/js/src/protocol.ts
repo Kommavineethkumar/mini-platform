@@ -40,6 +40,8 @@ export interface InitBundle {
   lifecycle?: "active" | "hidden" | "discarding";
   /** The `motion` message's `motion`. */
   motion?: "system" | "full" | "reduced";
+  /** The `motion` message's `off`: with `motion: "reduced"`, nothing animates at all. */
+  off?: boolean;
   /** The `appearance` message's `textScale`, `density` and `transparency`. */
   textScale?: number | null;
   density?: "compact" | null;

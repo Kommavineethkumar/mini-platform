@@ -28,6 +28,14 @@ describe("the shell's motion message", () => {
     expect(root().hasAttribute("data-motion-off")).toBe(false);
     expect(motionLevel()).toBe("reduced");
   });
+  it("off also arrives in the init a new document starts from", () => {
+    tell({ type: "init", motion: "reduced", off: true });
+    expect(root().hasAttribute("data-motion-off")).toBe(true);
+    expect(motionLevel()).toBe("off");
+    tell({ type: "init", motion: "full" });
+    expect(root().hasAttribute("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("full");
+  });
   it("ignores the message from anyone but the shell", () => {
     tell({ type: "motion", motion: "reduced", off: true }, {});
     expect(root().hasAttribute("data-motion")).toBe(false);
