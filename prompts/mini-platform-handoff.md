@@ -26494,3 +26494,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use and validate the exact current draft on deliberate Save, even if the form has not rendered the latest text. Invalid blank instructions must send no write; a valid final draft saves once. Keep existing access and model behavior.
 
 **Verification:** Two old rendered cases posted the previous instructions. 13 focused offline tests and independent Portal TypeScript passed. No live bot or model activity.
+
+## Prompt 3114: Keep keyboard focus while checking an accepted Agent handoff
+
+**Status:** Verified on main (da12ea4297e6d31783e8059450476954031f4131). Not deployed.
+
+**Prompt:** When Check again owned focus, move it to the named handoff region before removing the button and announce the exact preview check. Never take newer focus on settlement. Repeat clicks must not start another read or run.
+
+**Verification:** Two old rendered cases failed focus/status; 46 focused tests and independent Agent TypeScript passed again on refreshed SDK inputs. Only fixture GETs; no provider or live session.
+
+## Prompt 3115: Keep newer address edits when Paste and Go finishes late
+
+**Status:** Verified on main (608fe6567df705f189dc174e0ad4d8fa273fe4ee). Not deployed.
+
+**Prompt:** Retire a pending same-tab paste navigation or notice when the user types, starts composing, completes a suggestion, or deliberately submits another address. Do not discard the newer draft or move its focus. A deliberate new commit still navigates once.
+
+**Verification:** Four red rendered cases with a fake clipboard. 175 focused tests across five suites and independent Browser TypeScript passed on refreshed SDK/Shell inputs. No native click-away or deployment test.
