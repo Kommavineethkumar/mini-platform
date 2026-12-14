@@ -229,11 +229,10 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
     if (!graphId) return;
     let active = true, loading = false;
     let failed: FailedRead | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
     const current = () => active && c.state.inspectorOpen && c.state.inspectorTab === "plan" &&
       c.state.conv?.id === chatId && c.state.conv?.activeGraphId === graphId && checkpointScope(c) === scope;
     const refresh = async (from?: FailedRead) => {
-      if (!current() || (from && from !== failed) || loading || document.visibilityState === "hidden") return;
+      if (!current() || (from && from !== failed) || loading || !c.isViewVisible()) return;
       loading = true;
       if (failed) showFailedRead({ ...failed, pending: true });
       try {
@@ -247,23 +246,13 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
         }
       } finally { loading = false; }
     };
-    const syncTimer = () => {
-      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
-      if (!active || terminalGraph || document.visibilityState === "hidden") return;
-      // Start watching before another pane claims the graph, not only after we know it owns it.
-      timer = setInterval(() => { void refresh(); }, 1500);
-    };
-    const onVis = () => {
-      if (document.visibilityState !== "hidden") void refresh();
-      syncTimer();
-    };
     void refresh();
-    syncTimer();
-    document.addEventListener("visibilitychange", onVis);
+    // Start watching before another pane claims the graph, not only after we know it owns it. The interval sleeps while
+    // the view is parked and catches up once when it is shown again.
+    const stop = terminalGraph ? undefined : c.mini.activeInterval(() => { void refresh(); }, 1500, { resume: "overdue" });
     return () => {
       active = false;
-      if (timer !== undefined) clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVis);
+      stop?.();
     };
   }, [c, chatId, graphId, scope, planKey, terminalGraph]);
   const progressEnabled = import.meta.env.VITE_MINI_AGENT_PROGRESS_PREVIEW === "1" && c.canPreviewTaskGraphProgress();

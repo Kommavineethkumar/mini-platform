@@ -151,6 +151,7 @@ function stub(script: (req: CompleteRequest) => ModelChunk[]) {
     context: { workspace: "local:w" },
     settings: {},
     on: () => () => undefined,
+    activeInterval: (fn: () => void, ms: number) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
     kv: {
       get: async (k: string) => { const value = structuredClone(kv.get(k)); await beforeGet.fn?.(k); return value; },
       set: async (k: string, v: unknown) => { await beforeSet.fn?.(k, v); kv.set(k, structuredClone(v)); },

@@ -13,6 +13,11 @@ import type { Controller, UiState } from "../src/ui/controller";
 import { layoutGraph, stepLayout } from "../src/ui/taskGraphLayout";
 
 const node = (id: string, dependsOn: string[] = []) => ({ id, dependsOn });
+/** A fake pane that is always showing: the Inspector's poll runs as a plain interval. */
+const shown = {
+  isViewVisible: () => true,
+  activeInterval: (fn: () => void, ms: number) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
+};
 function need<T>(value: T | null | undefined, what: string): T {
   if (value === null || value === undefined) throw new Error(`Missing ${what}`);
   return value;
@@ -363,6 +368,7 @@ it("removes saved worker evidence and retires its controls when Inspector change
   set(graph, { src: "done", docs: "done", review: "approved", apply: "outcome_unknown" });
   const changes = new Set<() => void>();
   const mini = { context: { account: "fixture", org: "fixture", workspace: "fixture", project: "first" },
+    activeInterval: shown.activeInterval,
     on: (type: string, listener: () => void) => { if (type === "context") changes.add(listener); return () => changes.delete(listener); },
   };
   const first: GraphRecovery = { steps: [{ id: "apply", title: "Last private fixture", kind: "apply", evidence: "done" }] };
@@ -372,7 +378,7 @@ it("removes saved worker evidence and retires its controls when Inspector change
   const state = { inspectorOpen: true, inspectorTab: "plan", session: { running: false },
     conv: { id: "fixture-chat", activeGraphId: graph.id }, taskGraph: graph, runs: {},
   } as unknown as UiState;
-  const c = { state, mini, todoItems: () => [], loadTaskGraph: async () => {}, ownsTaskGraph: () => false,
+  const c = { state, mini, isViewVisible: shown.isViewVisible, todoItems: () => [], loadTaskGraph: async () => {}, ownsTaskGraph: () => false,
     canPreviewTaskGraphProgress: () => false, inspectTaskGraph: inspect,
   } as unknown as Controller;
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
@@ -411,8 +417,8 @@ it("does not describe a known saved plan as absent before or after an inconclusi
   const held = new Promise<void>(resolve => { finish = resolve; });
   const read = vi.fn<Controller["loadTaskGraph"]>().mockReturnValueOnce(held);
   const run = vi.fn(), setInteractionMode = vi.fn();
-  const c = { state, todoItems: () => [], loadTaskGraph: read,
-    mini: { context: { account: "fixture", workspace: "fixture", project: "plan-review" } },
+  const c = { state, todoItems: () => [], loadTaskGraph: read, isViewVisible: shown.isViewVisible,
+    mini: { context: { account: "fixture", workspace: "fixture", project: "plan-review" }, activeInterval: shown.activeInterval },
     ownsTaskGraph: () => false, canPreviewTaskGraphProgress: () => false, runTaskGraph: run, setInteractionMode,
   } as unknown as Controller;
   const view = () => act(() => render(<Inspector c={c} s={state} />, root));
@@ -453,7 +459,8 @@ it("retries one exact read of a completed saved plan without restarting or chang
   const held = new Promise<void>(resolve => { finish = resolve; });
   const read = vi.fn<Controller["loadTaskGraph"]>().mockRejectedValueOnce(new Error("Fixture store unavailable")).mockReturnValueOnce(held);
   const run = vi.fn(), decide = vi.fn(), retryNode = vi.fn();
-  const c = { state, mini: { context: { account: "fixture", workspace: "fixture", project: "fixture-project" } }, todoItems: () => [],
+  const c = { state, mini: { context: { account: "fixture", workspace: "fixture", project: "fixture-project" }, activeInterval: shown.activeInterval },
+    isViewVisible: shown.isViewVisible, todoItems: () => [],
     loadTaskGraph: read, ownsTaskGraph: () => false, canPreviewTaskGraphProgress: () => false,
     runTaskGraph: run, decideTaskGraphNode: decide, retryTaskGraphNode: retryNode,
   } as unknown as Controller;

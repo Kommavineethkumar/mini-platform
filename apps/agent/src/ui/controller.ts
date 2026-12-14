@@ -468,6 +468,8 @@ export class Controller {
   private inflight: Promise<boolean> | undefined;
   private syncAgain = false;
   private shellVisible = true;
+  /** Can the person see this view? False while the shell has parked the pane, even though the document stays visible. */
+  isViewVisible(): boolean { return viewVisible(this.shellVisible); }
   /** Chats whose run the person stopped themselves: that stop needs no toast. */
   private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];

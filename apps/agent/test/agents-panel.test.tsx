@@ -18,6 +18,8 @@ function stub() {
   const data = new Map<string, unknown>();
   const mini = {
     context: { workspace: "test" }, settings: {}, on: () => () => {},
+    // The view is always showing here, so the SDK's visibility-aware timer is a plain interval.
+    activeInterval: (fn: () => void, ms: number) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
     cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
