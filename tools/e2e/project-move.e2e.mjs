@@ -11,6 +11,8 @@
 //
 //   node tools/e2e/project-move.e2e.mjs [--binary target/debug/mini] [--out dir]
 // Add --ui-bun <absolute Bun path> to also drive the rendered import dialog.
+// Use --mapped-member to run the separate positive Team Board continuation with two synthetic Portals.
+// The Team Board source is rendered in happy-dom; native Mini and installed packages are not used.
 // Exit code: 0 all ok, 1 a check failed.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -26,6 +28,7 @@ const val = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
 const out = val("--out", null);
 const uiBun = val("--ui-bun", null);
+const mappedMember = process.argv.includes("--mapped-member");
 const run = Date.now().toString(36);
 const say = (m) => console.log(`[move-e2e ${new Date().toISOString().slice(11, 19)}] ${m}`);
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
@@ -60,14 +63,16 @@ async function startPortal(label) {
   const home = join(tmpRoot, `${label}-home`); mkdirSync(home, { recursive: true });
   const port = await freePort();
   const p = { label, log: "", proc: null };
-  p.proc = spawn(binary, ["portal", "--data", join(tmpRoot, `${label}-data`), "--listen", `127.0.0.1:${port}`], { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+  const inherited = mappedMember ? { HOME: home, PATH: process.env.PATH ?? "/usr/bin:/bin" } : process.env;
+  p.proc = spawn(binary, ["portal", "--data", join(tmpRoot, `${label}-data`), "--listen", `127.0.0.1:${port}`], { env: { ...inherited, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
   p.proc.stdout.on("data", (d) => { p.log += d; }); p.proc.stderr.on("data", (d) => { p.log += d; });
   procs.push(p);
   await until(`${label} portal to start`, () => { if (p.proc.exitCode !== null) throw new Error(`${label} portal exited early:\n${redact(p.log).slice(-1500)}`); return /Mini portal running at/.test(p.log); });
   const url = `http://127.0.0.1:${port}`;
   const setupCode = secret(/Setup code:\s*([A-Z0-9-]{20,})/.exec(p.log)?.[1] ?? null);
   const call = async (method, path, token, body) => {
-    const r = await fetch(`${url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetch(`${url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+      ...(mappedMember ? { redirect: "error", signal: AbortSignal.timeout(5000) } : {}) });
     return { status: r.status, json: await asJson(r) };
   };
   const ok = async (method, path, token, body) => { const r = await call(method, path, token, body); must(r.status < 300, `${label} ${method} ${path}: ${r.status} ${redact(r.json).slice(0, 300)}`); return r.json; };
@@ -100,12 +105,83 @@ async function loadMove() {
   return import(pathToFileURL(file).href);
 }
 
+// This mode is self-contained and uses only ordinary successful actions. No role is granted after importing.
+async function resumeMappedAssignment(move) {
+  const source = await startPortal("source"), dest = await startPortal("dest");
+  const original = await source.register(`original-${run}@alpha.test`, "Source owner");
+  const importer = await dest.register(`importer-${run}@beta.test`, "Destination importer");
+  const org = async (p, owner, name) => (await p.ok("POST", "/orgs", owner.token, { name, slug: `${name}-${run}` })).org.id;
+  const workspace = async (p, owner, org, name) => (await p.ok("POST", `/orgs/${org}/workspaces`, owner.token, { name })).workspace.id;
+  const project = async (p, owner, workspace, name) => (await p.ok("POST", `/workspaces/${workspace}/projects`, owner.token, { name })).project.id;
+  const member = async (p, owner, org, workspaces, name) => {
+    const email = `${name.toLowerCase().replaceAll(" ", "-")}-${run}@fixture.test`;
+    const invite = secret((await p.ok("POST", `/orgs/${org}/invites`, owner.token, { email, role: "member", workspaceIds: workspaces })).token);
+    return { name, ...await p.register(email, name, invite) };
+  };
+  const alpha = await org(source, original, "alpha");
+  const srcWs = await workspace(source, original, alpha, "Source workspace");
+  const srcProject = await project(source, original, srcWs, "Imported launch");
+  const srcAssignee = await member(source, original, alpha, [srcWs], "Source assignee");
+  const beta = await org(dest, importer, "beta");
+  const destWs = await workspace(dest, importer, beta, "Imported work");
+  const startWs = await workspace(dest, importer, beta, "Current work");
+  const startProject = await project(dest, importer, startWs, "Current launch");
+  const mapped = await member(dest, importer, beta, [destWs, startWs], "Mapped teammate");
+  const peer = await member(dest, importer, beta, [destWs], "Review teammate");
+  // Distinct destination lead, not the importer whose credentials are never passed to the renderer.
+  await source.ok("PATCH", `/projects/${srcProject}`, original.token, { leadUserId: original.id });
+  const title = "Draft spec";
+  const create = async (p, owner, scope, assignee) => (await p.ok("POST", `/projects/${scope}/tasks`, owner.token,
+    { title, assignee: { kind: "user", id: assignee.id } })).task.id;
+  const srcTask = await create(source, original, srcProject, srcAssignee);
+  const decoy = await create(dest, importer, startProject, mapped);
+  const comments = (task) => `/tasks/${task}/comments`;
+  const originalText = "Source-only review marker";
+  await source.ok("POST", comments(srcTask), srcAssignee.token, { body: originalText });
+  const taskState = (p, who, id) => p.ok("GET", `/tasks/${id}`, who.token);
+  const sourceBefore = await taskState(source, srcAssignee, srcTask);
+  const decoyBefore = await taskState(dest, mapped, decoy);
+  const bundle = (await source.ok("POST", `/projects/${srcProject}/export`, original.token, { artifactIds: [] }));
+  const mapping = move.identityMap(bundle.manifest.identities, { [srcAssignee.id]: mapped.id, [original.id]: peer.id });
+  must(mapping?.[srcAssignee.id] === mapped.id && mapping[original.id] === peer.id, "Expected a complete source-assignee and lead map");
+  const imported = await dest.ok("POST", `/workspaces/${destWs}/project-imports`, importer.token, { bundle, identityMap: mapping });
+  must(imported.grantsCarried === false && imported.moved.tasks === 1 && imported.lead?.mappedTo === peer.id && imported.lead?.applied === true,
+    "Expected exactly one mapped task and a separate destination lead without carried grants");
+  const targetProject = imported.project.id;
+  const task = (await dest.ok("GET", `/projects/${targetProject}/board`, peer.token)).tasks.find(row => row.title === title);
+  must(task?.id && task.assignee === `user:${mapped.id}`, "Expected one exact destination assignment for the ordinary member");
+  must(new Set([srcTask, decoy, task.id]).size === 3, "Expected distinct task identities");
+  must((await dest.ok("GET", comments(task.id), peer.token)).comments.length === 0, "Source-only comments must not travel");
+  const posted = "Destination-only continuation marker";
+  const fixture = { base: dest.url, org: beta, workspace: destWs, project: targetProject, projectName: imported.project.name,
+    startWs, startProject, decoy, task: task.id, title, mapped, peer, posted };
+  const teamBoard = join(root, "apps/teamboard");
+  const ui = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "test/project-move-continuation.test.tsx", "--maxWorkers=1"], {
+    cwd: teamBoard, stdio: ["ignore", "pipe", "pipe"], timeout: 22000,
+    env: { HOME: tmpRoot, PATH: process.env.PATH ?? "/usr/bin:/bin", MINI_PROJECT_MOVE_MEMBER_FIXTURE: JSON.stringify(fixture) },
+  });
+  let trace = "";
+  for (const stream of [ui.stdout, ui.stderr]) stream.on("data", chunk => { trace = (trace + chunk).slice(-7500); });
+  const result = await new Promise((ok, no) => { ui.once("error", no); ui.once("exit", ok); });
+  must(result === 0, redact(trace.slice(-5000)));
+  const after = (await dest.ok("GET", comments(task.id), peer.token)).comments;
+  must(after.length === 1 && after[0].body === posted && after[0].author?.id === mapped.id && after[0].taskId === task.id,
+    "Expected one exact mapped-member destination comment");
+  must(JSON.stringify(await taskState(dest, mapped, decoy)) === JSON.stringify(decoyBefore), "The same-title destination decoy changed");
+  const sourceAfter = await taskState(source, srcAssignee, srcTask);
+  must(JSON.stringify(sourceAfter) === JSON.stringify(sourceBefore) && sourceAfter.comments.length === 1 && sourceAfter.comments[0].body === originalText,
+    "The source task comment changed");
+  return { source: { workspace: srcWs, project: srcProject, task: srcTask },
+    destination: { workspace: destWs, project: targetProject, task: task.id, mapped: mapped.id, lead: peer.id, decoy, comment: after[0].id },
+    rendered: "Team Board source via fixture Shell bridge; not installed or native", writes: 1 };
+}
+
 // Strings that only exist in records that must stay behind; none may appear in a bundle or on the destination.
 const NEVER = ["COMMENT-MARKER", "APPROVAL-MARKER", "TRANSCRIPT-MARKER", "REVOKED-MARKER", "UNSELECTED-MARKER", "OTHER-PROJECT-MARKER", "OTHER-TASK-MARKER", "FIELD-MARKER"];
 
 const move = await loadMove();
 const S = {}, D = {}, X = {};
-try {
+async function rehearseMove() {
   await check("setup: two disposable portals; a source project with every kind of record; a destination with none of its people", async () => {
     S.p = await startPortal("source");
     D.p = await startPortal("dest");
@@ -375,6 +451,10 @@ try {
     must(denied((await D.p.call("GET", `/projects/${imported[0].id}`, D.dee.token)).status), "member of the old workspace could open the new import");
     return { workspace: target, project: imported[0].id, total: imported.length };
   });
+}
+try {
+  if (mappedMember) await check("mapped member resumes an imported assignment, separate destination lead reads one comment", () => resumeMappedAssignment(move));
+  else await rehearseMove();
 } finally {
   await Promise.all(procs.map(stop));
   const failed = checks.filter((c) => c.status !== "ok");
@@ -385,7 +465,7 @@ try {
     const leaked = readdirSync(out).filter((f) => { const t = readFileSync(join(out, f), "utf8"); return [...secrets].some((v) => t.includes(v)); });
     if (leaked.length) { say(`FAIL credentials found in ${leaked.join(", ")}`); failed.push({ name: "no credentials in --out" }); }
   }
-  if (!failed.length) rmSync(tmpRoot, { recursive: true, force: true });
-  say(`${checks.length - failed.length}/${checks.length} ok${failed.length ? ` — kept ${tmpRoot}` : ""}`);
+  if (!failed.length || mappedMember) rmSync(tmpRoot, { recursive: true, force: true });
+  say(`${checks.length - failed.length}/${checks.length} ok${failed.length && !mappedMember ? ` — kept ${tmpRoot}` : ""}`);
   process.exit(failed.length ? 1 : 0);
 }
