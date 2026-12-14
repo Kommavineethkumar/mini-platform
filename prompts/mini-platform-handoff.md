@@ -24732,3 +24732,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Don’t show Saved or close the form when the reply omits the saved description or returns different text. Match the description using Portal’s normalization, keep both input fields on uncertainty, and don’t repeat the write automatically.
 
 **Verification:** Rendered missing and stale description replies reproduce premature success on original code. Candidate keeps both fields editable, while a matching description or deliberate blank still confirms. All 134 focused tests and TypeScript passed. No real Portal writes.
+
+## Prompt 2895: Browser Find: retire old results when switching between page and Typeset Reader
+
+**Status:** Verified on main (575ddb0ed5b8c4ba14eee499cbd2907bd918e88c). Not deployed.
+
+**Prompt:** Treat a switch between web page and Typeset Reader in the same tab as a change of Find surface. Ignore results from the previous surface, and let the next explicit search use only the visible one.
+
+**Verification:** Rendered fake bridge delivers a late web result while Typeset is visible; candidate ignores it, then searches Typeset and resumes normal web Find when switched back. All 66 focused tests and TypeScript passed. No native or live browser verification.
+
+## Prompt 2896: Files Rewind: confirm Restore only after the exact checkpoint comparison
+
+**Status:** Verified on main (52d322559548b64837eee7e64b6964fafa79c6e0). Not deployed.
+
+**Prompt:** Require the comparison to identify the same checkpoint selected before opening Restore. If the identifier is missing or different, ask the person to choose the checkpoint again, and do not mutate the file.
+
+**Verification:** Rendered wrong/missing checkpoint cases block Restore and selecting again produces the correct comparison. 229 focused tests and TypeScript passed, including the ordinary disposable-worker restore suite. No live restore or native verification.
+
+## Prompt 2897: Portal Staged Rollouts: retry reading a saved promotion attempt in place
+
+**Status:** Verified on main (0b610c63c5441c8997654bcf51b75ea6ae98c1e9). Not deployed.
+
+**Prompt:** If the private saved-attempt read fails, offer a single-flight local Retry without reopening the page. Keep promotion disabled while reading or when a pending attempt remains, then restore the explicit Check option.
+
+**Verification:** Rendered synthetic v2 storage failure retries only the existing key, without contacting Portal or writing anything; pending marker still blocks promotion. 37 focused tests and TypeScript passed, one opt-in skipped.
