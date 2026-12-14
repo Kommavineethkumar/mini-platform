@@ -269,6 +269,35 @@ describe("a failed save in Files", () => {
     }
   });
 
+  it("retries the current folder after creating a draft copy without interrupting the original editor", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.create.mockClear();
+    apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
+    const draft = "# Keep editing the original";
+    await editAndSave(draft);
+    const editor = root.querySelector("textarea")!;
+    await press("Save a copy");
+    const name = root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await act(() => { name.value = "draft-copy.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    apiMocks.create.mockResolvedValueOnce({ path: "draft-copy.md", bytes: new TextEncoder().encode(draft).byteLength });
+    apiMocks.list.mockRejectedValueOnce(new Error("Temporary folder listing failure"));
+    await press("Create copy");
+    expect(sdk.toast).toHaveBeenCalledWith("Saved a copy as draft-copy.md");
+    expect(root.textContent).toContain("Temporary folder listing failure");
+    const before = apiMocks.list.mock.calls.length;
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["README.md", "draft-copy.md"].map(path => ({
+      path, name: path, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false,
+    })) });
+    await press("Retry folder");
+    expect(root.textContent).not.toContain("Discard unsaved changes?");
+    expect(apiMocks.list.mock.calls.slice(before)).toEqual([["", true]]);
+    expect(root.querySelector('[role="option"][title="draft-copy.md"]')).not.toBeNull();
+    expect(root.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("draft-copy.md", draft);
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+  });
+
   it("a folder that is gone copies the edits on a press", async () => {
     act(() => premended.setPremended(true));
     const writeText = vi.fn(async () => {});

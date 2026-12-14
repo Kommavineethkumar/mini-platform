@@ -1296,7 +1296,8 @@ export function App() {
           action={<Button size="sm" onClick={() => {
             if (!mounted.current || folderFailureNow.current !== unreadableFolder
                 || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
-            void loadFolder(unreadableFolder.folder);
+            // Re-reading the folder already on screen does not leave the current editor.
+            void loadFolder(unreadableFolder.folder, unreadableFolder.folder === pathRef.current);
           }}>Retry folder</Button>}>{unreadableFolder.message}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
