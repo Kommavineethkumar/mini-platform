@@ -22224,3 +22224,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain a pending local outcome choice only on an identical accepted revision number and binding. When either changes, clear the choice and require a new selection before Review. Don’t change reports, submissions or receipt handling.
 
 **Verification:** Two intended baseline regressions; all 5 focused offline tests and scoped Portal TypeScript passed. The broader Work Order fixture retained the same 16 baseline failures and is not claimed green. No actual report, write, native test or deployment.
+
+## Prompt 2582: Let Escape close Terminal Find from its option controls
+
+**Status:** Verified on main (5e0d9c348179fd3c9a20b3381730f5d7ca47b27a). Not deployed.
+
+**Prompt:** Plain Escape should use the existing close path from the Find field or its option buttons. Don’t consume Escape outside Find, during text composition, or when already claimed; keep Enter and find navigation unchanged.
+
+**Verification:** Three option cases failed on baseline. 17 offline tests and full Terminal TypeScript passed. No real sessions, commands, native test or deployment.
