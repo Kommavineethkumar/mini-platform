@@ -681,4 +681,39 @@ describe("@chat: the composer", () => {
     expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue and more");
     expect(c.saveDraft).not.toHaveBeenCalled();
   });
+
+  it.each(["same newer text", "active composition", "another draft destination"] as const)(
+    "does not recover obsolete @chat wording over %s",
+    async next => {
+      const c = stub({ plain: true });
+      let fail = () => {};
+      const held = new Promise<void>((_, reject) => { fail = () => reject(new Error("Could not read the earlier chat.")); });
+      const settled = held.catch(() => {});
+      c.attachChat.mockReturnValueOnce(held);
+      await show(c, withChats());
+      await type("continue @trip");
+      await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+      expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+      try {
+        if (next === "same newer text") {
+          await type("continue with fresh ideas");
+          await type("continue ");
+        } else if (next === "active composition") {
+          await act(() => { el<HTMLTextAreaElement>("textarea").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+        } else {
+          await show(c, { ...withChats(), conv: { id: "destination-b" } });
+          expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+        }
+        c.set.mockClear();
+        c.saveDraft.mockClear();
+        await act(async () => { fail(); await settled; });
+        expect(el<HTMLTextAreaElement>("textarea").value).toBe("continue ");
+        expect(c.saveDraft).not.toHaveBeenCalled();
+        expect(c.attachChat).toHaveBeenCalledExactlyOnceWith("c1");
+        expect(c.send).not.toHaveBeenCalled();
+        if (next === "another draft destination") expect(c.set).not.toHaveBeenCalled();
+        else expect(c.set).toHaveBeenCalledExactlyOnceWith({ error: "Could not read the earlier chat." });
+      } finally { fail(); }
+    },
+  );
 });

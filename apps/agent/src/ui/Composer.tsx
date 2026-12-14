@@ -898,6 +898,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const pre = s.prefill;
   const convId = s.conv?.id;
   const draftTarget = useMemo(() => ({}), [c, convId, pre?.n]);
+  const draftTargetNow = useRef(draftTarget);
+  draftTargetNow.current = draftTarget;
   const compositionTarget = useRef<object>();
   const [composingDraft, paintComposingDraft] = useState<object>();
   type DraftRead = { target: object; phase: "checking" | "unavailable" | "ready" };
@@ -1247,17 +1249,25 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at || !draftWritable()) return;
+    const pickedEdit = ++edits.current;
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
     let next = rest.replace(/^\s+/, "");
     if (it.kind === "bot") c.attachBotMention(it.id);
     else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
-    // A chat that cannot be brought keeps what was typed: the "@…" comes back unless the person has already typed on.
+    // Restore a failed mention only to the original, still-untouched draft visit.
     else if (it.kind === "chat") {
       const typed = text;
+      const scopeKey = () => {
+        const { account, org, workspace, project } = c.mini?.context ?? {};
+        return JSON.stringify([account, org, workspace, project]);
+      };
+      const scope = scopeKey();
       void c.attachChat(it.id).catch((e) => {
+        if (!ta.current || draftTargetNow.current !== draftTarget || !sameDraftChat() || scopeKey() !== scope) return;
         c.set({ error: e instanceof Error ? e.message : String(e) });
-        if (!draftWritable()) return;
-        if (textNow.current !== next) return;
+        if (!draftWritable() || edits.current !== pickedEdit || compositionTarget.current === draftTarget || textNow.current !== next) return;
+        edits.current++;
+        textNow.current = typed;
         setText(typed);
         c.saveDraft(convId, typed);
       });
