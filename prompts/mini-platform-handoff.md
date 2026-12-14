@@ -23096,3 +23096,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When another row’s Add or Edit thought would replace the current editor, keep that editor and its text mounted. Ask the user to save or cancel before switching; preserve normal Save and Cancel.
 
 **Verification:** Two intended failures before the fix; 142 offline Browser tests and TypeScript passed. Synthetic input and composition only; no native IME verification.
+
+## Prompt 2691: Portal Invited does not reuse an old empty result during refresh
+
+**Status:** Verified on main (649aca307087b2f7f8a3d3034bffbbabcd8417b6). Not deployed.
+
+**Prompt:** If the current invitation list is being checked or could not be confirmed, do not say No invitations based on a prior empty list. Keep the existing error and Retry and show normal populated or confirmed empty results.
+
+**Verification:** One intended failure before the fix; 14 offline tests and Portal TypeScript passed, one existing opt-in skipped. Existing scoped GETs only, no invite or membership changes.
