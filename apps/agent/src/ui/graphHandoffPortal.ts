@@ -29,7 +29,8 @@ export async function handoffMembers(mini: Portal, scope: HandoffScope): Promise
     mini.portal.request<{ members: Member[] }>(scope.account, "GET", `/projects/${enc(scope.project)}/members`),
   ]);
   requireCurrent(mini, scope);
-  return (list.members ?? []).filter((m) => m.userId !== me.user.id && (m.role === "member" || m.role === "manager"));
+  if (!Array.isArray(list?.members)) throw new Error("Could not read project teammates.");
+  return list.members.filter((m) => m.userId !== me.user.id && (m.role === "member" || m.role === "manager"));
 }
 
 function matches(row: OfferReceipt | undefined, scope: HandoffScope, runId: string, to: string): row is OfferReceipt {
