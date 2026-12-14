@@ -168,9 +168,7 @@ async function mount() {
   await flush();
 }
 
-beforeEach(() => {
-  can = { write: true, delete: false, columns: false };
-  serverBlocked = new Set(); cycleWith = new Set(); approveError = null;
+function seedPlanningData() {
   milestones = [
     { id: "ms1", workspaceId: "ws_1", projectId: "prj_1", title: "Release 1.4", description: "", dueDate: offset(10), status: "open", totalTasks: 3, doneTasks: 1 },
     { id: "ms2", workspaceId: "ws_1", projectId: null, title: "Docs push", description: "", dueDate: null, status: "open", totalTasks: 0, doneTasks: 0 },
@@ -184,6 +182,12 @@ beforeEach(() => {
     mk("r1", "Rotate keys", "todo", 3, { risk: "high", approvalStatus: "none" }),
     mk("r2", "Tidy readme", "doing", 1, { risk: "medium" }),
   ];
+}
+
+beforeEach(() => {
+  can = { write: true, delete: false, columns: false };
+  serverBlocked = new Set(); cycleWith = new Set(); approveError = null;
+  seedPlanningData();
   installPortal();
 });
 afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
@@ -1071,26 +1075,37 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tb-cols")).toBeNull();
   });
 
-  it("draws weeks, a Today line, milestone rows with targets, task pills on their due dates and an Unscheduled section", async () => {
-    sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
-    await mount();
-    const tl = must(host.querySelector(".tl"), "host.querySelector(\".tl\")");
-    expect(tl.querySelectorAll(".tl-wk").length).toBeGreaterThanOrEqual(5);
-    expect(must(tl.querySelector(".tl-today-tag"), "tl.querySelector(\".tl-today-tag\")").textContent).toBe("Today");
-    expect(tl.querySelector(".tl-today")).toBeTruthy();
-    const rows = [...tl.querySelectorAll(".tl-row:not(.tl-head-row) .tl-name")].map((n) => n.textContent);
-    expect(rows).toEqual(["Release 1.4", "Docs push", "No milestone"]);
-    expect(must(tl.querySelector(".tl-marker"), "tl.querySelector(\".tl-marker\")").getAttribute("aria-label")).toMatch(/^Milestone Release 1\.4, target /);
-    for (const id of ["a1", "a2", "a3"]) expect(tl.querySelector(`.tl-pill[data-task="${id}"]`), id).toBeTruthy();
-    expect(must(tl.querySelector('.tl-pill[data-task="a3"]'), "tl.querySelector('.tl-pill[data-task=\"a3").classList.contains("done")).toBe(true);
-    // the left edge of a pill is its due date: a1 is due before a2
-    const left = (id: string) => (tl.querySelector(`.tl-pill[data-task="${id}"]`) as HTMLElement).style.left;
-    expect(left("a1")).not.toBe(left("a2"));
-    // nothing without a date is lost
-    const un = must(tl.querySelector(".tl-un"), "tl.querySelector(\".tl-un\")");
-    expect(must(un.querySelector(".tl-un-h"), "un.querySelector(\".tl-un-h\")").textContent).toContain("Unscheduled");
-    expect([...un.querySelectorAll("[data-unscheduled]")].map((b) => b.textContent).sort()).toEqual(["Blocked work", "Loose task", "Rotate keys", "Tidy readme"]);
-    expect(tl.textContent).toContain("3 scheduled · 4 unscheduled");
+  it.each([
+    // Monday's Today tag covers the Dec 14 label. On Thursday it clears that label.
+    { weekday: "Monday", day: 14, weeks: ["Dec 7", "Dec 21", "Dec 28", "Jan 4"] },
+    { weekday: "Thursday", day: 17, weeks: ["Dec 7", "Dec 14", "Dec 21", "Dec 28", "Jan 4", "Jan 11"] },
+  ])("draws weeks, a Today line, milestone targets, task dates and Unscheduled on $weekday", async ({ day, weeks }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, day, 12));
+      seedPlanningData();
+      sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+      await mount();
+      const tl = must(host.querySelector(".tl"), "host.querySelector(\".tl\")");
+      expect([...tl.querySelectorAll(".tl-wk")].map(label => label.textContent)).toEqual(weeks);
+      expect(must(tl.querySelector(".tl-today-tag"), "tl.querySelector(\".tl-today-tag\")").textContent).toBe("Today");
+      expect(tl.querySelector(".tl-today")).toBeTruthy();
+      const rows = [...tl.querySelectorAll(".tl-row:not(.tl-head-row) .tl-name")].map((n) => n.textContent);
+      expect(rows).toEqual(["Release 1.4", "Docs push", "No milestone"]);
+      expect(must(tl.querySelector(".tl-marker"), "tl.querySelector(\".tl-marker\")").getAttribute("aria-label")).toMatch(/^Milestone Release 1\.4, target /);
+      for (const id of ["a1", "a2", "a3"]) expect(tl.querySelector(`.tl-pill[data-task="${id}"]`), id).toBeTruthy();
+      expect(must(tl.querySelector('.tl-pill[data-task="a3"]'), "tl.querySelector('.tl-pill[data-task=\"a3").classList.contains("done")).toBe(true);
+      // the left edge of a pill is its due date: a1 is due before a2
+      const left = (id: string) => (tl.querySelector(`.tl-pill[data-task="${id}"]`) as HTMLElement).style.left;
+      expect(left("a1")).not.toBe(left("a2"));
+      // nothing without a date is lost
+      const un = must(tl.querySelector(".tl-un"), "tl.querySelector(\".tl-un\")");
+      expect(must(un.querySelector(".tl-un-h"), "un.querySelector(\".tl-un-h\")").textContent).toContain("Unscheduled");
+      expect([...un.querySelectorAll("[data-unscheduled]")].map((b) => b.textContent).sort()).toEqual(["Blocked work", "Loose task", "Rotate keys", "Tidy readme"]);
+      expect(tl.textContent).toContain("3 scheduled · 4 unscheduled");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens a task from its pill or from the unscheduled list, and a milestone from its row or marker", async () => {
