@@ -22280,3 +22280,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the same Show or Refresh button focused while the exact selected Portfolio read is pending. Mark it busy and unavailable to repeat requests, then keep focus when the accepted milestone dates appear. Preserve scope changes and the existing reads.
 
 **Verification:** The old rendered worker seam lost focus and detached the button. 330 offline Schedule tests in America/New_York and TypeScript passed; one Portal opt-in skipped. No live service, native test or deployment.
+
+## Prompt 2589: Do not infer a skill retraction when its current version is missing
+
+**Status:** Verified on main (60866f08d65624c2e6a502a7f36214ce23da4090). Not deployed.
+
+**Prompt:** Keep the historically recorded skill version in Run Details. If the exact current row exists but omits a version, show that it can’t be checked, not Retracted. Preserve definite same, superseded, removed or earlier-version behavior and do not change skill loading or execution.
+
+**Verification:** The old rendered case incorrectly marked the versionless matching row Retracted. Six focused offline checks and full Agent TypeScript passed; 181 unrelated cases not selected. No skill or provider actions, native test or deployment.
