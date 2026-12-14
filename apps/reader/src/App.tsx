@@ -180,7 +180,7 @@ export function App() {
   const printVisit = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
-  const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
+  const [readProps, setReadProps] = useState<{ gen: number; visit: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
   const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol }) | null>(null);
   const [, refreshReviewContext] = useState(0);
@@ -218,16 +218,18 @@ export function App() {
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor?.generation === s.generation;
+  const metadataVisit = propertiesFor?.visit;
+  const currentMetadata = readProps?.gen === s.generation && readProps.visit === metadataVisit ? readProps : null;
   const currentPageSize = readSize?.gen === s.generation && readSize.page === s.page ? readSize : null;
   // Answers stay with their exact open document (and page). Metadata refusal is distinct from a file with no metadata.
   useEffect(() => {
-    if (!propertiesOpen) return;
-    const gen = s.generation;
+    if (!propertiesOpen || metadataVisit === undefined) return;
+    const gen = s.generation, visit = metadataVisit;
     let live = true;
-    session.properties().then((value) => { if (live) setReadProps({ gen, value }); },
-      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, value: null }); });
+    session.properties().then((value) => { if (live) setReadProps({ gen, visit, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, visit, value: null }); });
     return () => { live = false; };
-  }, [propertiesOpen, s.generation]);
+  }, [propertiesOpen, metadataVisit, s.generation]);
   useEffect(() => {
     if (!propertiesOpen) return;
     const gen = s.generation, page = s.page;
@@ -1368,11 +1370,11 @@ export function App() {
       ))}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
-          properties={readProps?.gen === s.generation ? readProps.value : null}
+          properties={currentMetadata?.value ?? null}
           pageSize={currentPageSize?.value ?? null}
-          loaded={readProps?.gen === s.generation && currentPageSize !== null}
+          loaded={currentMetadata !== null && currentPageSize !== null}
           pageSizeUnavailable={currentPageSize?.value === null}
-          metadataUnavailable={readProps?.gen === s.generation && readProps.value === null}
+          metadataUnavailable={currentMetadata?.value === null}
           onClose={cancelPropertiesOpening}
           loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}
             footer={<Button kind="ghost" onClick={cancelPropertiesOpening}>Cancel</Button>}>

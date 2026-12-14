@@ -517,6 +517,33 @@ it("distinguishes unreadable PDF metadata from empty fields and keeps the page f
   } finally { reader.doc = original; }
 });
 
+it("shows a pending metadata read instead of the previous failure when Properties reopens", async () => {
+  const reader = session(), original = reader.doc;
+  let finish!: (metadata: { info: { Title: string } }) => void;
+  const freshMetadata = new Promise<{ info: { Title: string } }>(resolve => { finish = resolve; });
+  const getMetadata = vi.fn()
+    .mockRejectedValueOnce(new Error("Temporary metadata parser failure"))
+    .mockReturnValueOnce(freshMetadata);
+  reader.doc = { ...original, getMetadata, getPage: async () => ({ getViewport: () => ({ width: 595.28, height: 841.89 }) }) } as unknown as PdfDocument;
+  const sheet = () => host.querySelector('[role="dialog"][aria-label="Properties"]');
+  const title = () => [...(sheet()?.querySelectorAll("dt") ?? [])]
+    .find(node => node.textContent === "Title")?.nextElementSibling?.textContent;
+  try {
+    await act(() => { key("i", { ctrlKey: true }); });
+    await vi.waitFor(() => expect(sheet()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t read the PDF metadata"));
+    await act(() => { sheet()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click(); });
+    expect(sheet()).toBeNull();
+    await act(() => { key("i", { ctrlKey: true }); });
+    expect(getMetadata).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(title()).toBe("…"));
+    expect(sheet()?.querySelector('[role="alert"]')).toBeNull();
+    expect(sheet()?.querySelector(".props")?.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { finish({ info: { Title: "Recovered PDF title" } }); await freshMetadata; });
+    await vi.waitFor(() => expect(title()).toBe("Recovered PDF title"));
+    expect(sheet()?.querySelector(".props")?.getAttribute("aria-busy")).toBeNull();
+  } finally { finish({ info: { Title: "" } }); reader.doc = original; }
+});
+
 it("reports an unreadable page size, without treating a pending measurement as failed", async () => {
   const reader = session(), original = reader.doc;
   let failPage!: (reason: Error) => void;
