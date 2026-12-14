@@ -23964,3 +23964,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Deliberate discard clears the old draft’s save warning and recovery card before the next edit. Choosing Keep editing leaves both the draft and its failure information intact.
 
 **Verification:** Both old error presentations remained after discard. 194 focused offline tests and Files TypeScript passed. No actual file, native app, or deployment test.
+
+## Prompt 2799: Keep rapid Newer revisions clicks on one Portal packet history page
+
+**Status:** Verified on main (bf4b6f7fcb5ca0d72bedcceb43c098759504a674). Not deployed.
+
+**Prompt:** Scope Portal packet history paging to the cursor the user actually saw. In a three-page history, two Newer clicks before repaint must advance from oldest to middle only; a later click can return to newest. Keep paging read-only and preserve exact snapshot navigation.
+
+**Verification:** Old implementation skipped the middle page in the focused fixture; 34 rendered tests passed, 6 opt-ins skipped, and scoped TypeScript passed against 198 unchanged inputs. No package, native, or deployment check.
