@@ -87,7 +87,8 @@ describe("the chat a row came from, in the row's own menu", () => {
     labKin.value = true;
     drawMenu(TAB);
     expect(items().map(wordsOf).slice(0, 2)).toEqual(["Open", "Open the chat that found it"]);
-    expect(must(itemNamed("Open the chat that found it"), "chat item").querySelector(".mi-sub")?.textContent).toBe("Queues chat");
+    expect(must(itemNamed("Open the chat that found it"), "chat item").querySelector(".mi-sub")?.textContent).toBe(", Queues chat");
+    // Round two hundred and seventy-three: the comma before it is for screen readers only (rows.tsx `SubWords`), so the two are not read as one word.
     // Open still opens the tab itself.
     act(() => { must(itemNamed("Open"), "Open").click(); });
     expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(TAB, "activate");

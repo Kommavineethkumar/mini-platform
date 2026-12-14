@@ -457,7 +457,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
   useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
 
   // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
-  // "Show kin" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
+  // "Show related" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
   const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value, hiddenKinKeys.value, kinSeenNames.value) : null;
   const requestedKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
@@ -499,7 +499,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs}
-          dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
+          kinKey={!!graph?.of(k).length} dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
           metaLabel={[kin.metaLabel, extra.metaLabel].filter(Boolean).join(", ") || undefined} />
         {shownKey === k && <KinThread entry={e} list={kinThread} more={kinMore} all={kinAll} here={here} />}
       </Fragment>
@@ -889,7 +889,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
 
   const body = day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null;
   // When the row whose kin is shown is not drawn (its stack is folded, it is filtered out or it sank), the thread still lists
-  // at the top, so "Show kin for this tab" from the palette always shows something.
+  // at the top, so "Show what is related to this" from the palette always shows something.
   const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>

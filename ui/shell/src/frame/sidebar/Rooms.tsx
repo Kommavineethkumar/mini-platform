@@ -12,7 +12,7 @@ import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
 import { lanesPeek, paneLanesMode, setPaneLanes, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
 import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
-import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import { hallway, kinGraph, kinName, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   hiddenKinKeys, kinSeenNames, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
@@ -91,7 +91,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const strips = todayStrips(list, now);
   const flat = roomsFlat.value && list.length > 0;
 
-  // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
+  // ---- Kin (lab): a small mark on rows that have kin, "Show related" in the row menu and on K, the thread listed under the row
   // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
   const kinOn = labKin.value;
   // Round one hundred and eighty-six: a relative that has gone is called by the title it had when last seen (state/kinSeen.ts).
@@ -126,7 +126,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     return (
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
-          metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
+          metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} kinKey={mine.length > 0} />
         {shownKey === k && <KinThread entry={e} list={thread} more={threadMore} all={threadAll} here={cur} />}
       </Fragment>
     );
@@ -454,13 +454,8 @@ export function focusRowOf(k: string) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
 }
 
-/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" (or "A Terminal session that ended", or for another app's row "Something now closed") when nothing is known. */
-export function kinName(r: KinRelative): string {
-  if (r.private) return "A private tab";
-  if (r.title) return r.title;
-  const closed = closedName(r);
-  return closed.charAt(0).toUpperCase() + closed.slice(1);
-}
+/** What a relative is called (state/rooms.ts `kinName`, kept here by name for the sidebar's callers). */
+export { kinName };
 
 /** How far a relative in the thread list is indented, at most this many steps. */
 const KIN_INDENT_MAX = 4;

@@ -13,14 +13,14 @@
 // red line with no way to read again. It now shows the ledger's own card in the ledger's words (Mini cannot load the Trust ledger,
 // Try again), never the empty words, and once a read works the ledger says it loaded and takes the keyboard as its own card does.
 // A later read that fails keeps the lines it had, and the ledger says so as it does for its own read (`rulesFailed`).
-import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, textPx } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
 import { api } from "../api/client";
 import { useLoad, useWatch } from "../pages/common/hooks";
 import { useContexts } from "../pages/common/data";
 import { orgName } from "../pages/common/scopes";
 import { ErrorState, Loading } from "../pages/common/ui";
-import { TrustLedger, openAgentMode } from "../pages/settings/TrustLedger";
+import { StatusLine, TrustLedger, openAgentMode, useSaid } from "../pages/settings/TrustLedger";
 import { LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, STILL_FAILING } from "../pages/settings/trustLogic";
 import { WHOLE_LEDGER_BUTTON, WHOLE_LEDGER_PARAMS, paneTrustSub, paneTrustTitle, type LedgerApp } from "../pages/settings/trustForApp";
 import { apps, openCore, rulesTick, toast } from "../state/store";
@@ -39,7 +39,8 @@ export function PaneTrustSheet(props: { appId: string; onClose: () => void; open
   // The first read of the rules failed: nothing can be shown, so the card stands alone, with no list and no empty words.
   const firstFailed = rules.data === undefined && !!rules.error;
   const failBox = useRef<HTMLDivElement>(null);
-  const [said, setSaid] = useState("");
+  // Round two hundred and seventy-four: a Try again that fails again is said again, not left unheard as the same words.
+  const [said, setSaid] = useSaid();
   // Once a read works after the card, the ledger is told so as it appears, and whether the keyboard was in the card.
   const failedWas = useRef(firstFailed);
   const recovered = useRef<{ land: boolean } | undefined>(undefined);
@@ -91,7 +92,7 @@ export function PaneTrustSheet(props: { appId: string; onClose: () => void; open
               <div class="tl-load-failed" ref={failBox}>
                 <ErrorState error={rules.error ?? ""} cause={rules.cause} onRetry={() => void retry()} title={LOAD_FAILED_TITLE} safe={LOAD_FAILED_SAFE} />
               </div>
-              <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said}</div>
+              <StatusLine said={said} />
             </>
           )
           : <Loading rows={2} />}

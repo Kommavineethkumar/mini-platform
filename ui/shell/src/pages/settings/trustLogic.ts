@@ -643,6 +643,13 @@ export const expiringText = (n: number): string => (n === 1
 /** The banner's Renew, named by the line it opens ("Renew: Let the agent edit … Ends in 2 days"), its seen word first. */
 export const renewSoonLabel = (l: TrustLine, now: number): string => `Renew: ${l.sentence}. ${endText(l, now)}`;
 
+/**
+ * Round two hundred and seventy-four: the name a row's control is heard by, its own words then the line it acts on ("Strike: Let
+ * the agent do anything in Notes"), as the banner's Renew already is, so a list of the page's buttons is not "Strike" over and
+ * over with no line named. The words shown stay as they were and come first, so saying or typing what is seen still finds it.
+ */
+export const rowControlLabel = (words: string, l: Pick<TrustLine, "sentence">): string => `${words}: ${l.sentence}`;
+
 /** What the status line says as the banner's Renew opens a line's renewal, so a screen reader hears which line it is. */
 export const renewingSaid = (l: TrustLine, now: number): string => `Renewing: ${l.sentence}. ${endText(l, now)}.`;
 

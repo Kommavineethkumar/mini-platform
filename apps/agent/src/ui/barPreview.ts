@@ -17,6 +17,7 @@
 import type { RunStatus } from "../core/types";
 import { forkPreview } from "../core/branch";
 import { numbersMasked } from "../core/stain-number";
+import { titleMasked } from "./numbersShown";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -39,6 +40,16 @@ export interface KnownRun {
   sub: boolean;
   /** Sub-agents it has going now, newest first, with what each was asked to do. */
   subsGoing: string[];
+  /**
+   * Round two hundred and sixty-nine: for each of `subsGoing`, the whole task it was cut from where the view holds it (the
+   * task a sub-agent's step keeps), so a card or routing number the engine's cut ran through is hidden when it is drawn.
+   */
+  subsWhole?: readonly (string | undefined)[];
+  /**
+   * Round two hundred and sixty-nine: for a sub-agent's run, the text its title was cut from where the view holds it (the
+   * run's own prompt, else the task the step that started it keeps). Only read to draw the title; never shown.
+   */
+  whole?: string;
 }
 
 type OpenChat = Parameters<typeof forkPreview>[0];
@@ -105,13 +116,22 @@ const refuse = (kind: AgentDryKind, caption: string, detail: (string | false | u
  * model wrote for it, so a card or routing number in it is masked (`numbersMasked`), as the thread, the fan-out's cards and
  * the Agents list show the same task; a run the person started is titled with their own words and shown as written.
  */
-const runTitle = (r: KnownRun): string => (r.sub ? numbersMasked(r.title) : r.title);
+const runTitle = (r: KnownRun): string => (r.sub ? subTitle(r.title, r.whole) : r.title);
+/**
+ * Round two hundred and sixty-nine: a sub-agent's task or title as the strip shows it. The engine titles a sub-agent's step
+ * with its task cut at seventy characters and its run with the task's first sentence cut on a word, so a cut can run through
+ * a card or routing number and leave digits the shared rule no longer finds ("Sub-agent · Pay with card 4242 4242"). Where
+ * the view holds the whole text it was cut from, the title is read against it (`titleMasked`), as the thread and the
+ * sub-agent's card read it: the digits left of a number the cut ran through are hidden and the title closed with "…"; any
+ * other number is masked as before (`numbersMasked`), and a date or an order number cut the same way stays as written.
+ */
+const subTitle = (title: string, whole: string | undefined): string => titleMasked(title, whole, numbersMasked);
 const chatTitle = (ctx: AgentDryContext, id: string): string | null => (ctx.open?.id === id ? ctx.open.title : ctx.chats.find((c) => c.id === id)?.title) ?? null;
 /** "“Fix the build” in “Ring buffers”, 3 steps so far." */
 function runWords(ctx: AgentDryContext, r: KnownRun): string {
   const chat = chatTitle(ctx, r.chatId);
   // A sub-agent's run has a chat of its own, titled with its task too, so its name is masked the same way.
-  const where = chat && short(chat) !== short(r.title) ? ` in ${quoted(r.sub ? numbersMasked(chat) : chat)}` : "";
+  const where = chat && short(chat) !== short(r.title) ? ` in ${quoted(r.sub ? subTitle(chat, r.whole) : chat)}` : "";
   return `${quoted(runTitle(r))}${where}, ${plural(r.steps, "step", "steps")} so far.`;
 }
 const FINISHED: Record<RunStatus, string> = { running: "is going", waiting: "is waiting", interrupted: "was interrupted", done: "has finished", stopped: "was stopped", error: "failed" };
@@ -130,8 +150,9 @@ function targetOf(ctx: AgentDryContext, task: string): Target {
   if (!newest) return { kind: "none", sure: ctx.listed };
   // A sub-agent started after its parent, so while one goes it is the newest run, and the one the Agent would take. Its task
   // is the model's words, shown with a card or routing number masked before a line quotes or cuts it (round 248).
+  // Round 269: a sub-agent's step is titled with its task cut by the engine, so it is read against the whole task.
   const sub = newest.sub ? undefined : newest.subsGoing[0];
-  return sub ? { kind: "run", run: newest, named: false, sub: numbersMasked(sub) } : { kind: "run", run: newest, named: false };
+  return sub ? { kind: "run", run: newest, named: false, sub: subTitle(sub, newest.subsWhole?.[0]) } : { kind: "run", run: newest, named: false };
 }
 const ELSEWHERE = "A run started elsewhere since this view last looked (a routine, the CLI) could be newer, and that one would be taken instead.";
 const unknownLines = (id: string) => [`This view hasn't loaded the run ${quoted(id)}, so it can't say what it is.`, "If no such run exists, the Agent says so and nothing changes."];
@@ -269,8 +290,8 @@ export function agentDryRun(ask: DryAsk, ctx: AgentDryContext): Out | null {
 
 /** The part of a run the context needs (`Run` as the view loaded it). */
 interface RunLike {
-  id: string; title: string; conversationId: string; status: RunStatus; startedAt: number; origin: "ui" | "worker"; paused?: boolean; parentRunId?: string;
-  steps: readonly { kind: string; status: string; virtual?: string; subRunId?: string; title: string; startedAt: number; children?: readonly { task: string; status: string }[] }[];
+  id: string; title: string; prompt?: string; conversationId: string; status: RunStatus; startedAt: number; origin: "ui" | "worker"; paused?: boolean; parentRunId?: string;
+  steps: readonly { kind: string; status: string; virtual?: string; subRunId?: string; title: string; startedAt: number; input?: unknown; children?: readonly { task: string; status: string }[] }[];
 }
 interface RunRowLike { id: string; title: string; conversationId: string; status: RunStatus; startedAt: number; steps: number; origin: "ui" | "worker"; paused?: boolean; parentRunId?: string }
 /** The part of the view's state the context is read from (`UiState`). */
@@ -283,29 +304,51 @@ export interface AgentDryState {
   tasks: { loaded: boolean; readError?: boolean; runs: readonly RunRowLike[]; pausing: readonly string[] };
 }
 
-/** What sub-agents a run has going now, newest first. */
-function subsOf(r: RunLike): string[] {
-  const out: { at: number; task: string }[] = [];
+/** The task a step's input keeps (a sub-agent's or a hand-off's), or undefined. */
+function stepTask(input: unknown): string | undefined {
+  const task = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).task : undefined;
+  return typeof task === "string" ? task : undefined;
+}
+
+/** What sub-agents a run has going now, newest first, each with the whole task it was cut from where the step keeps it. */
+function subsOf(r: RunLike): { task: string; whole: string | undefined }[] {
+  const out: { at: number; task: string; whole: string | undefined }[] = [];
   for (const st of r.steps) {
     if (st.kind !== "tool") continue;
-    if (st.virtual === "delegate" && st.subRunId && st.status === "running") out.push({ at: st.startedAt, task: st.title });
-    for (const ch of st.children ?? []) if (ch.status === "running" || ch.status === "waiting") out.push({ at: st.startedAt, task: ch.task });
+    if (st.virtual === "delegate" && st.subRunId && st.status === "running") out.push({ at: st.startedAt, task: st.title, whole: stepTask(st.input) });
+    for (const ch of st.children ?? []) if (ch.status === "running" || ch.status === "waiting") out.push({ at: st.startedAt, task: ch.task, whole: ch.task });
   }
-  return out.sort((a, b) => b.at - a.at).map((x) => x.task);
+  return out.sort((a, b) => b.at - a.at).map(({ task, whole }) => ({ task, whole }));
 }
 
 /** The context, from the view's state. A run the view loaded counts over its row in the Tasks list. */
 export function agentDryContext(s: AgentDryState): AgentDryContext {
   const pausing = new Set(s.tasks.pausing);
   for (const ss of [s.session, ...Object.values(s.sessions)]) if (ss?.running && ss.runId && ss.pauseRequested) pausing.add(ss.runId);
+  // Round two hundred and sixty-nine: the task each sub-agent's run was started with, from the step that started it in a
+  // run the view loaded, so a sub-agent's run listed only in the Tasks list can be read against it too.
+  const startedWith = new Map<string, string>();
+  for (const r of Object.values(s.runs)) {
+    for (const st of r.steps) {
+      const task = st.subRunId ? stepTask(st.input) : undefined;
+      if (st.subRunId && task !== undefined) startedWith.set(st.subRunId, task);
+    }
+  }
+  const wholeOf = (id: string, prompt?: string): { whole?: string } => {
+    const whole = prompt || startedWith.get(id);
+    return whole ? { whole } : {};
+  };
   const byId = new Map<string, KnownRun>();
   for (const r of s.tasks.runs) {
-    byId.set(r.id, { id: r.id, title: r.title, chatId: r.conversationId, status: r.status, startedAt: r.startedAt, steps: r.steps, headless: r.origin === "worker", paused: !!r.paused, pausing: pausing.has(r.id) && !r.paused, sub: !!r.parentRunId, subsGoing: [] });
+    byId.set(r.id, { id: r.id, title: r.title, chatId: r.conversationId, status: r.status, startedAt: r.startedAt, steps: r.steps, headless: r.origin === "worker", paused: !!r.paused, pausing: pausing.has(r.id) && !r.paused, sub: !!r.parentRunId, subsGoing: [], ...(r.parentRunId ? wholeOf(r.id) : {}) });
   }
   for (const r of Object.values(s.runs)) {
+    const subs = r.status === "running" || r.status === "waiting" ? subsOf(r) : [];
     byId.set(r.id, {
       id: r.id, title: r.title || r.id, chatId: r.conversationId, status: r.status, startedAt: r.startedAt, steps: r.steps.filter((x) => x.kind === "tool").length,
-      headless: r.origin === "worker", paused: !!r.paused, pausing: pausing.has(r.id) && !r.paused, sub: !!r.parentRunId, subsGoing: r.status === "running" || r.status === "waiting" ? subsOf(r) : [],
+      headless: r.origin === "worker", paused: !!r.paused, pausing: pausing.has(r.id) && !r.paused, sub: !!r.parentRunId,
+      subsGoing: subs.map((x) => x.task), ...(subs.length ? { subsWhole: subs.map((x) => x.whole) } : {}),
+      ...(r.parentRunId ? wholeOf(r.id, typeof r.prompt === "string" ? r.prompt : undefined) : {}),
     });
   }
   const runningChats = new Set(Object.entries(s.sessions).filter(([, ss]) => ss.running).map(([id]) => id)).size;

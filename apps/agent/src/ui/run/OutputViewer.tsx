@@ -4,7 +4,8 @@
 // Round two hundred and thirty-three: opened from a step row where card and routing numbers are masked (the Inspector and
 // the run inspector, `NumbersMasked`; since round two hundred and thirty-six the thread too), the output, its matching lines
 // and what Copy copies show each one masked (`piecesMasked`); the output as stored, what is read and what the search looks
-// through are unchanged.
+// through are unchanged. Round two hundred and seventy-two: masked, the search also finds a line by the words it shows
+// ("card •••• 4242"), as well as by a number's full digits as stored; a line found by digits it hides marks none of them.
 import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -12,7 +13,7 @@ import { foldOutputSearchCase } from "../../core/output-literal-case";
 import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
-import { piecesMasked, shownMasked } from "../numbersShown";
+import { linesMasked, piecesMasked, shownMasked } from "../numbersShown";
 import { truncationLabel } from "./model";
 
 /** Characters read per page (the most `readStepOutput` returns at once). */
@@ -178,7 +179,8 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
     const current = () => live && alive.current && !gone.current && !composing.current && searchInput.current?.value.trim() === q;
     const t = setTimeout(() => {
       if (!current()) return;
-      void readStepOutput(store, outputRef, { grep: q, literalGrep: true, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
+      // Masked, a line is also matched as it is shown (`linesMasked` of one line), so words copied from the screen find it.
+      void readStepOutput(store, outputRef, { grep: q, literalGrep: true, length: OUTPUT_PAGE_CHARS, reportReadError: true, ...(masked ? { alsoShown: linesMasked } : {}) }).then((r) => {
         if (!current()) return;
         if (!r) {
           markGone();
@@ -196,7 +198,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef, searchAttempt, composingText]);
+  }, [query, outputRef, searchAttempt, composingText, masked]);
 
   const currentQuery = composingText ? "" : query.trim();
   const currentSearchFailed = searchFailure === currentQuery;

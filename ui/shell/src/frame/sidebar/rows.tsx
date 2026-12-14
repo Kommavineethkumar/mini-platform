@@ -95,16 +95,16 @@ export interface MenuAt {
   e: SbEntry; x: number; y: number; snooze?: boolean;
   /** With `snooze`: the "Pick a time…" panel (SnoozePicker.tsx) in place of the four choices. */
   pick?: boolean;
-  /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show kin" (or "Hide kin" when it is shown). */
+  /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show related" (or "Hide related" when it is shown). */
   kin?: { run: () => void; shown?: boolean };
   /** TAB-22: the live run the row carries as its live line (not drawn as a row of its own); the menu offers its actions too. */
   run?: SbEntry;
 }
 
-type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string };
+type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string; /** Kin (lab on, the row has relatives): K pulls its thread, so assistive technology is told the key too. */ kinKey?: boolean };
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: EntryRowProps) {
+function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
   const e = node.entry;
   const key = keyOf(e);
   const [open, setOpen] = useState(true);
@@ -151,7 +151,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           </button>
         )}
         <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} title={sub ? `${e.title}\n${sub}` : e.title}
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Space"
+          aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
           onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom)); } }}
           onAuxClick={(ev) => {
             if (ev.button !== 1 || e.kind !== "tab") return;
@@ -192,7 +192,8 @@ function sameEntryRowProps(a: EntryRowProps, b: EntryRowProps): boolean {
     a.dim === b.dim &&
     a.back === b.back &&
     a.pane === b.pane &&
-    a.sibs === b.sibs
+    a.sibs === b.sibs &&
+    a.kinKey === b.kinKey
   );
 }
 
@@ -230,6 +231,22 @@ export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number
       {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>Pick a time…</MenuItem></>}
     </Popover>
   );
+}
+
+/**
+ * Kin, round two hundred and seventy-three: the row menu's words for pulling a row's thread and putting it away. "Kin" is our
+ * name for the lab, not a word for people (docs/dev/SIMPLE_FIRST.md, "Words to retire"), so the menu says what it shows.
+ */
+export const KIN_SHOW_WORDS = "Show related";
+export const KIN_HIDE_WORDS = "Hide related";
+
+/**
+ * A menu item's muted second words (the kit's `sub`), read after a pause: the kit draws them in the same button as the item's
+ * words with only a margin between, so a screen reader would read "Open the chat that found itQueues chat". A comma for
+ * assistive technology only keeps the two apart ("…found it, Queues chat"); nothing changes on screen.
+ */
+function SubWords({ words }: { words: string }) {
+  return <><span class="sr-only">, </span>{words}</>;
 }
 
 /** Right-click menu: the app's own actions, then Snooze (Day) and Close. */
@@ -272,11 +289,11 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
-      {page && <MenuItem icon={page.away ? "window" : "globe"} sub={page.site || undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
+      {page && <MenuItem icon={page.away ? "window" : "globe"} sub={page.site ? <SubWords words={page.site} /> : undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
       {file && <MenuItem icon="file" onClick={() => { onClose(); void file.open(); }}>{file.words}</MenuItem>}
       {madeNote && <MenuItem icon="note" onClick={() => { onClose(); void madeNote.open(); }}>{madeNote.words}</MenuItem>}
-      {fromChat && <MenuItem icon="agent" sub={fromChat.name} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
-      {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
+      {fromChat && <MenuItem icon="agent" sub={<SubWords words={fromChat.name} />} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
+      {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? KIN_HIDE_WORDS : KIN_SHOW_WORDS}</MenuItem>}
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}

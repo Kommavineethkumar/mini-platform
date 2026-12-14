@@ -429,14 +429,14 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     expect(kinMarkLabel([{ ...citer, private: true, title: null }])).toBe("1 related");
   });
 
-  it("a copy Passing paper made reads as copied from its original, and the original as forked into it (the apps' `forked`)", () => {
+  it("a copy Passing paper made reads as copied from its original, and the original as copied into it (the apps' `forked`)", () => {
     // apps/notes/src/core.ts `forkLinks`: a pinned copy names the pinned note it was copied from, same app, ids only.
     const copy: SbEntry = { appId: N, id: "n_copy", kind: "item", title: "Copy of Queue notes", lastActiveAt: 995, from: [{ rel: "forked", id: "dq" }] };
     const g = kinGraph([copy, dq], []);
-    expect(g.of(K("n_copy", N)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("dq", N), "forked into it", "Queue notes"]]);
-    expect(g.of(K("dq", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("n_copy", N), "forked from it"]]);
+    expect(g.of(K("n_copy", N)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("dq", N), "copied into it", "Queue notes"]]);
+    expect(g.of(K("dq", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("n_copy", N), "copied from it"]]);
     expect(kinMarkLabel(g.of(K("n_copy", N)))).toBe("Copied from Queue notes");
-    expect(kinAnnouncement(g.of(K("dq", N)))).toBe("Showing 1 related: 1 forked from it");
+    expect(kinAnnouncement(g.of(K("dq", N)))).toBe("Showing 1 related: 1 copied from it");
     // An opener still leads; a copy that also cites a note says so after.
     const both: SbEntry = { ...copy, from: [{ rel: "forked", id: "dq" }, { rel: "cites", id: "plan" }] };
     expect(kinMarkLabel(kinGraph([both, dq, plan], []).of(K("n_copy", N)))).toBe("Copied from Queue notes, 2 related");
@@ -448,7 +448,7 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     // A Browser tab copy next to the tab it copied: the copy names it, and a thread through it reads the same way.
     const t1 = tab("t1", { title: "Ring buffers" }), t9 = tab("t9", { title: "Ring buffers", openedAt: 2000, from: [{ rel: "forked", id: "t1" }] });
     expect(kinMarkLabel(kinGraph([t1, t9], []).of(K("t9")))).toBe("Copied from Ring buffers");
-    expect(kinGraph([t1, t9], []).thread(K("t1")).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("t9"), "forked from it"]]);
+    expect(kinGraph([t1, t9], []).thread(K("t1")).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("t9"), "copied from it"]]);
     // With the Kin switch off, a published forked link is taken away like any other.
     expect(kinGraph(kinEntries([copy, dq], false), []).of(K("dq", N))).toEqual([]);
   });
