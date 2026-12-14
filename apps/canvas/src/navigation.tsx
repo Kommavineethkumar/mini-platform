@@ -381,7 +381,6 @@ export function useNavigation(host: NavigationHost): Navigation {
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
   // A slow copy check can finish after another editor opens. Keep the checked link, not a second device lookup.
-  const editHoldingLink = checked && currentLink(checked) ? host.inlineLinkHold : null;
   useEffect(() => {
     if (!checked) return;
     if (!currentLink(checked)) { setChecked(null); return; }
@@ -396,14 +395,18 @@ export function useNavigation(host: NavigationHost): Navigation {
     setPending(checked);
   }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
-  const waitingForLink = !!(pending && host.ready && host.boardOffline && pending.board === host.board &&
-    currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
+  const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;
+  const waitingForLink = !!(pendingFound && host.boardOffline && needsLiveLink(pendingFound));
+  const editHoldingLink = ((checked && currentLink(checked)) || (pendingFound && pendingFound.kind !== "gone" && !waitingForLink))
+    ? host.inlineLinkHold : null;
   // A complete cached link works offline; missing shapes can only be judged when the shared board is current.
   useEffect(() => {
     if (!pending || !host.ready || pending.board !== host.board) return;
     if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
     if (live.current.boardOffline && needsLiveLink(found)) return;
+    // Reconnect can make the target available behind a newer inline edit. Wait without finishing it on the person's behalf.
+    if (found.kind !== "gone" && live.current.inlineLinkHold) return;
     // A link deferred for reconnect can outlive the interaction it arrived in.
     if (dialogOpen()) {
       live.current.toast(LINK_HELD);
@@ -413,7 +416,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs]);
+  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs, host.inlineLinkHold]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;

@@ -1357,6 +1357,79 @@ describe("Canvas in a team workspace", () => {
   });
 
 
+  it.each(["confirmed", "refused"] as const)("keeps the newer inline edit in place when a teammate link reconnects (%s)", async outcome => {
+    const asha = await teammate();
+    const id = "asha1:1", target = "asha1:2", draft = "My deliberate newer label";
+    const original = rect({ text: "Existing shape" });
+    await asha.update(id, original);
+    let releaseWrite!: () => void, attempts = 0;
+    const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+    const open = net.driver;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === id && (op.value as Shape).text === draft)) {
+          attempts++;
+          await heldWrite;
+        }
+        return driver.send(ops);
+      } };
+    });
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => net.status("offline"));
+    await waitFor(() => expect(host.querySelector(".bar")?.textContent).toContain("Offline"));
+    net.hold("usr_me");
+    try {
+      await asha.update(target, rect({ x: 1600, text: "Teammate's linked shape" }));
+      const writes = net.log.length;
+      const params = must(linkParams([target]));
+      await act(() => { for (const receive of mocks.commands) receive({ name: "view.params", args: params }); });
+      expect(host.textContent).toContain("Waiting to check this Canvas link after reconnecting.");
+
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+      const readEditor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+      const field = must(readEditor(), "cached shape's inline editor");
+      await act(() => { field.value = draft; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      const left = field.style.left, top = field.style.top;
+      expect(document.activeElement).toBe(field);
+      await act(() => { net.release("usr_me"); net.status("live"); });
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 2 shapes"));
+      expect(field.style.left).toBe(left);
+      expect(field.style.top).toBe(top);
+      expect(readEditor()).toBe(field);
+      expect(field.value).toBe(draft);
+      expect(document.activeElement).toBe(field);
+      expect(host.textContent).toContain("Finish editing to open this Canvas link.");
+      expect(peerOf(asha, "usr_me")?.selection ?? []).not.toContain(target);
+      expect(attempts).toBe(0);
+      expect(net.log).toHaveLength(writes);
+
+      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await waitFor(() => expect(attempts).toBe(1));
+      expect(readEditor()).toBeNull();
+      expect(host.textContent).toContain("Waiting for Canvas to confirm your text before opening this link.");
+      expect(peerOf(asha, "usr_me")?.selection ?? []).not.toContain(target);
+      expect(net.log).toHaveLength(writes);
+      if (outcome === "refused") {
+        await act(async () => { await asha.update(id, { ...original, text: "Teammate's newer label" }); });
+        await act(() => releaseWrite());
+        const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]');
+        await waitFor(() => expect(saved()?.value).toBe(draft));
+        expect(host.textContent).toContain("Review or dismiss the unsaved text before opening this Canvas link.");
+        expect(peerOf(asha, "usr_me")?.selection ?? []).not.toContain(target);
+        expect(asha.get(id)?.value.text).toBe("Teammate's newer label");
+        await click(button("Dismiss unsaved text"));
+      } else {
+        await act(() => releaseWrite());
+        await waitFor(() => expect(asha.get(id)?.value.text).toBe(draft));
+      }
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([target]));
+      expect(attempts).toBe(1);
+      expect(net.log).toHaveLength(writes + 1);
+    } finally { releaseWrite(); net.release("usr_me"); net.status("live"); }
+  });
+
   it("keeps a reconnecting teammate link behind a newly opened Workshop draft review", async () => {
     const asha = await teammate();
     await asha.update("asha1:1", rect({ text: "Existing shape" }));
