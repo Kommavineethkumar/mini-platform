@@ -24500,3 +24500,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For another highlight on the exact same already confirmed, healthy page, skip navigation and apply the latest highlight in that tab. Still navigate when the page failed, never loaded, or the fragment changed.
 
 **Verification:** Rendered teammate fixture proves the original did a redundant navigate. Candidate keeps one tab and avoids navigation for a loaded exact address; failed-page control still navigates and the latest highlight applies. 119 focused tests and TypeScript passed, one host opt-in skipped. This proves Browser commands, not native form-state behavior.
+
+## Prompt 2866: Files: verify that the bookmark reply confirms the requested folder
+
+**Status:** Verified on main (6df28c9dbab532145547807e8e41b7a136ea5b38). Not deployed.
+
+**Prompt:** Treat Add or Remove as confirmed only when the returned list contains or omits the exact requested folder as intended. If inconclusive, preserve the last known list, pause repeat mutation, and offer a read-only Retry bookmarks.
+
+**Verification:** Rendered add and remove regressions return an unchanged list after one write. The candidate displays unconfirmed status and reads once on Retry without repeating the write. All 210 focused tests and TypeScript passed; no deployed or native verification.
+
+## Prompt 2867: Portal Messages: pause history loading and offer Retry after an older page fails
+
+**Status:** Verified on main (8c10df4468f9b9d33dbef94640fcaec8e6ad6116). Not deployed.
+
+**Prompt:** Keep loaded messages visible if the next older page fails, stop automatically retrying the same failed cursor, and offer a deliberate single-flight Retry for that read. Don’t send anything.
+
+**Verification:** Rendered history scroll failure previously exposed no persistent warning and could re-arm the observer. Candidate preserves loaded rows and a duplicate Retry activation reads only one exact cursor. 45 focused tests and TypeScript passed, one opt-in skipped. No deployed or native verification.
+
+## Prompt 2868: Agent Send Checks: keep keyboard focus during list Retry
+
+**Status:** Verified on main (b9f76ce834e1f4d201ff7072bad209235dee6c22). Not deployed.
+
+**Prompt:** Keep the keyboard anchor during a retry of the private Send Checks list. On success, move to the first recovered check only if the user remains on Retry. Never perform a receipt check or send automatically.
+
+**Verification:** Targeted rendered tests cover focus retained while pending, no focus steal, and workspace invalidation. Three focused tests and TypeScript passed; 22 cases outside the targeted filter. All request effects in the fixture are mocked account reads.
