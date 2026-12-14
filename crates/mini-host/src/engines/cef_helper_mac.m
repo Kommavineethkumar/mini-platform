@@ -1074,9 +1074,10 @@ static cef_registration_t *dto_register(cef_browser_host_t *host) {
   obs->observer.on_dev_tools_agent_attached = dto_on_agent_attached;
   obs->observer.on_dev_tools_agent_detached = dto_on_agent_detached;
   obs->ref_count = 1;
-  cef_registration_t *reg = host->add_dev_tools_message_observer(host, &obs->observer);
-  dto_release(&obs->observer.base);  // the registration keeps its own reference for as long as it lives
-  return reg;
+  // The one reference we start with is handed to CEF by this call, like every other handler we pass in: CEF does not add
+  // its own, and releases ours when the registration is destroyed (or at once if it refuses). Releasing it here would
+  // free the observer while CEF still points at it.
+  return host->add_dev_tools_message_observer(host, &obs->observer);
 }
 
 // The deadline of one request: a delayed UI-thread task that answers `timeout` if nothing else has answered by then.
@@ -1116,9 +1117,10 @@ static BOOL dt_arm_deadline(int msg_id) {
   t->task.execute = edt_execute;
   t->ref_count = 1;
   t->msg_id = msg_id;
-  BOOL posted = p_cef_post_delayed_task(TID_UI, &t->task, MINI_EVAL_DEADLINE_MS) != 0;
-  edt_release(&t->task.base);  // a posted task holds its own reference
-  return posted;
+  // The one reference we start with is handed to CEF by this call (CEF drops it after the task runs, or at once if it
+  // refuses): releasing it here would free the task while CEF's timer still points at it, and the deadline would fire
+  // through freed memory 15 s later.
+  return p_cef_post_delayed_task(TID_UI, &t->task, MINI_EVAL_DEADLINE_MS) != 0;
 }
 
 static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base, cef_browser_t *browser) {
@@ -1909,8 +1911,9 @@ static void post_cmd_dict(NSDictionary *dict) {
   t->task.execute = tk_execute;
   t->ref_count = 1;
   t->cmd_dict = CFRetain((__bridge CFTypeRef)dict);
+  // The one reference we start with is handed to CEF by this call. When CEF refuses the task it drops that reference
+  // itself, which frees the task and its copy of the command, so it must not be released (or touched) again here.
   if (!p_cef_post_task(TID_UI, &t->task)) {
-    tk_release(&t->task.base);
     send_ack(cmd_req_id(dict), OP_NOT_READY, nil);
   }
 }
