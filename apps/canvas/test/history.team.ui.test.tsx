@@ -273,6 +273,29 @@ it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reac
   } finally { release(); }
 });
 
+it.each([false, true])("distinguishes offline Board History from an empty live timeline (cached: %s)", async cached => {
+  await join(teamScope("member", ME));
+  const asha = await join(teamScope("member", ASHA));
+  if (cached) {
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+  }
+  const before = net.room(HISTORY_ROOM).log.length;
+  const history = () => document.querySelector('section[aria-label="Board history"]');
+  const liveText = cached ? "Moment 1 of 1" : "No history yet";
+  await asha.click("Board history");
+  await vi.waitFor(() => expect(history()?.textContent).toContain(liveText));
+  await act(() => net.room(HISTORY_ROOM).status("offline"));
+  await vi.waitFor(() => expect(history()?.textContent).toContain("Reconnect to check this board’s history."));
+  expect(history()?.textContent).not.toContain("No history yet");
+  if (cached) expect(history()?.textContent).toContain(liveText);
+  await act(() => net.room(HISTORY_ROOM).status("live"));
+  await vi.waitFor(() => expect(history()?.textContent).toContain(liveText));
+  expect(history()?.textContent).not.toContain("Reconnect to check");
+  expect(net.room(HISTORY_ROOM).log).toHaveLength(before);
+});
+
 it.each(["closed", "replaced", "already copied"] as const)("does not write a second or stale history copy when the view is %s", async situation => {
   const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
   await asha.draw([10, 20], [130, 100]);
