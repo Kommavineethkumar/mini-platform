@@ -638,3 +638,47 @@ it.each(["complete", "partial", "record refused", "source removed"] as const)("s
     expect(feedback.log).toHaveLength(2);
   } finally { comments.close(); board.close(); }
 });
+
+it("rejoins after a teammate restores and recovers an exact shape from the new before-restore moment", async () => {
+  const recipient = await join(teamScope("member", ME)), author = await join(teamScope("member", ASHA));
+  await author.draw([10, 20], [130, 100]);
+  await pass(L.quietMs + 2 * WATCH_MS);
+  expect(timeline().moments).toHaveLength(1);
+  const originalIds = author.ids();
+  await recipient.draw([300, 200], [420, 300]);
+  const lateId = author.ids().find(id => !originalIds.includes(id));
+  expect(lateId).toBeDefined();
+  const late = net.entries.get(lateId!)?.value;
+  expect(late).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
+  expect(timeline().moments).toHaveLength(1);
+  await act(() => recipient.close());
+
+  await author.click("Board history");
+  await author.click("Restore this moment");
+  await author.click("Restore");
+  await vi.waitFor(() => expect(author.ids()).toEqual(originalIds));
+  const history = timeline();
+  const backup = history.moments.find(moment => moment.note === "before-restore");
+  expect(backup).toBeDefined();
+  expect(history.docAt(backup!.id)?.get(lateId!)).toEqual(late);
+
+  const writes = [net.log.length, net.room(HISTORY_ROOM).log.length];
+  const seen = author.heard();
+  const returned = await join(teamScope("member", ME));
+  expect(returned.ids()).toEqual(originalIds);
+  await returned.click("Board history");
+  await returned.scrub(history.moments.indexOf(backup!));
+  await returned.pickHistoryShape(350, 250);
+  expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual(writes);
+  expect(seen).toEqual([]);
+
+  await returned.click("Copy 1 to board");
+  await vi.waitFor(() => expect(author.ids()).toHaveLength(2));
+  const copiedId = author.ids().find(id => !originalIds.includes(id));
+  expect(copiedId).toBeDefined();
+  expect(copiedId).not.toBe(lateId);
+  expect(net.entries.get(copiedId!)?.value).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
+  expect(returned.ids()).toEqual(author.ids());
+  expect(seen).toEqual([1]);
+  expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual([writes[0] + 1, writes[1]]);
+});
