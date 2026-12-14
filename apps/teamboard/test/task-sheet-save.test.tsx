@@ -1115,3 +1115,36 @@ it.each(["unchanged after viewing", "moved again by a teammate"] as const)(
     }
   },
 );
+
+it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] as const)(
+  "requires the exact known shared Notes merge before closing: %s", async receipt => {
+    const fx = await sharedTitleFixture();
+    const first = { ...fx.first, notes: "Draft the agenda\nKeep the meeting short\nCheck the checklist" };
+    const myDraft = "Publish the agenda\nKeep the meeting short\nCheck the checklist";
+    const peerDraft = "Draft the agenda\nKeep the meeting short\nSign off the checklist";
+    const combined = "Publish the agenda\nKeep the meeting short\nSign off the checklist";
+    const peerEdit = { ...first, notes: peerDraft, updatedAt: 11 };
+    const returned = { ...peerEdit, updatedAt: 12,
+      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? combined + "\nAnother change" : combined };
+    await fx.show(first);
+    const field = fx.notes();
+    await act(() => editTaskText(field, myDraft));
+    if (receipt !== "unseen teammate") await fx.show(peerEdit);
+    expect(fx.notes()).toBe(field);
+    expect(field.value).toBe(myDraft);
+    expect(fx.updateTask).not.toHaveBeenCalled();
+
+    fx.updateTask.mockResolvedValueOnce(returned);
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: myDraft, base: first });
+    if (receipt === "known merge") {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+      expect(fx.closed).toHaveBeenCalledOnce();
+    } else {
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(field.value).toBe(myDraft);
+      expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    }
+  },
+);

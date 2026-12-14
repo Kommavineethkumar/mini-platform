@@ -1,6 +1,6 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment, type ComponentChildren } from "preact";
-import { mini, type CollabRoom } from "@mini/sdk";
+import { mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
@@ -423,7 +423,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       return sheet.open && now?.account === account && now?.org === org && now?.workspace === workspace && now?.project === project;
     };
     try {
-      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:patchBase(patch)}:{}), ...(force?{force:true}:{}) });
+      const sharedBase = data.board.personal ? undefined : patchBase(patch);
+      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
         throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
@@ -435,10 +436,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
-      if (!data.board.personal && patch.notes !== undefined) {
-        // Portal preserves leading whitespace and trims Unicode whitespace only at the end.
-        const savedNotes = patch.notes.replace(/\p{White_Space}+$/u, "");
-        if (t?.id !== task.id || t.boardId !== task.boardId || t.notes !== savedNotes) {
+      if (sharedBase && patch.notes !== undefined) {
+        const storedNotes = (value: string) => value.replace(/\p{White_Space}+$/u, "");
+        // Portal merges disjoint edits before trimming. Confirm only the exact merge of notes already seen on this task.
+        const merged = task.notes === sharedBase.notes ? null : mergeText(sharedBase.notes, patch.notes, task.notes);
+        const expectedMerge = merged === null ? null : storedNotes(merged);
+        if (t?.id !== task.id || t.boardId !== task.boardId ||
+            (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
           throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }

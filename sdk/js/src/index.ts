@@ -47,7 +47,7 @@ export * from "./link";
 export * from "./kept";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
-export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, personalDriver, teamDriver } from "./collab";
+export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, mergeText, personalDriver, teamDriver } from "./collab";
 export type { MiniCollab, CollabHost, CollabAccess, CollabRoom, CollabRoomOptions, CollabOp, CollabResult, CollabEvents, CollabStatus, CollabChangeOrigin, CollabDriver, CollabDriverContext, CollabDriverEvent, CollabSendResult, CollabLoadResult, CollabUnsentWrite, TeamRoomRecoveryState } from "./collab";
 export { bindReadOnly, type CollabUiRoot } from "./collabUi";
 export { LIVE_KEY, LIVE_LIMITS, LIVE_REACTIONS, liveSession, livePeople, livePhase, liveTimerLeft, liveElapsed, parseLiveState, parseLiveSignal } from "./live";
