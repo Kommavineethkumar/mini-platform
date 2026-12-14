@@ -194,6 +194,7 @@ export function App() {
     setDiskReview(null);
   }, []);
   const [checkpointOpen, setCheckpointOpen] = useState(initial?.checkpoints === true);
+  const checkpointListFocus = useRef<HTMLDivElement>(null);
   const creatingCheckpoint = useRef(false);
   const [checkpointCreating, setCheckpointCreating] = useState(false);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
@@ -1576,14 +1577,18 @@ export function App() {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
       {typeof checkpointList === "object" && <div class="error-note">
         <p role="alert">{checkpointList.error}</p>
-        <Button size="sm" onClick={() => {
+        <Button size="sm" onClick={event => {
           const { file, request, workspace, preview } = checkpointList;
-          if (mounted.current && request === checkpointListRequest.current && workspace === mini.context?.workspace &&
-              (!file || preview === previewRequest.current)) void loadCheckpointList(file);
+          if (!mounted.current || request !== checkpointListRequest.current || workspace !== mini.context?.workspace ||
+              (file && preview !== previewRequest.current)) return;
+          const list = checkpointListFocus.current;
+          // The focused error control disappears at the start of the read, not on its eventual result.
+          if (list?.ownerDocument.activeElement === event.currentTarget) list?.focus({ preventScroll: true });
+          void loadCheckpointList(file);
         }}>Retry checkpoints</Button>
       </div>}
       {comparisonPending?.request === diffRequest.current && currentCheckpointScope(comparisonPending) && <p role="status">Reading checkpoint comparison…</p>}

@@ -487,6 +487,35 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.createCheckpoint.mock.calls.length).toBe(creates);
   });
 
+  it.each(["Retry owns focus", "Close owns focus"] as const)("keeps keyboard focus inside the Files Rewind sheet while checkpoints retry: %s", async route => {
+    apiMocks.checkpoints.mockRejectedValueOnce(new Error("Synthetic unavailable checkpoint list"));
+    await mount();
+    await act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+    const sheet = must(host.querySelector<HTMLElement>('[aria-label="Checkpoints / Rewind"]'));
+    const retry = await vi.waitFor(() => must([...sheet.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry checkpoints")));
+    const close = must(sheet.querySelector<HTMLButtonElement>('[aria-label="Close"]'));
+    const list = must(sheet.querySelector<HTMLElement>(".checkpoint-list"));
+    let finish!: (reply: { checkpoints: typeof CPS }) => void;
+    const pending = new Promise<{ checkpoints: typeof CPS }>(resolve => { finish = resolve; });
+    apiMocks.checkpoints.mockReturnValueOnce(pending);
+    const counts = () => [apiMocks.checkpoints.mock.calls.length, apiMocks.createCheckpoint.mock.calls.length, apiMocks.restore.mock.calls.length, apiMocks.diff.mock.calls.length];
+    const [reads, created, restored, compared] = counts();
+    const owned = route === "Retry owns focus" ? retry : close;
+    owned.focus();
+    expect(document.activeElement).toBe(owned);
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(sheet.textContent).toContain("Reading checkpoints");
+      expect(document.activeElement).toBe(route === "Retry owns focus" ? list : close);
+      expect(counts()).toEqual([reads! + 1, created, restored, compared]);
+      close.focus();
+    } finally { await act(async () => { finish({ checkpoints: CPS }); await pending; }); }
+    expect(sheet.querySelector(".checkpoint-list")).toBe(list);
+    expect(list.textContent).toContain("Before write");
+    expect(document.activeElement).toBe(close);
+    expect(counts()).toEqual([reads! + 1, created, restored, compared]);
+  });
+
   it("does not expose a partial checkpoint history when the list reply is malformed", async () => {
     const malformed = { ...must(CPS[1]), size: "unknown" } as unknown as typeof CPS[number];
     apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints:[must(CPS[0]), malformed] });
