@@ -22592,3 +22592,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hide an older excerpt when the latest message is known but not yet readable. Let the next ordinary refresh try again without opening the thread, marking it read or sending anything.
 
 **Verification:** Two intended failures before the change, 43 Inbox tests and Team Board TypeScript passed. No live Portal or native test.
+
+## Prompt 2628: Canvas labels comment counts as cached when offline
+
+**Status:** Verified on main (e570baa1500fa46828cc721f72f3ce31931a78f0). Not deployed.
+
+**Prompt:** Keep last-seen open, resolved and unconfirmed counts clearly separate from the current live state. Preserve existing warning, visible cached rows and live behavior.
+
+**Verification:** One intended offline status failure; 131 focused tests across two suites and Canvas TypeScript passed. No extra writes or real room use.
