@@ -106,7 +106,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
 }
 
 /** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
-function Attempts({ attempts }: { attempts: RunAttempt[] }) {
+function Attempts({ attempts, live }: { attempts: RunAttempt[]; live: boolean }) {
   return (
     <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <span class="cap">Attempts · {attempts.length}</span>
@@ -115,7 +115,7 @@ function Attempts({ attempts }: { attempts: RunAttempt[] }) {
           <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5 }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
               <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
-              <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
+              <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : live ? "going" : "No end recorded"].filter(Boolean).join(" · ")}</span>
               {a.fallback && <Pill kind="warn">Fallback model</Pill>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
               {a.errorClass ? <Pill kind="danger">{ERROR_CLASS_WORDS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
@@ -596,7 +596,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.plan && <PlanCard plan={run.plan} />}
         {run.review && <ReviewCard review={run.review} />}
         <ChangeSetCard c={c} run={run} />
-        {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} />}
+        {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} live={live} />}
 
         <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
