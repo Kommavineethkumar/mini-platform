@@ -12,14 +12,16 @@ export function DocumentReviews({ projectId }: { projectId: string }) {
   return <ProjectReviews key={JSON.stringify([projectId, workspace])} projectId={projectId} workspace={workspace} />;
 }
 
+type OpenReview = { id: string; version: number; confirmedRevision: number };
+
 function ProjectReviews({ projectId, workspace }: { projectId: string; workspace?: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
-  const [open, setOpen] = useState<{ id: string; version: number }>();
+  const [open, setOpen] = useState<OpenReview>();
   const active = useRef<typeof open>();
   const sequence = useRef(0);
   useLayoutEffect(() => () => { active.current = undefined; }, []);
   const toggle = (id: string) => {
-    const next = active.current?.id === id ? undefined : { id, version: ++sequence.current };
+    const next = active.current?.id === id ? undefined : { id, version: ++sequence.current, confirmedRevision: 0 };
     active.current = next;
     setOpen(next);
   };
@@ -39,7 +41,7 @@ function ProjectReviews({ projectId, workspace }: { projectId: string; workspace
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open?.id === r.id && <ReviewNotes key={`${open.version}:${r.latestRevision}`} id={r.id} projectId={projectId} listedRevision={r.latestRevision} isOpen={() => active.current === open && mini.context?.workspace === workspace} />}
+                {open?.id === r.id && <ReviewNotes key={`${open.version}:${r.latestRevision}`} open={open} projectId={projectId} listedRevision={r.latestRevision} isOpen={() => active.current === open && mini.context?.workspace === workspace} />}
               </li>
             ))}
           </ul>
@@ -49,15 +51,20 @@ function ProjectReviews({ projectId, workspace }: { projectId: string; workspace
   );
 }
 
-function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; projectId: string; listedRevision: number; isOpen(): boolean }) {
+function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenReview; projectId: string; listedRevision: number; isOpen(): boolean }) {
+  const { id } = open;
   const detail = useResource(async () => {
     const result = await api.withFreshPortalReads(() => api.documentReview(id));
     if (result.review?.id !== id || result.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
-    if (!Number.isSafeInteger(result.review.latestRevision) || result.review.latestRevision < listedRevision) {
+    if (!Number.isSafeInteger(result.review.latestRevision) || result.review.latestRevision < Math.max(listedRevision, open.confirmedRevision)) {
       throw new Error("Portal returned older document review details.");
     }
     return result;
   }, [id, projectId, listedRevision]);
+  useLayoutEffect(() => {
+    // Keep this open review's confirmed floor even when a changed summary remounts the notes.
+    if (detail.data && isOpen()) open.confirmedRevision = Math.max(open.confirmedRevision, detail.data.review.latestRevision);
+  }, [detail.data]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
