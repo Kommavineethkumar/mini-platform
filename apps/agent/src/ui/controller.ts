@@ -8670,7 +8670,7 @@ export class Controller {
     this.announce();
   }
 
-  async resumeInterrupted(runId: string): Promise<void> {
+  async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
       const run = await this.store.getRun(runId);
       if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
@@ -8682,10 +8682,11 @@ export class Controller {
       const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;
       this.set({ error: errMessage(error), ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
       await this.refreshList();
+      return "unconfirmed";
     }
   }
 
-  async discardInterrupted(runId: string): Promise<void> {
+  async discardInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
       const run = await discardInterruptedRun(this.store, runId);
       const conv = await this.store.getConversation(run.conversationId);
@@ -8693,7 +8694,10 @@ export class Controller {
       await this.refreshList();
       this.tasksChanged();
       this.announce();
-    } catch (error) { this.set({ error: errMessage(error) }); }
+    } catch (error) {
+      this.set({ error: errMessage(error) });
+      return "unconfirmed";
+    }
   }
 
   private markPause(runId: string, how: "pausing" | "paused" | "none") {

@@ -236,15 +236,21 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
 function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: string; current: () => boolean }) {
   const mounted = useRef(true);
   const inFlight = useRef(false);
-  const [pending, setPending] = useState<"resume" | "discard">();
+  type Choice = "resume" | "discard";
+  const [pending, setPending] = useState<Choice>();
+  const [unconfirmed, setUnconfirmed] = useState<Choice>();
   useLayoutEffect(() => () => { mounted.current = false; }, []);
-  const recover = async (choice: "resume" | "discard") => {
+  const recover = async (choice: Choice) => {
     if (!mounted.current || inFlight.current || !current()) return;
     inFlight.current = true;
     setPending(choice);
+    setUnconfirmed(undefined);
+    const reportUnconfirmed = () => { if (mounted.current && current()) setUnconfirmed(choice); };
     try {
-      if (choice === "resume") await c.resumeInterrupted(runId);
-      else await c.discardInterrupted(runId);
+      const outcome = await (choice === "resume" ? c.resumeInterrupted(runId) : c.discardInterrupted(runId));
+      if (outcome === "unconfirmed") reportUnconfirmed();
+    } catch {
+      reportUnconfirmed();
     } finally {
       inFlight.current = false;
       if (mounted.current && current()) setPending(undefined);
@@ -253,6 +259,8 @@ function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: st
   return <>
     <Button icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
     <Button disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
+    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
+      ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
   </>;
 }
 

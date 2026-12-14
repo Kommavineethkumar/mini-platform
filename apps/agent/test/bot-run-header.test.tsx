@@ -740,6 +740,62 @@ it("serializes competing recovery choices in the Agent Run details", async () =>
 
 const recoveryButton = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
 
+it.each([
+  ["Resume", "Could not confirm that this run resumed."],
+  ["Discard", "Could not confirm that this run was discarded."],
+] as const)("reports unconfirmed interrupted recovery for %s in the current Run Details", async (choice, message) => {
+  const { c, id } = await setup();
+  const r = run("unconfirmed-recovery", id, { status: "interrupted" });
+  await started(c, r);
+  const read = vi.spyOn(c.store, "getRun").mockRejectedValueOnce(new Error("Synthetic recovery preflight read unavailable"));
+  const resume = vi.spyOn(c, "resumeInterrupted");
+  const discard = vi.spyOn(c, "discardInterrupted");
+  const save = vi.spyOn(c.store, "saveRun");
+  const model = vi.spyOn(c.mini, "capStream");
+  const invoke = vi.spyOn(c.mini, "invoke");
+  await act(async () => recoveryButton(choice)!.click());
+  await vi.waitFor(() => expect(c.state.error).toContain("Synthetic recovery preflight read unavailable"));
+  await vi.waitFor(() => expect(recoveryButton(choice)?.disabled).toBe(false));
+  expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(message);
+  expect(root.textContent).not.toContain("Synthetic recovery preflight read unavailable");
+  expect(read.mock.calls[0]).toEqual([r.id]);
+  expect(choice === "Resume" ? resume : discard).toHaveBeenCalledExactlyOnceWith(r.id);
+  expect(choice === "Resume" ? discard : resume).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  expect(model).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("does not show an unconfirmed interrupted recovery from a replaced run", async () => {
+  const { c, id } = await setup();
+  const old = run("old-unconfirmed", id, { title: "Original interrupted run", status: "interrupted" });
+  const next = run("next-interrupted", id, { title: "Replacement interrupted run", status: "interrupted" });
+  await c.store.saveRun(next);
+  let finish!: (result: "unconfirmed") => void;
+  const pending = new Promise<"unconfirmed">(resolve => { finish = resolve; });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(pending);
+  await started(c, old);
+  await act(() => recoveryButton("Resume")!.click());
+  await act(() => render(<RunView c={c} runId={next.id} />, root));
+  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(next.title));
+  await act(async () => { finish("unconfirmed"); await pending; });
+  expect(root.textContent).not.toContain("Could not confirm that this run resumed.");
+  expect(recoveryButton("Resume")?.disabled).toBe(false);
+  expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+});
+
+it("does not treat an unrelated chat error as an unconfirmed interrupted recovery", async () => {
+  const { c, id } = await setup();
+  const r = run("settled-recovery", id, { status: "interrupted" });
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  await started(c, r);
+  await act(() => c.set({ error: "Unrelated synthetic chat error" }));
+  await act(async () => recoveryButton("Discard")!.click());
+  expect(root.textContent).not.toContain("Could not confirm that this run was discarded.");
+  expect(root.textContent).not.toContain("Unrelated synthetic chat error");
+  expect(discard).toHaveBeenCalledExactlyOnceWith(r.id);
+});
+
 it.each(["account", "project"] as const)("does not dispatch an old recovery control after %s changes before repaint", async (field) => {
   const { c, id, announceContext } = await setup();
   Object.assign(c.mini.context, { account: "fixture-account", org: "fixture-org", project: "fixture-project" });
