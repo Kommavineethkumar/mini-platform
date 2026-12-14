@@ -21,7 +21,7 @@ import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
-import { labBar, labBarAnswers, labCairn, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
+import { labBar, labBarAnswers, labCairn, labCopyCall, labKin, labRecall, labReel, labSayIt } from "../state/labs";
 import { sectionEntries, type NavFlags } from "../pages/settings/nav";
 import { openSayIt } from "../state/sayItStore";
 import { voiceAvailable } from "./voice/start";
@@ -65,7 +65,7 @@ import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
 import { checkKinClosedTargets, checkKinFileTargets, kinFocusName } from "./roomsCommands";
-import { kinKeptAtOpen } from "./sidebar/kinReopen";
+import { kinKeptAtOpen, kinThereAtOpen } from "./sidebar/kinReopen";
 import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
 import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -75,7 +75,7 @@ import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPict
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
-import { readSetting, paletteScoped } from "../state/store";
+import { readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { RECALL_SCOPE_GROUP_KEY, groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel, withScopedRecall } from "./palette/scope";
 import { scopedRecallLabel, scopedRecallTitle } from "../state/recallWorkspace";
@@ -647,7 +647,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Kin (round two hundred and seventy-six): built again once the Browser answers which closed tabs it still keeps (null and
   // never changed with the lab off), so a "Reopen …" row it no longer keeps goes while the palette is open.
   const keptAtOpen = kinKeptAtOpen.value;
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen]);
+  // Round two hundred and eighty-two: and once Notes answers which closed notes Open would still find.
+  const thereAtOpen = kinThereAtOpen.value;
+  // Round two hundred and eighty-five: and when another window opens, closes or changes its views, so a "Show the window with …"
+  // row comes and goes with it. Only with Kin on: with it off the other windows are not read here.
+  const peersNow = labKin.value ? peerWindows.value : null;
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);

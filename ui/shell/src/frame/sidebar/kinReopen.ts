@@ -22,6 +22,13 @@
 // again and nothing in it changes), only from the current personal workspace's notes and never in a team space; a note in
 // Trash or gone is refused in Notes' own words, and the button goes for this session. Never a private row, never another
 // app's row (a Terminal session that ended is gone with its process: there is nothing to open again).
+//
+// Round two hundred and eighty-two: as the palette opens, the shell asks Notes, as it asks the Browser, which of the closed
+// notes related to what is in front a press of Open would still find (`sidebar.action {id, action: "kin:there", ids}`, ids
+// only, answered `{there: [ids]}`: apps/notes/src/kinOpen.ts `kinThere`), so its "Open … in Notes" rows leave out a note that
+// is in Trash or gone rather than meeting Notes' refusal on the press (`askKinThereAtOpen`, `kinThereAtOpen`). One question,
+// at most `KIN_THERE_MAX` ids, to a Notes frame already open and ready, which reads only. The answer holds only until Notes
+// publishes another set of rows, as the Browser's does; no answer (an older Notes, none open, a refusal) changes nothing.
 import { computed, signal } from "@preact/signals";
 import { announce } from "../../state/announce";
 import { BROWSER_APP, labKin } from "../../state/labs";
@@ -44,6 +51,10 @@ const SEP = "\u001f";
 
 /** Notes (its manifest id): a closed note on a thread opens in Notes, by its id. */
 export const NOTES_APP = "dev.mini.notes";
+/** Notes' sidebar question (apps/notes/src/kinOpen.ts `KIN_THERE_ACTION`): which of these notes Open would still find. */
+export const KIN_THERE_ACTION = "kin:there";
+/** At most this many ids in one `kin:there` question (Notes looks at no more: apps/notes/src/kinOpen.ts `KIN_THERE_MAX`). */
+export const KIN_THERE_MAX = 40;
 
 /** Closed relatives the Browser said it no longer keeps, or Notes would not open, by key: their button goes for this session. */
 export const kinNotKept = signal<ReadonlySet<string>>(new Set());
@@ -232,9 +243,80 @@ export async function reopenKin(r: Pick<KinRelative, "key" | "entry" | "private"
   return true;
 }
 
-/** Can "Open" be offered for this relative: the lab is on, it is a closed note (no row now), not private, and Notes did not refuse it. */
+/**
+ * Round two hundred and eighty-two: Notes' answer to the `kin:there` question the palette asks as it opens (the closed notes
+ * related to what is in front), with Notes' rows as they were when it was asked (`notesRowsMark`). It counts only while Notes
+ * has published no other set of rows since, as `kinKeptAtOpen` does for the Browser. Only in memory; null until Notes answered.
+ */
+export const kinThereAtOpen = signal<{ mark: string; asked: ReadonlySet<string>; there: ReadonlySet<string> } | null>(null);
+
+/** Changes when Notes publishes another set of rows (a note pinned, unpinned, trashed, restored or newly among the recent). */
+export const notesRowsMark = computed(() => {
+  const ids: string[] = [];
+  for (const e of sidebarEntries.value) if (e.appId === NOTES_APP) ids.push(e.id);
+  return ids.sort().join(SEP);
+});
+
+/**
+ * Whether Notes has said, answering the palette's `kin:there` while that answer still holds, that a press of Open would not
+ * find this closed note (in Trash, or gone). False for any other row, and before any answer.
+ */
+export function knownNotThere(r: Pick<KinRelative, "key">): boolean {
+  const p = kinThereAtOpen.value;
+  if (!p) return false;
+  const id = closedNoteId(r.key);
+  return !!id && p.asked.has(id) && !p.there.has(id) && p.mark === notesRowsMark.value;
+}
+
+/** The closed, non-private notes on a thread, by id, as asked about: each once, at most `KIN_THERE_MAX`. */
+export function closedNoteIds(list: readonly Pick<KinRelative, "key" | "entry" | "private">[]): string[] {
+  const ids = new Set<string>();
+  for (const r of list) {
+    const id = !r.entry && !r.private ? closedNoteId(r.key) : null;
+    if (id) ids.add(id);
+  }
+  return [...ids].slice(0, KIN_THERE_MAX);
+}
+
+/** Notes' answer to `kin:there`, read strictly: the ids it names that were asked, or null when it is not an answer. */
+function thereAnswer(v: unknown, asked: readonly string[]): Set<string> | null {
+  if (!v || typeof v !== "object") return null;
+  const there = (v as Record<string, unknown>).there;
+  if (!Array.isArray(there)) return null;
+  const want = new Set(asked);
+  return new Set(there.filter((x): x is string => typeof x === "string" && want.has(x)));
+}
+
+let thereAsk = 0;
+
+/**
+ * Round two hundred and eighty-two: as the palette opens, ask Notes which of the closed notes related to what is in front a
+ * press of Open would still find (ids only, at most `KIN_THERE_MAX`, one question, to a Notes frame already open and ready,
+ * which reads only), so the palette's "Open … in Notes" rows leave out a note in Trash or gone. Nothing is asked with the lab
+ * off or when there is no such note; only the newest question's answer counts, and no answer (an older Notes, none open and
+ * ready, a refusal) changes nothing.
+ */
+export async function askKinThereAtOpen(list: readonly Pick<KinRelative, "key" | "entry" | "private">[]): Promise<void> {
+  const my = ++thereAsk;
+  if (!labKin.peek()) return;
+  const ids = closedNoteIds(list);
+  const first = ids[0];
+  if (!first) return;
+  const mark = notesRowsMark.peek();
+  let out: unknown = null;
+  try { out = await sidebarQuery(NOTES_APP, "action", { id: first, action: KIN_THERE_ACTION, ids }); }
+  catch { out = null; }
+  if (my !== thereAsk || !labKin.peek()) return;
+  const there = thereAnswer(out, ids);
+  if (there) kinThereAtOpen.value = { mark, asked: new Set(ids), there };
+}
+
+/**
+ * Can "Open" be offered for this relative: the lab is on, it is a closed note (no row now), not private, Notes did not refuse
+ * it, and (round two hundred and eighty-two) Notes did not answer the palette's question without it.
+ */
 export function canOpenNote(r: Pick<KinRelative, "key" | "entry" | "private">): boolean {
-  return labKin.peek() && !r.entry && !r.private && !!closedNoteId(r.key) && !kinNotKept.value.has(r.key);
+  return labKin.peek() && !r.entry && !r.private && !!closedNoteId(r.key) && !kinNotKept.value.has(r.key) && !knownNotThere(r);
 }
 
 /**

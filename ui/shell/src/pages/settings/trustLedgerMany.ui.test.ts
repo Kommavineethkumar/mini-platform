@@ -45,6 +45,9 @@ const mount = async (focusLine?: string): Promise<number> => {
   const t = performance.now();
   act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast: vi.fn(), replayOn: false, focusLine }), root); });
   await flush(); await flush();
+  // Round two hundred and eighty-three: past the first 60 rows the ledger draws the rest after the first paint, a chunk at a time;
+  // wait until every row is drawn (a link to a line draws them all at once).
+  for (let k = 0; k < 40 && root.querySelectorAll("li.tl-row:not(.static)").length < yesCount(); k++) await flush(5);
   return performance.now() - t;
 };
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };

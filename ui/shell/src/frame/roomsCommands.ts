@@ -10,13 +10,13 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow, notNowLoose } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
-import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
+import { awayWindowName, awayWords, kinBesideOthers, kinBesidePlan, openKinBeside, openKinBesidePlan, showTabWindow, stayWords, tabAwayOf, type KinBesidePlan } from "./sidebar/kinBeside";
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
 import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
 import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
 import { foundChatOf, openFoundChat, type FoundChat } from "./sidebar/kinFoundChat";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
-import { askKinKeptAtOpen, canOpenNote, canReopen, knownNotKept, openKinNote, reopenKin } from "./sidebar/kinReopen";
+import { askKinKeptAtOpen, askKinThereAtOpen, canOpenNote, canReopen, knownNotKept, knownNotThere, openKinNote, reopenKin } from "./sidebar/kinReopen";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -100,6 +100,90 @@ function openKinBesideNow(): void {
   const f = kinFront();
   if (f && kinBesidePlan(f.entry, f.list)) { openKinBesidePlan(f.entry, f.list); return; }
   if (labKin.peek()) announce("Nothing related to what is in front can open side by side here.");
+}
+/**
+ * Kin, round two hundred and eighty-two: "Open beside: Lunch menu" for each relative of the row in front, other than the nearest,
+ * that the pulled thread's own "Open beside" would be offered for (kinBeside.ts `kinBesideOthers`), at most
+ * `KIN_BESIDE_PALETTE_MAX`, nearest first, in the Rooms sidebar and Thread + Lens. The press is the thread's own
+ * (`openKinBeside`: the same panes, words, toast and Undo), looked for again by the relative's key. Empty with the lab off.
+ */
+export const KIN_BESIDE_PALETTE_MAX = 3;
+/** Names of the palette's Open beside rows start with this, then the relative's own key. */
+export const KIN_BESIDE_PREFIX = "rooms.kinBesideOne:";
+export const kinBesideName = (r: Pick<KinRelative, "key">): string => `${KIN_BESIDE_PREFIX}${encodeURIComponent(r.key)}`;
+function besideTargets(): { entry: SbEntry; list: KinRelative[] } | null {
+  const f = kinFront();
+  if (!f) return null;
+  const list = kinBesideOthers(f.entry, f.list).slice(0, KIN_BESIDE_PALETTE_MAX);
+  return list.length ? { entry: f.entry, list } : null;
+}
+/** The palette's Open beside rows for what is in front (none with Kin off). commands.ts lists them. */
+export function kinBesidePaletteCommands(): PaletteRow[] {
+  const t = besideTargets();
+  if (!t) return [];
+  return t.list.map((r) => {
+    const name = kinBesideName(r);
+    return {
+      name, title: `Open beside: ${kinName(r)}`, sub: "Something related to what is in front, in a pane beside it, with Undo",
+      keywords: ["kin", "related", "beside", "side by side", "split", "pane", "thread", ...kinName(r).toLowerCase().split(/\s+/).filter(Boolean)],
+      icon: "beside", available: () => !!besideTargets()?.list.some((x) => kinBesideName(x) === name),
+    };
+  });
+}
+/** Run an Open beside row: the relative is looked for again by its key, and opened beside only while it is still offered. */
+export function runKinBesideCommand(name: string): boolean {
+  if (!name.startsWith(KIN_BESIDE_PREFIX)) return false;
+  close();
+  const t = besideTargets();
+  const r = t?.list.find((x) => kinBesideName(x) === name);
+  if (!t || !r) return notOffered("That is no longer related to what is in front, or can't open beside it here, so nothing changed.");
+  return openKinBeside(t.entry, r);
+}
+/**
+ * Kin, round two hundred and eighty-five: "Show the window with Durable queues" for each open tab related to the row in front
+ * whose Browser view is in another of Mini's windows, when the shell can tell which window holds it (kinBeside.ts `tabAwayOf`),
+ * so it is reached from the palette as the pulled thread's own window button reaches it. At most `KIN_WINDOW_PALETTE_MAX`, in
+ * the thread's order, in the Rooms sidebar and Thread + Lens. Never a private relative (`tabAwayOf` reads no private or
+ * redacted row), so a tab is named by its own title, as the thread names it. The press is the thread's own (`showTabWindow`):
+ * that window brought forward, asked by ids only to bring the tab to the front, and said in the status line. Empty with the lab
+ * off; nothing is asked of any window to list them (the windows already tell each other their views).
+ */
+export const KIN_WINDOW_PALETTE_MAX = 3;
+/** Names of the palette's window rows start with this, then the relative's own key. */
+export const KIN_WINDOW_PREFIX = "rooms.kinWindow:";
+export const kinWindowName = (r: Pick<KinRelative, "key">): string => `${KIN_WINDOW_PREFIX}${encodeURIComponent(r.key)}`;
+type WindowTarget = { r: KinRelative; tab: SbEntry; window: string | null };
+function windowTargets(): WindowTarget[] {
+  const f = kinFront();
+  if (!f) return [];
+  const out: WindowTarget[] = [];
+  for (const r of f.list) {
+    if (out.length >= KIN_WINDOW_PALETTE_MAX) break;
+    // As the thread's window button: never a private relative, and only when the shell knows which window holds the tab.
+    const away = r.private || !r.entry ? null : tabAwayOf(r.entry);
+    if (away?.window) out.push({ r, tab: away.tab, window: away.name });
+  }
+  return out;
+}
+/** The palette's rows for related tabs in other windows (none with Kin off). commands.ts lists them. */
+export function kinWindowPaletteCommands(): PaletteRow[] {
+  return windowTargets().map(({ r, window }) => {
+    const name = kinWindowName(r);
+    return {
+      name, title: `Show the window with ${kinName(r)}`,
+      sub: window ? `A related tab in the window ${window}, brought to the front` : "A related tab in another window, brought to the front",
+      keywords: ["kin", "related", "window", "other window", "show", "switch", "tab", "thread", ...nameWords(kinName(r)), ...(window ? nameWords(window) : [])],
+      icon: "window", available: () => windowTargets().some((x) => kinWindowName(x.r) === name),
+    };
+  });
+}
+/** Run a window row: the tab is looked for again by its key, and its window brought forward only while it is still offered. */
+export function runKinWindowCommand(name: string): boolean {
+  if (!name.startsWith(KIN_WINDOW_PREFIX)) return false;
+  close();
+  const t = windowTargets().find((x) => kinWindowName(x.r) === name);
+  if (!t) return notOffered("That tab is no longer related to what is in front, or no longer in another window, so no window was shown.");
+  return showTabWindow(t.tab, kinName(t.r));
 }
 /**
  * "Stack 3 tabs from the … thread": the sets of loose tabs that came from one another (kinLoose.tsx `looseOffersNow`), in the
@@ -243,6 +327,10 @@ export function runKinClosedCommand(name: string): boolean {
     // (asked as the palette opened, or a refused press): say so in the Browser's own words.
     const gone = kind === "tab" ? kinFront()?.list.find((x) => kinClosedName(x, "tab") === name && !x.entry && !x.private && knownNotKept(x)) : undefined;
     if (gone) return notOffered(`${kinName(gone)} is no longer in recently closed tabs, so it can't be reopened.`);
+    // Round two hundred and eighty-two: still on the thread, but Notes answered, as the palette opened, that Open would not
+    // find it (in Trash, or gone): say so, as Notes' own refusal would.
+    const lost = kind === "note" ? kinFront()?.list.find((x) => kinClosedName(x, "note") === name && !x.entry && !x.private && knownNotThere(x)) : undefined;
+    if (lost) return notOffered(`Notes can't find ${kinName(lost)} in this workspace now, so nothing opened.`);
     return notOffered(kind === "tab" ? "That closed tab is no longer related to what is in front, so nothing was reopened." : "That note is no longer related to what is in front, so nothing opened.");
   }
   void (kind === "tab" ? reopenKin(r, kinName(r)) : openKinNote(r, kinName(r)));
@@ -251,12 +339,16 @@ export function runKinClosedCommand(name: string): boolean {
 /**
  * Kin, round two hundred and seventy-six: as the palette opens, ask the Browser which of the closed tabs related to what is in
  * front it still keeps (kinReopen.ts `askKinKeptAtOpen`: ids only, one question, a ready Browser frame only), so the "Reopen …"
- * rows leave out a tab it no longer keeps. Nothing with the lab off, in another layout, or with no closed tab in front's thread.
+ * rows leave out a tab it no longer keeps. Round two hundred and eighty-two: and ask Notes the same of the closed notes
+ * (`askKinThereAtOpen`, its `kin:there`), so the "Open … in Notes" rows leave out a note in Trash or gone. Nothing with the lab
+ * off, in another layout, or with no closed tab or note in front's thread.
  */
 export function checkKinClosedTargets(): void {
   if (!labKin.peek()) return;
   const f = kinFront();
-  if (f) void askKinKeptAtOpen(f.list);
+  if (!f) return;
+  void askKinKeptAtOpen(f.list);
+  void askKinThereAtOpen(f.list);
 }
 /**
  * Kin, round two hundred and twenty-two: `list` with the found row the sidebar's focus was on as the palette opened put first,

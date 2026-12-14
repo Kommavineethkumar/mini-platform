@@ -47,3 +47,74 @@ export function kinStoredNote(v: unknown, id: string): NoteView | "trash" | null
   const note: Note = { ...(v as Note), pinned: n.pinned === true };
   return view(note);
 }
+
+// Kin, round two hundred and eighty-two: the shell's quiet "still there?" question, asked as Mini's command palette opens and
+// about to offer "Open … in Notes" for the closed notes related to what is in front (ui/shell/src/frame/sidebar/kinReopen.ts
+// `askKinThereAtOpen`), never by Notes itself and never a button (no row lists it). It mirrors the Browser's `kin:kept`
+// question: `sidebar.action {id, action: "kin:there", ids: [note ids]}`, ids in and ids out, answered `{done: true, there: [ids]}`
+// with the asked notes a press of Open would still find (the same lookup `sidebar.activate {kin: true}` makes: the live notes
+// of this personal workspace, or a note older than the newest listed read by its id from this workspace's storage, and not in
+// Trash). It reads only: nothing is opened, written, pinned or published. A question it cannot answer truthfully (a team
+// space, a read that failed, the workspace changed meanwhile) is refused with `conflict`, not `not_found`, so the shell does
+// not take it for "no handler here" and ask another frame (round two hundred and fifty-eight); the shell then changes nothing.
+
+/** The action id of the question. */
+export const KIN_THERE_ACTION = "kin:there";
+/** The most note ids one question looks at (the shell asks about no more: kinReopen.ts `KIN_THERE_MAX`). */
+export const KIN_THERE_MAX = 40;
+/** Why a question was not answered, in Notes' words (the shell does not show them; they are for logs and tests). */
+export const KIN_THERE_WORDS = {
+  team: "Notes checks a thread's notes only in a personal workspace.",
+  failed: "Notes could not check those notes just now.",
+} as const;
+
+/** A refused question. The SDK reads `code` and `message` from any thrown object (sdk/js/src/errors.ts `toMiniError`). */
+export class KinThereRefusal extends Error {
+  readonly code = "conflict" as const;
+  readonly detail: { reason: keyof typeof KIN_THERE_WORDS };
+  constructor(reason: keyof typeof KIN_THERE_WORDS) {
+    super(KIN_THERE_WORDS[reason]);
+    this.name = "KinThereRefusal";
+    this.detail = { reason };
+  }
+}
+
+/** The note ids a question asks about: only note ids, each once, at most `KIN_THERE_MAX`, in the order asked. */
+export function kinThereAsked(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  return [...new Set(ids.filter(isNoteId))].slice(0, KIN_THERE_MAX);
+}
+
+/** What answering reads: the live notes Notes lists here, one note by its id from this workspace's storage, and whether the answer still holds. */
+export interface KinThereReads {
+  live: () => Promise<readonly { id: string }[]>;
+  stored: (id: string) => Promise<unknown>;
+  current: () => boolean;
+}
+
+/**
+ * Answer the question: of the asked note ids, the ones a press of Open would still find, in the order asked. A note among the
+ * live notes is there; one that is not is read by its id from storage (at once, at most `KIN_THERE_MAX`) and is there only
+ * when it is a note that is not in Trash (`kinStoredNote`). Throws `KinThereRefusal` when a read fails or the workspace
+ * changed while reading, since then "not there" would not be true. Reads only.
+ */
+export async function kinThere(ids: unknown, read: KinThereReads): Promise<string[]> {
+  const asked = kinThereAsked(ids);
+  if (!asked.length) return [];
+  let live: readonly { id: string }[];
+  try { live = await read.live(); } catch { throw new KinThereRefusal("failed"); }
+  if (!read.current() || !Array.isArray(live)) throw new KinThereRefusal("failed");
+  const listed = new Set(live.map((n) => n?.id));
+  const rest = asked.filter((id) => !listed.has(id));
+  let stored: (readonly [string, boolean])[];
+  try {
+    stored = await Promise.all(rest.map(async (id) => {
+      const found = kinStoredNote(await read.stored(id), id);
+      return [id, found !== null && found !== "trash"] as const;
+    }));
+  }
+  catch { throw new KinThereRefusal("failed"); }
+  if (!read.current()) throw new KinThereRefusal("failed");
+  const there = new Set([...asked.filter((id) => listed.has(id)), ...stored.filter(([, ok]) => ok).map(([id]) => id)]);
+  return asked.filter((id) => there.has(id));
+}

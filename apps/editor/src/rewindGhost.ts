@@ -11,6 +11,7 @@
 // places as well, is left out and counted, so a file edited since is never drawn over wrongly. Pure: no CodeMirror, no I/O.
 
 import { splitLines } from "./diff";
+import { digitsMasked } from "./stainNumber";
 
 /** Lines a rewind would bring back, to be shown after line `after` of the text here (0: before the first line). */
 export interface GhostBack { after: number; lines: string[] }
@@ -156,6 +157,19 @@ export function ghostDraw(text: string, diff: string): GhostDraw {
   }
   return { ok: true, marks: { gone, back }, gone: gone.length, back: backCount, complete: complete && !cut, left, parts: hunks.length, moved };
 }
+
+/**
+ * Round two hundred and eighty-one: the marks as they are drawn over the code. Each line a rewind would bring back is a
+ * past copy of the file that only this drawing shows, so it is shown as the review panel above shows the same line
+ * (ReviewPanel.tsx `rowsShown`): the digits of a card or routing number hidden in place but its last four (a routing
+ * number's last three), every other character as written, so the line keeps its length and its place (`digitsMasked`).
+ * The lines a rewind would remove are the file's own text here and are only struck through, as written. Only for what is
+ * drawn: the marks given, the review, its diff and the file are never changed, and nothing is written.
+ */
+export const marksShown = (m: GhostMarks): GhostMarks => ({
+  gone: m.gone,
+  back: m.back.map((b) => ({ after: b.after, lines: b.lines.map(digitsMasked) })),
+});
 
 const lines = (n: number) => `${n} ${n === 1 ? "line" : "lines"}`;
 

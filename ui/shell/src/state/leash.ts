@@ -8,6 +8,7 @@
 // proposal on `/trust`; the ledger and the Requests page show it (step 9c, `frame/LeashStrip.tsx`).
 import type { Risk } from "@mini/types";
 import { expiryFor, matrixCell, riskForKind, type ActionKind, type TrustSource, type TrustStatus } from "./trustModel";
+import { dateWords } from "./dateWords";
 
 // ---------------------------------------------------------------- levels
 
@@ -177,7 +178,11 @@ export interface LeashProposal {
   counters: LeashCounters;
 }
 
-export const defaultFormatDay = (ms: number): string => new Date(ms).toLocaleDateString([], { day: "numeric", month: "long" });
+/**
+ * A day as the ledger writes it ("9 December", as `toLocaleDateString` with these options writes it). Round two hundred and
+ * eighty-three: from one formatter made on first use and kept (`dateWords`), not a new one for every date written.
+ */
+export const defaultFormatDay = dateWords({ day: "numeric", month: "long" });
 
 /** The verb phrase for a kind in the proposal's title ("edit files"); the ledger's sentence keeps its own words. */
 const VERB: Record<ActionKind, string> = {
