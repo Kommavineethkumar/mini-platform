@@ -1174,6 +1174,28 @@ describe("a web link", () => {
   });
 });
 
+it.each(["escape", "close button", "elsewhere"] as const)("returns focus only when Reader Find owned it (%s)", async dismissal => {
+  const opener = host.querySelector<HTMLButtonElement>('button[aria-label="Find in PDF"]')!;
+  await act(() => { opener.focus(); opener.click(); });
+  const find = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+  await vi.waitFor(() => expect(document.activeElement).toBe(find));
+  const elsewhere = host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+  const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')!;
+  await act(() => {
+    if (dismissal === "close button") {
+      close.focus();
+      close.click();
+    } else {
+      const target = dismissal === "elsewhere" ? elsewhere : find;
+      target.focus();
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    }
+  });
+  expect(host.contains(find)).toBe(false);
+  expect(document.activeElement === (dismissal === "elsewhere" ? elsewhere : opener)).toBe(true);
+  expect(opener.getAttribute("aria-pressed")).toBe("false");
+});
+
 it("keeps Reader Find open and on the same match for composition or held Enter", async () => {
   const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockReturnValue({
     hits: [{ page: 1, ordinal: 0, snippet: "fixture" }, { page: 2, ordinal: 0, snippet: "fixture" }],

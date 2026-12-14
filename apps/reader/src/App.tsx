@@ -885,6 +885,18 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const closeFind = () => {
+    const root = rootRef.current;
+    const bar = findRef.current?.closest(".findbar");
+    if (root && bar?.contains(root.ownerDocument.activeElement)) {
+      // Return focus before removing the focused control, but leave focus outside Find alone.
+      root.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Find in PDF"]')?.focus({ preventScroll: true });
+      reveal();
+    }
+    layers.current.findOpen = false;
+    setFindOpen(false);
+    setFindText("");
+  };
   const [findComposing, setFindComposing] = useState(false);
   const findComposition = useRef(false);
   const markFindComposition = (on: boolean) => { findComposition.current = on; setFindComposing(on); };
@@ -1120,7 +1132,7 @@ export function App() {
     escape: () => {
       const L = layers.current;
       if (L.presenting) leavePresenting();
-      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
     },
   };
   const keyCommands = useRef(commands);
@@ -1257,7 +1269,7 @@ export function App() {
       {ready && !presenting && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
           zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
-          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
+          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
       )}
@@ -1288,7 +1300,7 @@ export function App() {
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
-            <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Close find" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
             {view === "page" && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
