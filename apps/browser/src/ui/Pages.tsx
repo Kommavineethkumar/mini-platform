@@ -850,8 +850,11 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   const read = bookmarksRead.value;
   const readStatus = read?.workspace === mini.context?.workspace ? read?.kind : undefined;
   const showCounts = !readStatus;
-  const retryBookmarks = () => {
+  const bookmarksHeading = useRef<HTMLSpanElement>(null);
+  const retryBookmarks = (e: MouseEvent) => {
     if (read?.kind === "unavailable" && bookmarksRead.peek() === read && mini.context?.workspace === read.workspace) {
+      // Loading replaces Retry, so give its keyboard focus to the heading that remains.
+      if (e.currentTarget === document.activeElement) bookmarksHeading.current?.focus({ preventScroll: true });
       void loadBookmarks().catch(() => {});
     }
   };
@@ -1056,7 +1059,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   const now = Date.now();
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title="Bookmarks" count={showCounts ? b.items.length : undefined} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
+      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>
