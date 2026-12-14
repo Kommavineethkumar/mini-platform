@@ -356,6 +356,36 @@ it("retries unavailable proposal history without claiming there are no proposals
   expect(freshRequest.mock.calls.map(([method]) => method)).toEqual(["GET", "GET"]);
 });
 
+it("retries the same older proposal-history page after a temporary read failure", async () => {
+  const latest = "/orgs/recovery-org/partner-work-orders/proposals";
+  const cursor = "older page +/=";
+  const older = `${latest}?before=${encodeURIComponent(cursor)}`;
+  const latestPage = { proposals: [{ ...historyRow, recipient: "user:recent@fixture.test" }], next: cursor };
+  const olderPage = { proposals: [{ ...historyRow, requestId: "older", recipient: "user:older@fixture.test", accepted: true }], next: null };
+  request.mockImplementation(async (_a, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path === latest) return latestPage;
+    if (path === older) throw { status: 503, message: "Older proposal history unavailable" };
+    throw new Error("Unexpected proposal-history route");
+  });
+  freshRequest.mockImplementation(async (_method, path) => path.endsWith(older) ? olderPage : latestPage);
+
+  await show("author", "recovery-org");
+  await click("Older proposals");
+  await vi.waitFor(() => expect(shown()).toContain("Older proposal history unavailable"));
+  expect(shown()).toContain("user:recent@fixture.test");
+  await click("Retry proposal history");
+
+  expect(freshRequest.mock.calls).toEqual([
+    ["GET", `/api/v1/portal/author${older}`, undefined, { cache: "no-store" }],
+  ]);
+  await vi.waitFor(() => expect(shown()).toContain("user:older@fixture.test"));
+  expect(shown()).toContain("Agreement recorded");
+  expect(shown()).not.toContain("Older proposal history unavailable");
+  expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "GET"]);
+});
+
 it("withdraws an old empty-history claim when its explicit refresh fails", async () => {
   request.mockImplementation(async (_a, _m, p) => {
     if (p.endsWith("/drafts")) throw { status: 503, message: "Private draft list unavailable" };
