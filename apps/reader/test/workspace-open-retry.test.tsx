@@ -79,11 +79,13 @@ const changeWorkspace = (workspace: string) => {
 const typedPath = "notes/2026/launch-review/final typo.pdf";
 const missing = "That PDF is not in the workspace any more.";
 
-it.each(["same visit", "leave and return", "unavailable permission"] as const)(
-  "recovers only the current typed Reader path after a missing-file open: %s",
+it.each(["same visit", "leave and return", "unavailable permission", "time out", "time out then leave"] as const)(
+  "recovers only the current typed Reader path after a recoverable read: %s",
   async outcome => {
     fx.params.path = "";
-    const code = outcome === "unavailable permission" ? "capability_not_declared" : "not_found";
+    const timeout = outcome === "time out" || outcome === "time out then leave";
+    const keep = outcome === "same visit" || outcome === "time out";
+    const code = outcome === "unavailable permission" ? "capability_not_declared" : timeout ? "timeout" : "not_found";
     fx.stat.mockReset().mockRejectedValueOnce(Object.assign(new Error("Fixture open failed"), { code }));
     await act(() => render(<App />, root));
     const field = pathInput(), form = field?.form;
@@ -93,20 +95,20 @@ it.each(["same visit", "leave and return", "unavailable permission"] as const)(
       field.dispatchEvent(new Event("input", { bubbles: true }));
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    await vi.waitFor(() => expect(root.textContent).toContain(outcome === "unavailable permission" ? "Reader needs permission" : missing));
+    await vi.waitFor(() => expect(root.textContent).toContain(outcome === "unavailable permission" ? "Reader needs permission" : timeout ? "Fixture open failed" : missing));
     const back = backFromError();
     if (!back) throw new Error("Missing Back from failed open");
-    if (outcome === "leave and return") {
+    if (outcome === "leave and return" || outcome === "time out then leave") {
       await act(() => changeWorkspace("local:two"));
       await act(() => changeWorkspace("local:one"));
     }
     await act(() => { back.focus(); back.click(); });
     const recovered = pathInput();
-    expect(recovered?.value).toBe(outcome === "same visit" ? typedPath : "");
-    expect(document.activeElement === recovered).toBe(outcome === "same visit");
+    expect(recovered?.value).toBe(keep ? typedPath : "");
+    expect(document.activeElement === recovered).toBe(keep);
     expect(fx.stat).toHaveBeenCalledExactlyOnceWith(hostPath(typedPath));
     expect(fx.read).not.toHaveBeenCalled();
-    if (outcome !== "same visit" || !recovered) return;
+    if (!keep || !recovered) return;
 
     await act(() => {
       recovered.value = "notes/2026/launch-review/final.pdf";

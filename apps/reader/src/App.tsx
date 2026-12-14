@@ -1031,7 +1031,7 @@ export function App() {
   const backFromOpenError = (generation: number, focus: boolean) => {
     if (session.state.status !== "error" || session.state.generation !== generation) return;
     const typed = typedOpening.current;
-    const recover = typed && typed.generation === generation && pathVisitCurrent(typed) && session.canCorrectMissingWorkspacePath(generation);
+    const recover = typed && typed.generation === generation && pathVisitCurrent(typed) && session.canCorrectWorkspacePath(generation);
     typedOpening.current = undefined;
     session.close();
     setReturnedPath(recover ? { ...typed, generation: session.state.generation, focus } : undefined);
