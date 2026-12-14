@@ -151,6 +151,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
   const fileRead = useRef(0);
+  const lastReviewedBundle = useRef<string>();
   const composingName = useRef<number>();
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [unconfirmedDestination, setUnconfirmedDestination] = useState<string | null>(null);
@@ -171,7 +172,12 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
       if (read !== fileRead.current) return;
       const r = parseBundle(text);
       if ("error" in r) { setFileErr(r.error); return; }
-      setPicked({ bundle:r.bundle, read }); editOptions(prev => ({ ...prev, choice: initialChoice(r.bundle.manifest.identities) }));
+      const { exportId, payloadSha256, source, identities } = r.bundle.manifest;
+      const bundleId = JSON.stringify([exportId, payloadSha256, source.orgId, source.workspaceId, source.projectId]);
+      const sameBundle = lastReviewedBundle.current === bundleId;
+      lastReviewedBundle.current = bundleId;
+      editOptions(prev => ({ ...prev, name: sameBundle ? prev.name : "", choice: initialChoice(identities) }));
+      setPicked({ bundle:r.bundle, read });
     } catch {
       if (read === fileRead.current) setFileErr("Could not read the selected project file. Choose it again or select another file.");
     } finally {

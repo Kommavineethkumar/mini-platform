@@ -349,3 +349,29 @@ it("retries destination people during project import without losing the selected
   expect(mock.members.mock.calls).toEqual([["target-org"], ["target-org"]]);
   expect(mock.importProject).not.toHaveBeenCalled();
 });
+
+it("keeps an import name with its own reviewed bundle, not a replacement", async () => {
+  await mount();
+  const name = () => must(document.querySelector<HTMLInputElement>('[role="dialog"] input[placeholder="Fixture project"]'), "destination name");
+  const initial = bundle("Fixture project");
+  const replacement = initial.replace('"pex-Fixture project"', '"pex-new-export"');
+  await pick(async () => initial);
+  await vi.waitFor(() => expect(name().value).toBe(""));
+  await act(() => {
+    const field = name();
+    field.value = "Reviewed name for the earlier export";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const destination = must([...root.querySelectorAll("select")].find(node => node.value === "target-ws"), "destination picker");
+    destination.value = "neighbor-ws";
+    destination.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await pick(async () => { throw new Error("Fixture unavailable"); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read the selected project file."));
+  await pick(async () => initial);
+  await vi.waitFor(() => expect(name().value).toBe("Reviewed name for the earlier export"));
+  await pick(async () => replacement);
+  await vi.waitFor(() => expect(name().value, "Different export should not inherit the previous name").toBe(""));
+  expect(root.querySelector("select")?.value).toBe("neighbor-ws");
+  expect(button("Import").disabled).toBe(false);
+  expect(mock.importProject).not.toHaveBeenCalled();
+});
