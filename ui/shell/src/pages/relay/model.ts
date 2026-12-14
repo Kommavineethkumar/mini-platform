@@ -32,6 +32,8 @@ export interface RelaySnapshot {
   capabilities: {
     cloudflaredAvailable: boolean;
     keepAwakeSupported: boolean;
+    /** False where the host cannot start a named tunnel. Older hosts leave it out, which means supported. */
+    namedSupported?: boolean;
     dnsProtocols: string[];
     tunnelProtocols: string[];
     reason?: string;
@@ -111,6 +113,8 @@ export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: str
   { value: "named", title: "Named tunnel", sub: "Your own hostname on Cloudflare. It stays the same and supports live streaming." },
   { value: "direct", title: "Your own address", sub: "Use your HTTPS reverse proxy and a connected account. No Cloudflare tunnel is needed." },
 ];
+
+export const NAMED_UNSUPPORTED = "Named tunnels need macOS for now. A quick tunnel works here.";
 
 /** Empty means keep the stored token. Never copy a token from a read response into a draft. */
 export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig & { tunnelToken?: string } {

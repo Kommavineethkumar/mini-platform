@@ -5,7 +5,7 @@ import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
 import { Choice, MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { CONNECTION_KINDS, DNS_OPTIONS, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { CONNECTION_KINDS, DNS_OPTIONS, NAMED_UNSUPPORTED, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
@@ -78,6 +78,9 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const tunnelOptions = TUNNEL_OPTIONS.filter((o) => capabilities.tunnelProtocols.includes(o.value) || o.value === config.tunnelProtocol);
   const gates = tunnelGates(config, capabilities);
   const unsupported = !!gates.transport;
+  const namedUnavailable = capabilities.namedSupported === false;
+  // A saved named setting on a host that cannot run it stays visible, with the reason, so Start is not a dead end.
+  const namedGate = namedUnavailable && config.mode === "named" ? NAMED_UNSUPPORTED : null;
   // Mini's defaults: automatic tunnel transport, the system's own DNS.
   const advancedSet = config.tunnelProtocol !== "auto" || config.dnsEnabled || !!config.dnsIpv6 || config.dnsProtocol !== "auto";
 
@@ -94,14 +97,15 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         if (!step || blocked) return;
         e.preventDefault();
         const group = e.currentTarget as HTMLElement;
-        const at = CONNECTION_KINDS.findIndex((k) => k.value === config.mode);
-        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length];
+        const offered = CONNECTION_KINDS.filter((k) => !(k.value === "named" && namedUnavailable));
+        const at = offered.findIndex((k) => k.value === config.mode);
+        const next = offered[(at + step + offered.length) % offered.length];
         if (!next) return;
         if (next.value !== config.mode) { change({ mode: next.value }); setToken(""); }
         requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-name="${next.value}"]`)?.focus());
       }} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
         {CONNECTION_KINDS.map((k) => (
-          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.sub} disabled={blocked}
+          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.value === "named" && namedUnavailable ? NAMED_UNSUPPORTED : k.sub} disabled={blocked || (k.value === "named" && namedUnavailable)}
             onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
         ))}
       </div>
@@ -125,13 +129,14 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
           <span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>
           {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>{data.config.mode === "direct" ? "Stop Relay" : "Stop tunnel"}</Button>
-            : <Button kind="primary" disabled={blocked || unsupported || !!gates.cloudflared} onClick={() => void save(true)}>{direct ? "Start Relay" : "Start tunnel"}</Button>}
+            : <Button kind="primary" disabled={blocked || unsupported || !!gates.cloudflared || !!namedGate} onClick={() => void save(true)}>{direct ? "Start Relay" : "Start tunnel"}</Button>}
           <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
         </div>} />
-      {(load.error || status.error || !!gates.cloudflared) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+      {(load.error || status.error || !!gates.cloudflared || !!namedGate) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
         <ErrorNote error={status.error ?? undefined} />
         {gates.cloudflared && <ErrorNote error={gates.cloudflared} />}
+        {namedGate && <ErrorNote error={namedGate} />}
       </div>}
       {status.url && status.state === "running" && (
         <Setting id="relay-url" title="Public URL" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open this address in your browser to sign in or pair a device." : "This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link."}</div></>}

@@ -328,6 +328,23 @@ describe("Mini Relay controls", () => {
 });
 
 describe("Choose your connection (SYN-01)", () => {
+  it("disables the named card and says why where the host cannot run a named tunnel", async () => {
+    current.capabilities.namedSupported = false;
+    await mount();
+    const named = kinds().find((b) => b.dataset.name === "named");
+    expect(named?.disabled).toBe(true);
+    expect(named?.textContent).toContain("Named tunnels need macOS for now. A quick tunnel works here.");
+    expect(kinds().filter((b) => b.dataset.name !== "named").every((b) => !b.disabled)).toBe(true);
+  });
+
+  it("explains a saved named setting on such a host and keeps Start off", async () => {
+    current.capabilities.namedSupported = false;
+    current.config.mode = "named";
+    await mount();
+    expect(root.textContent).toContain("Named tunnels need macOS for now. A quick tunnel works here.");
+    expect(button("Start tunnel").disabled).toBe(true);
+  });
+
   it("offers the connection as cards, quick, named and direct, and leaves out the local-network choice the host cannot serve", async () => {
     await mount();
     expect(kinds().map((b) => b.dataset.name)).toEqual(["quick", "named", "direct"]);
