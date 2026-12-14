@@ -23160,3 +23160,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a shared one-off event’s original clock time does not exist on the target date, explain that the move was not applied. A valid move still saves once and keeps the original time and duration.
 
 **Verification:** One intended failure and a passing viewer control; 118 offline Schedule tests and TypeScript passed. Two synthetic SDK actors only; no live or native claims.
+
+## Prompt 2699: Library Installed distinguishes unconfirmed inventory from empty
+
+**Status:** Verified on main (f244d78a129d4e452e53e02742c05add199b327f). Not deployed.
+
+**Prompt:** Complete only the inventory-refresh criterion of #200: keep the last known apps visible while refreshing or if the Host inventory read fails. Offer a scoped retry and show empty only after confirmation. Cold boot and other remaining criteria are separate.
+
+**Verification:** Three intended failures before the fix; all three new cases and full Shell TypeScript passed. Wider suite: 85 passed, one opt-in skipped, and the same preexisting catalogue call-count failure before and after. No install or update action.
