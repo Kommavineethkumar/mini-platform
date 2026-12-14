@@ -657,6 +657,8 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     setDraftState(next);
   };
   const sending = useRef(false);
+  const composing = useRef<HTMLInputElement | HTMLTextAreaElement>();
+  const [unfinished, setUnfinished] = useState(false);
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -671,7 +673,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const pick = (p: Person) => {
     const el = input.current;
-    if (!el || !query) return;
+    if (!el || !query || composing.current) return;
     const { draft, picked } = currentDraft.current;
     const caret = el.selectionStart ?? draft.length;
     const next = `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`;
@@ -683,7 +685,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const submit = async () => {
     const snapshot = currentDraft.current;
     const body = encodeMentions(snapshot.draft, snapshot.picked).trim();
-    if (!body || sending.current) return;
+    if (!body || sending.current || composing.current) return;
     sending.current = true;
     setBusy(true);
     try {
@@ -699,7 +701,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     }
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current) return;
     if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
@@ -709,7 +711,21 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (
-    <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      onCompositionStart={event => {
+        if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return;
+        composing.current = event.target;
+        setUnfinished(true);
+      }}
+      onCompositionEnd={event => {
+        const field = composing.current;
+        if (!field || event.target !== field) return;
+        composing.current = undefined;
+        setUnfinished(false);
+        // Commit the final composed value even if its input event has not arrived yet.
+        if (field instanceof HTMLTextAreaElement) typed(field);
+        else edit({ subject: field.value });
+      }}>
       <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
       {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })} />}
       <div class="msg-compose-row">
@@ -728,7 +744,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
             </ul>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy}>Send</Button>
+        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || unfinished}>Send</Button>
       </div>
     </form>
   );

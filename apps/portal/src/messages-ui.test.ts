@@ -557,6 +557,37 @@ describe("the composer", () => {
     expect(box.value).toBe("");
   });
 
+  it.each(["Message","Subject"] as const)("does not send an existing thread reply while %s is being composed", async field => {
+    const inMail = field === "Subject";
+    await mount();
+    await open(inMail ? /^Mail: Launch notes/ : /^Direct message: Bea Lund/);
+    const body = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    await type(body, "A finished earlier draft");
+    const input = inMail ? root.querySelector<HTMLInputElement>('input[aria-label="Subject"]')! : body;
+    if (inMail) await type(input, "Earlier subject");
+    const send = button(/^Send$/);
+    await act(() => {
+      input.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+      input.value="途中";
+      input.dispatchEvent(new Event("input", { bubbles:true }));
+      send.click();
+    });
+    const sendCalls = () => world.calls.filter(([call]) => call === "send");
+    expect(sendCalls(), "Unfinished input must not send from the existing thread").toEqual([]);
+    expect(send.disabled).toBe(true);
+    await act(() => {
+      input.value="確認済み";
+      input.dispatchEvent(new Event("compositionend", { bubbles:true }));
+    });
+    expect(input.value).toBe("確認済み");
+    expect(send.disabled).toBe(false);
+    expect(sendCalls()).toEqual([]);
+    await act(() => send.click());
+    expect(sendCalls()).toEqual([inMail
+      ? ["send","c3",{ body:"A finished earlier draft", subject:"確認済み" }]
+      : ["send","c2",{ body:"確認済み" }]]);
+  });
+
   it("shows a send that waits offline as pending", async () => {
     world.sendResult = (m) => ({ pending: true, clientId: "q9", conversation: "c2", from: me, body: m.body, at: Date.now() });
     await mount();
