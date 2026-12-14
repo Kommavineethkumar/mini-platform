@@ -1135,7 +1135,7 @@ export function App() {
   const citationRequest = useRef(0);
   const copyCitation = async () => {
     if (!model || !currentMenuPage()) return;
-    const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
+    const c = citation(s.title, model, s.page, selectedTextOnPage(scroller.current, s.page) || undefined);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
     setPopover("");

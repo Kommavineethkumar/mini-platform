@@ -232,6 +232,36 @@ it("cannot copy a citation from a dismissed More menu and copies once after reop
   }
 });
 
+it.each(["current page", "other page", "outside stage"])(
+  "quotes only the current Reader page in Copy citation (%s)", async location => {
+    await open("papers/paper.pdf");
+    const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const page = document.createElement("div");
+    page.className = "page";
+    page.dataset.page = location === "other page" ? "2" : "1";
+    page.textContent = location === "current page" ? "Section 1 of the paper" : "An unrelated passage";
+    (location === "outside stage" ? document.body : must(host.querySelector(".pages"))).append(page);
+    const selection = must(window.getSelection());
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(must(page.firstChild));
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(String(selection)).toBe(page.textContent);
+      await press("Copy citation");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(location === "current page"
+        ? "[paper, p. 1] “Section 1 of the paper”" : "[paper, p. 1]");
+    } finally {
+      selection.removeAllRanges();
+      page.remove();
+      if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  },
+);
+
 it.each([
   ["Ask the Agent", "ask.agent"],
   ["to Notes", "share.text"],
