@@ -809,6 +809,14 @@ export function App() {
           nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
           commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
           versions: history, feedback: comments,
+          canPostReply(thread) {
+            if (!comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
+                reviewRooms.current.feedback !== comments || comments.readOnly || [room, comments].some(r =>
+                  r.status !== "live" || r.scope.key !== scope || !r.capabilities.canRead)) return false;
+            const original = comments.get(thread), source = room.get(d.frame);
+            return numbered(original) && original?.value.kind === "thread" && original.value.frame === d.frame &&
+              numbered(source) && source?.value.kind === "frame";
+          },
           canLinkReply(revision, seq, thread) {
             if (!history || !comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
                 reviewRooms.current.versions !== history || reviewRooms.current.feedback !== comments ||

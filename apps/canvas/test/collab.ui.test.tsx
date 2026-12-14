@@ -15,10 +15,11 @@ import { COLLAB_LIMITS, capabilitiesFor, collabScopeKey, personalCollabScope, ty
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
-const mocks = vi.hoisted(() => ({ commands: new Set<(command: { name: string; args: unknown }) => void>(), workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ call: undefined as ((action: string, input: unknown) => Promise<unknown>) | undefined, commands: new Set<(command: { name: string; args: unknown }) => void>(), workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
+    get call() { return mocks.call; },
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: (event: string, fn: (command: { name: string; args: unknown }) => void) => {
       if (event !== "command") return () => {};
       mocks.commands.add(fn);
@@ -79,7 +80,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; mocks.settings = {}; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.call = undefined; mocks.active = true; mocks.settings = {}; vi.restoreAllMocks(); });
 
 // vi.waitFor gives up after 1s by default; the composers load their saved drafts asynchronously and a busy machine
 // (the whole suite runs in parallel) can take longer. A wait that is met returns at once, so a roomy limit costs nothing.
@@ -4660,6 +4661,52 @@ describe("Comments on frames", () => {
       await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ w: 240 }));
       expect(writes).toBe(2);
     } finally { release(); }
+  });
+
+  it("places a Canvas review version without posting a receipt to a thread a teammate removed", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const frame = "asha1:1", removed = noteId("t"), retained = noteId("t");
+    await notes.update(removed, newThread(frame, ASHA, "Review spacing", 1));
+    await notes.update(retained, newThread(frame, ASHA, "Review heading", 2));
+    const ask = vi.fn(async () => ({ text: JSON.stringify({
+      summary: "Reviewed frame layout",
+      shapes: [{ kind: "rect", x: 0, y: 0, w: 100, h: 60 }],
+      answers: [{ comment: "c1", done: true, note: "Spacing adjusted" }, { comment: "c2", done: true, note: "Heading revised" }],
+    }) }));
+    mocks.call = ask; // Scripted proposal only; no Agent is run.
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(button("Inspect"));
+    await waitFor(() => expect(button("Draft next version")?.disabled).toBe(false));
+    await click(button("Draft next version"));
+    const place = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent?.startsWith("Place beside"));
+    await waitFor(() => expect(place()?.disabled).toBe(false));
+    expect(ask).toHaveBeenCalledTimes(1);
+    const history = net.room(VERSIONS_ROOM);
+    const comments = net.room(FEEDBACK_ROOM);
+    const before = [net.log.length, history.log.length, comments.log.length];
+    history.pause();
+    try {
+      await click(must(place()));
+      await waitFor(() => expect(history.waiting).toBe(1));
+      expect(asha.entries().filter(e => e.value.kind === "frame")).toHaveLength(3);
+      await act(async () => { await notes.remove(removed); });
+      await waitFor(() => expect(host.querySelector(".review")?.textContent).not.toContain("Review spacing"));
+      expect(history.log).toHaveLength(before[1]!);
+      expect(comments.log).toHaveLength(before[2]! + 1);
+    } finally { await act(() => history.resume()); }
+    await waitFor(() => expect(notes.entries().some(e => e.value.kind === "reply" && e.value.thread === retained)).toBe(true));
+    expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value)).toEqual([
+      expect.objectContaining({ thread: retained, text: expect.stringContaining("Heading revised") }),
+    ]);
+    expect(comments.log).toHaveLength(before[2]! + 2);
+    expect(history.log).toHaveLength(before[1]! + 1);
+    expect(net.log).toHaveLength(before[0]! + 2); // One frame and the single proposed shape.
+    await waitFor(() => expect(host.textContent).toContain("Skipped 1 comment receipt because the original feedback was no longer available."));
+    expect(asha.entries().filter(e => e.value.kind === "frame")).toHaveLength(3);
   });
 
   it("recovers the exact version history in Inspect without placing or sharing anything", async () => {
