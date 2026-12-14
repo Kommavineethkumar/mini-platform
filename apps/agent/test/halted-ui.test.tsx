@@ -391,9 +391,47 @@ describe("Retry without attachments", () => {
     expect(((await c.store.getConversation("conv_1")) as Conversation).items).toEqual(conv.items);
   });
 
+  const recordedActivity = { id: "fixture-step", kind: "tool", title: "Record fixture count", action: "fixture.counter.v1",
+    status: "ok", startedAt: 2, endedAt: 3, output: { count: 1 } } as const;
+
+  it.each([false, true])("keeps the saved run when an attachment failure follows recorded activity (text-only: %s)", async withoutAttachments => {
+    const s = await setup();
+    const { c } = s;
+    const saved = failed("r1", REJECTED, { steps: [recordedActivity] });
+    const conv = imageChat();
+    await seed(c, conv, [saved]);
+    const beforeConv = await c.store.getConversation(conv.id);
+    const beforeRun = await c.store.getRun(saved.id);
+    let repeated = 0;
+    // These entry points do nothing outside the fixture: a call increments only a disposable counter.
+    const rewind = vi.spyOn(c, "editAndResend").mockImplementation(async () => { repeated++; return false; });
+    const resend = vi.spyOn(c, "send").mockImplementation(async () => { repeated++; return false; });
+    expect(await c.retryRun(saved.id, withoutAttachments ? { withoutAttachments: true } : {})).toBe(false);
+    expect(repeated).toBe(0);
+    expect(rewind).not.toHaveBeenCalled();
+    expect(resend).not.toHaveBeenCalled();
+    expect(c.state.error).toContain("Review the saved run before sending again");
+    expect(await c.store.getConversation(conv.id)).toEqual(beforeConv);
+    expect(await c.store.getRun(saved.id)).toEqual(beforeRun);
+    expect(s.streams()).toBe(0);
+  });
+
   describe("on the failed card", () => {
     const show = (c: Controller, r: Run) => act(() => render(<RunBody run={r} c={c} />, root));
     const labels = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+    it("offers the saved run for review instead of either retry after recorded activity", async () => {
+      const { c } = await setup();
+      const saved = failed("r1", REJECTED, { steps: [recordedActivity] });
+      await seed(c, imageChat(), [saved]);
+      const retry = vi.spyOn(c, "retryRun").mockResolvedValue(false);
+      await show(c, saved);
+      expect(btn("Retry", root)).toBeUndefined();
+      expect(btn("Retry without attachments", root)).toBeUndefined();
+      expect(root.textContent).toContain("Review the saved run before sending again");
+      expect(btn("Review saved run", root)).toBeTruthy();
+      expect(retry).not.toHaveBeenCalled();
+    });
 
     it("offers both buttons for an image the provider turned down, even when the image was not kept, and sends the flag", async () => {
       const { c } = await setup();

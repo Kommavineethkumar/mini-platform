@@ -5,10 +5,10 @@
 //   - a context overflow is retried once after compacting the history (when there is history to compact);
 //   - transient upstream failures switch to the fallback model only when one is configured;
 //   - invalid input, auth failures and anything unrecognised fail at once.
-// isAttachmentRejection only tells the thread when to offer "Retry without attachments"; it never changes what the loop does.
+// Attachment retry review only governs the manual failed-turn affordance, not the loop.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
 import { StallDetector, stableStringify } from "./stall";
-import type { ActionInfo, ErrorClass } from "./types";
+import type { ActionInfo, ErrorClass, Run } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -60,6 +60,15 @@ export function isAttachmentRejection(err: unknown): boolean {
   const cls = classifyError(err);
   if (cls === "rate_limit" || cls === "auth" || cls === "transient") return false;
   return ATTACHMENT_REJECTED.test(factsOf(err).message);
+}
+
+export const ATTACHMENT_RETRY_REVIEW = "This attachment error does not confirm what earlier actions completed. Review the saved run before sending again.";
+
+/** A classifier alone is not evidence that an attachment was rejected before any actions ran. */
+export function attachmentRetryNeedsReview(run: Pick<Run, "status" | "error" | "steps" | "files" | "deliveries">): boolean {
+  return run.status === "error" && isAttachmentRejection(run.error) && (
+    !Array.isArray(run.steps) || run.steps.some(step => step?.kind !== "model") || !!run.files?.length || !!run.deliveries?.length
+  );
 }
 
 /** The provider's own retry hint in ms (`retryAfterMs`, or `retryAfter` in seconds), when the error carries one. */

@@ -41,6 +41,7 @@ import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell"
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
+import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { openTabsFrom, tabReadError, tabText, type OpenTab } from "./composerAdd";
@@ -3746,6 +3747,10 @@ export class Controller {
   async retryRun(runId: string, opts: { withoutAttachments?: boolean } = {}): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run?.prompt) return false;
+    if (attachmentRetryNeedsReview(run)) {
+      this.set({ error: ATTACHMENT_RETRY_REVIEW });
+      return false;
+    }
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
     const conv = this.state.conv;
     const at = conv?.items.findIndex((i) => i.kind === "run" && i.runId === runId) ?? -1;

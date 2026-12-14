@@ -18,7 +18,7 @@ import { ChatAnswerShare } from "./ChatAnswerShare";
 import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
-import { isAttachmentRejection } from "../core/resilience";
+import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -1162,7 +1162,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const acts = live ? { can: false, latest: false } : runActions(run, c);
   const retry = () => void c.retryRun(run.id);
   const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
-  const offerPlain = run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
+  const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
+  const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   const maxSteps = run.reason === "max_steps";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
@@ -1212,7 +1213,10 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
-          {acts.can && <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>}
+          {acts.can && (retryNeedsReview ? <>
+            <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
+            <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Review saved run</Button>
+          </> : <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>)}
         </div>
       )}
       {run.status === "stopped" && (
