@@ -708,6 +708,61 @@ it("retries an unreadable Team Board decision without recording one", async () =
   expect(a.decideDecision).not.toHaveBeenCalled();
 });
 
+it("labels linked work as last confirmed until the exact decision read recovers", async () => {
+  const reviewedWork = [
+    { ...record().reviewedWork[0]!, version: 2, stillApplies: true },
+    record().reviewedWork[1]!,
+  ];
+  const a = api({ decision: vi.fn(async () => record({ reviewedWork })) });
+  await showScoped(a);
+  const rows = () => [...host.querySelectorAll(".dr-work > ul > li")].map(row => row.textContent);
+  expect(rows()).toEqual([
+    "Ship sync v1 · version 2 · still applies",
+    "Ship export · version 1 · superseded since",
+  ]);
+
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<DecisionRecord>((_, reject) => { refuse = reject; });
+  impactHost.request.mockReturnValueOnce(pending);
+  const check = must(btn(checkButton), "Check current decision");
+  await act(() => { check.click(); check.click(); });
+  expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache: "no-store" });
+  expect(text()).toContain("Checking decision record");
+  const lastConfirmed = [
+    "Ship sync v1 · version 2 · Last confirmed: applied",
+    "Ship export · version 1 · Last confirmed: superseded",
+  ];
+  expect.soft(rows()).toEqual(lastConfirmed);
+
+  await act(() => refuse(new Error("Synthetic refresh unavailable")));
+  await vi.waitFor(() => expect(text()).toContain("Last confirmed decision record"));
+  expect.soft(rows()).toEqual(lastConfirmed);
+  expect(btn("Suggest a change")?.disabled).toBe(true);
+
+  impactHost.request.mockResolvedValueOnce({
+    ...nextDecision(),
+    reviewedWork: [
+      { ...reviewedWork[0]!, stillApplies: false },
+      reviewedWork[1]!,
+      { ...reviewedWork[1]!, version: 3, stillApplies: true },
+    ],
+  });
+  await click(btn("Retry decision record"));
+  expect(text()).toContain("Applies now · version 3");
+  expect(rows()).toEqual([
+    "Ship sync v1 · version 2 · superseded since",
+    "Ship export · version 1 · superseded since",
+    "Ship export · version 3 · still applies",
+  ]);
+  expect(impactHost.request.mock.calls).toEqual(Array.from({ length: 2 }, () => [
+    "GET", freshDecisionPath, undefined, { cache: "no-store" },
+  ]));
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});
+
 it("blocks decisions from a last-confirmed record until the exact read recovers", async () => {
   const proposal = ver(3, { status: "suggested", canDecide: true });
   const get = vi.fn<(id: string) => Promise<DecisionRecord>>()

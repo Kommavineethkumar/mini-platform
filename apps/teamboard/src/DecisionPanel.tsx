@@ -292,7 +292,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           <div class="muted">Work reviewed under this decision</div>
           <ul>
             {rec.reviewedWork.map((w) => (
-              <li key={`${w.kind}:${w.id}:${w.version}`}>{w.title} · version {w.version} · {w.stillApplies ? "still applies" : "superseded since"}</li>
+              <li key={`${w.kind}:${w.id}:${w.version}`}>
+                {w.title} · version {w.version} · {unavailable
+                  ? (w.stillApplies ? "Last confirmed: applied" : "Last confirmed: superseded")
+                  : (w.stillApplies ? "still applies" : "superseded since")}
+              </li>
             ))}
           </ul>
         </div>
