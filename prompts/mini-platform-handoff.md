@@ -25504,3 +25504,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Focus Back when Compare opens. On return, focus the exact still-visible Compare launcher, or the list heading if that launcher no longer exists. Preserve Timeline behavior and do not change any work-order requests.
 
 **Verification:** Two old focus regressions landed on body. Four focused offline tests and Portal TypeScript passed; 25 cases outside the filter were skipped.
+
+## Prompt 2991: Agent Replay shows the active saved-copy check during Retry
+
+**Status:** Verified on main (9d8f8d0af87773284e0d942e3f32d89b7e51f691). Not deployed.
+
+**Prompt:** During the existing saved-copy inventory retry, show the pending read instead of the previous error or an empty result. Keep only one retry, and reveal counts and actions after the fresh outcome.
+
+**Verification:** Two pending-state assertions failed on old code. Three focused offline tests and Agent TypeScript passed; 16 cases outside the filter were skipped.
+
+## Prompt 2992: Browser Clear keeps saved history when only session downloads were reviewed
+
+**Status:** Verified on main (b0bf87ce960f19fd6cc11a60844776fec826eaf7). Not deployed.
+
+**Prompt:** Only clear the reviewed session-only downloads when saved history has not finished loading. Do not write or invalidate saved history for that action; retain ordinary public Clear and later intentional saved-row removal.
+
+**Verification:** Old code overwrote unrelated saved history in a held-load fixture. 81 offline tests and Browser TypeScript passed; one opt-in skipped, no actual download files changed.
+
+## Prompt 2993: Canvas keeps an Inspect label draft when a teammate edit wins
+
+**Status:** Verified on main (e7ce33559be19a2a8f1941da8908af25a23a21ca). Not deployed.
+
+**Prompt:** Use the existing confirmed-write path to retain the exact rejected local label and require a deliberate Apply against the teammate value. A late confirmation must not erase or resend newer typing; blur must not retry.
+
+**Verification:** Old code lost the draft in a held two-teammate edit. 200 offline review and collaboration tests passed (three opt-ins skipped), plus Canvas TypeScript. No real boards or deployment.
