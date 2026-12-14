@@ -136,12 +136,16 @@ function problemText(m: PageMarks): string {
     : m.total === 1 ? "That change isn’t on the page any more." : "These changes aren’t on the page any more.";
 }
 
+function ownsMarksFocus(tabId: string, from: Element | null) {
+  const active = document.activeElement;
+  return tabs.peek().activeId === tabId && (active === from || (active === document.body && !from?.isConnected));
+}
+
 /** Mark the changes, then put focus on the controls (or back on the button when nothing could be marked). */
 function startMarks(tabId: string, where: "panel" | "chip") {
   const from = document.activeElement;
   setTimeout(() => {
-    const active = document.activeElement;
-    if (tabs.peek().activeId !== tabId || (active !== from && (active !== document.body || from?.isConnected))) return;
+    if (!ownsMarksFocus(tabId, from)) return;
     const next = document.querySelector<HTMLElement>(`${where === "panel" ? ".la-panel" : ".la-chip-wrap"} .la-steps button[aria-label="Next change"]`);
     (next ?? showOf(where))?.focus();
   }, 0);
@@ -155,8 +159,12 @@ function startMarks(tabId: string, where: "panel" | "chip") {
 
 /** Take the marks off, and put focus somewhere that is still there. */
 function endMarks(tabId: string, where: "panel" | "chip") {
+  const from = document.activeElement;
   void clearMarks(tabId);
-  setTimeout(() => (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus(), 0);
+  setTimeout(() => {
+    if (!ownsMarksFocus(tabId, from)) return;
+    (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus();
+  }, 0);
 }
 
 /** The removed paragraph that is the current stop (core/lookAgainGaps.ts), if one is. */

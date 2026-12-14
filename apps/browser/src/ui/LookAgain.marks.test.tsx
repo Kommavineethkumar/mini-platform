@@ -214,6 +214,20 @@ describe("with the switch on", () => {
     expect(steps()).toBeNull();
   });
 
+  it.each(["panel", "chip"] as const)("keeps newer keyboard focus after clearing marks from the %s", async where => {
+    await changed();
+    if (where === "panel") await openPanel();
+    await click(where === "panel" ? must(button("Show in page", must(panel()))) : must(button("Show changes in the page")));
+    const clear = must(button("Clear marks", must(steps())));
+    const address = root.appendChild(document.createElement("input"));
+    clear.focus();
+    await act(() => { clear.click(); address.focus(); });
+    await settle();
+    expect(steps()).toBeNull();
+    expect(runs.at(-1)?.passages).toBeNull();
+    expect(document.activeElement).toBe(address);
+  });
+
   it("from the chip, with the panel closed: the controls sit beside the chip and Escape clears", async () => {
     await changed();
     const pin = button("Show changes in the page")!;
