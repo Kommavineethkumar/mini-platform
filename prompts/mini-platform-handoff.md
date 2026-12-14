@@ -23596,3 +23596,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim Done or offer Undo when a reviewed move returns a stale or incomplete task. Keep the recovery check, use the exact existing receipt read, and never repeat the move automatically.
 
 **Verification:** Two regressions failed on old code. 15 focused move checks, seven related persistence/interlock checks, and strict TypeScript passed. Broader run had one existing unrelated unsaved-notes resync failure, reproduced before the fix; two opt-in checks skipped. Not native or deployed.
+
+## Prompt 2753: Reader: attach the Browser tab only to the PDF it actually opened
+
+**Status:** Verified on main (cc998584e19658487ac56bccd44a2e469579eeb7). Not deployed.
+
+**Prompt:** When a delayed Browser download is overtaken by another PDF, leave the replacement’s source alone. Record the Browser tab only for the exact current PDF and matching open.
+
+**Verification:** The old rendered test attached the delayed Browser tab to a later pinned PDF. 106 focused synthetic tests and Reader TypeScript passed, including the valid Browser source controls. No native or deployment proof.
+
+## Prompt 2754: Portal: retry the same older partner proposal page
+
+**Status:** Verified on main (93a7ac10eb8b99ab441f30d850258d2a8847e19f). Not deployed.
+
+**Prompt:** Keep the selected history cursor and already loaded proposals when an older-page request fails. Retry that exact read, never the latest page or a proposal write.
+
+**Verification:** Old code retried without the cursor. All 24 focused tests and Portal TypeScript passed; the exact older agreement returned on a read-only retry. No live, deployed, or native verification.
+
+## Prompt 2755: Browser: retire queued navigation when its tab closes
+
+**Status:** Verified on main (6a4d103ef56cc4f41e0d2343893c1947c9ae0283). Not deployed.
+
+**Prompt:** If a tab closes while its new address is being saved, drop the obsolete navigation. Leave remaining tabs unchanged and preserve normal navigation when the tab stays open.
+
+**Verification:** The old fake-bridge regression hit a TypeError. All 135 Browser page tests and Browser TypeScript passed. No live sites or native Browser state used.
