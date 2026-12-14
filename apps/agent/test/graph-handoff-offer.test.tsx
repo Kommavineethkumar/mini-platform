@@ -86,6 +86,48 @@ it("checks a lost response without a second write and only releases after author
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it("retires a previously closed offer while its exact Portal receipt is rechecked", async () => {
+  const f = await fixture();
+  const attempt = "fixture-attempt";
+  await reserveHandoffOffer(f.kv, "graph", "draft", "recipient", attempt);
+  const graph = await dispatchHandoffOffer(f.kv, "graph", "draft", attempt);
+  const withdrawn: OfferReceipt = { id: "offer", orgId: scope.org, projectId: scope.project, runId: attempt, to: { id: "recipient" }, status: "withdrawn" };
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  f.request.mockResolvedValueOnce({ sent: [withdrawn] }).mockReturnValueOnce(held).mockResolvedValueOnce({ sent: [withdrawn] });
+  const saved = vi.fn();
+  const writes = vi.spyOn(f.kv, "compareExchange");
+  const click = async () => act(() => { button("Check Portal")?.click(); });
+  const button = (label: string) => [...panel.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const returning = () => button("Return closed offer to local review");
+  try {
+    await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={graph} onSaved={saved} />, panel));
+    await click();
+    await vi.waitFor(() => expect(returning()).toBeDefined());
+    await click();
+    expect(panel.textContent).toContain("Checking this offer in Portal…");
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+    expect(returning()).toBeUndefined();
+    await act(async () => { refuse(new Error("Fixture receipt unavailable")); await held.catch(() => undefined); });
+    await vi.waitFor(() => expect(panel.textContent).toContain("Fixture receipt unavailable"));
+    expect(returning()).toBeUndefined();
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+
+    await click();
+    await vi.waitFor(() => expect(returning()).toBeDefined());
+    const draft = need(graph.handoffDraft, "dispatching draft");
+    const replacement = { ...graph, handoffDraft: { ...draft, offering: { ...need(draft.offering, "offer"), to: "different-recipient" } } };
+    await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={replacement} onSaved={saved} />, panel));
+    expect(returning()).toBeUndefined();
+    expect(panel.textContent).not.toContain("Portal: withdrawn");
+    expect(f.request.mock.calls).toHaveLength(3);
+    expect(f.request.mock.calls.every(call => call[1] === "GET" && call[2] === f.request.mock.calls[0][2])).toBe(true);
+    expect(saved).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(await f.read()).toEqual(graph);
+  } finally { refuse(new Error("Fixture finished")); await held.catch(() => undefined); }
+});
+
 it("refuses a moved project and never sends text from the original run", async () => {
   const f = await fixture();
   await expect(sendGraphHandoff({ ...f.mini, context: { ...ctx, project: "other" } }, f.kv, f.graph, "recipient", copy, () => {})).rejects.toThrow(/original Portal project/);

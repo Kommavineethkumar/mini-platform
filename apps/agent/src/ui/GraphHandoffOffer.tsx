@@ -3,7 +3,7 @@ import { Button, Field, Select, TextArea } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { TaskGraph } from "../core/task-graph";
 import type { KvStore } from "../core/types";
-import { checkGraphHandoff, discardUnsentHandoff, handoffMembers, returnAfterClosedOffer, sendGraphHandoff, type OfferReceipt, type OfferText } from "./graphHandoffPortal";
+import { activeHandoffScope, checkGraphHandoff, discardUnsentHandoff, handoffMembers, returnAfterClosedOffer, sendGraphHandoff, type OfferReceipt, type OfferText } from "./graphHandoffPortal";
 
 export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   mini: Pick<Mini, "context" | "portal">; store: KvStore; graph: TaskGraph; onSaved: (g: TaskGraph) => void;
@@ -38,7 +38,20 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     currentReview.current = review;
     paintReviewing(review);
   };
-  const [receipt, setReceipt] = useState<OfferReceipt>();
+  const scopeKey = (target: typeof scope) => JSON.stringify([target?.account, target?.org, target?.workspace, target?.project]);
+  const receiptKey = (attempt: string, to: string) => JSON.stringify([scopeKey(scope), graph.id, graph.handoffDraft?.id, attempt, to]);
+  const key = offering?.state === "dispatching" ? receiptKey(offering.attempt, offering.to) : undefined;
+  const activeOffer = useRef(key);
+  activeOffer.current = key;
+  const [confirmed, setConfirmed] = useState<{ key: string; receipt: OfferReceipt }>();
+  const confirmedNow = useRef<typeof confirmed>();
+  const saveReceipt = (next?: OfferReceipt) => {
+    const saved = next && { key: receiptKey(next.runId, next.to.id), receipt: next };
+    confirmedNow.current = saved;
+    setConfirmed(saved);
+  };
+  const receipt = confirmed?.key === key && scopeKey(activeHandoffScope(mini.context)) === scopeKey(scope) ? confirmed?.receipt : undefined;
+  const [checkingOffer, setCheckingOffer] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef(false);
@@ -66,13 +79,29 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   }, [reviewing]);
   if (!scope) return null;
 
-  async function work(fn: () => Promise<void>) {
+  async function work(fn: () => Promise<void>, owns = () => visible.current) {
     if (!visible.current || operation.current) return;
     operation.current = true; setBusy(true); setError("");
     try { await fn(); }
-    catch (e) { if (visible.current) setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { if (visible.current && owns()) setError(e instanceof Error ? e.message : String(e)); }
     finally { operation.current = false; if (visible.current) setBusy(false); }
   }
+
+  const ownsOffer = () => !!key && visible.current && activeOffer.current === key &&
+    scopeKey(activeHandoffScope(mini.context)) === scopeKey(scope);
+  const checkOffer = () => {
+    if (!ownsOffer() || operation.current) return;
+    void work(async () => {
+      saveReceipt();
+      setCheckingOffer(key);
+      try {
+        const found = await checkGraphHandoff(mini, graph);
+        if (!ownsOffer()) return;
+        saveReceipt(found);
+        if (!found) setError("Portal hasn’t confirmed this offer. The plan stays parked.");
+      } finally { if (visible.current) setCheckingOffer(prev => prev === key ? undefined : prev); }
+    }, ownsOffer);
+  };
 
   const checkMembers = () => {
     if (composing.current) return;
@@ -102,16 +131,18 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         </>
       ) : offering ? (
         <>
-          <p role="status">{receipt
+          <p role="status">{checkingOffer !== undefined && checkingOffer === key ? "Checking this offer in Portal…" : receipt
             ? `Portal: ${receipt.status}. The original plan is still parked.`
             : "An offer send is recorded locally. Check Portal for its outcome. Mini won’t send it again."}</p>
-          <Button size="sm" disabled={busy} onClick={() => void work(async () => {
-            const found = await checkGraphHandoff(mini, graph);
-            setReceipt(found);
-            if (!found) setError("Portal hasn’t confirmed this offer. The plan stays parked.");
-          })}>Check Portal</Button>
+          <Button size="sm" disabled={busy} onClick={checkOffer}>Check Portal</Button>
           {receipt && ["declined", "withdrawn", "expired"].includes(receipt.status) && (
-            <Button size="sm" disabled={busy} onClick={() => void work(async () => onSaved(await returnAfterClosedOffer(mini, store, graph)))}>
+            <Button size="sm" disabled={busy} onClick={() => {
+              if (!ownsOffer() || confirmedNow.current?.key !== key || confirmedNow.current?.receipt !== receipt) return;
+              void work(async () => {
+                saveReceipt();
+                onSaved(await returnAfterClosedOffer(mini, store, graph));
+              }, ownsOffer);
+            }}>
               Return closed offer to local review
             </Button>
           )}
@@ -129,7 +160,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
             <Button kind="primary" size="sm" disabled={busy} onClick={() => void work(async () => {
               if (currentReview.current !== reviewing) return;
               setReviewing();
-              setReceipt(await sendGraphHandoff(mini, store, graph, reviewing.to, reviewing.text, onSaved));
+              saveReceipt(await sendGraphHandoff(mini, store, graph, reviewing.to, reviewing.text, onSaved));
             })}>Send offer</Button>
           </div>
         </>
