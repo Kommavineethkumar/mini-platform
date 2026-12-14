@@ -23524,3 +23524,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the exact successful scoped device save result to immediately offer Restore. Do not rely on another device read before showing it or clear newer typing.
 
 **Verification:** One old rendered regression left the draft saved but unreachable in the pane. All 135 focused offline tests and Reader TypeScript passed, two live opt-ins skipped. One save, no redundant read and no comment submission.
+
+## Prompt 2744: Agent: keep keyboard focus during saved-output retry
+
+**Status:** Verified on main (b4a0a41e227d11ed4dca231544b3f6ffde17b208). Not deployed.
+
+**Prompt:** Keep the exact saved-output jump Retry focused through a pending read or repeated failure, and move focus to the recovered line only if the user has not moved elsewhere. Do not duplicate the read.
+
+**Verification:** Two old-source focus failures reproduced. Eight targeted offline tests and Agent TypeScript passed. Synthetic stored output only; no writes, native run, provider or agent action.
+
+## Prompt 2745: Browser: preserve a same-address bookmark saved in another view
+
+**Status:** Verified on main (cec246c4c122ac6369add27239a26096b888aa80). Not deployed.
+
+**Prompt:** If an Add Bookmark dialog was opened before another view saved the same address, keep the existing exact title and folder and preserve the current draft with a review notice. Require reopening to edit deliberately.
+
+**Verification:** The old source replaced the other view's title and folder. All 90 offline tests and Browser TypeScript passed. No native profile, real sites or production data tested.
+
+## Prompt 2746: Team Board: keep milestone drafts until saved fields are confirmed
+
+**Status:** Verified on main (7bebca7874a75dc4f1f07a3ad46283023f22ba5d). Not deployed.
+
+**Prompt:** After a milestone update, close the editor only when the exact milestone and submitted fields match the acknowledgment. Treat an explicit cleared due date distinctly from missing evidence and leave unrelated teammate changes alone.
+
+**Verification:** Five old rendered regressions closed on stale or missing submitted fields. All 93 focused offline tests and Team Board TypeScript passed. No retries, real writes or native verification.
