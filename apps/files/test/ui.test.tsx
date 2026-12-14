@@ -1406,6 +1406,51 @@ describe("Checkpoints rewind", () => {
     }
   });
 
+  it("retries a confirmed rename’s failed destination listing without discarding its open draft", async () => {
+    const from = "workshop", to = "planning";
+    const original = `${from}/notes.md`, relocated = `${to}/notes.md`;
+    const draft = "# Private unsaved change";
+    const { ctx, files, calls } = fakeCtx({ [original]: "# Saved notes" });
+    const list = async (path: string) => {
+      const result = await worker["files.list.v1"]({ path, includeHidden: true }, ctx);
+      return { ...result, entries: result.entries.map(entry => ({ ...entry, mtime: entry.mtime ?? 0 })) };
+    };
+    apiMocks.list.mockImplementationOnce(() => list("")).mockImplementationOnce(() => list(from));
+    apiMocks.read.mockImplementationOnce(async path => worker["files.read.v1"]({ path }, ctx));
+    apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
+    const row = (path: string) => host.querySelector(`[role="option"][title="${path}"]`);
+    await mount();
+    await click(row(from));
+    await vi.waitFor(() => expect(row(original)).not.toBeNull());
+    await click(row(original));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Saved notes"));
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, draft);
+    apiMocks.list.mockRejectedValueOnce(new Error("Temporary failure listing the renamed folder"));
+    const writes = apiMocks.write.mock.calls.length, restores = apiMocks.restore.mock.calls.length;
+    await click(host.querySelector('[aria-label="Rename folder"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, to);
+    await click(byText("Rename"));
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe(relocated));
+    expect(host.textContent).toContain("Temporary failure listing the renamed folder");
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    const lists = apiMocks.list.mock.calls.length;
+    apiMocks.list.mockImplementationOnce(() => list(to));
+    await click(byText("Retry folder"));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    await vi.waitFor(() => expect(row(relocated)).not.toBeNull());
+    expect(row(original)).toBeNull();
+    expect(apiMocks.list.mock.calls.slice(lists)).toEqual([[to, true]]);
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(files.get(relocated)?.content).toBe("# Saved notes");
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+    expect(apiMocks.restore.mock.calls).toHaveLength(restores);
+    expect(calls.filter(call => call.capability === "host.fs" && call.op === "rename")).toHaveLength(1);
+  });
+
   it.each(["composing", "clean"] as const)(
     "finishes a confirmed rename with the current editor %s during its folder refresh",
     async mode => {

@@ -936,6 +936,13 @@ export function App() {
         const refreshRequest = folderRequest.current;
         await refresh;
         if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
+        const failed = folderFailureNow.current;
+        if (folder !== path && failed?.folder === folder && failed.workspace === workspace) {
+          // Rename confirmed the current directory's new path, even though its contents could not be read.
+          settledListing.current = undefined;
+          setEntries([]);
+          setPath(folder);
+        }
         // Keep recently opened siblings too: reopening the active file records only that one.
         if (renamed.from !== renamed.path) {
           setRecent((paths) => paths.some(inside) ? paths.map((p) => inside(p) ? moved(p) : p) : paths);
