@@ -74,6 +74,7 @@ pub(super) struct Preparation<T> {
     width: f64,
     started: std::time::Instant,
     frame: Option<T>,
+    pub(super) ready: Option<Box<dyn FnOnce()>>,
 }
 
 impl<T> Preparation<T> {
@@ -82,12 +83,20 @@ impl<T> Preparation<T> {
             width,
             started,
             frame: None,
+            ready: None,
         }
+    }
+
+    pub(super) fn matches(&self, width: f64) -> bool {
+        self.width == width
     }
 
     pub(super) fn receive(&mut self, frame: T, width: f64, crop: [f64; 4]) {
         if crop == [0.0, 0.0, 1.0, 1.0] && (self.width - width).abs() < 1.0 {
             self.frame = Some(frame);
+            if let Some(ready) = self.ready.take() {
+                ready();
+            }
         }
     }
 
@@ -109,6 +118,7 @@ impl<T> Preparation<T> {
 #[derive(Default)]
 pub(super) struct Presentation {
     source_width: Option<f64>,
+    pub(super) sliding: bool,
     resized_at: Option<std::time::Instant>,
 }
 
@@ -125,9 +135,20 @@ impl Presentation {
         viewport: f64,
         now: std::time::Instant,
     ) -> Option<[f64; 4]> {
+        // While moving, a newer complete capture may reduce the exposed
+        // edge on each side by (old_error - new_error) / 2. Never accept a
+        // capture that increases the error, even on rapid reversals.
+        if self.sliding
+            && self.source_width.is_some_and(|old| {
+                crop != [0., 0., 1., 1.] || (source - viewport).abs() > (old - viewport).abs()
+            })
+        {
+            return None;
+        }
         // Reject intermediate widths even before the first target frame.
         // A slide can reverse faster than Chromium completes its old resize.
         if self.source_width.is_some()
+            && !self.sliding
             && (source - viewport).abs() >= 1.0
             && self
                 .resized_at
@@ -193,6 +214,45 @@ mod tests {
         assert!(gate.defer(narrow, 0.));
         assert!(!gate.defer(wide, 0.));
         assert_eq!(gate.painted(reversed), None);
+    }
+
+    #[test]
+    fn preflight_acknowledges_one_complete_target_only() {
+        use std::rc::Rc;
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let count = calls.clone();
+        let mut pending = Preparation::new(1197., std::time::Instant::now());
+        pending.ready = Some(Box::new(move || count.set(count.get() + 1)));
+        let full = [0., 0., 1., 1.];
+        pending.receive(1, 924., full);
+        pending.receive(2, 1197., [0., 0.1, 1., 0.8]);
+        assert_eq!(calls.get(), 0);
+        pending.receive(3, 1197., full);
+        pending.receive(4, 1197., full);
+        assert_eq!(calls.get(), 1);
+        assert!(pending.matches(1197.));
+        assert_eq!(pending.finish(1197.), Some(4));
+    }
+
+    #[test]
+    fn live_slide_reduces_error_even_when_captures_arrive_in_reverse() {
+        let now = std::time::Instant::now();
+        let full = [0., 0., 1., 1.];
+        let mut page = Presentation {
+            sliding: true,
+            ..Default::default()
+        };
+        page.frame(full, 924., 924., now);
+        for width in (924..=1197).chain((924..1197).rev()).map(f64::from) {
+            page.resize(width, now);
+            for offset in [40., -35., 2., -5., 1., 0., 30.] {
+                let before = (page.source_width.unwrap() - width).abs();
+                let result = page.frame(full, width + offset, width, now);
+                assert_eq!(result.is_some(), offset.abs() <= before);
+                assert!((page.source_width.unwrap() - width).abs() <= before);
+            }
+            assert_eq!(page.source_width, Some(width));
+        }
     }
 
     #[test]

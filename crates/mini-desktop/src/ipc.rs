@@ -395,9 +395,11 @@ pub struct AppMenuItem {
 /// Which half of a native page placement to update during a sidebar toggle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PagePlacement {
+    /// Request a complete frame before the shell changes layout.
+    Preflight(u32),
     /// Resize the renderer before moving its visible layer.
     Prepare,
-    /// Move the layer without reflowing the page.
+    /// Track a live slide, allowing intermediate captures.
     Slide,
     /// Synchronize both, also used for ordinary placements.
     Commit,
@@ -1065,6 +1067,11 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             };
             let phase = match v.get("phase") {
                 None => PagePlacement::Commit,
+                Some(Value::String(s)) if s == "preflight" => {
+                    let ticket = v.get("ticket").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| MiniError::invalid("Invalid page resize ticket."))?;
+                    PagePlacement::Preflight(ticket)
+                }
                 Some(Value::String(s)) if s == "prepare" => PagePlacement::Prepare,
                 Some(Value::String(s)) if s == "slide" => PagePlacement::Slide,
                 _ => return Err(MiniError::invalid("Invalid webview placement phase.")),
@@ -2257,6 +2264,9 @@ mod tests {
             let input = r#"{"type":"webview.bounds","id":"cef_1","viewInstance":"v_abc","phase":"PHASE","bounds":{"x":12,"y":48,"w":900,"h":700}}"#.replace("PHASE", name);
             assert!(matches!(parse(&input), Ok(ShellIpc::WebviewBounds { phase, .. }) if phase == expected));
         }
+        let request = r#"{"type":"webview.bounds","id":"cef_1","viewInstance":"v_abc","phase":"preflight","ticket":123,"bounds":{"x":12,"y":48,"w":900,"h":700}}"#;
+        assert!(matches!(parse(request), Ok(ShellIpc::WebviewBounds { phase: PagePlacement::Preflight(123), .. })));
+        assert!(parse(&request.replace("123", "4294967296")).is_err());
         // Reject zero/negative size or out-of-range radius
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":0,"h":100}}"#).is_err());
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":100,"h":100},"radius":999}"#).is_err());

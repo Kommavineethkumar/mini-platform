@@ -927,7 +927,7 @@ pub(crate) mod mac_impl {
             let _: () = msg_send![layer, setBounds: NSRect::new(NSPoint::new(0.0, 0.0), size)];
         }
 
-        fn apply_bounds(s: &MountedSurface, bounds: (f64, f64, f64, f64), radius: f64) {
+        fn apply_bounds(s: &MountedSurface, bounds: (f64, f64, f64, f64), radius: f64, sliding: bool) {
             let Some(parent) = (unsafe { s.view.superview() }) else { return };
             let (x, y, bw, bh) = appkit_rect(bounds, parent.bounds().size.height, parent.isFlipped());
             objc2_quartz_core::CATransaction::begin();
@@ -943,6 +943,7 @@ pub(crate) mod mac_impl {
             });
             ACTIVE_VIEWS.with_borrow_mut(|views| {
                 let Some(active) = views.get_mut(&s.page_key) else { return };
+                active.presentation.sliding = sliding;
                 let width_changed = active.width != bw;
                 active.width = bw;
                 let staged = active.preparing.take().and_then(|pending| pending.finish(bw));
@@ -960,6 +961,15 @@ pub(crate) mod mac_impl {
                 }
             });
             objc2_quartz_core::CATransaction::commit();
+        }
+
+        pub fn on_prepared(&self, id: &str, callback: impl FnOnce() + 'static) {
+            let Some(s) = self.by_id.get(id) else { return };
+            ACTIVE_VIEWS.with_borrow_mut(|views| {
+                if let Some(pending) = views.get_mut(&s.page_key).and_then(|a| a.preparing.as_mut()) {
+                    pending.ready = Some(Box::new(callback));
+                }
+            });
         }
 
         pub fn prepare_reveal(&mut self, id: &str, bounds: (f64, f64, f64, f64)) -> Option<u64> {
@@ -980,9 +990,15 @@ pub(crate) mod mac_impl {
         pub fn set_bounds_from_ipc(&mut self, id: &str, bounds: (f64, f64, f64, f64), radius: f64, phase: crate::ipc::PagePlacement) {
             use crate::ipc::PagePlacement;
             let Some(s) = self.by_id.get_mut(id) else { return };
-            if phase == PagePlacement::Prepare {
+            if matches!(phase, PagePlacement::Preflight(_) | PagePlacement::Prepare) {
+                s.reveal.cancel();
                 ACTIVE_VIEWS.with_borrow_mut(|views| {
                     if let Some(active) = views.get_mut(&s.page_key) {
+                        // The actual layout can confirm the preflight. Keep
+                        // its image only if the measured target agrees.
+                        if phase == PagePlacement::Prepare && active.preparing.as_ref().is_some_and(|p| p.matches(bounds.2)) {
+                            return;
+                        }
                         active.preparing = Some(super::crop::Preparation::new(bounds.2, std::time::Instant::now()));
                     }
                 });
@@ -990,9 +1006,8 @@ pub(crate) mod mac_impl {
                 if phase == PagePlacement::Commit && s.reveal.defer(bounds, radius) { return; }
                 s.reveal.cancel();
                 s.bounds = bounds;
-                Self::apply_bounds(s, bounds, radius);
+                Self::apply_bounds(s, bounds, radius, phase == PagePlacement::Slide);
                 Self::sync_visible_rect(id, s);
-                if phase == PagePlacement::Slide { return; }
             }
             let w = bounds.2.round().max(1.0) as i32;
             let h = bounds.3.round().max(1.0) as i32;
@@ -1084,7 +1099,7 @@ pub(crate) mod mac_impl {
                     s.bounds = bounds;
                     s.last_w = bounds.2.round().max(1.0) as i32;
                     s.last_h = bounds.3.round().max(1.0) as i32;
-                    Self::apply_bounds(s, bounds, radius);
+                    Self::apply_bounds(s, bounds, radius, false);
                     Self::sync_visible_rect(&id, s);
                 }
                 CefUiCmd::SetVisible { id, visible } => {

@@ -1,3 +1,4 @@
+import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch, effect } from "@preact/signals";
@@ -218,6 +219,16 @@ function EditLayoutButton() {
 }
 
 export function toggleSidebar() {
+  const mode = sidebarMode.peek();
+  const target = sidebarToggleStyle.peek() !== "instant" || window.innerWidth < 1100 ? null
+    : mode === "full" ? (hideSidebarOnCollapse.peek() ? "hidden" : "rail") : "full";
+  if (stageInstant(target, () => {
+    if (sidebarMode.peek() === mode && sidebarToggleStyle.peek() === "instant") applySidebarToggle();
+  })) return;
+  applySidebarToggle();
+}
+
+function applySidebarToggle() {
   // Sub-microsecond Overlay hot path: when already in Overlay mode on Classic, flip the single signal
   // directly (0 pack scans, 0 batch overhead, 0 Preact renders on Frame/TopBand/Sidebar/Panes/FrameLayer).
   const pref = themePackPref.peek();

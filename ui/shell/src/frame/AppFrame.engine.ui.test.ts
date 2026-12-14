@@ -90,7 +90,7 @@ it.each([
   ["macos", "cef_test", true, false],
   ["macos", "system", false, true],
   ["linux", "cef_test", false, true],
-] as const)("aligns IPC on %s for %s (defer %s, sliding %s)", async (platform, pageId, deferred, sliding) => {
+] as const)("aligns IPC on %s for %s (CEF placement %s, sliding %s)", async (platform, pageId, cefPlacement, sliding) => {
   vi.stubGlobal("__MINI__", { desktop: true, platform });
   const edges: number[] = [];
   const phases: string[] = [];
@@ -121,21 +121,20 @@ it.each([
   const place = (left: number) => notifyPlaced(item.id, { left, top: 48, right: 1200, bottom: 698 });
   place(99);
   await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
-  if (deferred) {
+  if (cefPlacement) {
     // The iframe still measures x=3 while the layer has already placed x=99.
     await frame.handler({ type: "requestRect" });
     const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
     await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1101, h: 650 } });
     clock.mockRestore();
   }
-  expect(edges).toEqual(deferred ? [3] : [3, 99]);
+  expect(edges).toEqual([3, 99]);
   tick();
   if (!sliding) {
-    expect(edges).toEqual([3]);
-    expect(phases.at(-1)).toBe("prepare");
+    expect(phases).toEqual(["commit", "prepare", "commit"]);
     tick();
   }
-  if (deferred) {
+  if (cefPlacement) {
     const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
     await frame.handler({ type: "webview.bounds", pageId, fillWidth: true, bounds: { x: 3, y: 48, w: 1101, h: 650 }, radius: 0 });
     clock.mockRestore();
@@ -148,7 +147,7 @@ it.each([
   tick();
   if (!sliding) tick();
   expect(edges).toEqual([3, 99, 118, 99]);
-  if (deferred && sliding) {
+  if (cefPlacement && sliding) {
     expect(phases).toEqual(["commit", "slide", "slide", "slide"]);
     window.dispatchEvent(new Event("mini:sidebar-settled"));
     expect(phases.at(-1)).toBe("commit");
@@ -160,10 +159,10 @@ it.each([
     place(99);
     tick();
     tick();
-    expect(edges.slice(4)).toEqual([99]);
+    expect(edges.slice(4)).toEqual([118, 99]);
   }
   place(55);
   await frame.handler({ type: "webview.bounds.clear" });
   tick();
-  expect(edges.at(-1)).toBe(deferred ? 99 : 55);
+  expect(edges.at(-1)).toBe(55);
 });
