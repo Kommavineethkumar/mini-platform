@@ -15,7 +15,7 @@
 // Only a scroll position crosses, between windows of this device, in local storage. No text, selection or input. Nothing is
 // sent, clicked or typed, and the owner's pane is only read. Following ends with the lend, when the pane leaves this window, on
 // "Follow along" pressed again, and when the lab goes off (the watch is mounted only while it is on). A reload forgets it.
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import { PLACE_REPLY_MS, VIEW_POSITION, VIEW_POSITION_SET, parsePlacedAnswer, parseReadingSpot, parseSpotToSet, type ReadingSpot } from "@mini/types/viewPosition";
 import { callFrame, frameById } from "./bridge";
 import { labPaper } from "../state/labSignals";
@@ -24,6 +24,7 @@ import { borrowed, lentOut } from "../state/paperRoomsStore";
 import { selfWindowId } from "../state/runtimeBus";
 import { toast } from "../state/store";
 import { PREVIEW } from "../state/packPreview";
+import { visibleInterval } from "../state/visibleInterval";
 
 /** On this device: the windows that follow each lend's scroll now, pass id -> { window id -> when it last said so }. */
 export const FOLLOW_KEY = "mini.passingPaper.follow.v1";
@@ -218,12 +219,19 @@ export async function holderTick(now = Date.now()): Promise<void> {
 /** While the lab is on (mounted by frame/PassingPaper.tsx): both sides, on a timer and on the other window's word. */
 export function watchFollow(): () => void {
   const tick = () => { void ownerTick(); void holderTick(); };
-  const timer = setInterval(tick, POLL_MS);
+  let stopTimer: (() => void) | null = null;
+  // Ticks run only while this window follows, is followed, or has something lent; a follow from another window arrives as a storage event.
+  const stopWatch = effect(() => {
+    const work = following.value.size > 0 || followedOut.value.size > 0 || lentOut.value.size > 0;
+    if (work && !stopTimer) stopTimer = visibleInterval(tick, POLL_MS);
+    else if (!work && stopTimer) { stopTimer(); stopTimer = null; }
+  });
   const onStorage = (e: StorageEvent) => { if (e.key === SCROLL_KEY) void holderTick(); else if (e.key === FOLLOW_KEY) void ownerTick(); };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   tick();
   return () => {
-    clearInterval(timer);
+    stopWatch();
+    stopTimer?.();
     if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
     for (const id of following.peek()) sayFollow(id, null);
     following.value = new Set();

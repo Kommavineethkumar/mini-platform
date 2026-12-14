@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { markReady, registerFrame } from "./bridge";
 import {
-  FOLLOW_KEY, SCROLL_KEY, STALE_MS, __resetPaperFollowForTests, followHere, followedOut, following, holderScrolled, holderTick, ownerTick, stopFollowing,
+  FOLLOW_KEY, SCROLL_KEY, STALE_MS, __resetPaperFollowForTests, followHere, followedOut, following, holderScrolled, holderTick, ownerTick, stopFollowing, watchFollow,
 } from "./paperFollow";
 import { LentBand } from "./PassingPaper";
 import { labPaper } from "../state/labs";
@@ -218,5 +218,27 @@ describe("the band and the strip", () => {
     expect(host.textContent).toContain("Lent to Client Birch · view only · follows your scroll");
     act(() => { render(null, host); });
     host.remove();
+  });
+});
+
+describe("the timer", () => {
+  afterEach(() => { vi.useRealTimers(); delete (document as { visibilityState?: unknown }).visibilityState; });
+  it("runs only while a lend is out, and not while the window is hidden", () => {
+    vi.useFakeTimers();
+    let shown = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
+    const id = lend();
+    const base = vi.getTimerCount();
+    const stop = watchFollow();
+    expect(vi.getTimerCount()).toBe(base);
+    lentOut.value = new Map([["o1", id]]);
+    expect(vi.getTimerCount()).toBe(base + 1);
+    shown = "hidden"; document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(base);
+    shown = "visible"; document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    lentOut.value = new Map();
+    expect(vi.getTimerCount()).toBe(base);
+    stop();
   });
 });

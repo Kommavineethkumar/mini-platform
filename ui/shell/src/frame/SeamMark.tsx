@@ -82,6 +82,7 @@ import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
 import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import { takeChange } from "../state/seamTake";
 import { undoCrossing } from "../state/seamUndo";
+import { visibleInterval } from "../state/visibleInterval";
 import { appById, deliverParams, focusView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import "./seam.css";
@@ -113,8 +114,8 @@ function useOverPage(ref: RefObject<HTMLDivElement>, open: boolean, at: string):
     const check = () => { const el = ref.current; if (el) setOver(markOverPages(el)); };
     check();
     window.addEventListener("resize", check);
-    const t = setInterval(check, 1500);
-    return () => { window.removeEventListener("resize", check); clearInterval(t); };
+    const stop = visibleInterval(check, 1500);
+    return () => { window.removeEventListener("resize", check); stop(); };
   }, [open, at]);
   return over;
 }
