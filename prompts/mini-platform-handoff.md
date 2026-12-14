@@ -26526,3 +26526,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disable the actual date field while the exact reviewed suggestion is pending. Do not accept a queued same-turn change. If the operation is refused, retain the reviewed date and reopen deliberate editing; on success retire only the exact draft.
 
 **Verification:** Both old rendered held cases left the date enabled. 144 focused tests and independent Team Board TypeScript passed; one opt-in skipped. No live suggestion.
+
+## Prompt 3118: Keep Portal verification review usable after clearing its outcome
+
+**Status:** Verified on main (5d06195e76e408f6e64c49f69672bf3fb29395af). Not deployed.
+
+**Prompt:** Opening Review must use the exact current selected outcome and accepted revision. If the outcome was cleared, leave the picker usable rather than locking it without review controls. Keep confirmation and publishing unchanged.
+
+**Verification:** The old focused case deadlocked the picker. Two focused offline tests and Portal TypeScript passed. The broader fixture had the same 14 unrelated baseline failures and no new failures.
