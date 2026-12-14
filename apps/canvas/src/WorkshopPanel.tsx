@@ -93,9 +93,8 @@ function WorkshopPane(p: WorkshopProps) {
   const unfinishedDecision = useRef<DecisionCloseDraft>();
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
-  type CloseReview = { room: WorkshopRoom; session: string | undefined; after: () => void } &
-    ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft } |
-      { kind: "title"; field: HTMLInputElement; text: string });
+  type CloseReview = { room: WorkshopRoom; session: string | undefined; title: string | undefined; after: () => void } &
+    ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft } | { kind: "title" });
   const [closeReview, showCloseReview] = useState<CloseReview>();
   const closeIntent = useRef<CloseReview>();
   const clearCloseReview = () => { closeIntent.current = undefined; showCloseReview(undefined); };
@@ -112,16 +111,20 @@ function WorkshopPane(p: WorkshopProps) {
     return draft;
   };
   const titleForClose = () => {
+    if (starting.current || waitingForStart) return undefined;
     const field = unfinishedTitle.current;
-    return !starting.current && !waitingForStart && field?.isConnected && field.value.trim() ? field : undefined;
+    // A teammate's workshop can replace the starter form without touching this private draft.
+    const text = field?.isConnected ? field.value : startDraft;
+    return text.trim() ? text : undefined;
   };
   const closeWorkshop = (after = p.onClose) => {
     if (closed.current || closeIntent.current) return;
     if (!room || !isOpen()) { closeNow(after); return; }
     const decision = currentDecisionDraft(), field = unfinishedIdea.current, title = titleForClose();
-    const review: CloseReview | undefined = session && decision ? { room, session: session.id, kind: "decision", draft: decision, after }
-      : session && field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value, after }
-      : title ? { room, session: session?.id, kind: "title", field: title, text: title.value, after } : undefined;
+    const context = { room, session: session?.id, title, after };
+    const review: CloseReview | undefined = session && decision ? { ...context, kind: "decision", draft: decision }
+      : session && field?.isConnected && field.value.trim() ? { ...context, kind: "idea", field, text: field.value }
+      : title ? { ...context, kind: "title" } : undefined;
     if (!review) { closeNow(after); return; }
     closeIntent.current = review;
     showCloseReview(review);
@@ -134,10 +137,9 @@ function WorkshopPane(p: WorkshopProps) {
   });
   const reviewCurrent = (review: CloseReview) => isOpen() && closeIntent.current === review &&
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
-    readSession(review.room.entries())?.id === review.session &&
+    readSession(review.room.entries())?.id === review.session && titleForClose() === review.title &&
     (review.kind === "decision" ? currentDecisionDraft() === review.draft
-      : (review.kind === "title" ? titleForClose() : unfinishedIdea.current) === review.field &&
-        review.field.isConnected && review.field.value === review.text);
+      : review.kind === "title" || (unfinishedIdea.current === review.field && review.field.isConnected && review.field.value === review.text));
   useLayoutEffect(() => {
     if (closeReview && !reviewCurrent(closeReview)) clearCloseReview();
   });
@@ -202,6 +204,7 @@ function WorkshopPane(p: WorkshopProps) {
           <p>{closeReview.kind === "decision" ? "Closing drops your unpublished decision and follow-up edits."
             : closeReview.kind === "title" ? "Closing discards this private title. It won’t start a workshop."
             : "Closing discards this text from the Workshop panel. It won’t submit an idea."}</p>
+          {closeReview.kind !== "title" && closeReview.title && <p>Closing also discards your private, unsent workshop title.</p>}
         </Dialog>
       )}
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
@@ -213,6 +216,11 @@ function WorkshopPane(p: WorkshopProps) {
       {workshopVisible && room && (
         <div class="wk-body">
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
+          {!waitingForStart && (!starter || readOnly) && startDraft.trim() && <div class="chat-note">
+            <label class="wk-field">Unsent workshop title
+              <textarea class="inp" aria-label="Unsent workshop title" rows={2} value={startDraft} readOnly />
+            </label>
+          </div>}
           {!waitingForStart && !session && <Start {...startForm} />}
           {!waitingForStart && session && (
             <>

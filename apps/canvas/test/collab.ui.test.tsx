@@ -5260,6 +5260,45 @@ describe("Comments on frames", () => {
     expect(workshop.entries()).toEqual([]);
     expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
   });
+  it("keeps a private title copyable when a teammate starts the workshop first", async () => {
+    const peer = fakeCollab(teamScope("member", ASHA), net);
+    const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
+    opened.push(workshop);
+    await mount(teamScope("member"));
+    await click(button("Workshop"));
+    const panel = () => host.querySelector("aside.workshop");
+    const title = () => panel()?.querySelector<HTMLInputElement>(".wk-form input");
+    const privateTitle = () => panel()?.querySelector<HTMLTextAreaElement>('[aria-label="Unsent workshop title"]');
+    await waitFor(() => expect(title()).toBeTruthy());
+    const draft = "  My proposed difficult decision  ";
+    await act(() => {
+      const editor = must(title());
+      editor.value = draft;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const relay = net.room(WORKSHOP_ROOM), writes = relay.log.length;
+    const other = newSession("sharedstart1", "Teammate's workshop", ASHA, 1);
+    await act(async () => { await workshop.update(sessionId(ASHA.id), other, { ifSeq: 0 }); });
+    await waitFor(() => expect(panel()?.querySelector("h2")?.textContent).toBe(other.title));
+    expect(title()).toBeNull();
+    expect(privateTitle()?.value).toBe(draft);
+    expect(privateTitle()?.readOnly).toBe(true);
+    expect(button("Start workshop")).toBeNull();
+
+    await click(button("Close workshop"));
+    await waitFor(() => expect(button("Discard title and close")).toBeTruthy());
+    await click(button("Keep workshop open"));
+    expect(privateTitle()?.value).toBe(draft);
+    await click(button("Close workshop"));
+    await click(button("Discard title and close"));
+    expect(panel()).toBeNull();
+    await click(button("Workshop"));
+    await waitFor(() => expect(panel()?.querySelector("h2")?.textContent).toBe(other.title));
+    expect(privateTitle()).toBeNull();
+    expect(relay.log).toHaveLength(writes + 1); // Only the teammate started a workshop.
+    expect(workshop.entries().map(row => row.value)).toEqual([other]);
+  });
+
   it("reopens the same shared Workshop after a temporary room read failure", async () => {
     const author = fakeCollab(teamScope("member", ASHA), net);
     const room = await author.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
