@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { h, render } from "preact";
 import { tabsReducer, emptyTabs, tabsToSleep } from "./core/tabs";
 import { buildEntries, diffEntries, type EntryEnv, type SentEntries } from "./core/sidebar";
-import { overBudget, forPressure, idleToDiscard, createTabManager, effectiveMaxLiveTabs, type LifeView } from "./tabManager";
+import { overBudget, forPressure, idleToDiscard, createTabManager, effectiveMaxLiveTabs, resourceSignalsOf, type LifeView } from "./tabManager";
 import { TabStrip } from "./ui/TabStrip";
 import { tabs as tabsSignal } from "./state";
 import type { Tab, TabsState } from "./core/types";
@@ -644,5 +644,57 @@ describe("10,000 tabs performance benchmark (1GB RAM scale)", () => {
       host.remove();
       tabsSignal.value = prev;
     }
+  });
+
+  it("adapts live tab cap dynamically from live RAM and CPU (not fixed per-tier caps)", () => {
+    const mib = 1024 * 1024;
+    const gib = 1024 * mib;
+
+    // 1. Calm 1 GB machine with 640 MiB free and 12% CPU expands dynamically above fixed baseline (2 -> 4).
+    const calm1Gb = effectiveMaxLiveTabs(8, gib, {
+      availableMemoryBytes: 640 * mib,
+      memoryUsedPct: 37,
+      cpuUsedPct: 12,
+    });
+    expect(calm1Gb).toBeGreaterThan(2);
+    expect(calm1Gb).toBeLessThanOrEqual(8);
+
+    // 2. Same 1 GB machine under RAM pressure (89% used, 110 MiB free) immediately tightens to 1.
+    const ramPress1Gb = effectiveMaxLiveTabs(8, gib, {
+      availableMemoryBytes: 110 * mib,
+      memoryUsedPct: 89,
+      cpuUsedPct: 15,
+    });
+    expect(ramPress1Gb).toBe(1);
+
+    // 3. Even a 16 GB machine with abundant RAM clamps to 1 when CPU saturates (>= 88%).
+    const cpuSpike16Gb = effectiveMaxLiveTabs(16, 16 * gib, {
+      availableMemoryBytes: 10 * gib,
+      memoryUsedPct: 37,
+      cpuUsedPct: 92,
+    });
+    expect(cpuSpike16Gb).toBe(1);
+
+    // 4. Elevated CPU (75%) on a 16 GB machine steps down proportionally without crashing to 1.
+    const cpuWarn16Gb = effectiveMaxLiveTabs(16, 16 * gib, {
+      availableMemoryBytes: 10 * gib,
+      memoryUsedPct: 37,
+      cpuUsedPct: 75,
+    });
+    expect(cpuWarn16Gb).toBe(8);
+
+    // 5. Host governor event payload extraction (`resourceSignalsOf`) feeds dynamic cap directly.
+    const sig = resourceSignalsOf({
+      payload: {
+        level: "normal",
+        totalMemoryBytes: gib,
+        availableMemoryBytes: 520 * mib,
+        memoryUsedPct: 49,
+        cpuUsedPct: 18,
+        effectiveMaxLiveTabs: 4,
+      },
+    });
+    expect(sig?.effectiveMaxLiveTabs).toBe(4);
+    expect(effectiveMaxLiveTabs(8, gib, sig)).toBe(4);
   });
 });

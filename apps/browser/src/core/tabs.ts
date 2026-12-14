@@ -361,40 +361,58 @@ interface MruEntry {
   tab: Tab;
   idx: number;
 }
-/** 1-slot Top-32 MRU cache (same-privacy non-agent) so closing active tabs among 10,000 tabs is O(1) instead of O(N). */
-const MRU_CAP = 32;
+/** 1-slot Top-64 MRU cache (same-privacy non-agent) so closing active tabs among 10,000 tabs is O(1) instead of O(N). */
+const MRU_CAP = 64;
 let lastMruTabs: readonly Tab[] | null = null;
 let lastMruPrivate = false;
 let lastMruList: MruEntry[] = [];
 
 function buildMruTop(tabs: readonly Tab[], wantPrivate: boolean): MruEntry[] {
-  const top: MruEntry[] = [];
-  let minIdx = -1;
-  let minVal = Infinity;
+  const heap: MruEntry[] = [];
   for (let i = 0; i < tabs.length; i++) {
     const t = tabs[i]!;
     if (t.snoozedUntil || t.agent || t.private !== wantPrivate) continue;
     const la = t.lastActive;
-    if (top.length < MRU_CAP) {
-      top.push({ tab: t, idx: i });
-      if (la < minVal) { minVal = la; minIdx = top.length - 1; }
-    } else if (la > minVal) {
-      top[minIdx] = { tab: t, idx: i };
-      minVal = top[0]!.tab.lastActive;
-      minIdx = 0;
-      for (let k = 1; k < MRU_CAP; k++) {
-        const v = top[k]!.tab.lastActive;
-        if (v < minVal) { minVal = v; minIdx = k; }
+    if (heap.length < MRU_CAP) {
+      let pos = heap.length;
+      heap.push({ tab: t, idx: i });
+      // Min-heap sift-up so heap[0] is always the smallest lastActive in the top-K set.
+      while (pos > 0) {
+        const parent = (pos - 1) >> 1;
+        if (heap[parent]!.tab.lastActive <= la) break;
+        const tmp = heap[parent]!;
+        heap[parent] = heap[pos]!;
+        heap[pos] = tmp;
+        pos = parent;
+      }
+    } else if (la > heap[0]!.tab.lastActive) {
+      heap[0] = { tab: t, idx: i };
+      // Min-heap sift-down (at most log2(64) = 6 iterations).
+      let pos = 0;
+      const len = MRU_CAP;
+      while (true) {
+        const left = (pos << 1) + 1;
+        if (left >= len) break;
+        const right = left + 1;
+        let smallest = left;
+        if (right < len && heap[right]!.tab.lastActive < heap[left]!.tab.lastActive) {
+          smallest = right;
+        }
+        if (heap[smallest]!.tab.lastActive >= la) break;
+        const tmp = heap[pos]!;
+        heap[pos] = heap[smallest]!;
+        heap[smallest] = tmp;
+        pos = smallest;
       }
     }
   }
-  top.sort((a, b) => b.tab.lastActive - a.tab.lastActive);
-  return top;
+  heap.sort((a, b) => b.tab.lastActive - a.tab.lastActive);
+  return heap;
 }
 
 /**
  * Tab to show after `id` closes: the most recently used tab in the same privacy mode (non-agent), else any non-agent, else any.
- * Uses a 1-slot Top-32 MRU cache on large tab lists so consecutive closes across 10,000 tabs are O(1) (~30 ns)
+ * Uses a 1-slot Top-64 MRU cache on large tab lists so consecutive closes across 10,000 tabs are O(1) (~30 ns)
  * and seeds `lastHint` with the chosen neighbour's exact array index.
  */
 function neighbour(tabs: readonly Tab[], closing: Tab): string | null {

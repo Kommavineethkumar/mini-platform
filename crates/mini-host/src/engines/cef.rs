@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -266,6 +266,277 @@ pub fn detect_total_memory_bytes() -> u64 {
     }
 }
 
+/// Real-time OS RAM and CPU telemetry sampled without spawning subprocesses (~1–20 µs, cached 1 s).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResourceSample {
+    pub total_mem_bytes: u64,
+    pub available_mem_bytes: u64,
+    pub mem_used_pct: f32,
+    pub cpu_used_pct: f32,
+}
+
+impl Default for ResourceSample {
+    fn default() -> Self {
+        let total = detect_total_memory_bytes();
+        Self {
+            total_mem_bytes: total,
+            available_mem_bytes: total / 2,
+            mem_used_pct: 50.0,
+            cpu_used_pct: 0.0,
+        }
+    }
+}
+
+/// Dynamic RAM + CPU governor decision — adapts live tab cap, memory trim, and OSR FPS continuously rather than
+/// relying on a rigid fixed cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DynamicPolicy {
+    pub max_live_tabs: usize,
+    pub trim_level: u8,
+    pub target_fps: u32,
+    pub pressure_label: &'static str,
+}
+
+/// Compute the live-tab cap, memory trim level, and adaptive FPS directly from live free RAM and CPU load.
+/// - Expands live tabs when RAM and CPU have plenty of headroom (even on 1 GB machines viewing light pages).
+/// - Clamps down to 1 (active visible tab only) immediately when RAM > 88% (or < 160 MB free) OR CPU > 88%.
+/// - Steps down active OSR FPS (120 -> 60 -> 30) under high CPU so scrolling and typing stay responsive.
+pub fn compute_dynamic_policy(sample: ResourceSample, base: &MemoryBudget) -> DynamicPolicy {
+    const MIB: u64 = 1024 * 1024;
+    let total_mb = sample.total_mem_bytes / MIB;
+    let avail_mb = sample.available_mem_bytes / MIB;
+    let mem_pct = sample.mem_used_pct.clamp(0.0, 100.0);
+    let cpu_pct = sample.cpu_used_pct.clamp(0.0, 100.0);
+
+    // Reserve safety margin (min 160 MB, or 15% of total RAM capped at 1024 MB) so OS + Mini never OOM/swap-thrash.
+    let reserve_mb = (total_mb.saturating_mul(15) / 100).clamp(160, 1024);
+    let headroom_mb = avail_mb.saturating_sub(reserve_mb);
+    let max_expanded = (base.max_live_tabs.saturating_mul(2)).clamp(2, 32);
+
+    let (ram_cap, ram_trim): (usize, u8) = if total_mb == 0 {
+        (base.max_live_tabs.max(1), 0)
+    } else if mem_pct >= 88.0 || avail_mb < 160 {
+        // Critical RAM pressure: keep ONLY the active visible tab live; hibernate all background tabs now.
+        (1, 2)
+    } else if mem_pct >= 76.0 || avail_mb < 320 {
+        // Elevated RAM pressure: tighten dynamically proportional to remaining headroom.
+        let cap = (1 + (headroom_mb / 180) as usize).min(base.max_live_tabs.max(1));
+        (cap.max(1), 1)
+    } else {
+        // Healthy RAM: scale live tabs dynamically with actual free MB (~150 MB per live Chromium tab).
+        let cap = (1 + (headroom_mb / 150) as usize).clamp(2, max_expanded);
+        (cap, 0)
+    };
+
+    let (cpu_cap, cpu_trim, target_fps): (usize, u8, u32) = if cpu_pct >= 88.0 {
+        // Critical CPU saturation: hibernate all background tabs and pace active OSR to 30 FPS.
+        (1, 2, base.target_fps.min(30))
+    } else if cpu_pct >= 70.0 {
+        // High CPU load: halve background live tabs and cap OSR at 60 FPS.
+        ((base.max_live_tabs / 2).clamp(1, 4), 1, base.target_fps.min(60))
+    } else {
+        (usize::MAX, 0, base.target_fps)
+    };
+
+    let trim_level = ram_trim.max(cpu_trim);
+    let max_live_tabs = ram_cap.min(cpu_cap).max(1);
+    let pressure_label = match trim_level {
+        2 => "critical",
+        1 => "warning",
+        _ => "normal",
+    };
+    DynamicPolicy {
+        max_live_tabs,
+        trim_level,
+        target_fps,
+        pressure_label,
+    }
+}
+
+/// Sample live OS available RAM and CPU utilization (Linux `/proc`, macOS Mach `host_statistics`).
+pub fn sample_system_resources() -> ResourceSample {
+    static PREV_CPU_TOTAL: AtomicU64 = AtomicU64::new(0);
+    static PREV_CPU_IDLE: AtomicU64 = AtomicU64::new(0);
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut total_kib = 0u64;
+        let mut avail_kib = 0u64;
+        let mut free_kib = 0u64;
+        let mut buffers_kib = 0u64;
+        let mut cached_kib = 0u64;
+        if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
+            for line in text.lines() {
+                let parse = |prefix: &str| {
+                    line.strip_prefix(prefix)
+                        .and_then(|r| r.split_ascii_whitespace().next())
+                        .and_then(|n| n.parse::<u64>().ok())
+                };
+                if let Some(v) = parse("MemTotal:") {
+                    total_kib = v;
+                } else if let Some(v) = parse("MemAvailable:") {
+                    avail_kib = v;
+                } else if let Some(v) = parse("MemFree:") {
+                    free_kib = v;
+                } else if let Some(v) = parse("Buffers:") {
+                    buffers_kib = v;
+                } else if let Some(v) = parse("Cached:") {
+                    cached_kib = v;
+                }
+            }
+        }
+        if avail_kib == 0 {
+            avail_kib = free_kib.saturating_add(buffers_kib).saturating_add(cached_kib);
+        }
+        let total_mem_bytes = total_kib.saturating_mul(1024);
+        let available_mem_bytes = avail_kib.saturating_mul(1024).min(total_mem_bytes);
+        let mem_used_pct = if total_mem_bytes > 0 {
+            ((total_mem_bytes - available_mem_bytes) as f64 / total_mem_bytes as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+
+        let mut cpu_used_pct = 0.0f32;
+        if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
+            if let Some(first) = stat.lines().next() {
+                if let Some(rest) = first.strip_prefix("cpu ") {
+                    let mut nums = [0u64; 8];
+                    for (i, tok) in rest.split_ascii_whitespace().take(8).enumerate() {
+                        nums[i] = tok.parse::<u64>().unwrap_or(0);
+                    }
+                    let idle = nums[3].saturating_add(nums[4]);
+                    let total: u64 = nums.iter().copied().sum();
+                    let prev_total = PREV_CPU_TOTAL.swap(total, Ordering::Relaxed);
+                    let prev_idle = PREV_CPU_IDLE.swap(idle, Ordering::Relaxed);
+                    if prev_total > 0 && total > prev_total {
+                        let dt = total - prev_total;
+                        let di = idle.saturating_sub(prev_idle);
+                        cpu_used_pct = (dt.saturating_sub(di) as f64 / dt as f64 * 100.0) as f32;
+                    }
+                }
+            }
+        }
+        ResourceSample {
+            total_mem_bytes,
+            available_mem_bytes,
+            mem_used_pct,
+            cpu_used_pct: cpu_used_pct.clamp(0.0, 100.0),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct VmStats64 {
+            free_count: u32,
+            active_count: u32,
+            inactive_count: u32,
+            wire_count: u32,
+            zero_fill_count: u64,
+            reactivations: u64,
+            pageins: u64,
+            pageouts: u64,
+            faults: u64,
+            cow_faults: u64,
+            lookups: u64,
+            hits: u64,
+            purges: u64,
+            purgeable_count: u32,
+            speculative_count: u32,
+            decompressions: u64,
+            compressions: u64,
+            swapins: u64,
+            swapouts: u64,
+            compressor_page_count: u32,
+            throttled_count: u32,
+            external_page_count: u32,
+            internal_page_count: u32,
+            total_uncompressed_pages_in_compressor: u64,
+        }
+        #[repr(C)]
+        #[derive(Default)]
+        struct HostCpuLoadInfo {
+            cpu_ticks: [u32; 4], // user, system, idle, nice
+        }
+        const HOST_CPU_LOAD_INFO: i32 = 3;
+        const HOST_VM_INFO64: i32 = 4;
+        extern "C" {
+            fn mach_host_self() -> u32;
+            fn host_statistics64(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+            fn host_statistics(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+        }
+        let total_mem_bytes = detect_total_memory_bytes();
+        let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
+        let host = unsafe { mach_host_self() };
+
+        let mut vm = VmStats64::default();
+        let mut vm_count = (std::mem::size_of::<VmStats64>() / std::mem::size_of::<u32>()) as u32;
+        let available_mem_bytes = if unsafe {
+            host_statistics64(host, HOST_VM_INFO64, (&mut vm as *mut VmStats64).cast(), &mut vm_count)
+        } == 0
+        {
+            let avail_pages = (vm.free_count as u64)
+                .saturating_add(vm.inactive_count as u64)
+                .saturating_add(vm.speculative_count as u64)
+                .saturating_add(vm.purgeable_count as u64);
+            avail_pages.saturating_mul(page_size).min(total_mem_bytes)
+        } else {
+            total_mem_bytes / 2
+        };
+        let mem_used_pct = if total_mem_bytes > 0 {
+            ((total_mem_bytes - available_mem_bytes) as f64 / total_mem_bytes as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+
+        let mut cpu = HostCpuLoadInfo::default();
+        let mut cpu_count = 4u32;
+        let mut cpu_used_pct = 0.0f32;
+        if unsafe {
+            host_statistics(host, HOST_CPU_LOAD_INFO, (&mut cpu as *mut HostCpuLoadInfo).cast(), &mut cpu_count)
+        } == 0
+        {
+            let idle = cpu.cpu_ticks[2] as u64;
+            let total = (cpu.cpu_ticks[0] as u64)
+                .saturating_add(cpu.cpu_ticks[1] as u64)
+                .saturating_add(idle)
+                .saturating_add(cpu.cpu_ticks[3] as u64);
+            let prev_total = PREV_CPU_TOTAL.swap(total, Ordering::Relaxed);
+            let prev_idle = PREV_CPU_IDLE.swap(idle, Ordering::Relaxed);
+            if prev_total > 0 && total > prev_total {
+                let dt = total - prev_total;
+                let di = idle.saturating_sub(prev_idle);
+                cpu_used_pct = (dt.saturating_sub(di) as f64 / dt as f64 * 100.0) as f32;
+            }
+        }
+        ResourceSample {
+            total_mem_bytes,
+            available_mem_bytes,
+            mem_used_pct,
+            cpu_used_pct: cpu_used_pct.clamp(0.0, 100.0),
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (&PREV_CPU_TOTAL, &PREV_CPU_IDLE);
+        ResourceSample::default()
+    }
+}
+
+/// 1-second cached resource snapshot so `/api/v1/status` stays sub-microsecond under frequent polling.
+pub fn sample_system_resources_cached() -> ResourceSample {
+    static CACHE: OnceLock<Mutex<(Instant, ResourceSample)>> = OnceLock::new();
+    let cell = CACHE.get_or_init(|| Mutex::new((Instant::now() - Duration::from_secs(10), ResourceSample::default())));
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.0.elapsed() >= Duration::from_secs(1) {
+        guard.1 = sample_system_resources();
+        guard.0 = Instant::now();
+    }
+    guard.1
+}
+
 /// Build the Chromium/CEF launch flags for a given [`MemoryBudget`]:
 /// - NEVER disables background throttling or renderer backgrounding (keeps idle CPU near 0% and prevents OOM).
 /// - Enables HTTP/3 QUIC, Async DNS, Early Hints, Parallel Downloading, BFCache, and high-throughput networking.
@@ -451,7 +722,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "9";
+const HELPER_BUILD_REV: &str = "10";
 
 #[cfg(any(test, target_os = "macos"))]
 fn copy_archive(
@@ -794,6 +1065,7 @@ pub struct CefStats {
     pub live_tabs: usize,
     pub hibernated_tabs: usize,
     pub max_live_tabs: usize,
+    pub target_fps: u32,
     pub tier: MemoryTier,
     pub evictions: u64,
     pub revivals: u64,
@@ -809,6 +1081,11 @@ pub struct CefRuntime {
     pool: Mutex<CefTabTable>,
     preconnect_seen: Mutex<HashMap<String, Instant>>,
     budget: Mutex<MemoryBudget>,
+    dynamic_max_live: AtomicUsize,
+    dynamic_target_fps: AtomicU32,
+    last_pressure: AtomicU8,
+    last_tighten: Mutex<Option<Instant>>,
+    last_sample: Mutex<ResourceSample>,
     next_key: AtomicU64,
     activity_seq: AtomicU64,
     live_count: AtomicUsize,
@@ -829,6 +1106,11 @@ impl CefRuntime {
             pool: Mutex::new(CefTabTable::default()),
             preconnect_seen: Mutex::new(HashMap::new()),
             budget: Mutex::new(budget),
+            dynamic_max_live: AtomicUsize::new(budget.max_live_tabs.max(1)),
+            dynamic_target_fps: AtomicU32::new(budget.target_fps),
+            last_pressure: AtomicU8::new(0),
+            last_tighten: Mutex::new(None),
+            last_sample: Mutex::new(ResourceSample::default()),
             next_key: AtomicU64::new(1),
             activity_seq: AtomicU64::new(1),
             live_count: AtomicUsize::new(0),
@@ -844,6 +1126,106 @@ impl CefRuntime {
 
     pub fn set_memory_budget(&self, budget: MemoryBudget) {
         *self.budget.lock().unwrap_or_else(|e| e.into_inner()) = budget;
+        self.dynamic_max_live.store(budget.max_live_tabs.max(1), Ordering::Relaxed);
+        self.dynamic_target_fps.store(budget.target_fps, Ordering::Relaxed);
+    }
+
+    /// Current live-tab ceiling, dynamically governed by live OS RAM and CPU headroom (never fixed).
+    #[inline]
+    pub fn effective_max_live_tabs(&self) -> usize {
+        self.dynamic_max_live.load(Ordering::Relaxed).max(1)
+    }
+
+    /// Current active OSR target FPS, dynamically paced under CPU/RAM load.
+    #[inline]
+    pub fn effective_target_fps(&self) -> u32 {
+        self.dynamic_target_fps.load(Ordering::Relaxed).max(15)
+    }
+
+    pub fn last_resource_sample(&self) -> ResourceSample {
+        *self.last_sample.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Closed-loop RAM + CPU governor step:
+    /// - Tightens immediately (0 ms delay) and hibernates excess hidden live tabs when RAM or CPU spikes.
+    /// - Relaxes gradually (+1 tab per calm tick after an 8 s cooldown, or immediately if `bypass_cooldown`) so
+    ///   light pages can keep more live tabs warm without evict/revive thrashing.
+    /// - Adjusts active OSR FPS (`CEF_BIN_MEM_TRIM`) and broadcasts updated `memoryPressure` when bands change.
+    pub fn evaluate_resource_sample(&self, sample: ResourceSample, bypass_cooldown: bool) -> (DynamicPolicy, usize) {
+        *self.last_sample.lock().unwrap_or_else(|e| e.into_inner()) = sample;
+        let base = self.memory_budget();
+        let desired = compute_dynamic_policy(sample, &base);
+        let cur_cap = self.effective_max_live_tabs();
+        let next_cap = if desired.max_live_tabs < cur_cap {
+            *self.last_tighten.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            desired.max_live_tabs
+        } else if desired.max_live_tabs > cur_cap {
+            let cooled = bypass_cooldown
+                || self
+                    .last_tighten
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(8));
+            if cooled {
+                (cur_cap + 1).min(desired.max_live_tabs)
+            } else {
+                cur_cap
+            }
+        } else {
+            cur_cap
+        };
+
+        self.dynamic_max_live.store(next_cap, Ordering::Relaxed);
+        let prev_fps = self.dynamic_target_fps.swap(desired.target_fps, Ordering::Relaxed);
+        let prev_pressure = self.last_pressure.swap(desired.trim_level, Ordering::Relaxed);
+
+        let evicted = if self.live_count.load(Ordering::Relaxed) > next_cap {
+            self.enforce_live_budget(next_cap, None)
+        } else {
+            0
+        };
+
+        if desired.trim_level != prev_pressure || desired.target_fps != prev_fps || desired.trim_level > 0 {
+            if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                h.send_bin(encode_bin_cmd(
+                    CEF_BIN_MEM_TRIM,
+                    desired.trim_level,
+                    0,
+                    0,
+                    0,
+                    0,
+                    desired.target_fps as i32,
+                    0,
+                    0,
+                ));
+            }
+        }
+
+        if desired.trim_level != prev_pressure {
+            if let Some(state) = self.state.get().and_then(Weak::upgrade) {
+                state.emit(Event::new(
+                    "memoryPressure",
+                    json!({
+                        "level": desired.pressure_label,
+                        "totalMemoryBytes": sample.total_mem_bytes,
+                        "availableMemoryBytes": sample.available_mem_bytes,
+                        "memoryUsedPct": (sample.mem_used_pct * 10.0).round() / 10.0,
+                        "cpuUsedPct": (sample.cpu_used_pct * 10.0).round() / 10.0,
+                        "effectiveMaxLiveTabs": next_cap,
+                    }),
+                ));
+            }
+        }
+
+        (
+            DynamicPolicy {
+                max_live_tabs: next_cap,
+                trim_level: desired.trim_level,
+                target_fps: desired.target_fps,
+                pressure_label: desired.pressure_label,
+            },
+            evicted,
+        )
     }
 
     pub fn stats(&self) -> CefStats {
@@ -854,7 +1236,8 @@ impl CefRuntime {
             total_tabs,
             live_tabs,
             hibernated_tabs: total_tabs.saturating_sub(live_tabs),
-            max_live_tabs: budget.max_live_tabs,
+            max_live_tabs: self.effective_max_live_tabs(),
+            target_fps: self.effective_target_fps(),
             tier: budget.tier,
             evictions: self.evictions.load(Ordering::Relaxed),
             revivals: self.revivals.load(Ordering::Relaxed),
@@ -1144,6 +1527,28 @@ impl CefRuntime {
             })
             .ok();
 
+        // Dynamic RAM + CPU governor thread: adapts live-tab cap & OSR FPS to real-time system load every 2 s
+        // (sleeps without touching tabs when idle; exits cleanly when helper disconnects).
+        let me_gov = Arc::downgrade(self);
+        let proc_gov = Arc::downgrade(&proc);
+        std::thread::Builder::new()
+            .name("mini-cef-gov".into())
+            .spawn(move || {
+                while let (Some(rt), Some(p)) = (me_gov.upgrade(), proc_gov.upgrade()) {
+                    if !p.alive.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if rt.live_count.load(Ordering::Relaxed) > 0 {
+                        let sample = sample_system_resources();
+                        let _ = rt.evaluate_resource_sample(sample, false);
+                    }
+                    drop(rt);
+                    drop(p);
+                    std::thread::sleep(Duration::from_secs(2));
+                }
+            })
+            .ok();
+
         *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc.clone());
         Ok(proc)
     }
@@ -1297,7 +1702,7 @@ impl CefRuntime {
         if let Some(p) = presenter {
             p.create_surface(id, tab.page_key, window, tab.bounds_f64(), tab.visible, tab.scale as f64, helper.tx.clone())?;
         }
-        let fps = self.memory_budget().target_fps;
+        let fps = self.effective_target_fps();
         helper.send_json(&json!({
             "op": "create",
             "id": id,
@@ -1320,7 +1725,7 @@ impl CefRuntime {
 
     /// Revive a hibernated tab if a running helper is available.
     fn revive_if_hibernated(&self, id: &str) -> MiniResult<Option<u64>> {
-        let budget = self.memory_budget();
+        let max_live = self.effective_max_live_tabs();
         let seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
         let (snap, window) = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1342,8 +1747,8 @@ impl CefRuntime {
         if !helper.alive.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        // Make room inside the 1GB-safe live pool before materializing this tab.
-        self.enforce_live_budget(budget.max_live_tabs.saturating_sub(1), Some(id));
+        // Make room inside the dynamic RAM+CPU live pool before materializing this tab.
+        self.enforce_live_budget(max_live.saturating_sub(1), Some(id));
         let presenter = self.presenter();
         self.materialize_tab(id, &snap, &window, &helper, presenter.as_ref())?;
         {
@@ -1378,19 +1783,19 @@ impl CefRuntime {
         scale: f64,
         visible: bool,
     ) -> (String, u64, TabLifecycle) {
-        let budget = self.memory_budget();
+        let max_live = self.effective_max_live_tabs();
         let id = new_id("cef");
         let page_key = self.next_key.fetch_add(1, Ordering::Relaxed);
         let seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
 
         let live_now = self.live_count.load(Ordering::Relaxed);
 
-        // Background tabs opened past the live budget start Hibernated (0 renderer, ~88B struct RAM, O(1) <1µs creation!).
-        let lifecycle = if !visible && live_now >= budget.max_live_tabs {
+        // Background tabs opened past the dynamic RAM+CPU live budget start Hibernated (0 renderer, ~88B struct RAM).
+        let lifecycle = if !visible && live_now >= max_live {
             TabLifecycle::Hibernated
         } else {
-            if live_now >= budget.max_live_tabs {
-                self.enforce_live_budget(budget.max_live_tabs.saturating_sub(1), None);
+            if live_now >= max_live {
+                self.enforce_live_budget(max_live.saturating_sub(1), None);
             }
             TabLifecycle::Live
         };
@@ -1566,7 +1971,7 @@ impl CefRuntime {
             p.set_visible(id, visible);
         }
         if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let fps = self.memory_budget().target_fps as i32;
+            let fps = self.effective_target_fps() as i32;
             h.send_bin(encode_bin_cmd(CEF_BIN_VISIBILITY, if visible { 1 } else { 0 }, 0, page_key, 0, 0, fps, 0, 0));
         }
         Ok(())
@@ -2229,5 +2634,72 @@ mod tests {
             close_us,
             close_us as f64 / 10_000.0
         );
+    }
+
+    #[test]
+    fn dynamic_ram_and_cpu_governor_adapts_live_cap_and_fps_not_fixed() {
+        const MIB: u64 = 1024 * 1024;
+        let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-dynamic-gov-test"));
+        rt.set_memory_budget(MemoryTier::UltraLow.budget()); // 1 GB machine (baseline = 2)
+
+        // 1. Calm 1 GB machine viewing light pages (600 MB free, 12% CPU) -> dynamically expands ABOVE fixed 2!
+        let calm_1gb = ResourceSample {
+            total_mem_bytes: 1024 * MIB,
+            available_mem_bytes: 620 * MIB,
+            mem_used_pct: 39.5,
+            cpu_used_pct: 12.0,
+        };
+        let (p1, _) = rt.evaluate_resource_sample(calm_1gb, true);
+        assert_eq!(p1.trim_level, 0);
+        assert_eq!(p1.max_live_tabs, 3, "should relax +1 above fixed 2 when 1GB RAM & CPU are plentiful");
+        let (p2, _) = rt.evaluate_resource_sample(calm_1gb, true);
+        assert_eq!(p2.max_live_tabs, 4, "should expand smoothly up to 4 on calm 1GB light workload");
+
+        // Open 1 visible + 3 background tabs (all 4 live thanks to dynamic headroom!)
+        let mut ids = Vec::new();
+        for i in 0..4 {
+            let (id, _, life) = rt.register_tab_in_pool("cef", "dev.mini.browser", "v1", "main", &format!("https://a.example/{i}"), (0.0, 0.0, 1280.0, 800.0), 2.0, i == 0);
+            assert_eq!(life, TabLifecycle::Live);
+            ids.push(id);
+        }
+        assert_eq!(rt.stats().live_tabs, 4);
+
+        // 2. Sudden RAM spike (91% used, 90 MB free) -> immediately clamps to 1 and hibernates all 3 hidden tabs!
+        let heavy_ram = ResourceSample {
+            total_mem_bytes: 1024 * MIB,
+            available_mem_bytes: 90 * MIB,
+            mem_used_pct: 91.2,
+            cpu_used_pct: 25.0,
+        };
+        let (p_ram, evicted_ram) = rt.evaluate_resource_sample(heavy_ram, false);
+        assert_eq!(p_ram.max_live_tabs, 1);
+        assert_eq!(p_ram.trim_level, 2);
+        assert_eq!(p_ram.pressure_label, "critical");
+        assert_eq!(evicted_ram, 3);
+        assert_eq!(rt.stats().live_tabs, 1);
+
+        // 3. Anti-thrashing hysteresis: right after tightening, a brief calm tick does NOT immediately expand cap!
+        let (p_hyst, _) = rt.evaluate_resource_sample(calm_1gb, false);
+        assert_eq!(p_hyst.max_live_tabs, 1, "cooldown must prevent immediate evict/revive thrashing");
+
+        // 4. CPU-driven eviction on a 16 GB machine with abundant RAM (75% free) when CPU saturates at 93%!
+        let rt_hi = CefRuntime::new(PathBuf::from("/tmp/mini-cef-cpu-gov-test"));
+        rt_hi.set_memory_budget(MemoryTier::Performance.budget()); // 120 FPS, baseline 16
+        for i in 0..6 {
+            rt_hi.register_tab_in_pool("cef", "dev.mini.browser", "v1", "main", &format!("https://b.example/{i}"), (0.0, 0.0, 1280.0, 800.0), 2.0, i == 0);
+        }
+        assert_eq!(rt_hi.stats().live_tabs, 6);
+        let cpu_spike = ResourceSample {
+            total_mem_bytes: 16 * 1024 * MIB,
+            available_mem_bytes: 12 * 1024 * MIB,
+            mem_used_pct: 25.0,
+            cpu_used_pct: 93.0,
+        };
+        let (p_cpu, evicted_cpu) = rt_hi.evaluate_resource_sample(cpu_spike, false);
+        assert_eq!(p_cpu.max_live_tabs, 1);
+        assert_eq!(p_cpu.target_fps, 30, "critical CPU must pace active OSR down to 30 FPS");
+        assert_eq!(p_cpu.trim_level, 2);
+        assert_eq!(evicted_cpu, 5, "CPU spike must hibernate all 5 background tabs even with 12 GB RAM free");
+        assert_eq!(rt_hi.stats().live_tabs, 1);
     }
 }

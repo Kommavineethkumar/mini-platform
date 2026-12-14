@@ -106,6 +106,51 @@ if (!top && typeof window !== "undefined") {
 /** What kind of host runs this Browser: "desktop" (native pages), "server" (iframes), or null when it did not say. Asked once. */
 let rolePromise: Promise<string | null> | null = null;
 let detectedMemoryBytes: number | undefined;
+export interface HostResources {
+  totalMemoryBytes?: number;
+  availableMemoryBytes?: number;
+  memoryUsedPct?: number;
+  cpuUsedPct?: number;
+  effectiveMaxLiveTabs?: number;
+}
+let detectedResources: HostResources | undefined;
+
+function recordStatusResources(j: Record<string, unknown> | null | undefined): void {
+  if (!j || typeof j !== "object") return;
+  const next: HostResources = detectedResources ? { ...detectedResources } : {};
+  let touched = false;
+  if (typeof j.totalMemoryBytes === "number" && Number.isFinite(j.totalMemoryBytes) && j.totalMemoryBytes > 0) {
+    detectedMemoryBytes = j.totalMemoryBytes;
+    next.totalMemoryBytes = j.totalMemoryBytes;
+    touched = true;
+  }
+  if (typeof j.availableMemoryBytes === "number" && Number.isFinite(j.availableMemoryBytes) && j.availableMemoryBytes >= 0) {
+    next.availableMemoryBytes = j.availableMemoryBytes;
+    touched = true;
+  }
+  if (typeof j.memoryUsedPct === "number" && Number.isFinite(j.memoryUsedPct) && j.memoryUsedPct >= 0) {
+    next.memoryUsedPct = j.memoryUsedPct;
+    touched = true;
+  }
+  if (typeof j.cpuUsedPct === "number" && Number.isFinite(j.cpuUsedPct) && j.cpuUsedPct >= 0) {
+    next.cpuUsedPct = j.cpuUsedPct;
+    touched = true;
+  }
+  if (typeof j.effectiveMaxLiveTabs === "number" && Number.isFinite(j.effectiveMaxLiveTabs) && j.effectiveMaxLiveTabs > 0) {
+    next.effectiveMaxLiveTabs = j.effectiveMaxLiveTabs;
+    touched = true;
+  }
+  if (touched) detectedResources = next;
+}
+
+export function updateHostResources(patch: HostResources): void {
+  recordStatusResources(patch as unknown as Record<string, unknown>);
+}
+
+export function hostResources(): HostResources | undefined {
+  return detectedResources;
+}
+
 export function hostMemoryBytes(): number | undefined {
   if (detectedMemoryBytes && detectedMemoryBytes > 0) return detectedMemoryBytes;
   const dm = typeof navigator !== "undefined" ? (navigator as { deviceMemory?: unknown }).deviceMemory : undefined;
@@ -116,20 +161,20 @@ export function hostRole(): Promise<string | null> {
   rolePromise ??= (async () => {
     try {
       if (!standalone && typeof mini.request === "function") {
-        const j = await mini.request<{ role?: unknown; totalMemoryBytes?: unknown }>("GET", "/api/v1/status");
-        if (typeof j?.totalMemoryBytes === "number" && j.totalMemoryBytes > 0) detectedMemoryBytes = j.totalMemoryBytes;
+        const j = await mini.request<Record<string, unknown>>("GET", "/api/v1/status");
+        recordStatusResources(j);
         return typeof j?.role === "string" ? j.role : null;
       }
       const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}/api/v1/status`, { headers: { Authorization: `Bearer ${hostToken}` } });
       if (!r.ok) return null;
-      const j = (await r.json()) as { role?: unknown; totalMemoryBytes?: unknown };
-      if (typeof j.totalMemoryBytes === "number" && j.totalMemoryBytes > 0) detectedMemoryBytes = j.totalMemoryBytes;
+      const j = (await r.json()) as Record<string, unknown>;
+      recordStatusResources(j);
       return typeof j.role === "string" ? j.role : null;
     } catch { return null; }
   })();
   return rolePromise;
 }
-export const resetHostRole = () => { rolePromise = null; detectedMemoryBytes = undefined; };
+export const resetHostRole = () => { rolePromise = null; detectedMemoryBytes = undefined; detectedResources = undefined; };
 
 /** GET a host API path with this view's token. Null when the host has no such endpoint or there is no host (a standalone preview). */
 export async function hostGet<T = unknown>(path: string): Promise<T | null> {

@@ -733,6 +733,10 @@ impl Engines {
             let progress = downloads.get(CEF_ENGINE_ID).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
             let root = self.profile.join("engines").join("cef");
             let st = self.cef.stats();
+            let res = {
+                let s = self.cef.last_resource_sample();
+                if s.total_mem_bytes > 0 { s } else { cef::sample_system_resources_cached() }
+            };
             out.push(json!({
                 "id": CEF_ENGINE_ID,
                 "family": "chromium",
@@ -752,6 +756,11 @@ impl Engines {
                 "offscreen": false,
                 "memoryTier": st.tier.as_str(),
                 "maxLiveTabs": st.max_live_tabs,
+                "effectiveMaxLiveTabs": st.max_live_tabs,
+                "targetFps": st.target_fps,
+                "availableMemoryBytes": res.available_mem_bytes,
+                "memoryUsedPct": res.mem_used_pct,
+                "cpuUsedPct": res.cpu_used_pct,
                 "running": if self.cef.is_running() || st.total_tabs > 0 { json!([{ "store": "personal", "pages": st.live_tabs, "hibernated": st.hibernated_tabs }]) } else { json!([]) },
                 "platform": platform(),
                 "features": {

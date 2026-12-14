@@ -13,7 +13,7 @@ import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScri
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
-import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
+import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -1732,6 +1732,7 @@ export function startPageEffects() {
     view: lifeView,
     settings: () => settings.value,
     totalMemoryBytes: () => ("hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined),
+    resources: () => ("hostResources" in miniEnv && typeof miniEnv.hostResources === "function" ? miniEnv.hostResources() : undefined),
     paneBudget: (max) => {
       const local = new Set<string>();
       for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
@@ -1741,10 +1742,14 @@ export function startPageEffects() {
     formDirty: (id) => evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
-      // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
-      // it to apps (or a test double without an event stream) simply never calls back.
+      // The host broadcasts `memoryPressure` ({ level, availableMemoryBytes, memoryUsedPct, cpuUsedPct, effectiveMaxLiveTabs })
+      // from the closed-loop RAM/CPU governor. Update live resource signals on every broadcast (including recovery to "normal").
       try {
         return mini.on("memoryPressure", (e: unknown) => {
+          const sig = resourceSignalsOf(e);
+          if (sig && "updateHostResources" in miniEnv && typeof miniEnv.updateHostResources === "function") {
+            miniEnv.updateHostResources(sig);
+          }
           const l = pressureLevelOf(e);
           if (l) {
             if (l === "critical") trimThumbs(0);

@@ -1281,30 +1281,30 @@ static int CEF_CALLBACK bd_has_at_least_one_ref(cef_base_ref_counted_t *base) {
 }
 
 static void exec_one_bin_cmd(const MiniCefBinCmd *c) {
-  if (c->op == 12) { // MEM_TRIM across all hidden tabs
+  if (c->op == 12) { // MEM_TRIM + dynamic CPU/RAM adaptive FPS (sub=level 0..2, dx=adaptive_fps cap or 0)
     if (!g_key_tab) return;
     int level = (int)c->sub;
+    int dyn_fps = c->dx;
     for (uint32_t i = 0; i < g_key_cap; i++) {
       uint64_t k = g_key_tab[i].key;
       MiniClient *cl = g_key_tab[i].client;
       if (k == 0 || k == KEY_TAB_TOMBSTONE || !cl) continue;
+      cef_browser_t *b = cl->life ? cl->life->browser : NULL;
+      cef_browser_host_t *h = b ? b->get_host(b) : NULL;
+      if (!h) continue;
       if (__c11_atomic_load(&cl->render->hidden, __ATOMIC_RELAXED) != 0) {
-        cef_browser_t *b = cl->life ? cl->life->browser : NULL;
-        cef_browser_host_t *h = b ? b->get_host(b) : NULL;
-        if (h) {
-          h->set_windowless_frame_rate(h, 1);
-          h->was_hidden(h, 1);
-          h->base.release(&h->base);
-        }
+        h->set_windowless_frame_rate(h, 1);
+        h->was_hidden(h, 1);
+      } else if (dyn_fps > 0) {
+        int eff = dyn_fps < cl->target_fps ? dyn_fps : cl->target_fps;
+        if (eff < 15) eff = 15;
+        h->set_windowless_frame_rate(h, eff);
       } else if (level >= 2) {
-        // Under critical memory pressure on 1GB devices, clamp active FPS to 60Hz to cut GPU buffer churn.
-        cef_browser_t *b = cl->life ? cl->life->browser : NULL;
-        cef_browser_host_t *h = b ? b->get_host(b) : NULL;
-        if (h) {
-          h->set_windowless_frame_rate(h, 60);
-          h->base.release(&h->base);
-        }
+        h->set_windowless_frame_rate(h, cl->target_fps < 60 ? cl->target_fps : 60);
+      } else if (level == 0) {
+        h->set_windowless_frame_rate(h, cl->target_fps);
       }
+      h->base.release(&h->base);
     }
     return;
   }

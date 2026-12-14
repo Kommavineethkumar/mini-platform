@@ -28,17 +28,74 @@ export type PressureLevel = "normal" | "warning" | "critical";
 export type DiscardReason = "idle" | "budget" | "warning" | "critical";
 
 export const DEFAULT_MAX_LIVE_TABS = 8;
+export interface ResourceSignals {
+  totalMemoryBytes?: number;
+  availableMemoryBytes?: number;
+  memoryUsedPct?: number;
+  cpuUsedPct?: number;
+  effectiveMaxLiveTabs?: number;
+}
+
 /**
- * Clamp the live-page budget to what the machine's physical RAM can safely hold without OOM-crashing:
- * <= 1.5 GB (1 GB consumer devices) -> at most 2 live pages; <= 3 GB -> at most 4; > 3 GB -> user setting.
- * Explicit smaller user settings (or 0 = off) are respected; unknown RAM leaves `configured` untouched.
+ * Dynamic live-page budget driven by live RAM and CPU utilization (not a rigid fixed cap):
+ * - Critical RAM (>= 88% used or < 160 MiB available) or CPU (>= 88%) clamps immediately to 1 live tab.
+ * - Elevated RAM (>= 76% used or < 320 MiB available) or CPU (>= 70%) tightens live tabs proportionally.
+ * - Healthy RAM + CPU headroom expands above low-RAM baseline (up to `configured`, respecting host governor's
+ *   `effectiveMaxLiveTabs` when reported) so a calm 1 GB machine can keep more tabs warm while a busy 16 GB machine
+ *   sheds background tabs automatically.
+ * - When live telemetry is absent (2-arg callers), falls back safely to physical-RAM guardrails.
  */
-export function effectiveMaxLiveTabs(configured: number, totalMemoryBytes?: number): number {
-  if (!(configured > 0) || !totalMemoryBytes || !(totalMemoryBytes > 0)) return configured;
+export function effectiveMaxLiveTabs(configured: number, totalMemoryBytes?: number, resources?: ResourceSignals): number {
+  if (!(configured > 0)) return configured;
   const mib = 1024 * 1024;
-  if (totalMemoryBytes <= 1536 * mib) return Math.min(configured, 2);
-  if (totalMemoryBytes <= 3072 * mib) return Math.min(configured, 4);
-  return configured;
+  const total = totalMemoryBytes && totalMemoryBytes > 0 ? totalMemoryBytes : resources?.totalMemoryBytes;
+  const baseCap = !total || !(total > 0)
+    ? configured
+    : total <= 1536 * mib
+      ? Math.min(configured, 2)
+      : total <= 3072 * mib
+        ? Math.min(configured, 4)
+        : configured;
+
+  if (!resources) return baseCap;
+  const avail = typeof resources.availableMemoryBytes === "number" && Number.isFinite(resources.availableMemoryBytes) && resources.availableMemoryBytes >= 0
+    ? resources.availableMemoryBytes : undefined;
+  const memPct = typeof resources.memoryUsedPct === "number" && Number.isFinite(resources.memoryUsedPct) && resources.memoryUsedPct >= 0
+    ? resources.memoryUsedPct : undefined;
+  const cpuPct = typeof resources.cpuUsedPct === "number" && Number.isFinite(resources.cpuUsedPct) && resources.cpuUsedPct >= 0
+    ? resources.cpuUsedPct : undefined;
+  const hostCap = typeof resources.effectiveMaxLiveTabs === "number" && Number.isFinite(resources.effectiveMaxLiveTabs) && resources.effectiveMaxLiveTabs > 0
+    ? Math.floor(resources.effectiveMaxLiveTabs) : undefined;
+
+  if (avail === undefined && memPct === undefined && cpuPct === undefined && hostCap === undefined) {
+    return baseCap;
+  }
+
+  // Critical RAM or CPU saturation -> keep only the active tab live (even on high-RAM machines).
+  if ((memPct !== undefined && memPct >= 88) || (avail !== undefined && avail < 160 * mib) || (cpuPct !== undefined && cpuPct >= 88)) {
+    return 1;
+  }
+
+  // Warning / elevated RAM or CPU pressure -> tighten live cap proportionally.
+  if ((memPct !== undefined && memPct >= 76) || (avail !== undefined && avail < 320 * mib) || (cpuPct !== undefined && cpuPct >= 70)) {
+    const tight = total && total <= 1536 * mib
+      ? 1
+      : total && total <= 3072 * mib
+        ? Math.min(configured, 2)
+        : Math.min(configured, Math.max(2, Math.floor(configured / 2)));
+    return hostCap !== undefined ? Math.max(1, Math.min(tight, hostCap)) : tight;
+  }
+
+  // Healthy RAM and CPU: honor host governor's dynamic cap or expand based on real available memory.
+  if (hostCap !== undefined) {
+    return Math.max(1, Math.min(configured, hostCap));
+  }
+  if (avail !== undefined && (cpuPct === undefined || cpuPct < 55) && (memPct === undefined || memPct < 65)) {
+    // ~140 MiB per additional live Chromium renderer beyond a 200 MiB OS reserve.
+    const ramDynamic = Math.max(1, Math.floor(Math.max(0, avail - 200 * mib) / (140 * mib)) + 1);
+    return Math.min(configured, Math.max(baseCap, ramDynamic));
+  }
+  return baseCap;
 }
 /** Idle sleep and the budget are checked this often while the document is visible (and once when it comes back). */
 export const LIFECYCLE_CHECK_MS = 60_000;
@@ -234,11 +291,27 @@ export function pressureLevelOf(e: unknown): PressureLevel | undefined {
   return l === "normal" || l === "warning" || l === "critical" ? l : undefined;
 }
 
+export function resourceSignalsOf(e: unknown): ResourceSignals | undefined {
+  const o = e as { payload?: Record<string, unknown> } & Record<string, unknown> | null | undefined;
+  const src = (o?.payload && typeof o.payload === "object" ? o.payload : o) as Record<string, unknown> | null | undefined;
+  if (!src || typeof src !== "object") return undefined;
+  const out: ResourceSignals = {};
+  let found = false;
+  if (typeof src.totalMemoryBytes === "number" && Number.isFinite(src.totalMemoryBytes) && src.totalMemoryBytes > 0) { out.totalMemoryBytes = src.totalMemoryBytes; found = true; }
+  if (typeof src.availableMemoryBytes === "number" && Number.isFinite(src.availableMemoryBytes) && src.availableMemoryBytes >= 0) { out.availableMemoryBytes = src.availableMemoryBytes; found = true; }
+  if (typeof src.memoryUsedPct === "number" && Number.isFinite(src.memoryUsedPct) && src.memoryUsedPct >= 0) { out.memoryUsedPct = src.memoryUsedPct; found = true; }
+  if (typeof src.cpuUsedPct === "number" && Number.isFinite(src.cpuUsedPct) && src.cpuUsedPct >= 0) { out.cpuUsedPct = src.cpuUsedPct; found = true; }
+  if (typeof src.effectiveMaxLiveTabs === "number" && Number.isFinite(src.effectiveMaxLiveTabs) && src.effectiveMaxLiveTabs > 0) { out.effectiveMaxLiveTabs = src.effectiveMaxLiveTabs; found = true; }
+  return found ? out : undefined;
+}
+
 export interface TabManagerDeps {
   view(): LifeView;
   settings(): { sleepAfterMinutes: number; maxLiveTabs: number };
   /** Optional physical memory in bytes for automatic 1 GB / low-RAM live-tab clamping. */
   totalMemoryBytes?(): number | undefined;
+  /** Live RAM/CPU telemetry from the host governor so eviction adapts dynamically rather than using fixed caps. */
+  resources?(): ResourceSignals | undefined;
   /** This pane's share of the configured cap on hosts with a local page registry. */
   paneBudget?(max: number): Promise<number>;
   /** Recheck after capturing scroll, immediately before marking the tab asleep. */
@@ -288,10 +361,10 @@ export function createTabManager(d: TabManagerDeps): TabManager {
 
   const decide = async (reason: DiscardReason): Promise<string[]> => {
     if (stopped) return [];
-    const configured = effectiveMaxLiveTabs(d.settings().maxLiveTabs, d.totalMemoryBytes?.());
+    const configured = effectiveMaxLiveTabs(d.settings().maxLiveTabs, d.totalMemoryBytes?.(), d.resources?.());
     const max = reason === "budget" && configured > 0 && d.paneBudget
       ? await d.paneBudget(configured).catch(() => configured) : configured;
-    const aboveLimit = (v: LifeView) => effectiveMaxLiveTabs(d.settings().maxLiveTabs, d.totalMemoryBytes?.()) === configured && excess(v, max, 1) > 0;
+    const aboveLimit = (v: LifeView) => effectiveMaxLiveTabs(d.settings().maxLiveTabs, d.totalMemoryBytes?.(), d.resources?.()) === configured && excess(v, max, 1) > 0;
     if (stopped || (reason === "budget" ? !aboveLimit(d.view()) : !pick(reason, max).length)) return [];
     if (d.refreshAudio) await d.refreshAudio().catch(() => {});
     const done: string[] = [];
