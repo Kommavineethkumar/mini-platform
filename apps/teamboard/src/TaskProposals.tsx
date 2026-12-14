@@ -10,6 +10,12 @@ const label = (key: typeof fields[number]) => key === "title" ? "Title" : "Notes
 
 const scope = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
 
+function transientProposalRead(e: unknown) {
+  const failure = e as { code?: string; status?: number } | null;
+  return !failure?.status && !failure?.code || failure?.code === "network_error" || failure?.code === "timeout" ||
+    failure?.status === 429 || (failure?.status ?? 0) >= 500;
+}
+
 function choiceProof(preview: ProposalPreview) {
   const { taskId, left, right, mergeRevision, safePatch, conflicts } = preview;
   if (!safePatch || typeof safePatch !== "object" || Array.isArray(safePatch) || !Array.isArray(conflicts) ||
@@ -117,8 +123,7 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
         setItems([]);
         setPair({ left: "", right: "" });
       } else {
-        const transient = !failure?.status && !failure?.code || failure?.code === "network_error" || failure?.code === "timeout" ||
-          failure?.status === 429 || (failure?.status ?? 0) >= 500;
+        const transient = transientProposalRead(e);
         if (transient && current() && unsent && !held && choiceVisit.current === visit && canKeepChoices()) heldChoices.current = unsent;
         else if (!transient) heldChoices.current = undefined;
       }
@@ -137,8 +142,15 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
     const a = items.find(item => item.id === pair.left), b = items.find(item => item.id === pair.right);
     if (supportsReceipts === undefined || !a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
     const visit = choiceVisit.current, unsent = heldChoices.current;
-    reset();
-    const result = await tools.preview(id, pair.left, pair.right);
+    reset(true);
+    let result: ProposalPreview;
+    try {
+      result = await tools.preview(id, pair.left, pair.right);
+    } catch (e) {
+      if (!transientProposalRead(e)) heldChoices.current = undefined;
+      throw e;
+    }
+    heldChoices.current = undefined;
     if (!current() || pair !== currentPair.current) return;
     if (result.taskId !== id || result.left.id !== pair.left || result.right.id !== pair.right || !/^[a-f0-9]{64}$/.test(result.mergeRevision)) {
       throw new Error("Portal did not return the selected proposal pair.");

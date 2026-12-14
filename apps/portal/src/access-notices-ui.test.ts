@@ -82,3 +82,34 @@ it.each([false, true])("keeps one explicit Home notice retry visible while pendi
     read.mockReset();
   }
 });
+
+it("shows the existing project-link check is pending before and during a deliberate Retry", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let fail!: (error: unknown) => void;
+  let finish!: (rows: []) => void;
+  const initial = new Promise((_resolve, reject) => { fail = reject; });
+  const held = new Promise<[]>(resolve => { finish = resolve; });
+  milestones.mockReturnValueOnce(initial).mockReturnValueOnce(held);
+  const status = () => root.querySelector('[role="status"]')?.textContent;
+  try {
+    await act(() => render(h(ProjectUnavailable, { id: "exact-project" }), root));
+    expect(status()).toBe("Checking project access…");
+    await act(async () => { fail({ status: 503, message: "Fixture project check unavailable" }); await initial.catch(() => undefined); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check project access."));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry project access");
+    if (!retry) throw new Error("Missing project retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(status()).toBe("Checking project access…");
+    expect(root.textContent).not.toContain("You lost access");
+    await act(async () => { finish([]); await held; });
+    await vi.waitFor(() => expect(root.textContent).toBe(""));
+    expect(milestones.mock.calls).toEqual([["exact-project"], ["exact-project"]]);
+  } finally {
+    void initial.catch(() => undefined);
+    fail(new Error("fixture closed"));
+    finish([]);
+    await act(() => render(null, root));
+    root.remove();
+    milestones.mockReset();
+  }
+});

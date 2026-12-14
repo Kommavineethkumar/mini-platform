@@ -89,26 +89,29 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const operation = useRef<symbol | "write">();
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
-  const [discard, setDiscard] = useState<{ token: symbol; then: () => void }>();
-  const leave = (then: () => void) => {
+  type Destination = () => (() => void) | undefined;
+  const [discard, setDiscard] = useState<{ token: symbol; destination: Destination }>();
+  const finishLeaving = (destination: Destination) => {
+    const open = destination();
+    if (!open) return;
+    active.current = false;
+    open();
+  };
+  const leave = (destination: Destination) => {
     if (!active.current || operation.current || composing.current) return;
     if (Object.keys(changes(currentDraft.current)).length) {
       const token = Symbol();
       operation.current = token;
-      setDiscard({ token, then });
+      setDiscard({ token, destination });
       return;
     }
-    active.current = false;
-    then();
+    finishLeaving(destination);
   };
   const settleDiscard = (leaveNow: boolean) => {
     if (!active.current || !discard || operation.current !== discard.token) return;
     operation.current = undefined;
     setDiscard(undefined);
-    if (leaveNow) {
-      active.current = false;
-      discard.then();
-    }
+    if (leaveNow) finishLeaving(discard.destination);
   };
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
@@ -132,6 +135,19 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [error, setError] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
+  const linked = useRef({ api, mine, onOpenTask });
+  linked.current = { api, mine, onOpenTask };
+  const openLinked = (reviewed: Task) => leave(() => {
+    // Do not retire the draft if the Board no longer shows the reviewed task linked here.
+    const latest = linked.current;
+    const task = latest.api === api && latest.mine.find(t => t.id === reviewed.id && t.boardId === reviewed.boardId &&
+      t.workspaceId === reviewed.workspaceId && t.projectId === reviewed.projectId && t.milestoneId === reviewed.milestoneId);
+    if (!task) {
+      setError("That task is no longer linked to this milestone. Your draft is still here.");
+      return;
+    }
+    return () => latest.onOpenTask(task);
+  });
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
 
   const changes = ({ title, description, due, status }: typeof draft): MilestonePatch => {
@@ -208,13 +224,13 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
 
   return (
     <>
-      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => leave(onClose)}
+      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => leave(() => onClose)}
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
             {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving || !!discard}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => leave(onBack)} disabled={saving || !!discard}>Back</Button>
+            <Button onClick={() => leave(() => onBack)} disabled={saving || !!discard}>Back</Button>
             {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>
@@ -266,7 +282,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
-                  disabled={saving || !!confirmDelete || !!discard} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
+                  disabled={saving || !!confirmDelete || !!discard} onClick={() => openLinked(t)}>{t.title}</button></li>
               ))}</ul>
             </div>
           )}

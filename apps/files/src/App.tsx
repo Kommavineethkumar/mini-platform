@@ -551,15 +551,22 @@ export function App() {
     const offParams = mini.on("command", ({ name, args }) => {
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
+      const checkpoints = next?.checkpoints;
       if (typeof next?.path === "string") {
         if (fileTextComposing()) {
           mini.ui.toast("Finish composing your text, then open the file again.");
           return;
         }
-        try { const file = normalizePath(next.path); guard(() => { void loadFolder(parent(file), true); void openFile(file, true); }); }
-        catch (e) { setError(explain(e)); }
-      }
-      if (next?.checkpoints) { setCheckpointOpen(true); void loadCheckpointList(typeof next.path === "string" ? next.path : undefined); }
+        try {
+          const file = normalizePath(next.path);
+          guard(() => {
+            void loadFolder(parent(file), true);
+            void openFile(file, true);
+            // A saved checkpoint link belongs to the accepted file navigation, not the draft still on screen.
+            if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(file); }
+          });
+        } catch (e) { setError(explain(e)); }
+      } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
     });
     return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);

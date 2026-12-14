@@ -134,7 +134,7 @@ it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as con
         expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm this share. Check the sharing record before trying again.", "error");
         expect(button("Share").disabled).toBe(true);
         if (action === "missing receipt") {
-          const match = { id: "psh_mine", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, state: "live", delivery: { state: "pending" } };
+          const match = { id: "psh_earlier", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, createdAt: 1, state: "live", delivery: { state: "delivered" } };
           const actual = await vi.importActual<typeof import("./portal")>("./portal");
           actual.clearPortalGetCache("account");
           shareFixture.transport.mockReset()
@@ -145,7 +145,8 @@ it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as con
           await vi.waitFor(() => expect(document.body.textContent).toContain("No matching live share is visible"));
           await act(() => { const check = button("Check sharing record"); check.click(); check.click(); });
           await vi.waitFor(() => expect(document.body.textContent).toContain("Matching share found"));
-          expect(document.body.textContent).toContain("Waiting to send");
+          expect(document.body.textContent).toContain("That record’s delivery: Delivered.");
+          expect(document.body.textContent).toContain("This does not confirm your latest share attempt.");
           expect(shareFixture.list.mock.calls).toEqual([["org", "account"], ["org", "account"]]);
           expect(shareFixture.transport.mock.calls).toEqual([
             ["account", "GET", "/orgs/org/partner-shares", undefined],
@@ -343,5 +344,37 @@ it("explains that turning partner review back on restores eligible shares but no
   } finally {
     await act(() => render(null, root));
     root.remove();
+  }
+});
+
+it("opens only the finished manual partner reference, including activation in the composition-end turn", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const final = "mini-share:partner.test/psh_final";
+  shareFixture.open.mockReset().mockResolvedValue(normOpened({ share: { title: "Verified fixture note", id: "fixture", origin: "partner.test", kind: "note", content: "fixture", readOnly: true } }));
+  try {
+    await act(() => render(h(OpenPartnerShare, { Body: () => null }), root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Share reference"]');
+    const open = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open");
+    if (!input || !open) throw new Error("Missing partner reference controls");
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("mini-share:partner.test/psh_original"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("partial");
+      open.click();
+    });
+    await act(() => open.click());
+    expect(shareFixture.open).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = final;
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      open.click();
+    });
+    await vi.waitFor(() => expect(shareFixture.open).toHaveBeenCalledExactlyOnceWith(final));
+    expect(root.textContent).toContain("Verified fixture note");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    shareFixture.open.mockReset();
   }
 });

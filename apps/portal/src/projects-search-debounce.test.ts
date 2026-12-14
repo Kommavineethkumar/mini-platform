@@ -655,3 +655,34 @@ it.each([false, true])("does not incidentally dismiss a project metadata draft (
   expect(editor()).toBeNull();
   expect(spy.patchProject).not.toHaveBeenCalled();
 });
+
+it("keeps a private project check-in draft after accidental dismissal", async () => {
+  const row = rollupProjects({ workspaces:[{ id:"eng", name:"Engineering", role:"admin",
+    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const editor = () => root.querySelector('[role="dialog"][aria-label="Check in on Release"]');
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08",
+    onClose:() => {}, onChanged:async () => {} }), root));
+  await advance(0);
+  await act(() => button("Post the first check-in")?.click());
+  const field = editor()?.querySelector("textarea");
+  const scrim = editor()?.previousElementSibling;
+  if (!field || !(scrim instanceof HTMLElement)) throw new Error("Missing check-in draft controls");
+  await act(() => {
+    field.value = "Keep these private release notes.";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(editor()?.querySelector("textarea")).toBe(field);
+  expect(editor()?.querySelector('[role="status"]')?.textContent).toContain("Unsaved check-in");
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(field.value).toBe("Keep these private release notes.");
+  expect(editor()?.querySelector("textarea")).toBe(field);
+  await act(() => button("Cancel")?.click());
+  expect(editor()).toBeNull();
+  await act(() => button("Post the first check-in")?.click());
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  expect(editor()).toBeNull();
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+});

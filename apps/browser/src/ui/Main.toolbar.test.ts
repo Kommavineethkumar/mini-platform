@@ -98,6 +98,43 @@ it.each([
   } finally { nav.mockRestore(); }
 });
 
+it.each(["Ctrl", "Cmd"] as const)("opens one private tab per deliberate in-pane %s+Shift+N press", async modifier => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { dispatch, flushTabs } = await import("../state");
+  const existing = new Set(tabs.peek().tabs.map(t => t.id));
+  const opened = () => tabs.peek().tabs.filter(t => !existing.has(t.id));
+  const press = (repeat: boolean) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "N", code: "KeyN", shiftKey: true, ctrlKey: modifier === "Ctrl", metaKey: modifier === "Cmd", repeat, cancelable: true,
+    });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  };
+  try {
+    await act(async () => {
+      press(false);
+      expect(opened()).toHaveLength(1);
+      press(true);
+      press(true);
+      await flushTabs();
+    });
+    expect(opened(), "a held private-tab shortcut must not open more tabs").toHaveLength(1);
+    const first = must(opened()[0]);
+    expect(first).toMatchObject({ url: "mini://newtab", private: true });
+    expect(tabs.peek().activeId).toBe(first.id);
+
+    await act(async () => { press(false); await flushTabs(); });
+    expect(opened()).toHaveLength(2);
+    const second = must(opened().find(t => t.id !== first.id));
+    expect(second).toMatchObject({ url: "mini://newtab", private: true });
+    expect(tabs.peek().activeId).toBe(second.id);
+  } finally {
+    await act(async () => {
+      for (const tab of opened()) await dispatch({ type: "close", id: tab.id });
+    });
+  }
+});
+
 it("disables Open in system browser on the internal New Tab page", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");

@@ -79,7 +79,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
       const matches = list.shares.filter(row => row.id && row.snapshotId === request.snapshotId &&
         row.recipient === pendingCheck.recipient && row.createdBy.id === s.me.user.id && row.state === "live");
       const [match] = matches;
-      if (matches.length === 1 && match) setCheckNote(`Matching share found. Delivery: ${deliveryLabel(match.delivery).label}.`);
+      if (matches.length === 1 && match) setCheckNote(`Matching share found. That record’s delivery: ${deliveryLabel(match.delivery).label}. This does not confirm your latest share attempt.`);
       else if (matches.length > 1) setCheckNote("More than one matching share is visible. Open the sharing record to review them.");
       else setCheckNote("No matching live share is visible. This does not prove that the request failed.");
     } catch {
@@ -338,6 +338,7 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const currentRef = useRef(ref);
+  const composing = useRef(false);
   const attempt = useRef(0);
   const pending = useRef(false);
   useLayoutEffect(() => () => { attempt.current++; }, []);
@@ -353,7 +354,7 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   const open = async () => {
     const raw = currentRef.current;
     const reference = findReference(raw) ?? raw.trim();
-    if (!reference || pending.current) return;
+    if (composing.current || !reference || pending.current) return;
     pending.current = true;
     const id = ++attempt.current;
     const account = api.getAccount();
@@ -372,6 +373,7 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   };
   // A reference that arrived through the nav (the "Open" link in a message) opens straight away.
   useLayoutEffect(() => {
+    composing.current = false;
     select(initial ?? "");
     if (initial) void open();
   }, [initial]);
@@ -380,7 +382,8 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <Section title="Open a partner share" sub="Paste the reference from the message. The sender's portal checks it each time you open it.">
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={select} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
+          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={select} onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={value => { composing.current = false; select(value); }} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
           <Button kind="primary" disabled={busy || !ref.trim()} onClick={open}>{opened ? "Open again" : "Open"}</Button>
         </div>
       </Section>

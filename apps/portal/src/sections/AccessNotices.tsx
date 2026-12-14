@@ -138,6 +138,7 @@ export function ProjectUnavailable({ id, onChanged }: { id: string; onChanged?: 
     retrying.current = true;
     try { await res.reload(); } finally { retrying.current = false; }
   };
+  if (res.loading && res.data === undefined) return <p class="muted" role="status">Checking project access…</p>;
   if (res.error) return <Note icon="warn">Could not check project access. <LinkButton onClick={retry}>Retry project access</LinkButton></Note>;
   const r = res.data;
   if (!r) return null;

@@ -655,7 +655,7 @@ export function Main() {
     if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); const el = document.querySelector(".br-bar .id-chip"); setMenu({ kind: "identity", ...(el ? anchorBelow(el, 300) : popupAt(undefined, 300, innerWidth)) }); }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
-    else if (k === "n" && e.shiftKey) { e.preventDefault(); runCommand("browser.newPrivateTab"); }
+    else if (k === "n" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.newPrivateTab"); }
     else if (k === "w" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.closeTab"); }
     else if (k === "l") { e.preventDefault(); runCommand("browser.focusAddress"); }
     else if (k === "f" && !e.shiftKey) { e.preventDefault(); runCommand("browser.find"); }

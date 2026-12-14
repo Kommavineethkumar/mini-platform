@@ -875,7 +875,7 @@ describe("task graph in the Agent app", () => {
       const count = requests.length;
       await click("Preview progress");
       await vi.waitFor(() => expect(preview()?.textContent).toContain("Waiting for review"));
-      expect(preview()?.textContent).toContain("Nothing was shared");
+      expect(preview()?.textContent).toContain("Previewing does not send a checkpoint.");
       expect(preview()?.textContent).not.toContain(waiting.title);
       expect(preview()?.textContent).not.toContain(waiting.nodes[0].task);
       const first = preview()?.querySelector("time")?.dateTime;

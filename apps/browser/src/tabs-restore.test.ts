@@ -5,7 +5,7 @@
 // tabs (the Start page) and the next change saves a good value over it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SAVED_TABS_BYTES, restoreTabs } from "./core/tabs";
-import { KV } from "./core/types";
+import { KV, type TabsState } from "./core/types";
 
 type State = typeof import("./state");
 type Mini = typeof import("./mini");
@@ -55,6 +55,71 @@ describe("tabs come back after a restart", () => {
     expect(shown(after.S)).toEqual(want);
     expect(after.S.tabs.value.activeId).toBe("b");
     expect(after.S.activeTab.value?.title).toBe("Beta");
+  });
+});
+
+describe("tab groups in an overflow shard", () => {
+  it("keeps exact groups, active tab and order across a cold restore and a later save", async () => {
+    const before = await start();
+    const rootGroup = { id: "g-research", name: "Research", color: "#224477", collapsed: false };
+    const namesake = { id: "g-other", name: rootGroup.name, color: "#aa6633", collapsed: false };
+    const count = 1503; // The normal writer puts the first 1,500 tabs in the root record.
+    const rows = Array.from({ length: count }, (_, i) => ({
+      id: `fixture-tab-${i}`,
+      url: "mini://newtab",
+      group: i === 1499 || i === 1500 ? rootGroup.id : i === 1501 ? namesake.id : null,
+      now: i + 1,
+    }));
+    await before.S.dispatch(
+      { type: "createGroup", ...rootGroup },
+      { type: "createGroup", ...namesake },
+      { type: "openMany", items: rows, activateLast: true },
+    );
+
+    const pairs = (state: State) => state.tabs.peek().tabs.map(t => [t.id, t.group]);
+    const expected = rows.map(t => [t.id, t.group]);
+    const activeId = rows.at(-1)?.id;
+    expect(pairs(before.S)).toEqual(expected);
+    const root = await before.mini.kv.get<TabsState & { shards: number }>(KV.tabs);
+    const shard = await before.mini.kv.get<TabsState>(`${KV.tabs}.shard.1`);
+    expect(root).toMatchObject({ groups: [rootGroup, namesake], shards: 1, activeId });
+    expect(root?.tabs).toHaveLength(1500);
+    expect(shard?.groups).toEqual([]);
+    expect(shard?.tabs.map(t => [t.id, t.group])).toEqual(expected.slice(1500));
+
+    const after = await start();
+    expect(after.S.tabs.peek().activeId).toBe(activeId);
+    expect(after.S.tabs.peek().groups).toEqual([rootGroup, namesake]);
+    expect(pairs(after.S), "exact group membership must survive the shard boundary").toEqual(expected);
+    // A later ordinary edit re-reads the saved state before writing. It must not persist flattened memberships.
+    await after.S.dispatch({ type: "update", id: rows[0].id, patch: { title: "Fixture retitled" } });
+    const savedAgain = await after.mini.kv.get<TabsState>(`${KV.tabs}.shard.1`);
+    expect(savedAgain?.groups).toEqual([]);
+    expect(savedAgain?.tabs.map(t => [t.id, t.group])).toEqual(expected.slice(1500));
+    const reopened = await start();
+    expect(reopened.S.tabs.peek().tabs[0]?.title).toBe("Fixture retitled");
+    expect(reopened.S.tabs.peek().activeId).toBe(activeId);
+    expect(pairs(reopened.S)).toEqual(expected);
+  });
+
+  it("does not adopt a missing group or a group listed only in an overflow shard", async () => {
+    const { mini } = await start();
+    const group = { id: "g-canonical", name: "Research", color: "#224477", collapsed: false };
+    const stale = { ...group, id: "g-stale" };
+    const row = (id: string, group: string) => ({
+      id, group, url: "mini://bookmarks", title: "Fixture", pinned: false, private: false, agent: false, lastActive: 1,
+    });
+    await mini.kv.set(KV.tabs, { tabs: [row("root", group.id)], groups: [group], activeId: "root", rev: 1, shards: 1 });
+    await mini.kv.set(`${KV.tabs}.shard.1`, {
+      tabs: [row("no-match", "g-missing"), row("only-in-shard", stale.id)],
+      groups: [stale], activeId: null, rev: 1,
+    });
+
+    const after = await start();
+    expect(after.S.tabs.peek().groups).toEqual([group]);
+    expect(after.S.tabs.peek().tabs.map(t => [t.id, t.group])).toEqual([
+      ["root", group.id], ["no-match", null], ["only-in-shard", null],
+    ]);
   });
 });
 

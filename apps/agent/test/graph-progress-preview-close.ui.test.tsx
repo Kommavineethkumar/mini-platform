@@ -37,7 +37,7 @@ it("can close a private progress preview while refreshing without showing the la
   }
 });
 
-it.each(["refresh", "close"] as const)(
+it.each(["refresh", "close", "fail to refresh"] as const)(
   "keeps the exact confirmed progress instructions when you %s the private preview", async action => {
     const root = document.createElement("div");
     const listeners = new Set<() => void>();
@@ -54,8 +54,11 @@ it.each(["refresh", "close"] as const)(
     let finish!: (snapshot: GraphProgressObservation) => void;
     const observe = vi.fn<() => Promise<GraphProgressObservation>>()
       .mockResolvedValueOnce({ status: "running", observedAt: 1 })
-      .mockImplementationOnce(() => action === "refresh" ? new Promise(resolve => { finish = resolve; })
-        : Promise.resolve({ status: "waiting-for-review", observedAt: 2 }));
+      .mockImplementationOnce(() => {
+        if (action === "fail to refresh") return Promise.reject(new Error("Synthetic preview read failed"));
+        return action === "refresh" ? new Promise(resolve => { finish = resolve; })
+          : Promise.resolve({ status: "waiting-for-review", observedAt: 2 });
+      });
     const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
     const click = async (label: string) => {
       const found = await vi.waitFor(() => {
@@ -72,19 +75,31 @@ it.each(["refresh", "close"] as const)(
       await click("Preview progress");
       await click("Check sent progress");
       await vi.waitFor(() => expect(receipt()?.textContent).toContain(receiptId));
-      await click(action === "refresh" ? "Refresh preview" : "Close preview");
+      expect(receipt()?.textContent).toContain("Portal confirmed the exact saved progress.");
+      if (action !== "fail to refresh") {
+        expect(preview()?.textContent).not.toContain("Nothing was shared.");
+        expect(preview()?.textContent).toContain("Previewing does not send a checkpoint.");
+      }
+      await click(action === "close" ? "Close preview" : "Refresh preview");
       expect(receipt()?.textContent ?? "", "changing a private preview must not discard a confirmed receipt").toContain(receiptId);
       expect(button("Copy checkpoint instructions")?.disabled).toBe(false);
       expect(button("Revoke checkpoint access")?.disabled).toBe(false);
       if (action === "refresh") {
         await act(async () => finish({ status: "waiting-for-review", observedAt: 2 }));
-      } else {
+      } else if (action === "close") {
         expect(preview()).toBeNull();
         await click("Preview progress");
       }
       expect(receipt()?.textContent).toContain(receiptId);
-      await vi.waitFor(() => expect(preview()?.textContent).toContain("Waiting for review"));
-      await vi.waitFor(() => expect(button("Choose progress recipient")?.disabled).toBe(false));
+      if (action === "fail to refresh") {
+        await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Mini could not read the current plan status."));
+        expect(preview()).toBeNull();
+      } else {
+        await vi.waitFor(() => expect(preview()?.textContent).toContain("Waiting for review"));
+        expect(preview()?.querySelector("time")?.dateTime).toBe(new Date(2).toISOString());
+        expect(preview()?.textContent).toContain("Previewing does not send a checkpoint.");
+        await vi.waitFor(() => expect(button("Choose progress recipient")?.disabled).toBe(false));
+      }
       expect(button("Send progress checkpoint")).toBeUndefined();
       expect(c.checkAgentProgressSend).toHaveBeenCalledTimes(1);
       expect(c.sendAgentProgress).not.toHaveBeenCalled();

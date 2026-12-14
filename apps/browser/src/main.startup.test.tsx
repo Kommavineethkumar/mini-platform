@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<unknown>>(),
+  invalidate: vi.fn(),
   boot: vi.fn(async (_options: { wipePrivate: boolean }) => {}),
   set: vi.fn(), remove: vi.fn(), onViewParams: vi.fn(), start: vi.fn(),
   context: { account: "fixture-account", workspace: "fixture/workspace", project: "fixture-project" },
@@ -10,7 +11,7 @@ const fx = vi.hoisted(() => ({
 vi.mock("./mini", () => ({
   mini: {
     context: fx.context,
-    kv: { get: fx.get, set: fx.set, delete: fx.remove },
+    kv: { get: fx.get, invalidate: fx.invalidate, set: fx.set, delete: fx.remove },
     on: (event: string, cb: () => void) => {
       if (event === "context") fx.listeners.add(cb);
       return () => fx.listeners.delete(cb);
@@ -113,6 +114,45 @@ it("retires a held session hint if the Browser context changes and then returns"
   expect(fx.get).toHaveBeenCalledTimes(2);
   expect(fx.boot).not.toHaveBeenCalled();
   expect(fx.start).not.toHaveBeenCalled();
+  expect(tryAgain()).toBeUndefined();
+  noWrites();
+});
+
+it.each([
+  { missing: "time", stored: () => ({ instance: "other-pane" }) },
+  { missing: "pane identity", stored: () => ({ at: Date.now() }) },
+])("does not start Browser from a session hint missing its $missing", async ({ stored }) => {
+  fx.get.mockResolvedValueOnce(stored());
+  const finish = heldRead();
+  try {
+    await import("./main");
+    await vi.waitFor(() => expect(fx.get).toHaveBeenCalledOnce());
+    expect(fx.boot).not.toHaveBeenCalled();
+    const button = tryAgain();
+    if (!button) throw new Error("Missing session hint Retry");
+    expect(fx.invalidate).not.toHaveBeenCalled();
+    button.click(); button.click();
+    expect(fx.invalidate).toHaveBeenCalledExactlyOnceWith("browser.focus");
+    expect(fx.get.mock.calls).toEqual([["browser.focus"], ["browser.focus"]]);
+    expect(fx.boot).not.toHaveBeenCalled();
+    expect(fx.start).not.toHaveBeenCalled();
+    noWrites();
+
+    finish(hint());
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+    expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: false });
+    expect(fx.start).toHaveBeenCalledOnce();
+    expect(fx.get).toHaveBeenCalledTimes(2);
+    noWrites();
+  } finally { finish(undefined); }
+});
+
+it("keeps first-pane startup when a complete hint is old", async () => {
+  fx.get.mockResolvedValueOnce({ instance: "old-pane", at: Date.now() - 60_000 });
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: true });
+  expect(fx.invalidate).not.toHaveBeenCalled();
   expect(tryAgain()).toBeUndefined();
   noWrites();
 });

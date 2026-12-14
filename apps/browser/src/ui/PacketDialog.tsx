@@ -94,7 +94,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const draftRevision = useRef(0);
   const inComposition = useRef(false);
   const [composing, setComposing] = useState(false);
-  const compose = (next: boolean) => { inComposition.current = next; setComposing(next); };
+  const [closeBlocked, setCloseBlocked] = useState(false);
+  const compose = (next: boolean) => {
+    inComposition.current = next;
+    setComposing(next);
+    if (!next) setCloseBlocked(false);
+  };
   const editPacket = (apply: () => void) => {
     if (submitting.current || !isCurrent()) return;
     draftRevision.current++;
@@ -713,6 +718,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const editingDisabled = busy || (!!revisionLink && !base);
   const dismiss = () => {
     if (!mounted.current || submitting.current) return;
+    if (inComposition.current) { setCloseBlocked(true); return; }
     mounted.current = false;
     onClose();
   };
@@ -720,6 +726,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
       footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={composing || !plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
         : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
+      {closeBlocked && <p role="status">Finish typing before closing the packet.</p>}
       {journalFailed && <div>
         <p role="alert">Mini couldn't read the previous packet check. Nothing was sent.</p>
         <Button size="sm" onClick={() => retryJournal.current()}>Retry previous packet check</Button>

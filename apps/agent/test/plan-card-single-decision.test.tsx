@@ -94,3 +94,38 @@ it("does not send revision feedback from the form dismissed by Escape", async ()
     root.remove();
   }
 });
+
+it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in the right place when Escape closes feedback from %s", async (where) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const revise = vi.fn();
+  const plan = { id: "first-plan", title: "First synthetic plan", summary: "", steps: [], status: "draft" as const, createdAt: 1 };
+  try {
+    await act(() => render(<div><PlanCard plan={plan} onRevisePlan={revise} />
+      <PlanCard plan={{ ...plan, id: "second-plan", title: "Second synthetic plan" }} onRevisePlan={revise} /></div>, root));
+    const [other, opened] = root.querySelectorAll<HTMLButtonElement>(".plan-acts button");
+    if (!other || !opened) throw new Error("Expected two distinct revision buttons");
+    opened.focus();
+    await act(() => opened.click());
+    const field = root.querySelector<HTMLInputElement>(".plan-revise input");
+    if (!field) throw new Error("Expected the exact revision editor");
+    expect(document.activeElement).toBe(field);
+    await act(() => {
+      field.value = "Use the shorter heading";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    if (where === "another plan") other.focus();
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+
+    expect(root.querySelector(".plan-revise")).toBeNull();
+    expect(revise).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(where === "revision editor" ? opened : other);
+    await act(() => opened.click());
+    expect(root.querySelector<HTMLInputElement>(".plan-revise input")?.value).toBe("Use the shorter heading");
+    expect(revise).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -48,9 +48,11 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const [risksOpen, setRisksOpen] = useState(false);
   const [revising, showRevision] = useState(false);
   const revisionOpen = useRef(false);
+  const revisionTrigger = useRef<HTMLButtonElement>();
   const setRevising = (open: boolean) => {
     revisionOpen.current = open;
     composingFeedback.current = false;
+    if (!open) revisionTrigger.current = undefined;
     showRevision(open);
   };
   const [feedback, setFeedback] = useState("");
@@ -142,7 +144,11 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
           {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve & Execute</Button>}
           {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve (Full auto)</Button>}
-          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={() => setRevising(!revisionOpen.current)}>Revise…</Button>}
+          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={(e) => {
+            const open = !revisionOpen.current;
+            if (open && e.currentTarget instanceof HTMLButtonElement) revisionTrigger.current = e.currentTarget;
+            setRevising(open);
+          }}>Revise…</Button>}
         </div>
       )}
       {canAct && revising && onRevisePlan && (
@@ -161,7 +167,13 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
                 return;
               }
               if (e.key === "Enter" && e.repeat) e.preventDefault();
-              if (e.key === "Escape") { e.stopPropagation(); setRevising(false); }
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                const trigger = revisionTrigger.current;
+                const returnFocus = document.activeElement === e.currentTarget && trigger?.isConnected && !trigger.disabled;
+                setRevising(false);
+                if (returnFocus) trigger.focus();
+              }
             }} />
           <Button type="submit" size="sm" kind="primary" disabled={busy || checking || !feedback.trim()}>Send feedback</Button>
         </form>

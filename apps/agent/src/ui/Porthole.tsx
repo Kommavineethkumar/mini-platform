@@ -116,8 +116,7 @@ function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { src: str
 }
 
 /** The small window onto where the run is acting: its picture, or a sketch of the page or app when there is none. */
-function Window({ run, src, pinned, onBack }: { run: Run; src: string | undefined; pinned?: string; onBack: () => void }) {
-  const place = placeOf(run);
+function Window({ run, place, src, pinned, onBack }: { run: Run; place: ReturnType<typeof placeOf>; src: string | undefined; pinned?: string; onBack: () => void }) {
   const phase = phaseOf(run);
   const dot = PHASE_DOT[phase];
   const step = currentStep(run);
@@ -202,10 +201,13 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
   if (!run || gone === run.id) return <>{fallback}</>;
   const p = progressOf(run);
   const plan = planLines(run);
-  // Frames: what the run kept itself, and what the card saw; the newest is "now", one you press is held.
+  const place = placeOf(run);
   const frames = [...picturesOf(run), ...liveFrames].sort((a, b) => stepIndex(run, a.stepId) - stepIndex(run, b.stepId));
   const pinned = pin?.runId === run.id ? frames.find((f) => f.stepId === pin.stepId) : undefined;
-  const src = pinned?.src ?? frames[frames.length - 1]?.src;
+  // The newest frame may belong to an earlier page or app. Only show it as current if it belongs to this step.
+  const latest = frames[frames.length - 1];
+  const current = latest && place?.app === "browser" && latest.stepId === place.stepId ? latest : undefined;
+  const src = pinned?.src ?? current?.src;
   const pinnedLabel = pinned ? wakeOf(run, Number.POSITIVE_INFINITY).stops.find((st) => st.stepIds.includes(pinned.stepId))?.label : undefined;
   const status = stopping === run.id && live ? "Stopping…" : statusLine(run);
   const since = run.endedAt ?? now;
@@ -224,7 +226,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
       </div>
       {open && (
         <div class="ph-body">
-          <Window run={run} src={src} pinned={pinned ? pinnedLabel ?? "an earlier page" : undefined} onBack={() => setPin(undefined)} />
+          <Window run={run} place={place} src={src} pinned={pinned ? pinnedLabel ?? "an earlier page" : undefined} onBack={() => setPin(undefined)} />
           <Wake run={run} frames={frames} pinned={pinned?.stepId} onPin={(stepId) => setPin(stepId ? { runId: run.id, stepId } : undefined)} />
           {plan.lines.length > 0 && (
             <ol class="ph-plan" aria-label={plan.fromSteps ? "Steps so far" : "Plan"}>

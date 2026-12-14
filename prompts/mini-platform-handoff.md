@@ -23104,3 +23104,205 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the current invitation list is being checked or could not be confirmed, do not say No invitations based on a prior empty list. Keep the existing error and Retry and show normal populated or confirmed empty results.
 
 **Verification:** One intended failure before the fix; 14 offline tests and Portal TypeScript passed, one existing opt-in skipped. Existing scoped GETs only, no invite or membership changes.
+
+## Prompt 2692: Team Board view-only task sheet shows accepted teammate status
+
+**Status:** Verified on main (76c3ad633ebcd5f7b59bef218ccd925a4f2f643e). Not deployed.
+
+**Prompt:** Keep the read-only Status field in sync with the same accepted teammate move as the header. Do not overwrite unfinished Status changes on editable sheets.
+
+**Verification:** Two intended failures and a passing editable-draft control; 76 offline tests and Team Board TypeScript passed. Two live opt-ins skipped; no writes or native test.
+
+## Prompt 2693: Shared Notes distinguishes empty offline cache from an empty library
+
+**Status:** Verified on main (4950bda671454a74ee875f7ab0a782274deddc78). Not deployed.
+
+**Prompt:** When disconnected, describe zero cached notes without claiming the shared library is empty. Once connected, show confirmed empty or new teammate notes normally.
+
+**Verification:** One intended failure before the fix; 75 offline Notes tests and TypeScript passed. Synthetic viewer/teammate reconnect, no viewer writes or live/native check.
+
+## Prompt 2694: Reader Review offers recovery when its panel cannot open
+
+**Status:** Verified on main (a926e204285c905363c8d5697550ced20f153502). Not deployed.
+
+**Prompt:** Show loading progress and a nonmodal Retry or Close when the Review panel cannot open. Leave the PDF and reading controls available, and ignore late loads after Close or a workspace or document change.
+
+**Verification:** Four intended failures before the fix; 210 offline Reader tests and TypeScript passed, two live opt-ins skipped. Synthetic module loading; no Portal writes or native test.
+
+## Prompt 2695: Agent Plan separates private previews from prior share receipts
+
+**Status:** Verified on main (ad932de8b5fc0886eba5df38d6b74b4e8006645d). Not deployed.
+
+**Prompt:** Explain that previewing does not send a checkpoint. When a preview read fails, report only that failure. Keep the exact earlier confirmed receipt visible without claiming the new observation was shared.
+
+**Verification:** Three intended failures and one passing control before the fix. Four offline preview tests, one Inspector privacy check and Agent TypeScript passed. Wording only; no sends or persistence changes.
+
+## Prompt 2696: Browser research packets keep text composing when Close is pressed
+
+**Status:** Verified on main (51a60af15fd825da50f8a7bb52610e9e1387366f). Not deployed.
+
+**Prompt:** Do not close the research-packet composer when its title or note is still composing. Keep the same editor and explain how to finish first; a new Close after composition should work normally.
+
+**Verification:** Three intended failures before the fix; 63 offline tests and Browser TypeScript passed. Synthetic Close, Cancel, and Escape; no actual send, native IME, or live Portal claim.
+
+## Prompt 2697: Portal exact project links show an access check in progress
+
+**Status:** Verified on main (6e3c833ac6e30d976fb668dfd1dcd16895f64574). Not deployed.
+
+**Prompt:** When opening or retrying a project link that is not in the current list, explain that Portal is checking it rather than leaving a blank screen. Preserve all existing refusal and error behavior.
+
+**Verification:** One intended failure before the fix; five offline tests and Portal TypeScript passed. One exact read per attempt; no grants or live service changes.
+
+## Prompt 2698: Schedule explains when a daylight-saving gap blocks a keyboard move
+
+**Status:** Verified on main (2384f0c4fc25e1be4cbf10a77065e2a5a8e63ef3). Not deployed.
+
+**Prompt:** If a shared one-off event’s original clock time does not exist on the target date, explain that the move was not applied. A valid move still saves once and keeps the original time and duration.
+
+**Verification:** One intended failure and a passing viewer control; 118 offline Schedule tests and TypeScript passed. Two synthetic SDK actors only; no live or native claims.
+
+## Prompt 2699: Library Installed distinguishes unconfirmed inventory from empty
+
+**Status:** Verified on main (f244d78a129d4e452e53e02742c05add199b327f). Not deployed.
+
+**Prompt:** Complete only the inventory-refresh criterion of #200: keep the last known apps visible while refreshing or if the Host inventory read fails. Offer a scoped retry and show empty only after confirmation. Cold boot and other remaining criteria are separate.
+
+**Verification:** Three intended failures before the fix; all three new cases and full Shell TypeScript passed. Wider suite: 85 passed, one opt-in skipped, and the same preexisting catalogue call-count failure before and after. No install or update action.
+
+## Prompt 2700: Agent Porthole shows only the current step’s screenshot as live
+
+**Status:** Verified on main (3f5a8f4e48b46dbcf096eaf743a82ac3c5aed2dd). Not deployed.
+
+**Prompt:** If the newest retained screenshot belongs to an earlier step, show the current location sketch instead of labeling the image as current. Keep expressly pinned history pictures and existing capture behavior.
+
+**Verification:** Two intended failures and 23 passing controls before the fix; 25 offline Porthole tests and Agent TypeScript passed. Synthetic frames only; no native or live capture validation.
+
+## Prompt 2701: Browser: retry an incomplete startup session hint
+
+**Status:** Verified on main (557fe09cffe05ba40e4dfc13bce80a6a2a76fb53). Not deployed.
+
+**Prompt:** Distinguish an incomplete Browser session hint from an absent hint, offer a same-key retry, and defer pane startup until the check is confirmed.
+
+**Verification:** Two mocked regressions failed before the change; 31 focused offline tests and Browser TypeScript passed. Valid old or missing hints still permit first-pane startup. Boot was mocked; no native startup or private data cleanup was tested.
+
+## Prompt 2702: Portal: wait for a finished partner-share reference
+
+**Status:** Verified on main (37b75ada8cef467db526488af0c7501a762bb5e3). Not deployed.
+
+**Prompt:** For manually entered partner-share references, defer Open during text composition and use the exact committed value on deliberate activation; leave direct links unchanged.
+
+**Verification:** The old editor invoked the mocked resolver for partial input. All 26 focused offline tests and Portal TypeScript passed, including exact same-turn final activation and direct link handling. No live Portal or native input method tested.
+
+## Prompt 2703: Canvas: rehearse History recovery after a teammate reconnects
+
+**Status:** Verified on main (b5268e0c9af50abcc90b2624bb3f646d2bbcbb95). Not deployed.
+
+**Prompt:** Disconnect a synthetic Canvas teammate during a real History restore, reconnect, and verify a deliberate copy recovers the exact shape from the new pre-restore backup without passive writes.
+
+**Verification:** The rejoined teammate saw the restored state, selected the exact backup without writing, and copied the intended shape once; both peers converged. 101 offline History tests and Canvas TypeScript passed. Tests only; not a product fix or native/deployed verification.
+
+## Prompt 2704: Files: keep checkpoint links behind the draft decision
+
+**Status:** Verified on main (77518efe1e68a0a7f1e5521e576b69076df5ce19). Not deployed.
+
+**Prompt:** When a file checkpoint card opens a different file, tie the file and history reads to the same draft navigation decision; keep workspace-only history independent.
+
+**Verification:** Both dirty-draft cases made a premature read on the old source. 157 focused offline tests and Files TypeScript passed. Keep editing sends no target reads; Discard or a clean preview reads each requested resource once. No restore, writes, or native session exercised.
+
+## Prompt 2705: Agent: report interrupted-run recovery uncertainty
+
+**Status:** Verified on main (d0cea47e92b919a76bd6e85c833340e3021efcff). Not deployed.
+
+**Prompt:** Show an in-pane unconfirmed result for an interrupted run’s Resume or Discard only while that exact run opening remains current, without adding retries or changing recovery behavior.
+
+**Verification:** Two old-source cases were silent. All 47 focused offline Run Details tests and Agent TypeScript passed. The mocked read failed before dispatch; no model, tool, storage write, or native behavior exercised.
+
+## Prompt 2706: Team Board: preserve a milestone draft when its linked task goes away
+
+**Status:** Verified on main (aaddf2baf2a536c819e047c9b40e8469a5cd25ab). Not deployed.
+
+**Prompt:** Before discarding a milestone draft to open a linked task, check that the same board still shows the exact task linked; preserve the draft and explain why if it no longer does.
+
+**Verification:** Two regressions failed on the old source. All 63 focused offline tests and Team Board TypeScript passed. Same-ID rename still opens once, same-title replacement never opens without a fresh choice. No extra application reads/writes or native collaboration tested.
+
+## Prompt 2707: Browser: open one private tab per shortcut press
+
+**Status:** Verified on main (f7641a09c0a932a8165550b585ea32fadc091279). Not deployed.
+
+**Prompt:** Consume repeat keydowns for the in-pane Ctrl/Cmd+Shift+N shortcut, preserving one private tab per fresh press and ordinary menu behavior.
+
+**Verification:** Both modifiers reproduced three tabs from one held press before the fix. All 105 focused offline tests and Browser TypeScript passed. This covers the pane, not native/Shell shortcuts or real browser sessions.
+
+## Prompt 2708: Portal: separate prior share delivery from the latest attempt
+
+**Status:** Verified on main (81212c2f01c7d42e9525f5db811dd7cbcab76fd9). Not deployed.
+
+**Prompt:** When Compare sharing record finds exactly one historical partner share, show its delivery while explicitly leaving the newest attempt unconfirmed.
+
+**Verification:** A fictional earlier Delivered record proved the old text lacked that distinction. All 26 focused offline tests and Portal TypeScript passed. No additional reads, new attempts, real sharing, or deployment.
+
+## Prompt 2709: Reader: return locally to an unsent review comment
+
+**Status:** Verified on main (c0107e444b0480ffa598dc9a9e0fc7f33bdcc7bc). Not deployed.
+
+**Prompt:** On an already-open verified PDF, let Return to draft page keep the same unsent text and move locally without Portal access. Ignore stale controls after navigation and leave cross-revision opens unchanged.
+
+**Verification:** Closes only the local return-to-active-draft part of #105. Two old-source regressions made unnecessary reads. 279 offline tests and Reader TypeScript passed; two live opt-ins skipped. No actual sends, native runs, or permission changes.
+
+## Prompt 2710: Team Board: retain unsent conflict choices when Compare times out
+
+**Status:** Verified on main (bbc062e398a50e5aa0ab6ecd616f8c3088674425). Not deployed.
+
+**Prompt:** After a transient comparison failure, keep unsent proposal conflict choices privately and restore them only on deliberate comparison of the same ordered pair, revision and evidence; do not auto-apply.
+
+**Verification:** One intended old-source regression lost choices on the exact retry. 84 focused offline tests and Team Board TypeScript passed; one existing opt-in skipped. Refused, incomplete or materially changed comparisons do not restore choices.
+
+## Prompt 2711: Agent: return focus to the same plan after Escape
+
+**Status:** Verified on main (747a909c8ce57a738d43842a3f941dcbea168cbb). Not deployed.
+
+**Prompt:** When Escape closes the focused revision editor, return keyboard focus to that exact plan’s Revise button, keep the unsent draft, and avoid moving focus if a different control owns it.
+
+**Verification:** Old source left focus on the body. All five focused Plan Card tests and Agent TypeScript passed, including retained text and outside-focus control. No native keyboard, provider, tool or approval action exercised.
+
+## Prompt 2712: Browser: restore groups past the 1,500-tab storage boundary
+
+**Status:** Verified on main (200f19843ec0425f2ed350ef1d127c95ae3582c3). Not deployed.
+
+**Prompt:** Restore each saved overflow tab’s membership using validated group IDs from the root record, preserving exact order and active tab while clearing groups missing from the root.
+
+**Verification:** Two old-source failures reproduced with a synthetic 1,503-tab session and shard-only group evidence. A later save and reopen retained membership, including distinct same-name groups. 111 offline tests and Browser TypeScript passed; no native full quit or relaunch tested.
+
+## Prompt 2713: Portal: keep a check-in draft on incidental dismissal
+
+**Status:** Verified on main (5f609315050053fdaadce5e37a4128b90f790800). Not deployed.
+
+**Prompt:** Keep unsent project check-in text and changed health when Escape, backdrop or header Close is incidental; make intentional Cancel discard and keep clean closure unchanged.
+
+**Verification:** One old-source regression lost the draft on a same-turn outside click. 24 focused offline tests and Portal TypeScript passed; one opt-in skipped. Zero posts in this test, no live or native behavior verified.
+
+## Prompt 2714: Notes: confirm History restores the text you reviewed
+
+**Status:** Verified on main (c7b39e8881072f94d75cccaac6ee3433290c036f). Not deployed.
+
+**Prompt:** Confirm a personal Notes History restore only when the same note returns the exact reviewed revision text; keep editor and preview intact for a mismatched result.
+
+**Verification:** The old same-note response replaced the preview despite incorrect text. All 48 focused offline tests and Notes TypeScript passed. Exact correct and prior wrong-ID behavior retained; no native session or live restoration exercised.
+
+## Prompt 2715: Prove a mapped teammate can resume work after a cross-Portal project move
+
+**Status:** Proposed acceptance test; not run.
+
+**Why:** The move rehearsal checks the import receipt, mapped assignment and inherited access, but verifies task placement with the importer. The source-rendered Team Board My Tasks test uses mocked assignments. Neither proves that the ordinary destination teammate can pick up the imported work.
+
+**Prompt:** Extend the opt-in two-disposable-Portal project-move rehearsal. Import a synthetic project with an explicit assignee mapping to an already-authorized destination workspace member. Using that member’s ordinary fixture credentials and source-rendered Team Board, start in another accessible project, select the imported assignment in My Tasks by the actual destination project label, open the exact imported task and deliberately post one destination-only comment. A separate authorized destination teammate reopens that exact task and sees exactly one comment from the mapped member; a same-title task in another destination project and the source task stay untouched, and the excluded source comment does not travel. Never use the importer’s credentials for the member’s path, add a role grant to get the test to pass, or change the product to auto-post.
+
+**Dependencies and acceptance:** Reuse `tools/e2e/project-move.e2e.mjs` for the explicit map and import receipt, and the ordinary My Tasks → Task Sheet route in `apps/teamboard/src/MyTasks.tsx`. Record exact workspace/project/task IDs, identities, source revisions and one deliberate destination write. If the existing normal destination role cannot post, record that blocker instead of granting access. This loopback, synthetic acceptance would not establish native launch, installed-client navigation or a deployed Portal result.
+
+## Prompt 2716: Library: distinguish installed versions from saved listings
+
+**Status:** Verified on main (907411d4ffea7a2bdde4a114eafe9b69b026ffc6). Not deployed.
+
+**Prompt:** In saved catalog app details, show the installed version only from exact installed evidence; label the separately listed version, and say when the installed version cannot be confirmed.
+
+**Verification:** Two focused regressions failed before and passed after; full Shell TypeScript passed. Wider offline suite: 78 passed, 1 opt-in skipped, 1 previously known catalogue call-count failure unchanged. No real installation, update or extra inventory read.

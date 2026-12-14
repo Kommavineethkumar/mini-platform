@@ -198,11 +198,11 @@ describe("Notes history", () => {
     } finally { refuse(new Error("Fixture cleanup")); }
   });
 
-  it("does not replace the note with a response naming another note", async () => {
+  it.each(["n_other", "n_1"])("does not replace the note with text that does not match reviewed History (id: %s)", async receiptId => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockClear().mockResolvedValue(REVS);
     apiMocks.restoreRevision.mockClear().mockResolvedValueOnce({
-      ...NOTE, id:"n_other", title:"Unrelated note", text:"Text from another note", updatedAt:5_000,
+      ...NOTE, id:receiptId, title:"Unrelated note", text:"Text from another note", updatedAt:5_000,
     });
     vi.mocked(mini.ui.toast).mockClear();
     await act(() => render(<App />, host));

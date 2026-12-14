@@ -98,6 +98,8 @@ const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${
 export const contexts = signal<ContextsTree | null>(null);
 /** Installed apps in the active context, with slim manifests (`api.app(id)` has the full one). */
 export const apps = signal<ShellApp[]>([]);
+/** Status of the existing inventory refresh, separate from the last list of apps and the Portal catalogue. */
+export const appInventoryRefresh = signal<{ context: Context | undefined; kind: "checking" | "unavailable" }>();
 export const layout = signal<ShellLayout>(emptyLayout());
 export const focusedId = signal<string | null>(null);
 export const titles = signal<Record<string, { title: string; subtitle?: string }>>({});
@@ -1644,6 +1646,7 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 }
 
 function applyApps(list: ShellApp[]) {
+  appInventoryRefresh.value = undefined;
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -1657,10 +1660,19 @@ export async function refreshApps() {
   await waitForContextLoad();
   const request = ++appsSeq;
   const context = activeContext.peek();
-  const list = await appsIn(context);
+  const current = () => {
+    const active = activeContext.peek();
+    return request === appsSeq && (context === active || sameContext(context, active));
+  };
+  appInventoryRefresh.value = { context, kind: "checking" };
+  let list: ShellApp[];
+  try { list = await appsIn(context); }
+  catch (error) {
+    if (current()) appInventoryRefresh.value = { context, kind: "unavailable" };
+    throw error;
+  }
   await waitForContextLoad();
-  const active = activeContext.peek();
-  if (request !== appsSeq || (context !== active && !sameContext(context, active))) return;
+  if (!current()) return;
   batch(() => {
     applyApps(list);
     setInstalledPacks(list);

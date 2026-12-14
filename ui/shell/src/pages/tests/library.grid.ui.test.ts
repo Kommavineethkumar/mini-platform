@@ -6,13 +6,14 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { CatalogEntry, InstalledApp } from "@mini/types";
+import type { CatalogEntry, ContextsTree, InstalledApp } from "@mini/types";
 import { CatalogGrid, LibraryPage } from "../library";
 import { api, HostError } from "../../api/client";
-import { apps, catalogVersion } from "../../state";
-import { contexts } from "../../state/store";
+import { apps, catalogVersion, refreshApps } from "../../state";
+import { contexts, loadContext } from "../../state/store";
 import { updateFailures, updateOffers } from "../../state/updates";
 import { entryByline, type RichEntry } from "../library/logic";
+import { contextKey, mergeSave, SAVED_KEY, writeSaved } from "../library/savedCatalog";
 
 const entry = (name: string, o: Partial<CatalogEntry> = {}): RichEntry => ({
   packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
@@ -585,5 +586,175 @@ it("keeps installed inventory visible independently of a failed catalogue read",
     root.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  }
+});
+
+const inventoryTree = (account: string): ContextsTree => {
+  const org = "org_fixture", workspace = account + "/ws_fixture";
+  return {
+    active: { account, org, workspace }, local: [],
+    accounts: [{ id: account, portalUrl: "https://portal.fixture.invalid",
+      user: { id: "member", email: "member@fixture.invalid", name: "Fixture member" },
+      orgs: [{ id: org, name: "Fixture org", role: "member",
+        workspaces: [{ id: workspace, name: "Fixture workspace", role: "member", projects: [] }] }] }],
+  };
+};
+const inventoryApp = (name: string): InstalledApp => {
+  const id = "dev.test.inventory-" + name.toLowerCase().replaceAll(" ", "-");
+  return { id, source: "local", enabled: true, scope: { kind: "user" }, version: "1.0.0", sha256: "a".repeat(64),
+    installedAt: 1, dir: "/fixture", required: false,
+    manifest: { schema: "mini.app/v1", id, version: "1.0.0", entry: { ui: "index.html" }, name,
+      publisher: { id: "fixture", name: "Fixture" }, views: [], actions: [], capabilities: [] },
+  };
+};
+
+
+it.each(["same source", "different source"] as const)("does not confuse a saved catalogue version with the installed copy (%s)", async mode => {
+  const originalTree = contexts.peek(), originalApps = apps.peek(), savedBefore = localStorage.getItem(SAVED_KEY);
+  const tree = inventoryTree("version-fixture");
+  const source = "portal:version-fixture";
+  const installed = { ...inventoryApp("Fixture Notes"), source: mode === "same source" ? source : "portal:another-fixture" };
+  const listed = entry("Fixture Notes", { packageId: installed.id, source, version: "2.0.0", scopeKind: "org", scopeId: tree.active!.org });
+  const catalog = vi.spyOn(api, "catalogWithStatus").mockRejectedValue(new Error("Fixture catalogue offline"));
+  const history = vi.spyOn(api, "portal").mockRejectedValue(new Error("Fixture history offline"));
+  const appRead = vi.spyOn(api, "shellApps").mockRejectedValue(new Error("Unexpected inventory read"));
+  const install = vi.spyOn(api, "install").mockRejectedValue(new Error("Unexpected install"));
+  const update = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Unexpected update"));
+  try {
+    writeSaved(contextKey(tree.active), mergeSave(undefined, [listed], 1720000000000), 1720000000000);
+    await act(async () => {
+      await loadContext(true, false, tree, { apps: [installed], reqs: Promise.resolve([]), sess: Promise.resolve([]) });
+      render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root);
+    });
+    await vi.waitFor(() => expect(open("Fixture Notes")).toBeDefined());
+    await act(async () => { open("Fixture Notes").click(); });
+    const dialog = [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.includes("Fixture Notes"));
+    expect(dialog?.textContent).toContain(mode === "same source" ? "Installed version 1.0.0" : "Installed version not confirmed");
+    expect(dialog?.textContent).toContain("Listed version 2.0.0");
+    expect(dialog?.textContent).not.toContain("Installed version 2.0.0");
+    if (mode === "different source") expect(dialog?.textContent).not.toContain("Installed version 1.0.0");
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])].map(button => button.textContent?.trim());
+    expect(buttons).toContain("Settings");
+    expect(buttons).not.toContain("Update to 2.0.0");
+    expect(buttons).not.toContain("Install");
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(history.mock.calls).toEqual([["version-fixture", "GET", `/packages/${installed.id}/versions`]]);
+    expect(appRead).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    contexts.value = originalTree;
+    apps.value = originalApps;
+    if (savedBefore === null) localStorage.removeItem(SAVED_KEY); else localStorage.setItem(SAVED_KEY, savedBefore);
+  }
+});
+
+it.each(["empty", "known rows"] as const)("recovers Installed from a failed Host inventory refresh (%s)", async mode => {
+  const originalTree = contexts.peek(), originalApps = apps.peek();
+  const tree = inventoryTree("account-a");
+  const known = inventoryApp("Known fixture"), recovered = inventoryApp("Recovered fixture");
+  const catalogue = vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] });
+  vi.spyOn(api, "usage").mockResolvedValue({ enabled: false, proactive: false, windowDays: 7, apps: [] });
+  const install = vi.spyOn(api, "install").mockRejectedValue(new Error("Unexpected install"));
+  const enable = vi.spyOn(api, "enable").mockRejectedValue(new Error("Unexpected enable"));
+  let fail!: (reason: Error) => void, finish!: (rows: InstalledApp[]) => void;
+  const checking = new Promise<InstalledApp[]>((_, reject) => { fail = reject; });
+  void checking.catch(() => {});
+  const retrying = new Promise<InstalledApp[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(api, "shellApps")
+    .mockResolvedValueOnce(mode === "empty" ? [] : [known])
+    .mockReturnValueOnce(checking)
+    .mockReturnValueOnce(retrying);
+  let running: Promise<unknown> | undefined;
+
+  try {
+    await act(async () => {
+      contexts.value = tree;
+      await refreshApps();
+      render(h(LibraryPage, { params: { tab: "installed" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root);
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain(mode === "empty" ? "No apps installed yet" : "Known fixture"));
+    const catalogRequests = catalogue.mock.calls.length;
+    await act(async () => { running = refreshApps().catch(() => {}); await Promise.resolve(); });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const duringFailureRead = root.textContent;
+    await act(async () => { fail(new HostError(503, { code: "internal", message: "Fixture inventory connection interrupted." })); await running; });
+
+    expect(root.textContent).not.toContain("No apps installed yet");
+    expect(root.textContent).toContain("Mini couldn’t check installed apps.");
+    expect(duringFailureRead).toContain("Checking installed apps…");
+    expect(duringFailureRead).not.toContain("No apps installed yet");
+    expect(root.textContent).not.toContain("Mini could not check the catalogue");
+    expect(catalogue).toHaveBeenCalledTimes(catalogRequests);
+    if (mode === "known rows") expect(root.textContent).toContain("Known fixture");
+
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Check installed apps again");
+    if (!retry) throw new Error("Missing Installed retry");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    expect(root.textContent).toContain("Checking installed apps…");
+    expect(root.textContent).not.toContain("No apps installed yet");
+    if (mode === "known rows") expect(root.textContent).toContain("Known fixture");
+
+    const next = mode === "empty" ? [recovered] : [];
+    await act(async () => { finish(next); await retrying; });
+    await vi.waitFor(() => expect(root.textContent).toContain(mode === "empty" ? "Recovered fixture" : "No apps installed yet"));
+    expect(root.textContent).not.toContain("Checking installed apps…");
+    expect(root.textContent).not.toContain("Mini couldn’t check installed apps.");
+    expect(read.mock.calls.map(([params]) => Object.fromEntries(params!))).toEqual(Array(3).fill({
+      workspace: "account-a/ws_fixture", account: "account-a", org: "org_fixture",
+    }));
+    expect(install).not.toHaveBeenCalled();
+    expect(enable).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { fail(new Error("Fixture done")); finish([]); await running; await retrying; render(null, root); });
+    contexts.value = originalTree;
+    apps.value = originalApps;
+    read.mockReset().mockResolvedValue(originalApps);
+    await act(async () => { await refreshApps(); });
+  }
+});
+
+it("ignores an Installed refresh failure from the account the Shell left", async () => {
+  const originalTree = contexts.peek(), originalApps = apps.peek();
+  const a = inventoryTree("account-a"), b = inventoryTree("account-b");
+  const app = inventoryApp("Second account");
+  vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] });
+  vi.spyOn(api, "usage").mockResolvedValue({ enabled: false, proactive: false, windowDays: 7, apps: [] });
+  let fail!: (reason: Error) => void;
+  const held = new Promise<InstalledApp[]>((_, reject) => { fail = reject; });
+  void held.catch(() => {});
+  const read = vi.spyOn(api, "shellApps").mockReturnValueOnce(held);
+  const pre = (rows: InstalledApp[]) => ({ apps: rows, reqs: Promise.resolve([]), sess: Promise.resolve([]) });
+  let running: Promise<unknown> | undefined;
+
+  try {
+    await act(async () => {
+      await loadContext(true, false, a, pre([]));
+      render(h(LibraryPage, { params: { tab: "installed" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root);
+      running = refreshApps().catch(() => {});
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain("Checking installed apps…"));
+    const observed = root.querySelector('[role="status"]')?.textContent;
+    expect(observed).toContain("Checking installed apps…");
+    await act(async () => { await loadContext(true, false, b, pre([app])); });
+    expect(root.textContent).toContain("Second account");
+    expect(root.textContent).not.toContain("Checking installed apps…");
+
+    await act(async () => { fail(new Error("Earlier account unavailable")); await running; });
+    expect(root.textContent).toContain("Second account");
+    expect(root.textContent).not.toContain("Mini couldn’t check installed apps.");
+    await act(async () => { await loadContext(true, false, a, pre([])); });
+    expect(root.textContent).toContain("No apps installed yet");
+    expect(root.textContent).not.toContain("Mini couldn’t check installed apps.");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.[0]?.get("account")).toBe("account-a");
+  } finally {
+    await act(async () => { fail(new Error("Fixture done")); await running; render(null, root); });
+    contexts.value = originalTree;
+    apps.value = originalApps;
+    read.mockReset().mockResolvedValue(originalApps);
+    await act(async () => { await refreshApps(); });
   }
 });

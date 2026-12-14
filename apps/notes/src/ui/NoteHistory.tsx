@@ -63,7 +63,8 @@ export function useNoteHistory(
   const restoreRevision = async (revisionId: string) => {
     const view = historyView.current;
     const currentOffer = () => historyView.current === view && view.open && currentRevision.current === revisionId;
-    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current || !currentOffer()) return;
+    const reviewed = revisions?.find(r => r.id === revisionId);
+    if (!current || !reviewed || revisionId === CURRENT_REVISION || restoringRevision.current || !currentOffer()) return;
     const ws = workspace.current;
     const nav = navigation.current;
     const id = current.id;
@@ -77,7 +78,7 @@ export function useNoteHistory(
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
-      if (note?.id !== id || typeof note.text !== "string") {
+      if (note?.id !== id || note.text !== reviewed.text) {
         throw new Error("Notes could not confirm this restore. Check the note before trying again.");
       }
       upsert(note, true); // a more recent save may have finished while the restore reply was pending
