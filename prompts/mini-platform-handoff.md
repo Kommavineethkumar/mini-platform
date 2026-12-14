@@ -23548,3 +23548,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a milestone update, close the editor only when the exact milestone and submitted fields match the acknowledgment. Treat an explicit cleared due date distinctly from missing evidence and leave unrelated teammate changes alone.
 
 **Verification:** Five old rendered regressions closed on stale or missing submitted fields. All 93 focused offline tests and Team Board TypeScript passed. No retries, real writes or native verification.
+
+## Prompt 2747: Portal: keep open document reviews on the newest confirmed revision
+
+**Status:** Verified on main (2f97beec2c8d04621e1bcc1e41bb154d8f6c2a27). Not deployed.
+
+**Prompt:** Keep Reader handoffs on the latest confirmed revision for the current open review, even when delayed details or a refreshed summary disagree. Never carry that floor to another review, project, workspace, or account.
+
+**Verification:** 28 focused offline tests and TypeScript passed. Two intended regressions failed on old code; advancing-summary control stayed protective. No native, deployed, or live Portal claims.
+
+## Prompt 2748: Reader: protect the saved reading position when resume lookup fails
+
+**Status:** Verified on main (4ca545360225b9344f8f0e498ac428ac7bb71bf5). Not deployed.
+
+**Prompt:** A fall-back page after a failed position lookup is not a new reading place. Leave the saved position unchanged until the person explicitly opens or moves to a page or a confirmed saved position is available.
+
+**Verification:** The old fixture wrote page 1 over saved page 4 just from opening. All 88 focused offline tests and Reader TypeScript passed. Exact recovered page and rotation survive; no production PDF or native behavior tested.
+
+## Prompt 2749: Browser: close Peek without pulling in a tab from another pane
+
+**Status:** Verified on main (90eedbe294fbd1dbf9b2c8b7e0c42b39986e0169). Not deployed.
+
+**Prompt:** Prefer the original opener only if eligible in the current pane; otherwise pick a local tab or open a new tab for the current profile without taking over another pane.
+
+**Verification:** Both focused regressions failed on old code. 43 focused tests and Browser TypeScript passed. Rendered synthetic Browser checks, not native WebView or URL-bar click-away verification.
