@@ -8,6 +8,7 @@ import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
 import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
+import { ControllerWork, type WorkUiHost } from "../src/ui/controllerWork";
 import type { Conversation } from "../src/core/types";
 import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
 /** `v`, or a failed test when it is missing. */
@@ -128,6 +129,67 @@ it("offers a read-only retry when the first team queue load fails", async () => 
   expect(workAct).not.toHaveBeenCalled();
   expect(root.querySelector('[role="alert"]')).toBeNull();
   expect(root.textContent).toContain(must(row.tasks[0], "the first task").title);
+});
+
+it.each(["failed", "missing list", "invalid row"])("keeps the work queue while bot registration is unconfirmed (%s)", async (caseName) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const state = {
+    convs: [{ id: "b1", title: "Triage", bot: true }, { id: "b2", title: "Planner", bot: true }],
+    sessions: {}, runs: {},
+  } as unknown as UiState;
+  let directory: unknown = caseName === "failed" ? new Error("Synthetic directory read failed")
+    : caseName === "missing list" ? { bots: null } : { bots: [null] };
+  const request = vi.fn(async (account: string, method: string, path: string) => {
+    if (account !== "fixture" || method !== "GET") throw new Error("Expected a read of fixture data");
+    if (path === "orgs/team/work?owner=me") return { tasks: [task({ work: undefined })] };
+    if (path !== "orgs/team/bots/members") throw new Error("Unexpected fixture path");
+    if (directory instanceof Error) throw directory;
+    return directory;
+  });
+  const work = new ControllerWork({
+    state, disposed: false, set: (patch: Partial<UiState>) => Object.assign(state, patch),
+    mini: {
+      collab: { scope: () => ({ kind: "workspace", workspaceId: "ws1", orgId: "team", account: "fixture", role: "member", self: { id: "usr_me" } }) },
+      portal: { request },
+    },
+    store: { getConversation: async () => undefined },
+    platform: { store: { get: async () => undefined } },
+  } as unknown as WorkUiHost);
+  const workAct = vi.fn();
+  const c = {
+    state, workAct, scheduledRuns: async () => [],
+    loadWork: async () => { await work.load(); show(); },
+  } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={state} />, root);
+  const triage = () => must(root.querySelector('[aria-label="Triage: work"]'), "Triage section");
+  const planner = () => must(root.querySelector('[aria-label="Planner: work"]'), "Planner section");
+  const expectedReads = [
+    ["fixture", "GET", "orgs/team/work?owner=me", undefined],
+    ["fixture", "GET", "orgs/team/bots/members", undefined],
+  ];
+  try {
+    await act(async () => show());
+    await vi.waitFor(() => expect(root.textContent).toContain("Check the release notes"));
+    expect(request.mock.calls).toEqual(expectedReads);
+    expect(triage().textContent).toContain("Work registration not confirmed");
+    expect(planner().textContent).toContain("Work registration not confirmed");
+    expect(planner().textContent).toContain("No open tasks.");
+    expect(root.textContent).not.toContain("Does not take work");
+    expect(root.textContent).not.toContain("Turn on Can take work");
+
+    directory = { bots: [{ address: BOT, name: "Triage", acceptsFrom: "team", mine: true }] };
+    await act(() => must(button(root, "Check now"), "existing refresh").click());
+    await vi.waitFor(() => expect(triage().textContent).toContain("Takes work"));
+    expect(triage().textContent).toContain("Check the release notes");
+    expect(planner().textContent).toContain("Does not take work");
+    expect(root.textContent).not.toContain("Work registration not confirmed");
+    expect(request.mock.calls).toEqual([...expectedReads, ...expectedReads]);
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
 
 describe("the Work page's scheduled runs", () => {

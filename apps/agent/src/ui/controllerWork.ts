@@ -122,7 +122,7 @@ export class ControllerWork {
     }
     h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true } as WorkViewState });
     try {
-      const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
+      const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => undefined)]);
       if (!current()) return;
       const held: Record<string, string> = {};
       const details: Record<string, string> = {};
@@ -145,8 +145,8 @@ export class ControllerWork {
         const address = botAddress(sc.owner, b.id);
         const tag = tags[i];
         const tasks = queue.filter((t) => t.assignee === address);
-        const member = members.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        const member = members?.find((m) => m.address === address);
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
       if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {
@@ -157,8 +157,12 @@ export class ControllerWork {
     }
   }
 
-  private members(sc: TeamScope): Promise<BotMemberInfo[]> {
-    return this.call(sc)("GET", `orgs/${encodeURIComponent(sc.org)}/bots/members`).then(membersOf);
+  private async members(sc: TeamScope): Promise<BotMemberInfo[] | undefined> {
+    const reply: unknown = await this.call(sc)("GET", `orgs/${encodeURIComponent(sc.org)}/bots/members`);
+    if (!reply || typeof reply !== "object" || !("bots" in reply) || !Array.isArray(reply.bots)) return;
+    const members = membersOf(reply);
+    // Only a complete list can confirm that a bot is not registered.
+    return members.length === reply.bots.length ? members : undefined;
   }
 
   /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */

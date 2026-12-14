@@ -475,7 +475,8 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: work`}>
               <header>
                 <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="kanban" size={14} />} /> {b.title}</h3>
-                {b.registered ? <Pill kind="ok">Takes work</Pill> : <Pill kind="neutral">Does not take work</Pill>}
+                {b.registered === undefined ? <Pill kind="neutral">Work registration not confirmed</Pill>
+                  : b.registered ? <Pill kind="ok">Takes work</Pill> : <Pill kind="neutral">Does not take work</Pill>}
                 {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
               </header>
               {b.tasks.length ? (
@@ -492,7 +493,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered ? "No open tasks." : "Turn on Can take work in Bot Studio to give it tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : "No open tasks."}</div>}
             </section>
           );
         })}
