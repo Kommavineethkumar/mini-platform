@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Button, Dialog, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, Icon, inShell, Kbd, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -139,8 +139,8 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number }>();
-  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration;
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number }>();
+  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration;
   const notice = noticeGeneration !== undefined && noticeGeneration !== s.generation ? "" : noticeEntry?.text ?? "";
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
@@ -162,8 +162,9 @@ export function App() {
     }
     setReturnedPath(path => path?.generation === generation ? path : undefined);
   }, [s.generation, s.status]);
-  /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
-  const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
+  /** Properties belongs to this PDF and this particular opening. */
+  const [propertiesFor, setPropertiesFor] = useState<{ generation: number; visit: number } | null>(null);
+  const propertiesVisit = useRef(0);
   const [printFor, setPrintFor] = useState<{ generation: number; visit: number } | null>(null);
   const printVisit = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -205,7 +206,7 @@ export function App() {
   const presenting = ready && presented?.generation === s.generation && view === "page";
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
-  const propertiesOpen = ready && propertiesFor === s.generation;
+  const propertiesOpen = ready && propertiesFor?.generation === s.generation;
   const currentPageSize = readSize?.gen === s.generation && readSize.page === s.page ? readSize : null;
   // Answers stay with their exact open document (and page). Metadata refusal is distinct from a file with no metadata.
   useEffect(() => {
@@ -235,7 +236,10 @@ export function App() {
   const currentPrintOpening = () => !!printFor && layers.current.print && printFor.visit === printVisit.current
     && session.state.status === "ready" && printFor.generation === session.state.generation;
   const cancelPrintOpening = () => { if (currentPrintOpening()) closePrint(); };
-  const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
+  const closeProperties = useCallback(() => { propertiesVisit.current++; layers.current.properties = false; setPropertiesFor(null); }, []);
+  const currentPropertiesOpening = () => propertiesFor && layers.current.properties && propertiesFor.visit === propertiesVisit.current
+    && session.state.status === "ready" && propertiesFor.generation === session.state.generation;
+  const cancelPropertiesOpening = () => { if (currentPropertiesOpening()) closeProperties(); };
 
   // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
   // Modal as Properties is, and open with or without a document: opening or closing one leaves it open.
@@ -243,7 +247,12 @@ export function App() {
 
   // One sheet at a time (ruling 17c-l): the sheets have no scrim, so a mouse can reach the other sheet's menu item while one
   // is open. Opening either closes the other first, so there is never more than one aria-modal dialog or Escape target.
-  const openProperties = () => { setPopover(""); closeShortcuts(); closePrint(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
+  const openProperties = () => {
+    setPopover(""); closeShortcuts(); closePrint();
+    setNoticeEntry(current => current?.propertiesGeneration !== undefined ? undefined : current);
+    layers.current.properties = true;
+    setPropertiesFor({ generation: session.state.generation, visit: ++propertiesVisit.current });
+  };
   const openShortcuts = () => { setPopover(""); closeProperties(); closePrint(); layers.current.shortcuts = true; setShortcutsOpen(true); };
 
   const openPrint = () => {
@@ -1229,14 +1238,23 @@ export function App() {
           projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
-      {propertiesOpen && (
-        <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
+      {propertiesOpen && propertiesFor && (
+        <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={readProps?.gen === s.generation ? readProps.value : null}
           pageSize={currentPageSize?.value ?? null}
           loaded={readProps?.gen === s.generation && currentPageSize !== null}
           pageSizeUnavailable={currentPageSize?.value === null}
           metadataUnavailable={readProps?.gen === s.generation && readProps.value === null}
-          onClose={closeProperties} />
+          onClose={cancelPropertiesOpening}
+          loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}
+            footer={<Button kind="ghost" onClick={cancelPropertiesOpening}>Cancel</Button>}>
+            <p role="status">Opening Properties…</p>
+          </Sheet>}
+          onLoadFailed={() => {
+            if (!currentPropertiesOpening()) return;
+            closeProperties();
+            setNoticeEntry({ text: "Couldn’t open Properties. Your PDF is still open.", propertiesGeneration: propertiesFor.generation });
+          }} />
       )}
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
       {printOpen && printFor && <PrintDialog key={printFor.visit} page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={closePrint} onClose={closePrint}
