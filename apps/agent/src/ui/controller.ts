@@ -1070,9 +1070,10 @@ export class Controller {
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
     // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
     const nav = this.navSeq;
-    let [, convs] = await Promise.all([
-      this.refreshInterrupted(),
-      this.store.listConversations().catch(() => undefined),
+    let [convs] = await Promise.all([
+      // Listed only after interrupted runs are marked: a list read before that still shows them as running, and
+      // `refreshInterrupted` rightly will not replace a list this load is about to set.
+      this.refreshInterrupted().then(() => this.store.listConversations().catch(() => undefined)),
       this.loadModels(),
       this.loadActions(),
       this.loadSkills(),
@@ -3049,7 +3050,7 @@ export class Controller {
    *  `unresponsive`, the person's choice made under that warning. */
   async restoreRecovered(id: string, opts: Resolve = {}) {
     const kept = this.state.recovered.find((r) => r.id === id);
-    if (!kept) return this.claimRefused("gone");
+    if (!kept) return this.restoreUnlisted(id, opts);
     if (kept.fromConv) return this.restoreToChat(id, kept.fromConv, opts);
     if (this.openId()) this.enterNewChat(false);
     if (!this.newChatEmpty()) {
@@ -3057,6 +3058,26 @@ export class Controller {
       return;
     }
     await this.restoreKept(id, false, opts);
+  }
+
+  /** A Restore for a message this view does not list (its button is stale, or another view is moving it): the chat on
+   *  screen stays. The store says why it is not ours to take ("busy" mid-move, "gone" once restored elsewhere); a copy
+   *  it hands over after all goes straight back, so nothing is lost and nothing is moved into the wrong chat. */
+  private async restoreUnlisted(id: string, opts: Resolve) {
+    let got: Awaited<ReturnType<UnsentStore["claim"]>>;
+    try {
+      got = await this.unsent.claim(id, opts);
+    } catch (e) {
+      this.set({ error: `Could not restore the kept message: ${errMessage(e)}` });
+      return;
+    }
+    if ("rec" in got) {
+      const { rec } = got;
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}), ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      this.claimRefused("gone");
+      return;
+    }
+    this.claimRefused(got.error);
   }
 
   /**

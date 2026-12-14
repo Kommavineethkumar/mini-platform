@@ -75,6 +75,14 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+/** Wait for DOM that appears after async store reads, by polling for the real signal instead of a fixed pause. */
+const appears = <T extends Element = HTMLElement>(selector: string): Promise<T> =>
+  vi.waitFor(async () => {
+    await act(async () => { await Promise.resolve(); });
+    const el = root.querySelector<T>(selector);
+    if (!el) throw new Error(`Nothing matches ${selector} yet`);
+    return el;
+  });
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
 /** A control by its accessible name: an aria-label, or the label that points at it. */
@@ -150,7 +158,7 @@ describe("Bot Studio: blueprints", () => {
     // the face in the preview is the one the bot is saved with
     expect(previewHue).toBe(String(botLook(saved.botIdentity.look.seed).hue));
     // the template's first responsibility is suggested (not created behind the person's back)
-    expect(root.querySelector(".bot-duties")!.textContent).toContain("Weekdays at 08:30");
+    expect((await appears(".bot-duties")).textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });
     expect(root.querySelector(".bot-duties")!.textContent).not.toContain("Weekdays at 08:30");
   });
@@ -176,7 +184,7 @@ describe("Bot Studio: settings and recovery", () => {
     expect(root.textContent).not.toContain("Bot settings and recovery");
     await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
     await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
-    const sheet = root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
+    const sheet = await appears<HTMLElement>('.mini-sheet[aria-label="Bot settings"]');
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");
     const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Read only"))!;
@@ -202,7 +210,7 @@ describe("Bot Studio: settings and recovery", () => {
     // one an earlier run never released is shown in plain words, saying honestly that Mini can't tell if it stopped
     data.set(`conv-lock:${id}`, { id: "run_crashed", at: Date.now() - LOCK_QUIET_MS - 1000 });
     await act(async () => { await c.refreshBotStatus(id); });
-    const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    const banner = await appears<HTMLElement>(".bot-recovery");
     expect(banner.textContent).toContain("Scout is still marked as busy");
     expect(banner.textContent).toContain("can't tell whether it is still working");
     expect(banner.textContent).not.toMatch(/claim|lock|outbox/i);
@@ -219,7 +227,7 @@ describe("Bot Studio: settings and recovery", () => {
     // A hold its run sealed (it stopped writing, but did not end cleanly) asks only for a check of what it changed.
     data.set(`conv-lock:${id}`, { id: "run_failed", at: Date.now() - LOCK_QUIET_MS - 1000, sealed: { at: Date.now(), reason: "run_unfinished" } });
     await act(async () => { await c.refreshBotStatus(id); });
-    const sealedBanner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    const sealedBanner = await appears<HTMLElement>(".bot-recovery");
     expect(sealedBanner.textContent).toContain("Scout is waiting for a check");
     expect(sealedBanner.textContent).not.toMatch(/claim|lock|outbox/i);
     const sealedCheck = sealedBanner.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -237,7 +245,7 @@ describe("Bot Studio: settings and recovery", () => {
     const id = c.state.conv!.id;
     data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
     await act(async () => { await c.refreshBotStatus(id); });
-    const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    const banner = await appears<HTMLElement>(".bot-recovery");
     const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
     expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
     expect(group.textContent).toContain("may still approve them");
@@ -262,7 +270,7 @@ describe("Bot Studio: settings and recovery", () => {
     const repairable = { at: 4, reason: "follow_up_failed", error: "dlq write failed", runId: "run_a", followUp: { kind: "trigger", idempotencyKey: "k1" }, repair: { deadLetters: [{ id: "dlq_1", conversationId: id, source: "trigger:t1", prompt: "p", error: "down", failedAt: 3, attempts: 1, status: "pending" }], idempotency: { key: "k1", at: 2, result: { fired: true, conversationId: id } } } };
     data.set(`conv-lock:${id}`, { id: "run_a", at: Date.now() - LOCK_QUIET_MS - 1000, sealed, reconcile: repairable });
     await act(async () => { await c.refreshBotStatus(id); });
-    let part = root.querySelector<HTMLElement>('[aria-label="Follow-up writes left undone"]')!;
+    let part = await appears<HTMLElement>('[aria-label="Follow-up writes left undone"]');
     expect(part.textContent).toContain("dead letter dlq_1");
     expect(part.textContent).toContain('event key "k1"');
     expect(part.textContent).toContain("Releasing saves them first");
@@ -276,8 +284,12 @@ describe("Bot Studio: settings and recovery", () => {
     const { repair: _r, ...unrepairable } = repairable;
     data.set(`conv-lock:${id}`, { id: "run_b", at: Date.now() - LOCK_QUIET_MS - 1000, sealed, reconcile: { ...unrepairable, at: 5, runId: "run_b" } });
     await act(async () => { await c.refreshBotStatus(id); });
-    part = root.querySelector<HTMLElement>('[aria-label="Follow-up writes left undone"]')!;
-    expect(part.textContent).toContain("Mini can't save these by itself");
+    // The first hold's list is still on screen until this one draws, so wait for the new words, not just the element.
+    part = await vi.waitFor(async () => {
+      const el = await appears<HTMLElement>('[aria-label="Follow-up writes left undone"]');
+      expect(el.textContent).toContain("Mini can't save these by itself");
+      return el;
+    });
     await act(() => { root.querySelector<HTMLInputElement>('.bot-recovery input[type="checkbox"]')!.click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
     await act(() => { part.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
@@ -307,7 +319,7 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`send-outbox:${id}`, [{ id: "out_1", text: "Summarize the board", attachments: [], interactionMode: "plan" }]);
     await act(async () => { await c.open(id); });
     await show(c);
-    const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    const banner = await appears<HTMLElement>(".bot-recovery");
     expect(banner.textContent).toContain("A message to Scout wasn't confirmed");
     expect(banner.textContent).toContain("“Summarize the board”");
     expect(root.querySelector(".composer-inner .queue[role=alert]")).toBeNull(); // shown once, in the banner

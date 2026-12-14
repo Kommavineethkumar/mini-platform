@@ -1154,7 +1154,7 @@ describe("8 · Tasks and the side panel", () => {
     expect(row.textContent).toContain("The model refused.");
     await click(byLabel("Open bot Orion", row));
     await settle(20);
-    expect(open).toHaveBeenCalledWith(bot.id);
+    expect(open).toHaveBeenCalledExactlyOnceWith(bot.id, expect.any(Function));
     expect(onOpenChat).toHaveBeenCalled();
     expect(btn("Trace", row)).toBeTruthy();
   });

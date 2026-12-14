@@ -268,7 +268,12 @@ describe("the Agent's copy and the composer's paste (Labs: Stain)", () => {
 
   it("a paste with the flavour keeps the values the pasted words hold, as gone into the Clipboard; one without changes nothing", async () => {
     const { c, data } = await setup({ labsStain: true });
-    await act(() => render(<Composer c={c} s={c.state as never} />, root));
+    // The box takes input only once the chat's saved draft has been read (it is read-only until then).
+    await act(async () => {
+      render(<Composer c={c} s={c.state as never} />, root);
+    });
+    // Waited for outside act, which holds repaints back until it ends and so would never show the box open.
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.readOnly).toBe(false));
     const ta = root.querySelector("textarea");
     if (!ta) throw new Error("no textarea");
     const words = `Email ${ADDR} to change my sailing`;
@@ -284,7 +289,12 @@ describe("the Agent's copy and the composer's paste (Labs: Stain)", () => {
 
   it("keeps nothing with the lab off", async () => {
     const { c, data } = await setup({});
-    await act(() => render(<Composer c={c} s={c.state as never} />, root));
+    // The box takes input only once the chat's saved draft has been read (it is read-only until then).
+    await act(async () => {
+      render(<Composer c={c} s={c.state as never} />, root);
+    });
+    // Waited for outside act, which holds repaints back until it ends and so would never show the box open.
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.readOnly).toBe(false));
     const ta = root.querySelector("textarea");
     if (!ta) throw new Error("no textarea");
     paste(ta, ADDR, JSON.stringify({ v: 1, values: [{ value: ADDR, origin: SITE }] }));

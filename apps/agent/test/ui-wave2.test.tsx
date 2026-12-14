@@ -742,6 +742,8 @@ describe("4 · Images in the composer and in the thread", () => {
       await reading;
       expect(c.state.conv?.id).toBe(from.id);
       await act(async () => { await c.open(next.id); });
+      // The box takes typing only once the new chat's saved draft has been read.
+      await vi.waitFor(() => expect(ta().readOnly).toBe(false));
       await type(ta(), "My new draft.");
       await act(async () => {
         release();
