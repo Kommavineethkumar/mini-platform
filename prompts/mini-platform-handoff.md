@@ -27406,3 +27406,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require the current ready PDF generation, exact live Find field and completed active query when selecting a result. Old rows must not navigate or close the sidebar. Fresh results remain usable in page and reflow views.
 
 **Verification:** Two baseline stale-close failures, 124 rendered Reader tests and scoped TypeScript passed. No real PDFs or app deployment.
+
+## Prompt 3228: Portal work-order Retry reads only the current proposal’s workspace once
+
+**Status:** Verified on main (33890d4578531b7c2a8a4b65c8aa416063d47484). Not deployed.
+
+**Prompt:** Scope the accepted work-order retry to the mounted proposal and exact selected requesting workspace. Suppress duplicate clicks while held and stale Retry after changing or cancelling. Keep the entered terms and existing payment, permission and proposal behavior untouched.
+
+**Verification:** Three intended old duplicate/stale reads reproduced; 14 scoped tests and TypeScript passed. No actual proposals or payments.
+
+## Prompt 3229: Keep the Agent Quick Undo retry away from the Undo confirmation
+
+**Status:** Verified on main (fb7b1c7f4af7ccc2ecf4eb3d3d08acf29d9d2799). Not deployed.
+
+**Prompt:** While retrying a read-only file check, move focus from the disappearing Retry to the safe Keep changes control only if Retry owned focus. Never autofocus Yes after this retry; respect newer outside focus and preserve deliberate Undo behavior.
+
+**Verification:** Three exact focus failures reproduced on fresh upstream; 41 synthetic tests and scoped TypeScript passed. Zero restore writes.
+
+## Prompt 3230: Browser ignores picker choices for a just-removed profile
+
+**Status:** Verified on main (1e9f6f2ee46d486c42d6dac197ec640daeca9231). Not deployed.
+
+**Prompt:** Validate the exact reviewed profile against current inventory when a rendered option is activated by click, Enter or number shortcut. Ignore removed options without selecting a substitute or leaving the picker. Keep fresh explicit selection working.
+
+**Verification:** All three old stale activation failures reproduced; 83 scoped tests and Browser TypeScript passed. Fake inventory only.
