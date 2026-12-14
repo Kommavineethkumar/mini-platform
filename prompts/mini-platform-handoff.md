@@ -26862,3 +26862,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep a copy of an alternate unfinished decision in its original pane and workshop when a different decision is published elsewhere. Do not reveal the draft to teammates, replay publication, or keep the matching published draft.
 
 **Verification:** 104 Workshop tests passed, five skipped, plus Canvas TypeScript. Offline two-pane fixture confirmed the original loss and no extra writes; final proof completed after Mac reconnected.
+
+## Prompt 3160: Team Board Quick Add confirms the selected shared milestone
+
+**Status:** Verified on main (ede589b9f0609938fb6cf9a0cc7c1ab50cc05d5b). Not deployed.
+
+**Prompt:** Before clearing a Quick Add draft under a shared milestone filter, require the created-task reply to identify the exact selected milestone. Preserve the draft and warn on a missing or different milestone; do not automatically retry.
+
+**Verification:** 166 focused tests and Team Board TypeScript passed; two opt-ins skipped. Missing and same-title-but-different milestone fixtures reproduced old draft loss. No live task created.
+
+## Prompt 3161: Reader restores the typed PDF path after a timeout
+
+**Status:** Verified on main (392cdf6fcde46d5ad3ab795c554fb87044090f3a). Not deployed.
+
+**Prompt:** When a structured workspace read times out, Back should restore the exact typed PDF path for the same workspace visit, without retrying. Do not retain the path after access refusal or a workspace round trip.
+
+**Verification:** 102 focused tests and Reader TypeScript passed. Reproduced the lost long path on old code; same-visit recovery and refusal/round-trip controls passed. No native or live check.
+
+## Prompt 3162: Portal retries the exact report comparison with a fresh read
+
+**Status:** Verified on main (26a6ac8578bebcc40678633d388c79fa3ef89580). Not deployed.
+
+**Prompt:** When a report comparison response cannot confirm both selected revisions, Retry comparison must bypass that cached result and issue one fresh read for the same pair.
+
+**Verification:** Four focused tests and Portal TypeScript passed. Broader suite had the same 13 pre-existing failures before and after. Double click issued one fresh GET for the exact pair, with no writes or live Portal.
