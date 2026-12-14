@@ -124,6 +124,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
+  const checkingEmptyWork = tasks.data !== undefined && work.open === 0 && (tasks.loading || !!tasks.error);
+  const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
   const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
   const role = ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role;
@@ -154,8 +156,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
         today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
 
-      <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
-        <Async res={tasks} rows={3}>
+      <Section title="Your work" sub={visibleWork.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+        <Async res={visibleWork} rows={3}>
           {() => (
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               <div class="portal-stats" aria-live="polite">
