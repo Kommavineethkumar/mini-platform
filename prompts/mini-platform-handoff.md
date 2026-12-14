@@ -22208,3 +22208,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show Downloading when a transfer is started but has received no bytes and its total is unknown. Keep meaningful byte counts, progress and transfer controls unchanged.
 
 **Verification:** Both old rendered cases showed only 0 B. 75 offline tests and full Browser TypeScript passed; one Host opt-in skipped. No real transfers, native tests or deployment.
+
+## Prompt 2580: Keep view-only Team Board task Notes current
+
+**Status:** Verified on main (325e79b78d401c8fcab8565a09f339d78c79d407). Not deployed.
+
+**Prompt:** When the existing read delivers an updated shared task, show its current Notes in the already open read-only sheet, including an intentional clear. The review-date reminder should follow that same visible text. Don’t reset writable drafts or change save, access or read behavior.
+
+**Verification:** Two intended baseline cases. All 106 focused offline checks and Team Board TypeScript passed, with one Portal opt-in skipped. No actual task writes, native test or deployment.
