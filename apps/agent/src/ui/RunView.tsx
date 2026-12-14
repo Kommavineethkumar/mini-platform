@@ -282,7 +282,8 @@ function runActivityScope(c: Controller, runId?: string): string {
 function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
-  const [readFailed, setReadFailed] = useState(false);
+  const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
+  const readFailed = readIssue !== undefined;
   const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
@@ -332,7 +333,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
         r = (own ? before : undefined) ?? (await c.store.getRun(runId));
       } catch {
-        if (alive) { failed = true; setReadFailed(true); }
+        if (alive) { failed = true; setReadIssue("failed"); }
         return;
       } finally { reading = false; }
       if (!alive) return;
@@ -340,7 +341,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       const newer = c.state.runs[runId];
       if (newer?.id === runId && newer !== before && runActivityScope(c, runId) === activityScope) r = newer;
       failed = false;
-      setReadFailed(false);
+      setReadIssue(undefined);
       setRun(r ?? null);
       if (r) {
         try {
@@ -354,7 +355,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       const live = r && (r.status === "running" || r.status === "waiting");
       if (live && !hidden()) timer = setTimeout(load, 1000);
     };
-    const retry = () => { if (failed) void load(); };
+    const retry = () => {
+      if (!failed || reading) return;
+      setReadIssue("retrying");
+      void load();
+    };
     retryRead.current = retry;
     void load();
     const back = () => { if (alive && !failed && !hidden() && !timer) void load(); };
@@ -440,8 +445,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
   if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
-    <ErrorNote error="Could not read this run. Checking again will not restart it." />
-    <Button size="sm" onClick={() => retryRead.current()}>Retry run details</Button>
+    {readIssue === "retrying" ? <p class="muted" role="status">Checking saved run details…</p>
+      : <ErrorNote error="Could not read this run. Checking again will not restart it." />}
+    <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={() => retryRead.current()}>Retry run details</Button>
   </div>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
