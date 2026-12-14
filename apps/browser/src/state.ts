@@ -698,7 +698,10 @@ export function loadBookmarks() {
     try {
       if (mini.context?.workspace !== workspace) return;
       const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
-      if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+      if (mini.context?.workspace !== workspace) return;
+      const saved = raw === undefined ? emptyBookmarks() : readCompleteBookmarks(raw);
+      if (!saved) throw new Error("Couldn’t read the complete saved bookmarks list.");
+      bookmarks.value = saved;
     } catch (error) {
       if (bookmarksRead.peek() === pending && mini.context?.workspace === workspace) bookmarksRead.value = { workspace, kind: "unavailable" };
       throw error;

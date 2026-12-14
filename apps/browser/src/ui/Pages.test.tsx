@@ -1423,16 +1423,22 @@ it.each(["moved", "already filed", "renamed", "removed"] as const)("only moves t
   }
 });
 
-it.each([false, true])("retries an unavailable saved Bookmarks list without hiding cached rows (%s)", async cached => {
+it.each([
+  { cached: false, problem: "refused" }, { cached: true, problem: "refused" },
+  { cached: false, problem: "incomplete" }, { cached: true, problem: "incomplete" },
+] as const)("retries a $problem saved Bookmarks read without hiding cached rows ($cached)", async ({ cached, problem }) => {
   const key = "browser.bookmarks";
   const earlier = { id: "cached-fixture", url: "https://cached-bookmark.fixture.invalid/", title: "Cached fixture bookmark", folder: null, addedAt: 1 };
   const recovered = { id: "saved-fixture", url: "https://saved-bookmark.fixture.invalid/", title: "Recovered fixture bookmark", folder: null, addedAt: 2 };
   const saved = { folders: [], items: [earlier, recovered] };
   S.bookmarks.value = { folders: [], items: cached ? [earlier] : [] };
   store.set(key, saved);
-  let refuse!: (error: Error) => void;
+  let refuse!: () => void;
   let finish!: (value: typeof saved) => void;
-  const first = new Promise<never>((_, reject) => { refuse = reject; });
+  const first = new Promise<unknown>((resolve, reject) => {
+    refuse = () => problem === "incomplete" ? resolve({ folders: [], items: [{ id: "unreadable", format: "newer" }] }) :
+      reject(new Error("Fixture storage read unavailable"));
+  });
   const retry = new Promise<typeof saved>(resolve => { finish = resolve; });
   let reads = 0;
   const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(name: string) => {
@@ -1443,7 +1449,7 @@ it.each([false, true])("retries an unavailable saved Bookmarks list without hidi
   try {
     await act(() => { void S.loadBookmarks().catch(() => {}); render(<P.BookmarksPage onOpen={onOpen} />, root); });
     const whileLoading = root.textContent;
-    await act(async () => { refuse(new Error("Fixture storage read unavailable")); });
+    await act(async () => { refuse(); });
     await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "", root.textContent).toContain("Couldn’t load saved bookmarks"));
     expect(whileLoading).toContain("Loading saved bookmarks");
     expect(root.textContent).not.toContain("No bookmarks here");
@@ -1458,7 +1464,7 @@ it.each([false, true])("retries an unavailable saved Bookmarks list without hidi
     expect(write).not.toHaveBeenCalled();
     expect(store.get(key)).toEqual(saved);
   } finally {
-    if (reads === 1) refuse(new Error("Fixture storage read unavailable"));
+    if (reads === 1) refuse();
     finish(saved);
     read.mockRestore();
     write.mockRestore();
