@@ -49,11 +49,15 @@ export interface ReviewPanelProps {
 /** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
 const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
 
-type CommentDraft = { text: string; pending?: { id: ThreadId; note: Thread }; problem?: string };
+type PinnedSend = { id: ThreadId; note: Thread };
+type CommentDraft = { text: string; pending?: PinnedSend; problem?: string };
 const emptyComment: CommentDraft = { text: "" };
 const matchesPinned = (value: Note | undefined, note: Thread) => value?.kind === "thread" &&
-  value.frame === note.frame && value.shape === note.shape && value.author.id === note.author.id &&
+  value.frame === note.frame && value.shape === note.shape && value.author?.id === note.author.id &&
   value.text === note.text && value.created === note.created;
+const confirmsPinned = (entry: ReturnType<FeedbackRoom["get"]>, sent: PinnedSend) =>
+  entry?.id === sent.id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
+  entry.by === sent.note.author.id && matchesPinned(entry.value, sent.note);
 
 export function ReviewPanel(p: ReviewPanelProps) {
   const all = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
@@ -85,13 +89,13 @@ export function ReviewPanel(p: ReviewPanelProps) {
     const change = room.subscribe("change", ({ entries }) => {
       for (const [key, draft] of drafts) {
         const sent = draft.pending;
-        if (sent && entries.some(e => e.id === sent.id && !e.pending && e.seq > 0 && matchesPinned(e.value, sent.note))) settle(key, draft, true);
+        if (sent && entries.some(e => confirmsPinned(e, sent))) settle(key, draft, true);
       }
     });
     const conflict = room.subscribe("conflict", ({ id, mine, theirs }) => {
       for (const [key, draft] of drafts) {
         const sent = draft.pending;
-        if (sent?.id === id && matchesPinned(mine, sent.note)) settle(key, draft, !theirs.pending && theirs.seq > 0 && matchesPinned(theirs.value, sent.note));
+        if (sent?.id === id && matchesPinned(mine, sent.note)) settle(key, draft, confirmsPinned(theirs, sent));
       }
     });
     return () => { change(); conflict(); };
@@ -513,10 +517,8 @@ function PinnedComments(p: ReviewPanelProps & {
       const saved = await room.update(pending.id, pending.note);
       const latest = read();
       if (latest.pending !== pending) return; // An exact receipt already settled this submission.
-      if (saved.pending) {
-        const current = room.get(pending.id);
-        if (!current || current.pending || current.seq <= 0 || !matchesPinned(current.value, pending.note)) return;
-      }
+      // An incomplete reply isn't permission to clear the draft or send it again.
+      if (!confirmsPinned(saved, pending) && !confirmsPinned(room.get(pending.id), pending)) return;
       edit({ text: latest.text === draft ? "" : latest.text });
     } catch (e) {
       if (read().pending !== pending) return;

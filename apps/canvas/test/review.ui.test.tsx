@@ -29,7 +29,8 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   const writes: DocOp[][] = [];
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   const room = {
-    update: vi.fn(async () => ({ pending: false })),
+    capabilities: { canRead: true },
+    update: vi.fn(async (id: string, value: unknown) => ({ id, value, seq: 2, by: ME.id, at: 1 })),
     get: vi.fn(),
     subscribe: vi.fn((type: string, fn: (event: unknown) => void) => {
       const set = listeners.get(type) ?? new Set();
@@ -346,6 +347,35 @@ describe("comments pinned in Inspect", () => {
     await act(async () => { comment.click(); });
     expect(update).toHaveBeenCalledTimes(2);
     expect(box.value).toBe("");
+  });
+
+  it.each(["missing sequence", "different id", "different author", "different wording"] as const)("keeps a pinned comment for a contradictory immediate receipt (%s)", async reason => {
+    const { el, room, emit } = mount();
+    const update = vi.mocked(room.update);
+    update.mockImplementationOnce(async (id, value) => ({
+      id: reason === "different id" ? "t:bbbbbbbbbbbb" : id,
+      value: reason === "different wording" ? { ...(value as Thread), text: "A different comment" } : value,
+      by: reason === "different author" ? "usr_asha" : ME.id,
+      seq: reason === "missing sequence" ? 0 : 2, at: 1,
+    }));
+    const box = input(el, "Comment on this rectangle");
+    const draft = "Keep this exact frame comment";
+    await typeIn(box, draft);
+    await key(box, "Enter");
+    expect(box.value).toBe(draft);
+    expect(box.disabled).toBe(true);
+    expect(el.textContent).toContain("Waiting for confirmation");
+    const [id, value] = must(update.mock.calls[0]);
+    await act(() => emit("change", { entries: [{ id, value, by: "usr_asha", seq: 4, at: 1 }, { id, value, by: ME.id, seq: 4.5, at: 1 }], removed: [] }));
+    await key(box, "Enter");
+    expect(box.value).toBe(draft);
+    expect(box.disabled).toBe(true);
+    expect(update).toHaveBeenCalledTimes(1);
+
+    await act(() => emit("change", { entries: [{ id, value, by: ME.id, seq: 5, at: 1 }], removed: [] }));
+    expect(box.value).toBe("");
+    expect(box.disabled).toBe(false);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it.each(["confirmed", "refused"] as const)("keeps queued text until its own comment is %s", async (outcome) => {
