@@ -22,6 +22,43 @@ fn centered(source_width: f64, viewport_width: f64) -> [f64; 4] {
     [(1.0 - span) * 0.5, 0.0, span, 1.0]
 }
 
+/// Hold at most one complete target frame between an Instant request and
+/// WebKit's paint. Replacing or cancelling a request drops its retained image.
+pub(super) struct Preparation<T> {
+    width: f64,
+    started: std::time::Instant,
+    frame: Option<T>,
+}
+
+impl<T> Preparation<T> {
+    pub(super) fn new(width: f64, started: std::time::Instant) -> Self {
+        Self {
+            width,
+            started,
+            frame: None,
+        }
+    }
+
+    pub(super) fn receive(&mut self, frame: T, width: f64, crop: [f64; 4]) {
+        if crop == [0.0, 0.0, 1.0, 1.0] && (self.width - width).abs() < 1.0 {
+            self.frame = Some(frame);
+        }
+    }
+
+    // A suspended shell can lose its commit. Never block a live page indefinitely.
+    pub(super) fn expired(&self, now: std::time::Instant) -> bool {
+        now.duration_since(self.started) >= std::time::Duration::from_millis(250)
+    }
+
+    pub(super) fn finish(self, width: f64) -> Option<T> {
+        if self.width == width {
+            self.frame
+        } else {
+            None
+        }
+    }
+}
+
 /// Logical capture size is independent of the number of intervening resizes.
 #[derive(Default)]
 pub(super) struct Presentation {
@@ -42,6 +79,18 @@ impl Presentation {
         viewport: f64,
         now: std::time::Instant,
     ) -> Option<[f64; 4]> {
+        // A late complete frame for the previous viewport must not replace
+        // an already committed target frame after a rapid reversal.
+        if self
+            .source_width
+            .is_some_and(|w| (w - viewport).abs() < 1.0)
+            && (source - viewport).abs() >= 1.0
+            && self
+                .resized_at
+                .is_some_and(|t| now.duration_since(t).as_millis() < 100)
+        {
+            return None;
+        }
         if crop == [0.0, 0.0, 1.0, 1.0] {
             self.source_width = Some(source);
             return Some(centered(source, viewport));
@@ -66,6 +115,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn instant_keeps_only_the_latest_matching_capture_and_releases_on_cancel() {
+        use std::rc::Rc;
+        let now = std::time::Instant::now();
+        let full = [0.0, 0.0, 1.0, 1.0];
+        let image = Rc::new(1);
+        let mut pending = Preparation::new(900.0, now);
+        pending.receive(image.clone(), 900.0, full);
+        pending.receive(Rc::new(2), 1200.0, full);
+        pending.receive(Rc::new(3), 900.0, [0.05, 0.0, 0.90, 1.0]);
+        assert_eq!(Rc::strong_count(&image), 2);
+        pending.receive(Rc::new(4), 900.0, full);
+        assert_eq!(Rc::strong_count(&image), 1);
+        assert_eq!(*pending.finish(900.0).unwrap(), 4);
+        let mut reversal = Preparation::new(1200.0, now);
+        reversal.receive(image.clone(), 1200.0, full);
+        assert!(reversal.finish(900.0).is_none());
+        assert_eq!(Rc::strong_count(&image), 1);
+        let mut hidden = Preparation::new(900.0, now);
+        hidden.receive(image.clone(), 900.0, full);
+        assert!(!hidden.expired(now));
+        assert!(hidden.expired(now + std::time::Duration::from_millis(250)));
+        drop(hidden);
+        assert_eq!(Rc::strong_count(&image), 1);
+    }
+
+    #[test]
     fn padded_frames_never_block_first_paint_or_a_continuing_stream() {
         let mut state = Presentation::default();
         let now = std::time::Instant::now();
@@ -77,6 +152,7 @@ mod tests {
         assert_eq!(state.resize(1200.0, now), Some(centered(900.0, 1200.0)));
         assert_eq!(state.frame(padded, 1200.0, 1200.0, now), None);
         assert_eq!(state.resize(900.0, now), Some(full));
+        assert_eq!(state.frame(full, 1200.0, 900.0, now), None);
         assert_eq!(
             state.frame(
                 padded,

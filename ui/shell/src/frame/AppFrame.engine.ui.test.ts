@@ -8,7 +8,7 @@ import { notifyPlaced } from "./layer/placed";
 import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
-import { sidebarHidden, sidebarSheet, layout, winW } from "../state/store";
+import { sidebarHidden, sidebarSheet, sidebarToggleStyle, layout, winW } from "../state/store";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { occlusionReasons } from "../state/occlusion";
 const appId = "dev.mini.browser";
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.spyOn(api, "started").mockResolvedValue({} as never);
   layout.value = { mode: 1, items: [item] }; winW.value = 1600;
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); setTabDrag(null); sidebarHidden.value = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); setTabDrag(null); sidebarHidden.value = false; sidebarToggleStyle.value = "overlay"; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("sends initial sidebar visibility and the latest params after an asynchronous handshake", async () => {
   let finish!: (s: Record<string, unknown>) => void;
   vi.mocked(api.settings).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
@@ -93,13 +93,16 @@ it.each([
 ] as const)("aligns IPC on %s for %s (defer %s, sliding %s)", async (platform, pageId, deferred, sliding) => {
   vi.stubGlobal("__MINI__", { desktop: true, platform });
   const edges: number[] = [];
+  const phases: string[] = [];
   vi.stubGlobal("ipc", { postMessage(raw: string) {
     const msg = JSON.parse(raw);
     if (msg.type === "webview.bounds") {
       expect(msg.bounds.x + msg.bounds.w).toBe(1200);
-      edges.push(msg.bounds.x);
+      phases.push(msg.phase ?? "commit");
+      if (msg.phase !== "prepare") edges.push(msg.bounds.x);
     }
   } });
+  sidebarToggleStyle.value = sliding ? "slide" : "instant";
   root.className = sliding ? "shell sb-sliding" : "shell";
   await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
   const frame = frameById(item.id)!;
@@ -124,11 +127,32 @@ it.each([
   }
   expect(edges).toEqual(deferred ? [3] : [3, 99]);
   tick();
+  if (!sliding) {
+    expect(edges).toEqual([3]);
+    expect(phases.at(-1)).toBe("prepare");
+    tick();
+  }
   place(118);
   tick();
+  if (!sliding) tick();
   place(99);
   tick();
+  if (!sliding) tick();
   expect(edges).toEqual([3, 99, 118, 99]);
+  if (deferred && sliding) {
+    expect(phases).toEqual(["commit", "slide", "slide", "slide"]);
+    window.dispatchEvent(new Event("mini:sidebar-settled"));
+    expect(phases.at(-1)).toBe("commit");
+    expect(edges.at(-1)).toBe(99);
+  }
+  if (!sliding) {
+    place(118);
+    tick();
+    place(99);
+    tick();
+    tick();
+    expect(edges.slice(4)).toEqual([99]);
+  }
   place(55);
   await frame.handler({ type: "webview.bounds.clear" });
   tick();

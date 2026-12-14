@@ -996,10 +996,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         },
                         ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
-                        ShellIpc::WebviewBounds { id, view_instance, bounds, radius } => {
+                        ShellIpc::WebviewBounds { id, view_instance, bounds, radius, phase } => {
                             if id.starts_with("cef_") {
                                 let wb = native.to_window_bounds(&win, bounds);
-                                cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0));
+                                cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0), phase);
                             } else {
                                 native.place_from_ipc(&win, &id, &view_instance, bounds, radius);
                             }

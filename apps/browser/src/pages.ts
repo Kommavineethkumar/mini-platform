@@ -289,13 +289,13 @@ function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   const left = Math.max(0, box.left), top = Math.max(0, box.top);
   const boxRight = box.left + box.width;
   const boxBottom = box.top + box.height;
-  // When the shell widens the frame (sidebar collapse or window maximize) before the iframe has
-  // reflowed, a container that was flush with the iframe's old viewport (`innerWidth`/`innerHeight`)
-  // should immediately fill `r.w`/`r.h` instead of clamping to stale `box.width` (white strip on right).
+  // The iframe can reflow before OR after the shell sends its rect. For a
+  // flush edge, always take position and extent from the same shell layout.
+  // Mixing the old x with the new narrower width exposes the difference on the right.
   const vw = typeof window !== "undefined" ? window.innerWidth : 0;
   const vh = typeof window !== "undefined" ? window.innerHeight : 0;
-  const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2 && r.w > vw + 1;
-  const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2 && r.h > vh + 1;
+  const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2;
+  const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2;
   const rightEdge = flushRight ? r.w : Math.min(r.w, boxRight);
   const bottomEdge = flushBottom ? r.h : Math.min(r.h, boxBottom);
   const page = {
@@ -319,7 +319,10 @@ async function measure(): Promise<Placed | null> {
 
 async function place(id: string, b: Placed, scale?: number) {
   const next = toSent(b, scale);
-  if (sameSent(sentBounds.get(id), next)) return;
+  // Creation and a previous show may already have identical host bounds.
+  // The shell still needs the active CEF page id after webview.bounds.clear.
+  const register = id.startsWith("cef_") && sentVis.get(id) !== true;
+  if (!register && sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
   if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
     if (miniEnv.fastSetBounds(id, b, b.radius)) return;
