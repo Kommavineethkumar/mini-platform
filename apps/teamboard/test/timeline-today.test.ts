@@ -7,6 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Task } from "../src/core";
 import { TimelineView, weeksClearOfToday } from "../src/TimelineView";
+import { MAX_TIMELINE_DAYS } from "../src/plan";
 
 describe("timeline header", () => {
   const weeks = [{ offset: 0, label: "Nov 30" }, { offset: 7, label: "Dec 7" }, { offset: 14, label: "Dec 14" }];
@@ -24,6 +25,48 @@ describe("timeline header", () => {
     const src = readFileSync("src/TimelineView.tsx", "utf8");
     expect(src).toContain('toggleAttribute("data-more-end"');
   });
+});
+
+it("does not draw Today on a past date when an older teammate task caps the grid", async () => {
+  const today = "2026-12-09";
+  const task: Task = {
+    id: "team-release", title: "Teammate release task", due: "2025-12-08", boardId: "fixture",
+    workspaceId: "fixture", projectId: "project", column: "todo", notes: "", order: 0,
+    assignee: null, assigneeLabel: null, labels: [], fields: {}, createdBy: { id: "teammate", name: "Teammate" },
+    via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+  };
+  const onOpen = vi.fn(), onOpenMilestone = vi.fn(), onReschedule = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (current: Task, narrow = false) => act(() => render(h(TimelineView, {
+    today, narrow, tasks: [current], selected: null, milestones: [], columns: [{ id: "todo", name: "To Do" }],
+    onOpen, onOpenMilestone, onReschedule,
+  }), root));
+  try {
+    await show(task);
+    const grid = root.querySelector<HTMLElement>(".tl-grid");
+    expect(grid?.style.getPropertyValue("--days")).toBe(String(MAX_TIMELINE_DAYS));
+    expect(root.querySelector('[data-task="team-release"]')?.textContent).toBe(task.title);
+    expect.soft(root.querySelector(".tl-today-tag")).toBeNull();
+    expect.soft(root.querySelector(".tl-today")).toBeNull();
+    expect.soft(root.textContent).toContain("Today is outside the displayed dates.");
+    expect(root.querySelectorAll(".tl-wk")).toHaveLength(MAX_TIMELINE_DAYS / 7);
+
+    await show(task, true);
+    expect(root.querySelector(".tl-grid")).toBeNull();
+    expect(root.querySelector('[data-agenda-task="team-release"]')).not.toBeNull();
+    expect(root.textContent).not.toContain("Today is outside the displayed dates.");
+
+    await show({ ...task, due: today, updatedAt: 2 });
+    expect(root.querySelector(".tl-today-tag")?.textContent).toBe("Today");
+    expect(root.querySelector(".tl-today")).not.toBeNull();
+    expect(root.textContent).not.toContain("Today is outside the displayed dates.");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onOpenMilestone).not.toHaveBeenCalled();
+    expect(onReschedule).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
 
 it("never moves another task when a second pointer releases during a timeline drag", async () => {

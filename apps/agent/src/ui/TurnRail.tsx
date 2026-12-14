@@ -66,6 +66,8 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
               onFocus={() => { setAt(t.id); setFocused(!pointerDown.current); pointerDown.current = false; }}
               onBlur={() => setFocused(false)}
               onKeyDown={(e) => {
+                // Leave modified keys to workspace shortcuts or the platform.
+                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
                 const k = e.key;
                 if (k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End") {
                   e.preventDefault();

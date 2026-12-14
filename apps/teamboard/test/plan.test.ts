@@ -220,6 +220,18 @@ describe("the timeline", () => {
     expect(empty.days).toBeGreaterThanOrEqual(35);
   });
 
+  it("keeps Today on the exact last displayed day, but never clamps later dates onto it", () => {
+    const start = "2025-12-08";
+    const old = task("old", { due: start });
+    const end = addDays(start, MAX_TIMELINE_DAYS - 1);
+    const show = (today: string) => buildTimeline({ tasks: [old], milestones: [], columns, today, group: "status" });
+    const boundary = show(end);
+    const after = show(addDays(end, 1));
+    expect(boundary).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: MAX_TIMELINE_DAYS - 1 });
+    expect(after).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: -1 });
+    expect(after.rows[0]!.items[0]).toMatchObject({ offset: 0, task: old });
+  });
+
   it("ignores dates that are not real days and lists such tasks as unscheduled", () => {
     const tl = buildTimeline({ tasks: [task("1", { due: "soon" }), task("2", { due: "" })], milestones: [ms("m", { dueDate: "tomorrow" })], columns, today: TODAY, group: "milestone" });
     expect(tl.unscheduled.map((t) => t.id)).toEqual(["1", "2"]);

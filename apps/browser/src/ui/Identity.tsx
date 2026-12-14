@@ -161,7 +161,9 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
       footer={<Button disabled={busy} onClick={close}>Close</Button>}>
       {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
       {account && choices === null && <p class="muted">Loading your projects…</p>}
-      {choices && account && !open.length && !error && !busy && <p class="muted">Every project you belong to already has a profile here.</p>}
+      {choices && account && !open.length && !loadFailed && !error && !busy && <p class="muted">
+        {choices.length ? "Every project you belong to already has a profile here." : "No projects are listed for this account."}
+      </p>}
       {error && <p class="err" role="alert">{error}</p>}
       {loadFailed && <Button size="sm" onClick={() => void load()}>Retry loading projects</Button>}
       <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>

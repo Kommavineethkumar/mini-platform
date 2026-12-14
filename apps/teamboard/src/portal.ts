@@ -405,7 +405,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     },
     /** Milestones of the board's project, or of its workspace. `doneTasks` counts tasks in the last column. */
     milestones: () => c.request<{ milestones: Milestone[] }>("GET", `${base()}/milestones`).then((r) => r.milestones ?? []),
-    createMilestone: (m: MilestoneIn) => c.request<{ milestone: Milestone }>("POST", `${base()}/milestones`, m).then((r) => r.milestone),
+    createMilestone: (m: MilestoneIn) => c.request<{ milestone: Milestone }>("POST", `${base()}/milestones`, m).then((r) => r?.milestone),
     updateMilestone: (id: string, p: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, p).then((r) => r.milestone),
     deleteMilestone: (id: string) => c.request("DELETE", `/milestones/${enc(id)}`),
     /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */

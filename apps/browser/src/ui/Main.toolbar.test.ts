@@ -79,6 +79,25 @@ const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElemen
   .find(action => action.textContent?.trim() === "Open in system browser"));
 const openInPaneMore = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
 
+it.each([
+  ["MacIntel", "⌘T", "⇧⌘N", "⇧⌘T", "⌘W", "⌘Y"],
+  ["Win32", "Ctrl+T", "Ctrl+Shift+N", "Ctrl+Shift+T", "Ctrl+W", "Ctrl+H"],
+  ["Linux x86_64", "Ctrl+T", "Ctrl+Shift+N", "Ctrl+Shift+T", "Ctrl+W", "Ctrl+H"],
+] as const)("shows platform shortcuts for tab controls in Browser More on %s", async (platform, newTab, privateTab, reopen, close, history) => {
+  const nav = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  try {
+    await call("toolbar.hosted", { on: false, tabs: false });
+    const before = tabs.peek();
+    await openInPaneMore();
+    const items = [...document.querySelectorAll('[aria-label="More"] [role="menuitem"]')];
+    const hint = (name: string) => must(items.find(row => row.querySelector(".t")?.textContent === name)).querySelector(".mi-k")?.textContent;
+    expect(tabs.peek()).toBe(before);
+    expect(hint("Close tab")).toBe(close);
+    expect(hint("History")).toBe(history);
+    expect([hint("New tab"), hint("New private tab"), hint("Reopen closed tab")]).toEqual([newTab, privateTab, reopen]);
+  } finally { nav.mockRestore(); }
+});
+
 it("disables Open in system browser on the internal New Tab page", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");

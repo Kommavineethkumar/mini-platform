@@ -235,13 +235,20 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
     onClose();
   };
   const close = () => { if (!writing.current) leave(); };
+  const [dismissHint, setDismissHint] = useState(false);
+  const dismiss = () => {
+    // Avoid even repainting the inputs while an input method owns the unfinished text.
+    if (retired.current || writing.current || composing.current.size) return;
+    if (latest.current.name || latest.current.description) setDismissHint(true);
+    else leave();
+  };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     const name = latest.current.name.trim();
     const description = latest.current.description.trim();
     if (!name || writing.current || retired.current || composing.current.size > 0) return;
     writing.current = true;
-    setSaving(true); setError(null);
+    setSaving(true); setError(null); setDismissHint(false);
     try {
       const saved = await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
       if (retired.current) return;
@@ -256,7 +263,7 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
     }
   };
   return (
-    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}
+    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={dismiss}
       footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving || isComposing}>{saving ? "Saving…" : "Save template"}</Button></>}>
       <div>
         <label class="lbl" for="tpl-name">Name</label>
@@ -273,6 +280,7 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
           onCompositionStart={() => beginComposition("description")} onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
+      {dismissHint && <p class="muted" role="status">Save the template or choose Cancel to discard this draft.</p>}
     </Dialog>
   );
 }

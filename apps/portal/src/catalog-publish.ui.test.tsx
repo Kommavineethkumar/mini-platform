@@ -3,10 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Catalog } from "./sections/Catalog";
+import { setAccount } from "./portal";
 
-const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn() }));
+const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "fixture", org: { id: "fixture-org", name: "Fixture", workspaces: [
+  account: "fixture", me: { user: { id: fixture.actor } }, org: { id: "fixture-org", name: "Fixture", workspaces: [
     { id: "w1", slug: "design", name: "Team", projects: [{ id: "p1", slug: "release", name: "Release" }] },
     { id: "w2", slug: "delivery", name: "Team", projects: [{ id: "p2", slug: "release", name: "Release" }, { id: "p3", name: "Unique" }] },
   ] }, nav: { params: {} },
@@ -14,7 +15,7 @@ vi.mock("./session", () => ({ useSession: () => ({
 }) }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
-  mini: { context: { workspace: "fixture-workspace" } },
+  mini: { context: { workspace: "fixture-workspace" }, request: fixture.publishedSettings, kv: { get: async () => undefined, compareExchange: async () => false } },
   publishPackage: fixture.publish, uploadPackage: fixture.upload,
 }));
 
@@ -28,9 +29,13 @@ vi.mock("./portal", async original => ({
   pendingListings: async () => [],
   orgListings: fixture.listings,
   catalogBundle: async () => ({ origins: {} }),
+  templates: async () => [{ id: "t1", orgId: "fixture-org", scopeKind: "workspace", scopeId: "w1", updatedAt: 31,
+    name: "Team defaults", items: [{ packageId: "example.draft", required: false, version: "1.0.0" }] }],
+  catalog: async () => [{ packageId: "example.draft", name: "Draft app" }],
+  putReviewedTemplate: fixture.saveTemplate,
 }));
 
-beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.listings.mockReset(); });
+beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.actor = "user-a"; fixture.listings.mockReset(); fixture.publishedSettings.mockReset(); fixture.saveTemplate.mockReset(); });
 
 it("cancels the old Catalog publish action and only submits a fresh review once", async () => {
   const root = document.createElement("div");
@@ -221,5 +226,114 @@ it("closes the confirmed publish while the Catalog still refreshes its read-only
     await act(() => render(null, root));
     root.remove();
     fixture.refreshBadges.mockReset();
+  }
+});
+
+const publishedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('section[aria-label="Published onboarding settings"]');
+const namedButton = (root: HTMLElement, label: string) => {
+  const el = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  if (!el) throw new Error(`Missing ${label} button`);
+  return el;
+};
+async function selectTemplate(root: HTMLElement, workspace: string) {
+  const field = root.querySelector("select");
+  if (!field) throw new Error("Missing template picker");
+  await act(() => { field.value = workspace; field.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+const envelope = (workspaceId: string, items: unknown[]) => ({ orgId: "fixture-org", workspaceId, items });
+const app = (name: string | null, packageId: string, source: string, templateId: string | null, required = true) =>
+  ({ name, packageId, source, templateId, required });
+
+it("checks exact published onboarding sources in Catalog without changing the workspace draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const draw = () => act(() => render(<Catalog />, root));
+  fixture.isAdmin = true;
+  setAccount("fixture");
+  fixture.publishedSettings.mockResolvedValue(envelope("w1", [
+    app("Inherited Notes", "example.notes", "org", "org-template"),
+    app("Workspace Canvas", "example.canvas", "workspace", "ws-template"),
+    app("Listing Reader", "example.reader", "listing", null),
+    app(null, "example.internal-name", "org", "org-template"),
+  ]));
+  try {
+    await draw();
+    await act(() => namedButton(root, "Templates").click());
+    await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
+    expect(publishedPanel(root)).toBeNull();
+    await selectTemplate(root, "w1");
+    await vi.waitFor(() => expect(root.textContent).toContain("Draft app"));
+    expect(fixture.publishedSettings).not.toHaveBeenCalled();
+    await act(() => namedButton(root, "Required").click());
+    const check = namedButton(root, "Check published onboarding settings");
+    await act(() => { check.click(); check.click(); });
+    await vi.waitFor(() => expect(publishedPanel(root)?.textContent).toContain("Inherited Notes"));
+    const rows = [...(publishedPanel(root)?.querySelectorAll("li") ?? [])].map(li => li.textContent);
+    expect(rows).toEqual([
+      "Inherited Notes · Organisation template", "Workspace Canvas · Workspace override",
+      "Listing Reader · Required listing only", "App name unavailable · Organisation template",
+    ]);
+    expect(publishedPanel(root)?.textContent).not.toContain("example.internal-name");
+    expect(publishedPanel(root)?.textContent).not.toContain("Required by the organisation template");
+    expect(root.querySelector('[aria-label="App settings for new members"]')?.textContent).toContain("Draft app");
+    expect(root.querySelector('[aria-label="App settings for new members"]')?.textContent).toContain("Required");
+    expect(fixture.publishedSettings.mock.calls).toEqual([
+      ["GET", "/api/v1/portal/fixture/orgs/fixture-org/templates/effective?workspace=w1", undefined, { cache: "no-store" }],
+    ]);
+    expect(fixture.saveTemplate).not.toHaveBeenCalled();
+    expect(fixture.publish).not.toHaveBeenCalled();
+    expect(fixture.upload).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); setAccount(""); }
+});
+
+it("retires a pending published check on target and actor changes and separates confirmed empty from uncertainty", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const draw = () => act(() => render(<Catalog />, root));
+  fixture.isAdmin = true;
+  setAccount("fixture");
+  let releaseFirst!: (reply: unknown) => void;
+  let releaseActor!: (reply: unknown) => void;
+  const first = new Promise(resolve => { releaseFirst = resolve; });
+  const actor = new Promise(resolve => { releaseActor = resolve; });
+  fixture.publishedSettings.mockReturnValueOnce(first)
+    .mockResolvedValueOnce(envelope("w2", []))
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce(envelope("w1", []))
+    .mockResolvedValueOnce(envelope("w2", [app("Duplicate A", "same", "org", "org-template"), app("Duplicate B", "same", "workspace", "ws-template")]))
+    .mockReturnValueOnce(actor);
+  const check = () => act(() => namedButton(root, "Check published onboarding settings").click());
+  const forText = (value: string) => vi.waitFor(() => expect(publishedPanel(root)?.textContent).toContain(value));
+  try {
+    await draw();
+    await act(() => namedButton(root, "Templates").click());
+    await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
+    await selectTemplate(root, "w1");
+    await check();
+    await forText("Checking published onboarding settings");
+    await selectTemplate(root, "w2");
+    await check();
+    await forText("No published onboarding apps were returned for this workspace.");
+    await act(async () => { releaseFirst(envelope("w1", [app("Retired workspace app", "old", "org", "t")])); await first; });
+    expect(publishedPanel(root)?.textContent).not.toContain("Retired workspace app");
+    for (let i = 0; i < 3; i++) {
+      await check();
+      await forText("Published onboarding settings could not be confirmed.");
+      expect(publishedPanel(root)?.textContent).not.toContain("No published onboarding apps were returned");
+    }
+    await check();
+    await forText("Checking published onboarding settings");
+    fixture.actor = "user-b";
+    await draw();
+    await act(async () => { releaseActor(envelope("w2", [app("Retired actor app", "old", "org", "t")])); await actor; });
+    expect(publishedPanel(root)?.textContent).not.toContain("Checking published onboarding settings");
+    expect(publishedPanel(root)?.textContent).not.toContain("Retired actor app");
+    expect(fixture.publishedSettings.mock.calls.map(call => call[1])).toEqual(["w1", "w2", "w2", "w2", "w2", "w2"]
+      .map(target => `/api/v1/portal/fixture/orgs/fixture-org/templates/effective?workspace=${target}`));
+    expect(fixture.publishedSettings.mock.calls.every(call => call[0] === "GET" && call[3]?.cache === "no-store")).toBe(true);
+    expect(fixture.saveTemplate).not.toHaveBeenCalled();
+    expect(fixture.publish).not.toHaveBeenCalled();
+    expect(fixture.upload).not.toHaveBeenCalled();
+  } finally {
+    releaseFirst(null); releaseActor(null);
+    await act(() => render(null, root)); root.remove(); setAccount("");
   }
 });

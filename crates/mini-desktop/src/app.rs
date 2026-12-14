@@ -283,6 +283,12 @@ pub(crate) enum UserEvent {
     DisplayOptions,
     /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
     DeepLink(crate::deeplink::DeepLink),
+    /// Native 120Hz CEF surface lifecycle/bounds command.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    CefCmd(crate::cef_surface::CefUiCmd),
+    /// Zero-copy GPU IOSurface frame delivered from MiniCefHelper at 120Hz.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    CefFrame(crate::cef_surface::CefGpuFrame),
     Quit,
 }
 
@@ -570,6 +576,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // still waits for the host, which then stops as it did before.
     let running = join_host(host_start).context("starting the Mini host")?;
     since("host up");
+    #[cfg(target_os = "macos")]
+    running.set_cef_presenter(Arc::new(crate::cef_surface::DesktopCefPresenter::start(proxy.clone())));
+    let mut cef_views = crate::cef_surface::mac_impl::CefViews::default();
     let window = Rc::new(window.context("opening the window")?);
     let effects = effects.apply(&window);
 
@@ -987,7 +996,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         },
                         ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
-                        ShellIpc::WebviewBounds { id, view_instance, bounds, radius } => native.place_from_ipc(&win, &id, &view_instance, bounds, radius),
+                        ShellIpc::WebviewBounds { id, view_instance, bounds, radius } => {
+                            if id.starts_with("cef_") {
+                                let wb = native.to_window_bounds(&win, bounds);
+                                cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0));
+                            } else {
+                                native.place_from_ipc(&win, &id, &view_instance, bounds, radius);
+                            }
+                        }
                         ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
@@ -1395,6 +1411,25 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if activated {
                     native.poll_clipboard_now();
                 }
+            }
+            Event::UserEvent(UserEvent::CefCmd(mut cmd)) => {
+                let win = match &mut cmd {
+                    crate::cef_surface::CefUiCmd::Create { window, bounds, .. } => {
+                        let b = crate::ops::Bounds { x: bounds.0, y: bounds.1, w: bounds.2, h: bounds.3 };
+                        *bounds = native.to_window_bounds(window, b);
+                        native.window_rc(window)
+                    }
+                    crate::cef_surface::CefUiCmd::SetBounds { bounds, .. } => {
+                        let b = crate::ops::Bounds { x: bounds.0, y: bounds.1, w: bounds.2, h: bounds.3 };
+                        *bounds = native.to_window_bounds("main", b);
+                        None
+                    }
+                    _ => None,
+                };
+                cef_views.handle_cmd(cmd, win);
+            }
+            Event::UserEvent(UserEvent::CefFrame(frame)) => {
+                cef_views.present_frame(frame);
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 menu.update_badge(|| None);

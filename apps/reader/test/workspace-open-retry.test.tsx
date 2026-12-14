@@ -9,11 +9,13 @@ import { SLICE_BYTES } from "../src/ranged";
 
 const fx = vi.hoisted(() => ({
   context: { account: "fixture-account", workspace: "local:one" },
+  commands: new Set<(event: { name: string; args: unknown }) => void>(),
   listeners: new Set<() => void>(),
   params: { path: "retry.pdf", page: 2 },
   stat: vi.fn(),
   read: vi.fn(),
   cap: vi.fn(),
+  pages: vi.fn(() => 3),
   outline: vi.fn(async (): Promise<PdfOutlineEntry[] | null> => null),
   pageText: vi.fn(async () => ({ items: [] })),
   download: vi.fn((_bytes: Uint8Array, _name: string) => true),
@@ -23,7 +25,8 @@ vi.mock("@mini/sdk", () => ({
     context: fx.context, theme: "light", view: { params: fx.params, slot: "full-page" },
     on: (name: string, callback: () => void) => {
       if (name === "context") fx.listeners.add(callback);
-      return () => { fx.listeners.delete(callback); };
+      if (name === "command") fx.commands.add(callback);
+      return () => { fx.listeners.delete(callback); fx.commands.delete(callback); };
     },
     handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} }, intents: { initial: () => null },
     cap: fx.cap,
@@ -34,7 +37,7 @@ vi.mock("@mini/sdk", () => ({
 vi.mock("../src/pdf", async importOriginal => ({
   ...await importOriginal<typeof import("../src/pdf")>(),
   openPdf: async () => ({
-    numPages: 3, getPageLabels: async () => null, getOutline: fx.outline,
+    numPages: fx.pages(), getPageLabels: async () => null, getOutline: fx.outline,
     getMetadata: async () => ({ info: {} }), destroy: async () => {},
     getPage: async () => ({ getTextContent: fx.pageText, getViewport: () => ({ width: 100, height: 150 }), cleanup: () => {} }),
   }),
@@ -53,6 +56,8 @@ beforeEach(() => {
   document.body.append(root);
   fx.context.workspace = "local:one";
   fx.params.path = "retry.pdf";
+  fx.params.page = 2;
+  fx.pages.mockReset().mockReturnValue(3);
   fx.stat.mockReset().mockResolvedValue({ size: 1, mtime: 1 }).mockRejectedValueOnce(openError);
   fx.read.mockReset().mockResolvedValue("AQ==");
   fx.cap.mockReset();
@@ -102,6 +107,64 @@ const held = <T,>() => {
   const promise = new Promise<T>(ok => { resolve = ok; });
   return { promise, resolve };
 };
+
+const pageAnnouncement = () => root.querySelector('.sr[role="status"][aria-live="polite"]')?.textContent;
+const readerStatus = () => root.querySelector(".reader")?.getAttribute("data-status");
+const turn = async (key: "n" | "p") => {
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+};
+
+it("announces page 1 when the first workspace PDF becomes ready without a page turn", async () => {
+  fx.params.path = "announcement-first.pdf";
+  fx.params.page = 1;
+  fx.stat.mockReset().mockResolvedValue({ size: 1, mtime: 1 });
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Showing page 1"));
+  await vi.waitFor(() => expect(pageAnnouncement()).toBe("Page 1 of 3"));
+  expect(root.querySelectorAll('.sr[role="status"][aria-live="polite"]')).toHaveLength(1);
+  expect(fx.read).toHaveBeenCalledExactlyOnceWith(hostPath("announcement-first.pdf"), { encoding: "base64" });
+});
+
+it.each(["shown", "queued"] as const)("retires the %s page cue while a replacement PDF starts on page 1", async earlier => {
+  fx.params.path = "announcement-before.pdf";
+  fx.params.page = 1;
+  fx.stat.mockReset().mockResolvedValue({ size: 1, mtime: 1 });
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => {
+    expect(root.querySelector("main")?.getAttribute("aria-label")).toContain("announcement-before");
+    expect(root.textContent).toContain("Showing page 1");
+  });
+  await turn("n");
+  await vi.waitFor(() => expect(pageAnnouncement()).toBe("Page 2 of 3"));
+  await turn("p");
+  if (earlier === "shown") await vi.waitFor(() => expect(pageAnnouncement()).toBe("Page 1 of 3"));
+
+  const replacement = held<{ size: number; mtime: number }>();
+  fx.stat.mockReturnValueOnce(replacement.promise);
+  fx.pages.mockReturnValueOnce(5);
+  try {
+    const callback = [...fx.commands][0];
+    if (!callback) throw new Error("Reader is not listening for view parameters");
+    await act(() => callback({ name: "view.params", args: { path: "announcement-after.pdf", page: 1 } }));
+    expect(readerStatus()).toBe("loading");
+    expect(pageAnnouncement()).toBe("");
+    if (earlier === "queued") {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+      expect(pageAnnouncement()).toBe("");
+    }
+    await act(() => replacement.resolve({ size: 1, mtime: 2 }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Showing page 1"));
+    await vi.waitFor(() => expect(pageAnnouncement()).toBe("Page 1 of 5"));
+    await turn("n");
+    await vi.waitFor(() => expect(pageAnnouncement()).toBe("Page 2 of 5"));
+    expect(fx.stat.mock.calls).toEqual([[hostPath("announcement-before.pdf")], [hostPath("announcement-after.pdf")]]);
+    expect(fx.read.mock.calls).toEqual([
+      [hostPath("announcement-before.pdf"), { encoding: "base64" }],
+      [hostPath("announcement-after.pdf"), { encoding: "base64" }],
+    ]);
+  } finally { replacement.resolve({ size: 1, mtime: 2 }); }
+});
+
 const contents = () => root.querySelector('[aria-label="Document navigation"] [role="tabpanel"]');
 const emptyContents = "This PDF has no outline and no headings could be found.";
 let contentsDoc = 0;

@@ -653,6 +653,41 @@ describe("Notes in a team workspace", () => {
     } finally { clipboard.mockRestore(); }
   });
 
+  it("moves keyboard focus with explicit task title review open and close only", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      const asha = await teammate();
+      const text = "Release plan\n- [ ] Check fixtures";
+      await asha.update("n_a", note("n_a", text));
+      await mount(teamScope("member"));
+      await click(host.querySelector(".item"));
+      const count = net.log.length;
+      const open = must(byText("Review task title"));
+      open.focus();
+      await click(open);
+      expect(document.activeElement).toBe(host.querySelector('select[aria-label="Unchecked item"]'));
+      const close = must(byText("Close task title review"));
+      close.focus();
+      await click(close);
+      expect(document.activeElement).toBe(byText("Review task title"));
+
+      textarea().focus();
+      await click(byText("Review task title"));
+      expect(document.activeElement).toBe(textarea());
+      await click(byText("Close task title review"));
+      expect(document.activeElement).toBe(textarea());
+      await click(byText("Review task title"));
+      await act(async () => { await asha.update("n_a", note("n_a", text + "\nRemote edit", false, 2)); });
+      await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
+      expect(document.activeElement).toBe(textarea());
+      expect(clipboard).not.toHaveBeenCalled();
+      expect(mocks.openView).not.toHaveBeenCalled();
+      expect(mocks.request).not.toHaveBeenCalled();
+      expect(net.log).toHaveLength(count + 1); // only the teammate's deliberate synthetic update
+    } finally { clipboard.mockRestore(); }
+  });
+
   it("does not transfer a reviewed title after the active project changes or use a whole-note fallback", async () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Denied"));
@@ -854,7 +889,7 @@ async function openProjectNoteAsReader(role: CollabRole = "viewer", project = "p
   return { asha, c };
 }
 
-it("compares only the two received texts in an open shared note and keeps that pair stable when a teammate updates it", async () => {
+it.each(["focused refresh", "unfocused refresh", "newer focus"] as const)("keeps the exact shared note comparison stable and preserves focus for %s", async focus => {
   const { asha, c } = await openProjectNoteAsReader();
   expect(textarea().readOnly).toBe(true);
   expect(byText(compareLabel)).toBeUndefined();
@@ -882,7 +917,13 @@ it("compares only the two received texts in an open shared note and keeps that p
   expect(reviewDialog()?.textContent).toContain("A newer change arrived.");
   expect(displayedComparison()).toEqual([beforeReading, laterReading]);
   const secondTraffic = { ...net.traffic };
-  await click(byText("Compare latest received text"));
+  const latest = must(byText("Compare latest received text"));
+  const close = must(byText("Close comparison"));
+  if (focus === "unfocused refresh") textarea().focus();
+  else latest.focus();
+  if (focus === "newer focus") await act(() => { latest.click(); textarea().focus(); });
+  else await click(latest);
+  expect(document.activeElement).toBe(focus === "focused refresh" ? close : textarea());
   expect(displayedComparison()).toEqual([beforeReading, newestReading]);
   expect(reviewDialog()?.textContent).not.toContain("A newer change arrived.");
   expect(net.traffic).toEqual(secondTraffic);

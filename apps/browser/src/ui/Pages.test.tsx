@@ -1797,6 +1797,8 @@ it.each([
   } finally { write.mockRestore(); S.history.value = []; }
 });
 
+const historySubtitle = () => q(".mini-pagehead-title > .muted")?.textContent;
+
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
   const row = { id: "fixture-history", url: "https://history.fixture.invalid/page", title: "Recovered fixture visit", visitedAt: Date.now() };
   S.history.value = cached ? [{ url: "https://cached.fixture.invalid/", title: "Earlier local visit", visitedAt: Date.now() - 1, by: "you" }] : [];
@@ -1813,6 +1815,7 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
   try {
     await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
     const whileLoading = root.textContent;
+    const loadingSubtitle = historySubtitle();
     await act(async () => { fail(new Error("Synthetic History read unavailable")); });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "", root.textContent).toContain("couldn’t load Mini’s saved history"));
     expect(root.textContent).not.toContain("No history yet");
@@ -1822,6 +1825,7 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
       expect(whileLoading).toContain("Earlier local visit");
       expect(root.textContent).toContain("Earlier local visit");
     }
+    expect([loadingSubtitle, historySubtitle()]).toEqual(["mini://history", "mini://history"]);
     const retry = must(btn("Retry history"), "Retry history");
     act(() => { retry.click(); retry.click(); });
     expect(request).toHaveBeenCalledTimes(2);
@@ -1829,6 +1833,8 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
     await vi.waitFor(() => expect(root.textContent).toContain(row.title));
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(btn("Retry history")).toBeUndefined();
+    expect(historySubtitle()).toBe(`mini://history · ${cached ? 2 : 1} pages`);
+    expect(onOpen).not.toHaveBeenCalled();
   } finally {
     // Resolve any fixture work even when an assertion fails on the unpatched Browser.
     if (reads === 1) fail(new Error("Synthetic History read unavailable"));
@@ -1864,6 +1870,7 @@ it.each([
     expect(root.textContent).toContain(HISTORY_VISIT.title);
     expect(root.textContent).not.toContain("No history yet");
     expect(root.textContent).not.toContain("Do not present a partial reply");
+    expect(historySubtitle()).toBe("mini://history");
     const retry = must(btn("Retry history"));
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain(next.title));
@@ -1872,6 +1879,7 @@ it.each([
     await act(async () => { await S.loadHostHistory(); });
     expect(root.textContent).toContain("No history yet");
     expect(btn("Retry history")).toBeUndefined();
+    expect(historySubtitle()).toBe("mini://history · 0 pages");
     expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
     expect(onOpen).not.toHaveBeenCalled();
   } finally {

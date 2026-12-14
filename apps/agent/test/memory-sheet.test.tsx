@@ -28,7 +28,7 @@ const commits: Commit[] = [
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
   const c = { mini: { settings, updateSettings: vi.fn(async (_patch: Record<string, unknown>) => {}) }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), acceptMemory: vi.fn(async (_id: string) => {}), declineMemory: vi.fn(async (_id: string) => {}), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
-  return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+  return { c, s, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
 
 describe("the Memory sheet's Files and History tabs", () => {
@@ -215,6 +215,78 @@ describe("the Memory sheet's Files and History tabs", () => {
     await click(button("All files"));
     expect(document.querySelector("pre.mem-file")).toBeNull();
     expect(document.querySelectorAll('[aria-label="Memory files"] li')).toHaveLength(2);
+  });
+
+  const memoryFileRows = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Memory files"] button')];
+  const noMemoryActions = (c: ReturnType<typeof make>["c"]) => {
+    for (const action of [c.addMemory, c.editMemory, c.exportMemory, c.closeMemory, c.acceptMemory, c.declineMemory, c.tidyMemory, c.undoTidy, c.mini.updateSettings]) {
+      expect(action).not.toHaveBeenCalled();
+    }
+  };
+
+  it("moves focus from a focused Memory file to the existing All files control", async () => {
+    const { c, ui } = make();
+    await show(ui);
+    await click(tab("Files"));
+    const picked = must(memoryFileRows()[1], "second file");
+    await act(() => { picked.focus(); picked.click(); });
+    expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
+    expect(document.activeElement).toBe(must(button("All files")));
+    noMemoryActions(c);
+  });
+
+  it("returns a focused Memory file preview to the exact path after list order changes", async () => {
+    const { c, s, ui } = make();
+    await show(ui);
+    await click(tab("Files"));
+    await click(memoryFileRows()[1]);
+    const back = must(button("All files"));
+    const decoy = { ...files[0]!, path: "other-notes.md" };
+    await show(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!, decoy, files[1]!] } } as unknown as UiState} />);
+    expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
+    await act(() => { back.focus(); back.click(); });
+    expect(root.querySelector("pre.mem-file")).toBeNull();
+    const returned = must(memoryFileRows()[2], "reordered original file");
+    expect(returned.querySelector(".mem-path")?.textContent).toBe(files[1].path);
+    expect(document.activeElement).toBe(returned);
+    noMemoryActions(c);
+  });
+
+  it.each(["already outside", "moved before repaint"] as const)("does not steal Memory navigation focus when it is %s", async (when) => {
+    const { c, ui } = make();
+    await show(ui);
+    await click(tab("Files"));
+    const outside = must(tab("Files"), "Files tab");
+    const activate = (el: HTMLElement) => {
+      if (when === "moved before repaint") el.focus();
+      else outside.focus();
+      el.click();
+      if (when === "moved before repaint") outside.focus();
+    };
+    await act(() => activate(must(memoryFileRows()[1], "second file")));
+    expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
+    expect(document.activeElement).toBe(outside);
+    await act(() => activate(must(button("All files"))));
+    expect(root.querySelector("pre.mem-file")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    noMemoryActions(c);
+  });
+
+  it("does not focus a different Memory file when the exact return path disappeared", async () => {
+    const { c, s, ui } = make();
+    await show(ui);
+    await click(tab("Files"));
+    await click(memoryFileRows()[1]);
+    const back = must(button("All files"));
+    await act(() => {
+      back.focus();
+      back.click();
+      render(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!] } } as unknown as UiState} />, root);
+    });
+    expect(root.querySelector("pre.mem-file")).toBeNull();
+    expect(memoryFileRows()).toHaveLength(1);
+    expect(document.activeElement).not.toBe(memoryFileRows()[0]);
+    noMemoryActions(c);
   });
 
   it("shows what changed and who changed it, opens a commit, and offers undo only on a tidy", async () => {

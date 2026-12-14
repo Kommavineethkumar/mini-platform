@@ -279,7 +279,12 @@ function useGlobalKeys() {
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         const cmd = browserShortcutCommand(e, mod);
-        if (cmd) { stop(); notifyView(focusedItem.id, cmd); return; }
+        if (cmd) {
+          stop();
+          // Keep held Reopen events consumed without asking the Browser to restore another tab.
+          if (!e.repeat || cmd !== "browser.reopenClosedTab") void notifyView(focusedItem.id, cmd);
+          return;
+        }
       }
       if (!mod || e.altKey) return;
       const k = e.key;

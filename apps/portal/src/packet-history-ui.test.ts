@@ -351,6 +351,38 @@ it("compares two explicitly chosen revisions from different pages and clears a r
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
+it("describes relative packet order changes even when a matched position stays the same", async () => {
+  latestReadable = true;
+  const request = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && (path === "/snapshots/snap_1" || path === "/snapshots/snap_2")) {
+      const revision = path.endsWith("1") ? 1 : 2;
+      const letters = revision === 1 ? ["A", "B", "C"] : ["X", "B", "A"];
+      return { ...snapshots(revision), content: JSON.stringify({
+        type: "research-packet", title: "Research", revision,
+        entries: letters.map(letter => ({ title: `Source ${letter}`, url: `https://fixture.test/${letter}` })),
+      }) };
+    }
+    return request(account, method, path, body);
+  });
+  await act(() => render(h(Viewer, { initial: "snap_2" }), root));
+  await waitText("Compare with revision 1");
+  const before = fx.request.mock.calls.length;
+  await click("Compare with revision 1");
+  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  await vi.waitFor(() => expect(comparison()?.querySelector('[aria-label="Changed entries"]')).not.toBeNull());
+  const changed = [...(comparison()?.querySelectorAll('[aria-label="Changed entries"] > li') ?? [])];
+  const line = (label: string) => changed.find(row => row.querySelector("b")?.textContent === label)?.querySelector("p")?.textContent;
+  expect(line("Source B")).toBe("Relative order changed; still at position 2.");
+  expect(line("Source A")).toBe("Order changed: position 1 → 3");
+  expect(comparison()?.querySelector('[aria-label="Added entries"]')?.textContent).toContain("Source X");
+  expect(comparison()?.querySelector('[aria-label="Removed entries"]')?.textContent).toContain("Source C");
+  expect(fx.request.mock.calls.slice(before)).toEqual([
+    ["reader-account", "GET", "/snapshots/snap_1", undefined], ["reader-account", "GET", "/snapshots/snap_2", undefined],
+  ]);
+  expect(fx.openView).not.toHaveBeenCalled();
+});
+
 it("rechecks the exact comparison on return even when the Portal event was missed", async () => {
   latestReadable = true;
   const request = fixtureRequest();

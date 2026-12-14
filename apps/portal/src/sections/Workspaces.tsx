@@ -23,7 +23,7 @@ type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "te
 export const TEAM_DESCRIPTION_MAX = 2000;
 
 /** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
-export function Workspaces({ manage, back }: { manage: boolean; back?: ComponentChildren }) {
+export function Workspaces({ manage, back, keepLinkedSelection = false }: { manage: boolean; back?: ComponentChildren; keepLinkedSelection?: boolean }) {
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
@@ -42,11 +42,14 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
 
   useEffect(() => {
+    if (keepLinkedSelection) return;
     const first = list.data?.[0];
     if (list.data && (!sel || !list.data.some((w) => bare(w.id) === sel)) && first) setSel(bare(first.id));
-  }, [list.data]);
+  }, [list.data, keepLinkedSelection]);
 
   const ws = list.data?.find((w) => bare(w.id) === sel);
+  const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
+  const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
@@ -85,7 +88,7 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
       {back}
       <PageHead title="Workspaces" sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
-      <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
+      <Async res={list} isEmpty={(d) => d.length === 0} empty={missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
           <div class="portal-split">
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
@@ -101,6 +104,7 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
               ))}
             </ul>
 
+            {missingLinkedWorkspace && linkedWorkspaceNotice}
             {ws && (
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
@@ -136,7 +140,7 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
                 )}
 
                 <Section title="Projects" right={(s.isAdmin || wsAdmin) && manage ? <Button size="sm" icon="plus" onClick={() => setDlg({ kind: "newProject", ws })}>New project</Button> : undefined}>
-                  <ProjectsList ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
+                  <ProjectsList key={JSON.stringify([s.account, s.me.user.id, org, ws.id])} ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
                 </Section>
 
                 <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>

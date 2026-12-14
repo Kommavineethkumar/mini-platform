@@ -186,11 +186,31 @@ const fullDay = (t: number) => new Date(t).toLocaleDateString(undefined, { year:
 /** The notes as the agent reads them: a list of files, or one file's text. Read-only; notes are edited under Items. */
 function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; onOpen: (path?: string) => void }) {
   const f = open ? files.find((x) => x.path === open) : undefined;
+  const previewHead = useRef<HTMLDivElement>(null);
+  const fileList = useRef<HTMLUListElement>(null);
+  const focusNext = useRef<{ path: string; to: "preview" | "list" }>();
+  const go = (e: MouseEvent, path: string, to: "preview" | "list") => {
+    focusNext.current = document.activeElement === e.currentTarget ? { path, to } : undefined;
+    onOpen(to === "preview" ? path : undefined);
+  };
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = undefined;
+    // Only replace the focus the disappearing control lost, not a newer focus choice.
+    const active = document.activeElement;
+    if (!next || (active !== document.body && active?.isConnected)) return;
+    if (next.to === "preview" && f?.path === next.path) {
+      previewHead.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    } else if (next.to === "list" && open === undefined) {
+      const row = files.findIndex((x) => x.path === next.path);
+      if (row >= 0) fileList.current?.children[row]?.querySelector<HTMLButtonElement>("button")?.focus();
+    }
+  }, [files, f?.path, open]);
   if (f)
     return (
       <div>
-        <div class="tasks-head">
-          <Button size="sm" kind="ghost" icon="left" onClick={() => onOpen(undefined)}>All files</Button>
+        <div class="tasks-head" ref={previewHead}>
+          <Button size="sm" kind="ghost" icon="left" onClick={(e) => go(e, f.path, "list")}>All files</Button>
           <span class="muted mem-path">{f.path}</span>
         </div>
         <pre class="mem-file">{f.text}</pre>
@@ -200,10 +220,10 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   return (
     <div>
       <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Items.</div>
-      <ul class="mem-list" aria-label="Memory files">
+      <ul class="mem-list" aria-label="Memory files" ref={fileList}>
         {files.map((x) => (
           <li key={x.path}>
-            <button type="button" class="mem-filerow" onClick={() => onOpen(x.path)}>
+            <button type="button" class="mem-filerow" onClick={(e) => go(e, x.path, "preview")}>
               <Icon name="file" size={13} />
               <span class="mem-path">{x.path}</span>
               {x.ids.length > 0 && <span class="muted">{plural(x.ids.length, "note")}</span>}

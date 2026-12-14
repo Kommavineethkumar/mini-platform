@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
 import { mini } from "../mini";
 import type { DraftPreparation } from "../packetDraftJournal";
@@ -36,13 +36,27 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const [closed, setClosed] = useState(false);
   const [reviewClosure, paintReviewClosure] = useState<symbol>();
   const activeClosure = useRef<symbol>();
-  const setReviewClosure = (review: boolean) => {
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const reviewFocus = useRef<{ from: HTMLButtonElement; check: OwnedPacketCheck; token?: symbol }>();
+  const setReviewClosure = (review: boolean, trigger?: HTMLButtonElement) => {
     activeClosure.current = review ? Symbol() : undefined;
+    reviewFocus.current = pending && trigger && document.activeElement === trigger
+      ? { from: trigger, check: pending, token: activeClosure.current } : undefined;
     paintReviewClosure(activeClosure.current);
   };
   const [mustCheck, setMustCheck] = useState(false);
   const current = () => live.current && context.account === mini.context?.account && context.org === mini.context?.org
     && context.workspace === mini.context?.workspace && context.project === mini.context?.project;
+
+  useLayoutEffect(() => {
+    const focus = reviewFocus.current;
+    reviewFocus.current = undefined;
+    const active = document.activeElement;
+    if (!focus || busy || !current() || focus.check !== pending || focus.token !== reviewClosure ||
+        focus.token !== activeClosure.current || (active !== focus.from && active !== document.body)) return;
+    (reviewClosure ? keepButton.current : reviewButton.current)?.focus({ preventScroll: true });
+  }, [busy, pending, reviewClosure]);
 
   useEffect(() => {
     if (busy) return;
@@ -149,9 +163,9 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const actions = preparation ? <button ref={preparationCheck} type="button" class="btn primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</button> : pending && <>
     <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
-      <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
+      <button ref={keepButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(false, e.currentTarget)}>Keep send check</button>
       <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
-    </> : <Button disabled={busy} onClick={() => setReviewClosure(true)}>Review closing send</Button>)}
+    </> : <button ref={reviewButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(true, e.currentTarget)}>Review closing send</button>)}
   </>;
   const content = <>
     <p>Check a saved packet send or preparation from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>

@@ -73,6 +73,71 @@ it("shows existing pilot checks and target version to a Catalog approver, and re
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
+
+it.each(["pending", "failed"] as const)("does not show cached promotion readiness as current during a %s Catalog refresh", async state => {
+  const reports = (designWorks: boolean) => ({
+    rollouts: [{
+      id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, stage: "pilot", fromVersion: "1.0.0", toVersion: "2.0.0",
+      readyToPromote: designWorks, promotionReview: designWorks ? "a".repeat(64) : undefined,
+      pilots: [
+        { workspaceId: "design", name: "Design", check: { ok: designWorks, revision: designWorks ? 1 : 2, note: designWorks ? "Design verified the update." : "Design reported an issue." } },
+        { workspaceId: "ops", name: "Operations", check: { ok: true, revision: 1, note: "Operations verified the update." } },
+      ],
+    }],
+  });
+  const rolloutRead = ["fixture", "GET", path, undefined];
+  const rolloutCalls = () => fx.request.mock.calls.filter(call => call[2] === path);
+  const previous = reports(true), replacement = reports(false);
+  const list = () => root.querySelector('[aria-label="Staged app rollouts"]');
+  fx.request.mockImplementation(async (_account: string, method: string, url: string) => {
+    if (method !== "GET") throw new Error("Unexpected fixture mutation");
+    return url === path ? previous : { listings: [] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(list()?.textContent).toContain("Ready for promotion"));
+  expect(list()?.textContent).toContain("2 of 2 pilots report it works");
+  expect(button("Review promotion…").disabled).toBe(false);
+  expect(rolloutCalls()).toEqual([rolloutRead]);
+
+  let finish!: (value: ReturnType<typeof reports>) => void;
+  let fail!: (reason: unknown) => void;
+  const pending = new Promise<ReturnType<typeof reports>>((resolve, reject) => { finish = resolve; fail = reject; });
+  fx.request.mockImplementationOnce(() => pending);
+  try {
+    await act(async () => { button("Refresh rollouts").click(); });
+    expect(rolloutCalls()).toEqual([rolloutRead, rolloutRead]);
+    if (state === "failed") {
+      await act(() => { fail({ code: "unavailable", status: 503, message: "Portal is temporarily unavailable." }); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Portal is temporarily unavailable."));
+    }
+
+    expect(list()?.textContent).toContain(state === "pending" ? "Checking promotion readiness…" : "Promotion readiness unverified");
+    expect(list()?.textContent).not.toContain("Ready for promotion");
+    expect(list()?.textContent).not.toContain("Promotion blocked");
+    expect(list()?.querySelector('[data-testid="pilot-gate"]')).toBeNull();
+    expect(list()?.textContent).toContain("Target: 2.0.0");
+    expect(list()?.textContent).toContain("Design verified the update.");
+    expect(list()?.textContent).toContain("Operations verified the update.");
+    expect(button("Review promotion…").disabled).toBe(true);
+    expect(button("Pause pilot…").disabled).toBe(true);
+
+    if (state === "pending") {
+      await act(() => finish(replacement));
+    } else {
+      fx.request.mockResolvedValueOnce(replacement);
+      await act(async () => { button("Refresh rollouts").click(); });
+    }
+    await vi.waitFor(() => expect(list()?.textContent).toContain("Promotion blocked"));
+    expect(list()?.textContent).toContain("1 of 2 pilots report it works");
+    expect(list()?.textContent).toContain("Design reported an issue.");
+    expect(list()?.textContent).toContain("Operations verified the update.");
+    expect(list()?.textContent).not.toMatch(/Checking promotion readiness|Promotion readiness unverified/);
+    expect(rolloutCalls()).toEqual(Array.from({ length: state === "pending" ? 2 : 3 }, () => rolloutRead));
+    expect(fx.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
+    expect(fx.kv.size).toBe(0);
+  } finally { finish(replacement); }
+});
+
 it("shows the blocked workflow and distinguishes failed support from a missing observation", async () => {
   fx.request.mockResolvedValue({
     rollouts: [{

@@ -59,6 +59,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
   const openReview = useRef<symbol>();
   const present = useRef(true);
   const generation = useRef(0);
+  const latestAnnouncement = useRef(0);
   useLayoutEffect(() => () => { openReview.current = undefined; present.current = false; }, []);
   useLayoutEffect(() => {
     const stop = room?.subscribe("replaced", () => {
@@ -118,6 +119,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
 
   const run = (what: "png" | "svg" | "copy") => {
     if (!close(at?.id)) return;
+    const announcement = ++latestAnnouncement.current;
     const d = doc(), pal = palette();
     if (!pal) { say(SAID[what].failed, false); return; }
     const scope = scopeNow(d);
@@ -128,7 +130,10 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
     const current = () => present.current && reviewed === generation.current;
     const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png"), current)
       : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts);
-    void Promise.resolve(done).then((result) => { if (current()) say(SAID[what][result], result === "ok"); });
+    // The earlier export may finish normally; only its announcement is superseded.
+    void Promise.resolve(done).then((result) => {
+      if (announcement === latestAnnouncement.current && current()) say(SAID[what][result], result === "ok");
+    });
   };
 
   const copyMermaid = () => {

@@ -140,6 +140,7 @@ it.each(["intent", "direct"] as const)("loads a cold Reader review once and hono
   await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 1"), { timeout: 8_000 });
   expect(reviewPage()).toBe("2");
   const firstReview = host.querySelector(".rev-line");
+  await vi.waitFor(() => expect(host.querySelector('.sr[role="status"]')?.textContent).toBe("Opened revision 1, page 2"));
   fx.request.mockClear();
 
   shell.send({ type: "command", name: "view.params", id: "again", args: delivery === "intent" ? { params: coldIntent } : { review: coldReview } });

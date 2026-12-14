@@ -21936,3 +21936,235 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a keyboard-focused Older or Newer revisions button is deliberately activated and may go away, move focus to the stable history heading immediately. Don’t move focus on pointer use with focus elsewhere or when a delayed response arrives. Leave paging and revision reads unchanged.
 
 **Verification:** The rendered regression reproduced missing focus on the old code. 29 offline Packet history tests and scoped TypeScript passed; 6 opt-in tests not run. Exactly the same mock GETs, no live/native verification or deployment.
+
+## Prompt 2546: Keep Team Board milestone drafts when creation is unconfirmed
+
+**Status:** Verified on main (2cbdf14d8e86596c23d4c56df948ac7a2f8335fa). Not deployed.
+
+**Prompt:** Close a new milestone draft only when the existing reply confirms the saved title, description and target date. If the reply is incomplete or mismatched, keep the exact draft and advise checking the milestone list before trying again. Don’t retry automatically or add a call.
+
+**Verification:** Five intended old-code failures. 72 focused offline tests, 1 rendered ordinary-create control and full Team Board TypeScript passed. Broader planning still has unrelated baseline Timeline and missing mock failures. No live write, native test or deployment.
+
+## Prompt 2547: Keep the latest Canvas image export feedback
+
+**Status:** Verified on main (3b99cd9ca566aa064fc7837b70d16b05f84e091c). Not deployed.
+
+**Prompt:** Let both deliberate image exports finish, but show only the latest export’s confirmation or failure. Preserve existing board-switch safety checks, image formats and clipboard behavior.
+
+**Verification:** The old source announced the delayed PNG after the newer SVG. The fixed fixture confirms both mock downloads and only the newer announcement. 89 scoped offline tests and Canvas TypeScript passed. No real file, clipboard, native test or deployment.
+
+## Prompt 2548: Explain same-position relative moves in Portal Packet comparisons
+
+**Status:** Verified on main (0a2e273470a02451d66ff883022d6aa3d4c41295). Not deployed.
+
+**Prompt:** If two exact packet revisions change an entry’s relative order without changing its numbered position, say that clearly. Keep numeric move text for actual changes in position; leave matching, comparison reads and added/removed rows unchanged.
+
+**Verification:** The old fixture reported position 2 to 2. All 30 offline Packet history tests and scoped TypeScript passed, with 6 opt-ins skipped. Exactly the same synthetic comparison reads; no live or native test or deployment.
+
+## Prompt 2549: Show the right tab shortcut labels in Browser More
+
+**Status:** Verified on main (066107a47932861779321115ba91ee91ec88edf1). Not deployed.
+
+**Prompt:** Use Mini’s existing shortcut formatter for the three tab commands in the in-pane More menu. Keep Mac glyphs and show Ctrl shortcuts on Windows/Linux, without changing shortcut behavior, Close, History, or the hosted toolbar.
+
+**Verification:** Both mocked Windows/Linux cases failed on baseline; Mac remained correct. 133 related offline tests and Browser TypeScript passed. This did not run native Windows or Linux, and nothing was deployed.
+
+## Prompt 2550: Keep keyboard focus through Agent Memory file previews
+
+**Status:** Verified on main (e713892b20871bab32d950958c368754ca89c8ca). Not deployed.
+
+**Prompt:** Move focus from the activated file to the existing All files control. When returning, focus the exact same file path if still present, even after reordering. Leave newer outside focus and missing paths alone; no new reads or actions.
+
+**Verification:** Two intended regressions lost focus on the old component. Seven focused offline tests and full Agent TypeScript passed; 15 unrelated tests not selected. No real file access, native test or deployment.
+
+## Prompt 2551: Announce the current page for each newly opened PDF
+
+**Status:** Verified on main (f29d11fd59900b165324b985fbca9a1b3289182e). Not deployed.
+
+**Prompt:** In Reader’s existing polite live region, announce the ready document’s page and count, including when both old and new documents open at page one. Retire obsolete passive cues during replacement. Keep Find and review action cues ahead of the passive page they led to.
+
+**Verification:** Four pinned offline failures covered missing first-page feedback, shown and queued stale counts, and a Find cue overwritten by the old effect. 246 related tests, final six focused checks and Reader TypeScript passed. No speech, native UI or deployment tested.
+
+## Prompt 2552: Protect unsent Team Board organization template drafts
+
+**Status:** Verified on main (7952973dc4d977e3b758db57c120dcacb6a249c4). Not deployed.
+
+**Prompt:** Keep exact name and description when Escape, backdrop or the close icon would discard an unsent template. Leave unfinished composition untouched. Explicit Cancel still discards; pending and confirmed Save behavior are unchanged.
+
+**Verification:** All six displayed/composing scenarios failed on the old source and passed after the change. 44 related offline tests and full Team Board TypeScript passed; no real saves, native test or deployment.
+
+## Prompt 2553: Wait for the due-task check before Portal Home says caught up
+
+**Status:** Verified on main (f4d4f06f35ecf96626de6bc7cbd441946de1b374). Not deployed.
+
+**Prompt:** Keep known work visible. When the existing due-task check is still loading or failed, show that state instead of certifying the Needs you list is empty. Preserve standalone notifications and do not add reads or actions.
+
+**Verification:** Three false-empty states reproduced with the separated cache fixture. 25 focused offline tests and scoped Portal TypeScript passed. The baseline cache-only prerequisite separately passed 22 tests and is not counted as a product fix. No native, live or deployment.
+
+## Prompt 2554: Keep obsolete Terminal session-list warnings out of a healthy view
+
+**Status:** Verified on main (06fdd7418b07894907865b44eccb8e1e980e6b15). Not deployed.
+
+**Prompt:** Don’t repaint the warning from an older list request after a newer list already succeeded. Keep genuine current warnings and the retained selection and rows, and let a subsequent success clear the warning.
+
+**Verification:** The old synthetic request order produced the obsolete warning; 41 related offline tests and full Terminal TypeScript passed. No commands, live sessions, native test or deployment.
+
+## Prompt 2555: Ignore held Reopen keys in the Browser document
+
+**Status:** Verified on main (e972ca73666fecec8822070f6e74815dd1c01fad). Not deployed.
+
+**Prompt:** In the Browser document, consume repeated Ctrl/Cmd+Shift+T without reopening more tabs. Keep a second deliberate press working and leave menu and undo behavior unchanged.
+
+**Verification:** Both old-source modifier tests restored too many synthetic tabs. All 44 related offline tests and full Browser TypeScript passed. Shell and native shortcut ownership are separate; no deployed or native checks.
+
+## Prompt 2556: Ignore held Reopen keys in the Shell document
+
+**Status:** Verified on main (cb3369abf3b490a4cfb6010e21de37c8aebafafc). Not deployed.
+
+**Prompt:** When the exact focused Browser pane owns Reopen, consume held Ctrl/Cmd+Shift+T without forwarding more commands. Forward each deliberate press once; leave ordinary next-tab repeat handling unchanged.
+
+**Verification:** The old exact rendered Shell toolbar posted four commands for two deliberate presses plus two repeats; patched sends two to the intended test frame. One focused rendered check, 10 keyboard controls and full Shell TypeScript passed. Not a native menu, actual tab or deployment test.
+
+## Prompt 2557: Say when an Agent outside effect is not confirmed
+
+**Status:** Verified on main (0838830ef2ff9735db70de161ffec80626f0cf84). Not deployed.
+
+**Prompt:** In a finished Run Details receipt, don’t say that nothing left Mini when the existing record marks a failed, stopped or unsettled step as potentially affecting something outside Mini. Report uncertainty without double-counting, and keep confirmed steps separate. Leave every action and classification unchanged.
+
+**Verification:** Four intended failures on baseline, nine selected offline checks and full Agent TypeScript passed; 47 unrelated cases not selected. No model or tool calls, actual outside changes, native test or deployment.
+
+## Prompt 2558: Distinguish same-named workspaces in Portal Mine
+
+**Status:** Verified on main (d77ce01478b89c8d93601a10a16882c9384e2eb4). Not deployed.
+
+**Prompt:** For identical workspace names in Mine, show the existing distinct human-readable slugs in the labels and Open buttons. Do not fall back to internal IDs or invent unique labels for incomplete or colliding data. Exact workspace navigation and access rules stay unchanged.
+
+**Verification:** Both rendered list orders reproduced duplicate labels on baseline; 39 offline tests and scoped TypeScript passed. Exact selected workspace and existing synthetic directory read preserved. No real navigation, native test or deployment.
+
+## Prompt 2559: Keep keyboard focus in Notes task-title review
+
+**Status:** Verified on main (5c28a258d4278ba56171371aee8c2a60784e1a54). Not deployed.
+
+**Prompt:** When explicitly opening a focused task-title review, move focus to its existing unchecked-item chooser. On focused Close, return to the same exact note’s trigger. Don’t move outside focus on pointer use or remote changes. Leave copy and Board behavior unchanged.
+
+**Verification:** One focused baseline regression failed; 56 two-member synthetic collaboration tests and Notes TypeScript passed. No real clipboard, request, Board write, native test or deployment.
+
+## Prompt 2560: Show whether Portal promotion readiness is current
+
+**Status:** Verified on main (26dbaa2c5884fc40df05263cff3d7eb50c28658d). Not deployed.
+
+**Prompt:** When Staged rollouts is refreshing or couldn’t be read, keep the previous individual pilot reports visible but label aggregate promotion readiness as checking or unverified. Show current totals only after an accepted read. Leave promotion controls and policy unchanged.
+
+**Verification:** Both exact synthetic Catalog cases failed on baseline. 48 controlled tests and full Portal TypeScript passed; existing stale-cache fixture failure and a network opt-in were excluded after baseline comparison. No installed clients, deployment, or real promotion tested.
+
+## Prompt 2561: Tell teammates when a shared Schedule grid edit was only queued
+
+**Status:** Verified on main (1ccbc373342721cd6b8a99f44305a5e6311a8ccb). Not deployed.
+
+**Prompt:** In Week and Day, show the exact active shared room that its latest timing gesture was queued and not confirmed at submission. Keep existing confirmed and refusal feedback, no-op behavior, and the SDK’s synchronization path unchanged. Don’t claim that the recipient has received it.
+
+**Verification:** Both old rendered cases reproduced misleading feedback. 330 offline Schedule tests in America/New_York and TypeScript passed; 1 Portal opt-in skipped. The two-member synthetic fixture observed one existing queued update and no immediate teammate change, not real cross-device delivery.
+
+## Prompt 2562: Explain the published source of workspace onboarding app settings
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a deliberate, read-only check for the already selected workspace. Reuse the authorized effective-settings read, validate its exact echoed organisation and workspace, and show whether each observed row came from the organisation template, workspace override, or listing alone. Separate published settings from unsaved draft. Do not claim why an app is required (a listing can add that requirement separately), whether the teammate can install it, or whether it is already installed.
+
+**Acceptance:** With two synthetic same-named workspaces, verify exact source labels for inherited, overridden and listing-only rows, plus a required listing over a suggested template. Switch the selected workspace while a read is pending; the old response must not paint. Distinguish verified empty from unsupported or ambiguous data. No writes, permission changes, downloads, installation or deployment. Proposal only.
+
+## Prompt 2563: Distinguish empty and unavailable Browser profile project lists
+
+**Status:** Verified on main (c107c912de632449b1a9aab8f6a19478a7051bf8). Not deployed.
+
+**Prompt:** In Add a project profile, report an empty accepted project list separately from a nonempty list where every project already has a profile. Failed reads keep Retry, even without a message; don’t infer account permissions or change the existing read.
+
+**Verification:** Two intended old-source failures, 58 related offline tests and Browser TypeScript passed. No extra reads, profile writes, actual account access, native test or deployment.
+
+## Prompt 2564: Keep a composing Files editor through a confirmed rename
+
+**Status:** Verified on main (db4312b649e9876fd7fd3b3db95d716472761beb). Not deployed.
+
+**Prompt:** If text composition starts after a rename was confirmed but its folder refresh is still running, keep the exact editor and switch its path only. Preserve the final draft and leave the normal clean-file reopen, scope fences and write behavior unchanged.
+
+**Verification:** The old synthetic editor disappeared before composition completed. 126 related offline tests and Files TypeScript passed; the clean control still reads the moved file once. No native IME, actual rename or deployment tested.
+
+## Prompt 2565: Keep Agent Tasks totals honest before a confirmed read
+
+**Status:** Verified on main (fe65c86608c6701bdf742e5f13886b7709e8cf8b). Not deployed.
+
+**Prompt:** Say task totals are checking on the first pending read or unavailable after a failure. Keep previously loaded rows and usage readable but label the chart as last loaded. Preserve verified zero totals, the separately unavailable shared queue, and the existing retry.
+
+**Verification:** Three targeted baseline regressions; all seven selected mocked checks and full Agent TypeScript passed. Thirteen unrelated cases not selected. No additional reads, actual run, provider call, native test or deployment.
+
+## Prompt 2566: Keep keyboard focus on the safe choice in Browser Packet review
+
+**Status:** Verified on main (726e42ca45a3432c503b8af5fcc392525110757f). Not deployed.
+
+**Prompt:** When the focused review opener is activated, focus Keep send check, never the confirmation. On an explicit focused Keep, return to the same pending check’s review opener. Don’t move newer outside focus or cross contexts. Leave all send and closure behavior unchanged.
+
+**Verification:** Both modal and standalone cases lost focus on baseline. Five related offline checks and full Browser TypeScript passed. No new requests, POSTs or storage mutations, no actual send, native test or deployment.
+
+## Prompt 2567: Check the selected workspace’s published onboarding configuration sources
+
+**Status:** Verified on main (efa9fc66a8459d45d5646368573b515bc139c126). Not deployed.
+
+**Prompt:** First implementation slice of #2562. From Catalog’s Templates tab, an administrator can deliberately check the existing published settings read for the exact selected workspace. Separate source labels from the unsaved draft. Don’t infer install eligibility, the cause of Required status, or the installed package.
+
+**Verification:** The actual Catalog renderer covered inherited, override and listing-only rows; a clicked check performed one scoped no-store GET, and the held response was discarded on a workspace or actor change. 24 affected offline tests and Portal TypeScript passed. No live Portal, installed client, or deployment; independent requirement provenance is outside this slice.
+
+## Prompt 2568: Don’t mark a past date as Today on a capped Team Board Timeline
+
+**Status:** Verified on main (b639570afca06eb27dd41e6f95bda19989d25c5b). Not deployed.
+
+**Prompt:** When the existing 52-week display range excludes today, omit the marker and show that today is outside the displayed dates. Keep every displayed week label, the exact in-range boundary, tasks/milestones and narrow Agenda unchanged.
+
+**Verification:** Two intended baseline failures covered a clamped model offset and false rendered marker. 37 focused offline tests and Team Board TypeScript passed. No actual task changes, native test or deployment.
+
+## Prompt 2569: Don’t substitute a different workspace for a missing Portal link
+
+**Status:** Verified on main (02f5ccf3710f490ac84b29f97f7ae8b8fad50794). Not deployed.
+
+**Prompt:** For an explicit non-admin workspace link, keep the exact requested selection. If the accepted directory omits it, say it isn’t in the current list, without inferring an access decision. Keep Back and deliberate row choices available; don’t silently select or read a sibling.
+
+**Verification:** Both member and guest rendered cases failed on baseline. 41 offline tests and scoped Portal TypeScript passed, including held and failed directory reads and manual selection. No live service, native test or deployment.
+
+## Prompt 2570: Keep keyboard focus after refreshing a shared Notes comparison
+
+**Status:** Verified on main (0205d39dc80cd7fa3fe487d4007ab3d74de5e09a). Not deployed.
+
+**Prompt:** When a focused Compare latest action actually accepts the exact newer comparison and removes that control, focus the existing Close comparison button. Don’t override newer outside focus or move it for passive or unfocused updates. Leave the comparison reads unchanged.
+
+**Verification:** The focused baseline lost focus to the page body. 58 offline collaboration tests and Notes TypeScript passed, including two synthetic members and unmodified network/storage fixtures. No deployed, native or real network action.
+
+## Prompt 2571: Don’t show zero items for an unconfirmed Files search
+
+**Status:** Verified on main (778a4ac2827297a905751c62c6c4f07925bcb64f). Not deployed.
+
+**Prompt:** Hide the toolbar count until valid rows arrive for the current search. Keep a confirmed zero and nonzero results, plus ordinary folder counts. Don’t change any search, retry or read behavior.
+
+**Verification:** Three rendered baseline cases showed false zero while held, failed or missing rows. 132 offline tests and full Files TypeScript passed. No native, real data or deployment.
+
+## Prompt 2572: Keep Portal project rows scoped to the selected workspace
+
+**Status:** Verified on main (9c55482e627cda748a9af9bc49050435ef270b0b). Not deployed.
+
+**Prompt:** When a person switches workspaces, retire the previous workspace’s project list immediately. Keep the existing pending, failed and Retry behavior for the newly selected workspace. Don’t rename, mutate or make any extra reads.
+
+**Verification:** Baseline rendered a previous workspace’s row under the new heading. All 42 offline tests and scoped Portal TypeScript passed, including held and failed reads, Retry and switching back. No live/native/deployment.
+
+## Prompt 2573: Leave modified Agent rail keys to workspace shortcuts
+
+**Status:** Verified on main (0163b9f669de98e892747bd996914cc9d87904e4). Not deployed.
+
+**Prompt:** Let the Agent message rail handle plain arrows, Home and End only. A modified shortcut should reach its existing workspace or platform owner without also moving this rail’s focus or opening a message.
+
+**Verification:** Six intended baseline failures; all 20 rendered rail tests and Agent TypeScript passed. No change to shortcut routing, real chat actions, native test or deployment.
+
+## Prompt 2574: Show Browser History’s count only after a confirmed read
+
+**Status:** Verified on main (0dea7c731cfc0d38c5067c8887b0f3fe6c7d71a7). Not deployed.
+
+**Prompt:** Keep the History address and any retained visits visible while the exact History read is loading or unavailable, but hide the unconfirmed numeric count. Restore exact zero/nonzero after success, with Retry and all deletion behavior unchanged.
+
+**Verification:** Five intended baseline failures. 208 scoped offline tests and full Browser TypeScript passed. An unchanged older deletion-copy assertion and the Host opt-in were excluded; no real History, native test or deployment.

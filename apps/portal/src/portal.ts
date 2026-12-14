@@ -1439,6 +1439,28 @@ export async function effectiveTemplate(o: string, workspace?: string): Promise<
   return asList<any>(r, "apps", "installs", "packages").map((i) => ({ packageId: String(i.packageId ?? i.id ?? ""), version: i.version, required: !!i.required || i.availability === "required", name: i.name }));
 }
 
+export type PublishedOnboardingSource = { packageId: string; name?: string; source: "org" | "workspace" | "listing" };
+
+/** Read only the published configuration source, not offer availability or installation. */
+export async function publishedOnboardingSources(account: string, org: string, workspace: string): Promise<PublishedOnboardingSource[]> {
+  const result = await readPortalReviewFresh<{ orgId?: unknown; workspaceId?: unknown; items?: unknown }>(
+    account, `/orgs/${enc(org)}/templates/effective${qs({ workspace })}`,
+  );
+  const unconfirmed = () => new Error("Portal did not confirm the published workspace settings.");
+  if (result?.orgId !== org || result.workspaceId !== workspace || !Array.isArray(result.items)) throw unconfirmed();
+  const seen = new Set<string>();
+  return result.items.map((value: unknown) => {
+    if (!value || typeof value !== "object") throw unconfirmed();
+    const { packageId, name, source, templateId } = value as Record<string, unknown>;
+    if (typeof packageId !== "string" || !packageId || packageId.trim() !== packageId || seen.has(packageId) ||
+        (source !== "org" && source !== "workspace" && source !== "listing") ||
+        (source === "listing" ? templateId !== null : typeof templateId !== "string" || !templateId.trim())) throw unconfirmed();
+    seen.add(packageId);
+    const title = typeof name === "string" ? name.trim() : "";
+    return { packageId, source, name: title && title !== packageId ? title : undefined };
+  });
+}
+
 // ---------------------------------------------------------------- policies
 
 export async function policies(o: string): Promise<PolicyRowDto[]> {

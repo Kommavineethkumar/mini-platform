@@ -179,8 +179,17 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
           return;
         }
+      } else {
+        const name = title.trim(), details = description.trim();
+        const saved = await api.createMilestone({ title: name, ...(details ? { description } : {}), ...(due ? { dueDate: due } : {}) });
+        const echoed = saved?.description;
+        const matchesDescription = echoed == null ? !details : typeof echoed === "string" && echoed.trim() === details;
+        if (!saved || typeof saved.id !== "string" || !saved.id.trim() || saved.title !== name ||
+          saved.dueDate !== (due || null) || saved.status !== "open" || !matchesDescription) {
+          if (active.current) setError("Team Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.");
+          return;
+        }
       }
-      else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
       finish();
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };

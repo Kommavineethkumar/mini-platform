@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { K } from "../src/core/store";
+import { K, runSummary } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Tasks } from "../src/ui/Tasks";
@@ -124,6 +124,91 @@ describe("AGT-11 · 7-day use", () => {
     expect(head.textContent).toContain(`Running 0 · queued 0 · 7-day use ${sevenDayUse(c.state.tasks.days)}%`);
     // Two runs today and nothing on the other six days: today's bar is the only full one.
     expect(head.textContent).toContain("7-day use 14%");
+  });
+});
+
+describe("Tasks count read evidence", () => {
+  const head = () => root.querySelector(".tasks-head")?.textContent;
+  const usage = () => root.querySelector('[aria-labelledby="tasks-last-7"]');
+  const expectNoCurrentTotals = () => {
+    expect(head()).not.toMatch(/Running \d|queued \d|7-day use \d/);
+    expect(root.textContent).not.toContain("Nothing is running");
+  };
+
+  it("shows checking rather than zero before the first exact Tasks read settles", async () => {
+    const { c, mini, streams } = await setup();
+    const invoked = vi.spyOn(mini, "invoke");
+    let complete!: (result: Awaited<ReturnType<typeof c.store.listRuns>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof c.store.listRuns>>>(resolve => { complete = resolve; });
+    const read = vi.spyOn(c.store, "listRuns").mockReturnValueOnce(pending);
+    try {
+      await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(head()).toContain("Checking task totals");
+      expectNoCurrentTotals();
+      expect(usage()).toBeNull();
+      await act(async () => { complete([]); await pending; });
+      await until(() => expect(c.state.tasks.loaded).toBe(true));
+      expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+      expect(root.textContent).toContain("Nothing is running");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(invoked).not.toHaveBeenCalled();
+      expect(streams()).toBe(0);
+    } finally { complete([]); }
+  });
+
+  it("does not show cold failed task totals until the existing Retry confirms them", async () => {
+    const { c, mini, streams } = await setup();
+    const invoked = vi.spyOn(mini, "invoke");
+    const read = vi.spyOn(c.store, "listRuns").mockRejectedValueOnce(new Error("Fixture read unavailable")).mockResolvedValueOnce([]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(c.state.tasks.readError).toBe(true));
+    expect(head()).toContain("Current task totals unavailable");
+    expectNoCurrentTotals();
+    expect(usage()).toBeNull();
+
+    await click(btn("Retry", root));
+    await until(() => expect(c.state.tasks.loaded).toBe(true));
+    expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+    expect(root.textContent).toContain("Nothing is running");
+    expect(root.textContent).not.toContain("Couldn’t load tasks");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(invoked).not.toHaveBeenCalled();
+    expect(streams()).toBe(0);
+  });
+
+  it("keeps cached task rows and usage without certifying current active totals after failure", async () => {
+    const { c, mini, streams } = await setup();
+    const invoked = vi.spyOn(mini, "invoke");
+    const saved = run("last-confirmed-task", { title: "Last confirmed task", tokens: { inputTokens: 6, outputTokens: 4 } });
+    const read = vi.spyOn(c.store, "listRuns").mockResolvedValueOnce([runSummary(saved)]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(root.textContent).toContain(saved.title));
+    const row = rowWith(saved.title);
+    const trace = need(btn("Trace", row), "existing Trace control");
+    expect(root.textContent).toContain("Nothing is running");
+    expect(usage()?.textContent).toContain("Last 7 days");
+    expect(usage()?.textContent).toContain("1 run · 10 tokens");
+
+    read.mockRejectedValueOnce(new Error("Fixture refresh unavailable"));
+    await act(async () => { await c.loadTasks(); });
+    expect(head()).toContain("Current task totals unavailable");
+    expectNoCurrentTotals();
+    expect(rowWith(saved.title)).toBe(row);
+    expect(btn("Trace", row)).toBe(trace);
+    expect(usage()?.querySelector("h2")?.textContent).toBe("Last loaded 7-day usage");
+    expect(usage()?.textContent).toContain("1 run · 10 tokens");
+    expect(root.textContent).toContain("Showing the last loaded list.");
+
+    read.mockResolvedValueOnce([]);
+    await click(btn("Retry", root));
+    await until(() => expect(root.textContent).not.toContain(saved.title));
+    expect(usage()?.querySelector("h2")?.textContent).toBe("Last 7 days");
+    expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+    expect(root.textContent).toContain("Nothing is running");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(invoked).not.toHaveBeenCalled();
+    expect(streams()).toBe(0);
   });
 });
 

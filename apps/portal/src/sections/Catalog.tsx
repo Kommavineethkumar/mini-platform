@@ -376,6 +376,10 @@ function Templates() {
   const wsRes = useResource(() => api.workspaces(org), [org]);
   const cat = useResource(() => api.catalog({ org }), [org]);
   const [target, setTarget] = useState("org");
+  const selectedTarget = useRef(target);
+  const account = api.getAccount(), actor = bare(s.me?.user.id);
+  const exactWorkspace = target !== "org" && !wsRes.loading && !wsRes.error &&
+    wsRes.data?.filter(w => bare(w.id) === target).length === 1;
   const targets = [{ value: "org", label: `${s.org.name} (everyone)` }, ...(wsRes.data ?? []).map((w) => ({ value: bare(w.id), label: w.name }))];
   const [opened, setOpened] = useState<{ target: string; id: string }>();
   const preferred = opened?.target === target ? opened.id : undefined;
@@ -386,14 +390,49 @@ function Templates() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
-        <Select label="Template for" width={260} value={target} options={targets} onChange={next => { setOpened(undefined); setTarget(next); }} />
+        <Select label="Template for" width={260} value={target} options={targets} onChange={next => { selectedTarget.current = next; setOpened(undefined); setTarget(next); }} />
         <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
       </Async>
+      {exactWorkspace && s.isAdmin && account && account === s.account && actor &&
+        <PublishedOnboardingSettings key={JSON.stringify([account, actor, org, target])}
+          account={account} org={org} workspace={target} current={() => selectedTarget.current === target && api.getAccount() === account} />}
     </div>
   );
+}
+
+const onboardingSourceWords = { org: "Organisation template", workspace: "Workspace override", listing: "Required listing only" } as const;
+
+function PublishedOnboardingSettings({ account, org, workspace, current }: {
+  account: string; org: string; workspace: string; current: () => boolean;
+}) {
+  const [state, setState] = useState<"idle" | "reading" | "unknown" | api.PublishedOnboardingSource[]>("idle");
+  const mounted = useRef(false);
+  const reading = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const check = async () => {
+    if (!mounted.current || !current() || reading.current) return;
+    reading.current = true;
+    setState("reading");
+    try {
+      const rows = await api.publishedOnboardingSources(account, org, workspace);
+      if (mounted.current && current()) setState(rows);
+    } catch {
+      if (mounted.current && current()) setState("unknown");
+    } finally { reading.current = false; }
+  };
+  return <section aria-label="Published onboarding settings">
+    <h3>Published onboarding settings</h3>
+    <p class="muted">Shows where the published settings come from, separately from your draft. It does not show why an app is required or whether teammates can receive or install it.</p>
+    <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>Check published onboarding settings</Button>
+    {state === "reading" && <p role="status">Checking published onboarding settings…</p>}
+    {state === "unknown" && <p role="alert">Published onboarding settings could not be confirmed.</p>}
+    {Array.isArray(state) && (state.length ? <ul>{state.map(row =>
+      <li key={row.packageId}><strong>{row.name ?? "App name unavailable"}</strong> · {onboardingSourceWords[row.source]}</li>,
+    )}</ul> : <p role="status">No published onboarding apps were returned for this workspace.</p>)}
+  </section>;
 }
 
 type TemplateEditorProps = { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void>; onCreated?: (id: string) => void };

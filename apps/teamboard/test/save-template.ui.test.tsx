@@ -39,6 +39,7 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
     enter();
     button("Save template").click();
     button("Cancel").click();
+    for (const gesture of dismissGestures) dismissTemplate(gesture);
   });
   const source = { workspaceId: "fixture-ws", projectId: "fixture-p" };
   expect(saveTemplate).toHaveBeenCalledExactlyOnceWith("Design review", "Use after peer review", source);
@@ -124,4 +125,73 @@ it.each(["name", "desc"] as const)("waits for completed composition in the templ
   await act(() => save().click());
   expect(saveTemplate).toHaveBeenCalledExactlyOnceWith(field === "name" ? "設計レビュー" : "Initial name",
     field === "desc" ? "設計レビュー" : "Initial description", { workspaceId: "fixture-ws", projectId: "fixture-p" });
+});
+
+const dismissTemplate = (gesture: "Escape" | "backdrop" | "header Close") => {
+  if (gesture === "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  else need(root.querySelector<HTMLElement>(gesture === "backdrop" ? ".mini-scrim" : 'button[aria-label="Close"]'), gesture).click();
+};
+
+const templateButton = (label: string) =>
+  need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+
+async function templateDraft() {
+  const saveTemplate = vi.fn(), onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root));
+  const name = need(root.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const description = need(root.querySelector<HTMLInputElement>("#tpl-desc"), "description");
+  const set = (el: HTMLInputElement, value: string) => {
+    el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  return { name, description, saveTemplate, onClose, set };
+}
+
+const dismissGestures = ["Escape", "backdrop", "header Close"] as const;
+
+it.each(dismissGestures)("keeps the exact dirty template draft through %s", async gesture => {
+  const { name, description, saveTemplate, onClose, set } = await templateDraft();
+  const title = gesture === "backdrop" ? "" : "  Design review  ";
+  const details = gesture === "header Close" ? "" : "  Agree on the handoff before sending  ";
+  await act(() => { set(name, title); set(description, details); });
+  await act(() => dismissTemplate(gesture));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Save the template or choose Cancel to discard this draft.");
+  expect(root.querySelector("#tpl-name")).toBe(name);
+  expect(root.querySelector("#tpl-desc")).toBe(description);
+  expect([name.value, description.value]).toEqual([title, details]);
+  expect(saveTemplate).not.toHaveBeenCalled();
+
+  await act(() => templateButton("Cancel").click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(saveTemplate).not.toHaveBeenCalled();
+});
+
+it.each(dismissGestures)("keeps an active template composition through %s without submitting it", async gesture => {
+  const { name, saveTemplate, onClose } = await templateDraft();
+  await act(() => { name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  // The platform may have edited its input before an ordinary input event is emitted.
+  name.value = "途中";
+  await act(() => dismissTemplate(gesture));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.querySelector("#tpl-name")).toBe(name);
+  expect(name.value).toBe("途中");
+  expect(templateButton("Save template").disabled).toBe(true);
+
+  await act(() => {
+    name.value = "設計レビュー";
+    name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(name.value).toBe("設計レビュー");
+  expect(templateButton("Save template").disabled).toBe(false);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(saveTemplate).not.toHaveBeenCalled();
+});
+
+it.each(dismissGestures)("still closes an empty new template through %s", async gesture => {
+  const { saveTemplate, onClose } = await templateDraft();
+  await act(() => dismissTemplate(gesture));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(saveTemplate).not.toHaveBeenCalled();
 });

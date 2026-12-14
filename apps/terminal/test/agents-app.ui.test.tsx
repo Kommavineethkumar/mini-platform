@@ -259,6 +259,55 @@ it("does not let an in-flight terminal list replace a newer agent status", async
   expect(fixture.trigger).not.toHaveBeenCalled();
 });
 
+
+it("doesn't show an older session-list failure after a newer list succeeded", async () => {
+  const neighbor = shell("two", { customName: "Other tab" });
+  await start([shell("one", { customName: "Before refresh" }), neighbor]);
+  const refresh = () => {
+    const handler = fixture.on.get("params") as ((payload: { sessionId: string }) => void) | undefined;
+    must(handler, "params handler")({ sessionId: "one" });
+  };
+  const banner = () => root.querySelector('[data-mini-region="banner"]');
+  const notice = () => banner()?.textContent;
+  const obsoleteError = new Error("Older session refresh failed.");
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<Record<string, unknown>[]>((_resolve, rejectOld) => { reject = rejectOld; });
+  const callCount = fixture.list.mock.calls.length;
+  fixture.list.mockImplementationOnce(() => pending);
+  try {
+    await act(() => { refresh(); });
+    expect(fixture.list).toHaveBeenCalledTimes(callCount + 1);
+
+    fixture.sessions = [shell("one", { customName: "Current tab" }), neighbor];
+    await act(() => { refresh(); });
+    await vi.waitFor(() => expect(frontTab().textContent).toContain("Current tab"));
+    expect(notice()).toBeUndefined();
+    expect(fixture.list).toHaveBeenCalledTimes(callCount + 2);
+
+    await act(async () => { reject(obsoleteError); await pending.catch(() => {}); });
+    expect(banner()).toBeNull();
+    expect(frontTab().textContent).toContain("Current tab");
+    expect(tabOf("Other tab").getAttribute("aria-selected")).toBe("false");
+    expect(fixture.list).toHaveBeenCalledTimes(callCount + 2);
+
+    fixture.list.mockRejectedValueOnce(new Error("Current session refresh failed."));
+    await act(() => { refresh(); });
+    await vi.waitFor(() => expect(notice()).toContain("Current session refresh failed."));
+    expect(frontTab().textContent).toContain("Current tab");
+    expect(fixture.list).toHaveBeenCalledTimes(callCount + 3);
+
+    fixture.sessions = [shell("one", { customName: "Recovered tab" }), neighbor];
+    await act(() => { refresh(); });
+    await vi.waitFor(() => expect(frontTab().textContent).toContain("Recovered tab"));
+    expect(banner()).toBeNull();
+    expect(fixture.list).toHaveBeenCalledTimes(callCount + 4);
+    expect(fixture.spawn).not.toHaveBeenCalled();
+    expect(fixture.update).not.toHaveBeenCalled();
+    expect(fixture.agentCommandsWrite).not.toHaveBeenCalled();
+    expect(fixture.profileWrite).not.toHaveBeenCalled();
+  } finally { reject(obsoleteError); }
+});
+
 it("keeps agent status events that arrive during the first terminal list", async () => {
   let release!: (rows: Record<string, unknown>[]) => void;
   const pending = new Promise<Record<string, unknown>[]>(resolve => { release = resolve; });

@@ -67,6 +67,7 @@ export function TimelineView(p: {
         {!narrow && <Segmented<TimelineGroup> label="Group the timeline by" value={group} onChange={setGroup}
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
+        {!narrow && !nothing && tl.todayOffset < 0 && <span class="muted">Today is outside the displayed dates.</span>}
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>
 
@@ -180,7 +181,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
           <div class="tl-label tl-corner" />
           <div class="tl-track tl-head">
             {weeksClearOfToday(tl.weeks, tl.todayOffset).map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
-            <span class="tl-today-tag" style={{ left: `calc(${tl.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>
+            {tl.todayOffset >= 0 && <span class="tl-today-tag" style={{ left: `calc(${tl.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>}
           </div>
         </div>
 
@@ -235,7 +236,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
           );
         })}
         {/* the line for today runs through every row */}
-        <div class="tl-today" aria-hidden="true" style={{ left: `calc(var(--label) + ${tl.todayOffset} * var(--day) + var(--day) / 2)` }} />
+        {tl.todayOffset >= 0 && <div class="tl-today" aria-hidden="true" style={{ left: `calc(var(--label) + ${tl.todayOffset} * var(--day) + var(--day) / 2)` }} />}
       </div>
     </div>
   );

@@ -456,3 +456,55 @@ it("keeps a milestone draft when Back and the previous Discard are clicked after
     root.remove();
   }
 });
+
+it.each([
+  "missing milestone", "no reply record", "invalid id", "different date", "different description", "exact",
+] as const)("keeps a new milestone draft unless its create reply is confirmed (%s)", async outcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const title = "  Beta handoff  ", description = "  Get both teams ready  ", dueDate = "2040-04-05";
+  const saved: Milestone = { id: "made", title: title.trim(), description: description.trim(), dueDate, status: "open" };
+  const reply = outcome === "no reply record" ? null : outcome === "missing milestone" ? {} : { milestone: {
+    ...saved,
+    ...(outcome === "invalid id" ? { id: "  " } : {}),
+    ...(outcome === "different date" ? { dueDate: "2040-04-06" } : {}),
+    ...(outcome === "different description" ? { description: "Another team's milestone" } : {}),
+  } };
+  const request = vi.fn(async () => reply);
+  const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
+  const changed = vi.fn(), close = vi.fn();
+  const message = "Team Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.";
+  try {
+    await act(() => render(<MilestoneManager milestones={[]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="new" onClose={close} onChanged={changed} onOpenTask={() => {}} />, root));
+    const name = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+    const date = must(root.querySelector<HTMLInputElement>('input[aria-label="Target date"]'));
+    const add = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Add milestone"));
+    const input = (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      element.value = value;
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => { input(name, title); input(notes, description); input(date, dueDate); });
+    await act(async () => { add.click(); add.click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
+    expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/projects/proj/milestones", { title: title.trim(), description, dueDate });
+    expect(close).not.toHaveBeenCalled();
+
+    if (outcome === "exact") {
+      expect(changed).toHaveBeenCalledOnce();
+      expect(root.querySelector("#ms-title")).toBeNull();
+      expect(root.textContent).not.toContain(message);
+    } else {
+      expect(root.textContent).toContain(message);
+      expect(changed).not.toHaveBeenCalled();
+      expect(root.querySelector("#ms-title")).toBe(name);
+      expect(root.querySelector("#ms-desc")).toBe(notes);
+      expect(root.querySelector('input[aria-label="Target date"]')).toBe(date);
+      expect([name.value, notes.value, date.value]).toEqual([title, description, dueDate]);
+      expect(add.disabled).toBe(false);
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -138,8 +138,10 @@ export function receiptRows(o: { started: string; finished?: string; lastRecorde
     : `${n(t.mini, "write")} in Mini${o.checkpoint ? " (undo from the checkpoint)" : ""}`;
   const unconfirmedMini = t.unconfirmed - t.unconfirmedOutside;
   const changed = unconfirmedMini ? (t.mini ? `${confirmedChanges} · ${unconfirmedMini} unconfirmed` : "Not confirmed") : confirmedChanges;
-  const outside = t.outside ? `${n(t.outside, "step")}${t.unconfirmedOutside ? ` · ${t.unconfirmedOutside} unconfirmed` : ""}`
-    : t.unconfirmedOutside ? "Not confirmed" : "Nothing";
+  // Failed/stopped and unsettled steps are counted separately; neither confirms an outside effect.
+  const unconfirmedOutside = t.failedOutside + t.unconfirmedOutside;
+  const outside = t.outside ? `${n(t.outside, "step")}${unconfirmedOutside ? ` · ${unconfirmedOutside} unconfirmed` : ""}`
+    : unconfirmedOutside ? "Not confirmed" : "Nothing";
   const rows: [string, string][] = [
     ["Started", o.finished ? `${o.started}, finished ${o.finished}` : o.started],
     ["Cost", `${o.cost} · ${o.tokens}`],

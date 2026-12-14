@@ -327,7 +327,10 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         <p role="status">Promotion to {pending.toVersion} is awaiting confirmation.</p>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check recorded promotion</Button>
       </>}
-      {res.error && res.data?.length ? <p role="status">Showing the last known rollout state. Refresh before changing a pilot.</p> : null}
+      {res.data?.length ? (
+        res.loading ? <p role="status">Checking rollouts. Showing the last known pilot reports.</p>
+          : res.error ? <p role="status">Showing the last known rollout state. Refresh before changing a pilot.</p> : null
+      ) : null}
       <Async res={res}>
         {(rows) => rows === null ? <Note>This Portal does not support staged rollouts.</Note>
           : rows.length === 0 ? <EmptyState icon="box" title="No staged rollouts" sub="Pilot app versions appear here once a rollout is staged." />
@@ -338,8 +341,10 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                 <p>{r.fromVersion ? `Previous: ${r.fromVersion} · ` : "No previous version · "}Target: {r.toVersion}</p>
                 <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
-                {r.stage === "pilot" && <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>}
-                {r.stage === "pilot" && <GateCard rollout={r} />}
+                {r.stage === "pilot" && (hasFreshList ? <>
+                  <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>
+                  <GateCard rollout={r} />
+                </> : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
                 {(r.stage === "pilot" || r.stage === "paused") && (
                   <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
