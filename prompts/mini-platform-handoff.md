@@ -22384,3 +22384,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the query and point to Find teammate after a temporary directory failure; leave other failure guidance and assignment checks unchanged.
 
 **Verification:** One intended failure against old text; 3 focused offline tests plus scoped TypeScript passed. Explicit retry reused the query, with no automatic request, live action or mutation.
+
+## Prompt 2602: Canvas Review Round names versions for screen readers
+
+**Status:** Verified on main (431982745b06aaa3e0d506f93e040cbeaa004d22). Not deployed.
+
+**Prompt:** Give Review Round buttons a label that includes the version and frame name, and identify removed versions without changing which frame opens.
+
+**Verification:** Reproduced missing accessible labels. All 76 focused offline tests and Canvas TypeScript passed; native assistive technology not tested.
