@@ -1,7 +1,7 @@
 // Shortcuts read the way each platform writes them (⌘K on Apple devices, Ctrl+K elsewhere) and the platform is detected
 // from what the browser reports, iPadOS pretending to be a Mac included.
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPlatform, formatShortcut, inShell, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
+import { applyPlatform, ariaKeyShortcuts, formatShortcut, inShell, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
 
 const g = globalThis as any;
 afterEach(() => { delete g.__stubDoc; });
@@ -74,5 +74,48 @@ describe("applyPlatform", () => {
     expect(inShell(selfWin)).toBe(false);
     expect(inShell({ parent: {} } as never)).toBe(true);
     expect(inShell(undefined)).toBe(false);
+  });
+});
+
+describe("ariaKeyShortcuts", () => {
+  it("writes a shortcut as people read it in aria-keyshortcuts' words, on every platform's way of writing it", () => {
+    expect(ariaKeyShortcuts("⌘K", "mac")).toBe("Meta+K");
+    expect(ariaKeyShortcuts("⇧⌘C", "mac")).toBe("Shift+Meta+C");
+    expect(ariaKeyShortcuts("⌘⇧D", "mac")).toBe("Shift+Meta+D"); // the Terminal's order reads the same
+    expect(ariaKeyShortcuts("⌥⌘I", "mac")).toBe("Alt+Meta+I");
+    expect(ariaKeyShortcuts("⌘,", "mac")).toBe("Meta+,");
+    expect(ariaKeyShortcuts("⌘\\", "mac")).toBe("Meta+\\");
+    expect(ariaKeyShortcuts("⌘↑", "mac")).toBe("Meta+ArrowUp");
+    expect(ariaKeyShortcuts("Ctrl+Shift+P", "windows")).toBe("Control+Shift+P");
+    expect(ariaKeyShortcuts("Ctrl+W", "linux")).toBe("Control+W");
+    expect(ariaKeyShortcuts("Ctrl+Alt+R", "mac")).toBe("Control+Alt+R");
+    expect(ariaKeyShortcuts("Ctrl+PgDn", "windows")).toBe("Control+PageDown");
+    expect(ariaKeyShortcuts("Ctrl+Shift+↑", "linux")).toBe("Control+Shift+ArrowUp");
+    expect(ariaKeyShortcuts("Ctrl++", "windows")).toBe("Control+Plus");
+    expect(ariaKeyShortcuts("Win+Shift+S", "windows")).toBe("Shift+Meta+S");
+    expect(ariaKeyShortcuts("Hyper 3", "mac")).toBe("Control+Alt+Shift+Meta+3");
+    expect(ariaKeyShortcuts("Hyper+3", "linux")).toBe("Control+Alt+Shift+Meta+3");
+  });
+  it("names one key alone the way the browser does", () => {
+    expect(ariaKeyShortcuts("K")).toBe("K");
+    expect(ariaKeyShortcuts("k")).toBe("K");
+    expect(ariaKeyShortcuts("F2")).toBe("F2");
+    expect(ariaKeyShortcuts("Esc")).toBe("Escape");
+    expect(ariaKeyShortcuts("↵")).toBe("Enter");
+    expect(ariaKeyShortcuts("⌫")).toBe("Backspace");
+    expect(ariaKeyShortcuts("/")).toBe("/");
+    expect(ariaKeyShortcuts("Space")).toBe("Space");
+  });
+  it("Mod follows the platform", () => {
+    expect(ariaKeyShortcuts("Mod+K", "mac")).toBe("Meta+K");
+    expect(ariaKeyShortcuts("Mod+K", "ios")).toBe("Meta+K");
+    expect(ariaKeyShortcuts("Mod+Shift+A", "windows")).toBe("Control+Shift+A");
+  });
+  it("leaves words that are not a key chord alone: a time, a day, a count, a share, a click", () => {
+    for (const words of ["8 PM", "Sat", "Tomorrow", "50%", "3", "12", "⌥-click", "Alt-click", "", "  ", "Shift+", "⌘⇧", "Foo+K"]) {
+      expect(ariaKeyShortcuts(words, "mac"), words).toBeUndefined();
+    }
+    expect(ariaKeyShortcuts(undefined)).toBeUndefined();
+    expect(ariaKeyShortcuts(null)).toBeUndefined();
   });
 });

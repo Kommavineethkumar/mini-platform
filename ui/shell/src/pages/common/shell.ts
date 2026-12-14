@@ -10,7 +10,7 @@ export interface PageProps {
   params?: Record<string, unknown>;
   navigate: (page: string, params?: Record<string, unknown>) => void;
   openApp: (appId: string, viewId?: string, params?: unknown) => void;
-  toast: (text: string, action?: { label: string; run: () => void }, tone?: "error") => void;
+  toast: (text: string, action?: { label: string; run: () => void }, tone?: "error" | "quiet") => void;
 }
 
 /** What the frame passes today: { route, sub, params, navigate(route) }. */
@@ -29,9 +29,10 @@ export function subFor(page: string, params?: Record<string, unknown>): string {
 
 export const shellNavigate = (page: string, params: Record<string, unknown> = {}) => { store.openCore(page, subFor(page, params), params); };
 export const shellOpenApp = (appId: string, viewId?: string, params?: unknown) => { store.openView({ appId, viewId, params }); };
-/** `tone: "error"` for something that did not work: the failure icon and colour instead of the neutral check mark. */
-export const shellToast = (text: string, action?: { label: string; run: () => void }, tone?: "error") => {
-  store.toast(text, { ...(action ? { action: action.label, onAction: action.run } : {}), ...(tone === "error" ? { icon: "warn" } : {}) });
+/** `tone: "error"` for something that did not work: the failure icon and colour instead of the neutral check mark. `tone: "quiet"`
+ *  for a result the page already says in its own status line: the toast is shown but not said (round two hundred and seventy-seven). */
+export const shellToast = (text: string, action?: { label: string; run: () => void }, tone?: "error" | "quiet") => {
+  store.toast(text, { ...(action ? { action: action.label, onAction: action.run } : {}), ...(tone === "error" ? { icon: "warn" } : {}), ...(tone === "quiet" ? { quiet: true } : {}) });
 };
 
 /** Resolve page params: explicit params win, then the frame's `sub` route is exposed as `sub`. */

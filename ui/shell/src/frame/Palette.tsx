@@ -64,7 +64,8 @@ import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addO
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
-import { checkKinFileTargets, kinFocusName } from "./roomsCommands";
+import { checkKinClosedTargets, checkKinFileTargets, kinFocusName } from "./roomsCommands";
+import { kinKeptAtOpen } from "./sidebar/kinReopen";
 import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
 import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -361,7 +362,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Kin (labs.kin, round two hundred and twenty-two): the found row the sidebar's focus is on as the palette opens, noted once,
   // before the field takes the focus and before the list is built; its open action leads the list (below). Nothing with the lab off.
   // Round two hundred and forty-three: then the Agent is asked whether the files the palette lists are still there.
-  useState(() => { if (!standalone) { holdFoundFocus(focusOrigin()); checkKinFileTargets(); } return null; });
+  // Round two hundred and seventy-six: and the Browser which of the closed tabs it lists to reopen it still keeps.
+  useState(() => { if (!standalone) { holdFoundFocus(focusOrigin()); checkKinFileTargets(); checkKinClosedTargets(); } return null; });
   useEffect(() => () => { releaseFoundFocus(); }, []);
   const [scope, setScope] = useState<PaletteScope>("all");
   // Reel (labs.reel): where the search looks, and which way the word last rolled (for its motion).
@@ -642,7 +644,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return () => clearTimeout(t);
   }, [apps.value, addOnReadFailed.value]);
   const phone = phoneMode.value;
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone]);
+  // Kin (round two hundred and seventy-six): built again once the Browser answers which closed tabs it still keeps (null and
+  // never changed with the lab off), so a "Reopen …" row it no longer keeps goes while the palette is open.
+  const keptAtOpen = kinKeptAtOpen.value;
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);

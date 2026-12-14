@@ -281,3 +281,81 @@ describe("toast anatomy", () => {
     expect(root.querySelector(".mini-toast .ta")).toBeNull();
   });
 });
+
+/** The name a screen reader reads: the button's text without what is hidden from it (aria-hidden); `.sr-only` text counts. */
+const readName = (el: Element): string => {
+  const walk = (n: Node): string => {
+    if (n.nodeType === 3) return n.textContent ?? "";
+    if (n instanceof Element && n.getAttribute("aria-hidden") === "true") return "";
+    return [...n.childNodes].map(walk).join("");
+  };
+  return walk(el).replace(/\s+/g, " ").trim();
+};
+
+describe("a menu item's name and shortcut", () => {
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const item = (words: string) => present(items().find((b) => b.textContent?.startsWith(words)));
+
+  it("reads its words, not its shortcut hint, and tells the hint as aria-keyshortcuts", () => {
+    act(() => {
+      render(
+        <Popover x={10} y={10} onClose={() => {}} label="Actions">
+          <MenuItem shortcut="K">Show related</MenuItem>
+          <MenuItem shortcut="⇧⌘P">Palette</MenuItem>
+          <MenuItem shortcut="Ctrl+Shift+P">Snippets</MenuItem>
+        </Popover>, root);
+    });
+    expect(readName(item("Show related"))).toBe("Show related");
+    expect(item("Show related").getAttribute("aria-keyshortcuts")).toBe("K");
+    expect(readName(item("Palette"))).toBe("Palette");
+    expect(item("Palette").getAttribute("aria-keyshortcuts")).toBe("Shift+Meta+P");
+    expect(item("Snippets").getAttribute("aria-keyshortcuts")).toBe("Control+Shift+P");
+    // On screen nothing changes: the hint is drawn where it was, with the same words.
+    expect(item("Show related").querySelector(".mi-k")?.textContent).toBe("K");
+    expect(item("Palette").querySelector(".mi-k")?.textContent).toBe("⇧⌘P");
+    expect(item("Show related").textContent).toBe("Show relatedK");
+  });
+
+  it("reads its muted words after a comma only a screen reader hears", () => {
+    act(() => {
+      render(
+        <Popover x={10} y={10} onClose={() => {}} label="Actions">
+          <MenuItem sub="Queues chat">Open the chat that found it</MenuItem>
+          <MenuItem sub="What this code does" shortcut="⇧⌘E">Explain</MenuItem>
+        </Popover>, root);
+    });
+    expect(readName(item("Open the chat"))).toBe("Open the chat that found it, Queues chat");
+    // The comma is the muted words' own first, hidden from sight: on screen only the margin parts them, as before.
+    expect(item("Open the chat").querySelector(".mi-sub")?.textContent).toBe(", Queues chat");
+    expect(readName(item("Explain"))).toBe("Explain, What this code does");
+    expect(item("Explain").getAttribute("aria-keyshortcuts")).toBe("Shift+Meta+E");
+    const comma = present(item("Open the chat").querySelector(".mi-sub > .sr-only"));
+    expect(comma.textContent).toBe(", ");
+  });
+
+  it("keeps a hint that is not a key as words, after a comma, and gives no aria-keyshortcuts", () => {
+    act(() => {
+      render(
+        <Popover x={10} y={10} onClose={() => {}} label="Actions">
+          <MenuItem shortcut="8 PM">Tonight</MenuItem>
+          <MenuItem shortcut="50%">Half</MenuItem>
+          <MenuItem shortcut="12">Inbox</MenuItem>
+        </Popover>, root);
+    });
+    expect(readName(item("Tonight"))).toBe("Tonight, 8 PM");
+    expect(readName(item("Half"))).toBe("Half, 50%");
+    expect(readName(item("Inbox"))).toBe("Inbox, 12");
+    for (const b of items()) expect(b.hasAttribute("aria-keyshortcuts")).toBe(false);
+    expect(item("Tonight").querySelector(".mi-k")?.textContent).toBe(", 8 PM");
+    expect(item("Tonight").querySelector(".mi-k > .sr-only")?.textContent).toBe(", ");
+  });
+
+  it("an item with no shortcut and no muted words is drawn as before", () => {
+    act(() => { render(<Popover x={10} y={10} onClose={() => {}} label="Actions"><MenuItem>Open</MenuItem></Popover>, root); });
+    const b = item("Open");
+    expect(b.hasAttribute("aria-keyshortcuts")).toBe(false);
+    expect(b.querySelector(".sr-only")).toBeNull();
+    expect(b.querySelector(".mi-k")).toBeNull();
+    expect(readName(b)).toBe("Open");
+  });
+});

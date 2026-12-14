@@ -111,7 +111,7 @@ describe("the Export button and its menu", () => {
     expect(items()).toHaveLength(0);
     await click(button());
     expect(button().getAttribute("aria-expanded")).toBe("true");
-    expect(items().map((b) => (b.textContent ?? "").replace(/Nothing selected|Select a frame.*/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
+    expect(items().map((b) => (b.textContent ?? "").replace(/, (Nothing selected|Select a frame.*)/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
   });
 
   it("with nothing selected exports the whole board, and the selection and the frame cannot be picked", async () => {

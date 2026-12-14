@@ -208,6 +208,8 @@ export function Toasts() {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),
       actions: own.length || goTo.length ? [...goTo, ...own] : undefined,
+      // Shown but not said: the page that raised it says the same result in its own status line.
+      ...(t.quiet ? { quiet: true } : {}),
       // Requests are never timed: they stay until answered or dismissed.
       ...(tide && t.ttl ? { duration: t.ttl } : {}),
     };

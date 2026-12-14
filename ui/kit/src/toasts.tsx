@@ -34,6 +34,10 @@ export interface StackToast {
    *  Tide show their card's four cells here in the Line form (TRUST-SPEC 5.11, command.html#tide). Not clamped with the
    *  text, so the text running long never hides it. */
   detail?: ComponentChildren;
+  /** True: shown but not said. The card is not a live region of its own and opts out of the stack's (`aria-live="off"`, no
+   *  `role="status"`), for a result the page that raised it already says in its own status line, so a screen reader hears it
+   *  once. Its words and buttons are still read when the person reaches them. Default false: said as before. */
+  quiet?: boolean;
 }
 
 /** Why a toast left: the person closed it (close button, Esc, a swipe), or its own timer ran out. */
@@ -260,7 +264,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   };
   const icon = t.icon ?? (t.kind === "warn" || t.kind === "danger" ? "warn" : t.kind === "agent" || t.kind === "needs" ? "agent" : "check");
   return (
-    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role="status" tabIndex={-1}
+    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
       aria-hidden={hidden ? "true" : undefined} inert={behind || hidden ? true : undefined}
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}

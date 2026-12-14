@@ -84,7 +84,7 @@ export function PaneTrustSheet(props: { appId: string; onClose: () => void; open
         {!app ? <p class="muted" style={{ margin: 0 }}>{name} is no longer installed.</p>
           : rules.data ? (
             <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => { void rules.reload(); }}
-              toast={(t) => { toast(t); }} forApp={app} focusLine={props.focusLine} openMode={mode} recovered={recovered.current}
+              toast={(t, o) => { toast(t, o?.quiet ? { quiet: true } : {}); }} forApp={app} focusLine={props.focusLine} openMode={mode} recovered={recovered.current}
               rulesFailed={rules.error ? { error: rules.error, cause: rules.cause, retry: rules.reload } : undefined} />
           )
           : firstFailed ? (

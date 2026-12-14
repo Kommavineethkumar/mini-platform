@@ -5,10 +5,10 @@ import { labKin } from "../state/labs";
 import type { LooseThread } from "../state/kinLoose";
 import type { KinStackPlan } from "../state/kinStack";
 import { frontEntryOf, kinGraph, kinName, kinThreadListed, type KinRelative } from "../state/rooms";
-import { currentRoom, hideKin, kinSeenNames, kinShowsAll, kinShown, leaveRoom, roomEntries, rooms, roomsFlat, roomsState, saveAsRoom, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
+import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, leaveRoom, roomEntries, roomLayoutEntries, rooms, roomsFlat, roomsState, saveAsRoom, setKinAll, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
-import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
+import { looseOfferLabels, looseOffersNow, notNowLoose } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
@@ -16,7 +16,7 @@ import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./s
 import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
 import { foundChatOf, openFoundChat, type FoundChat } from "./sidebar/kinFoundChat";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
-import { canOpenNote, canReopen, openKinNote, reopenKin } from "./sidebar/kinReopen";
+import { askKinKeptAtOpen, canOpenNote, canReopen, knownNotKept, openKinNote, reopenKin } from "./sidebar/kinReopen";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -152,6 +152,41 @@ export function runKinLooseCommand(name: string): boolean {
   return true;
 }
 /**
+ * Kin, round two hundred and seventy-six: the loose tray's "Not now" from the palette, one row per set the palette offers to
+ * stack, named by the same words with "Not now: " before them, so a set can be put away without reaching the tray. The press
+ * is the tray's own (kinLoose.tsx `notNowLoose`): hidden for this session, said, and a toast with Undo for ten seconds; nothing
+ * is sent or stored. Names start with this, then the set's key, as the stack rows' do.
+ */
+export const KIN_NOT_NOW_PREFIX = "rooms.kinNotNow:";
+/** The palette name of a set's Not now: by its key, never by its place. */
+export const kinNotNowName = (t: LooseThread) => `${KIN_NOT_NOW_PREFIX}${encodeURIComponent(t.id)}`;
+
+/** The palette's Not now rows, one per loose set offered now, in the tray's order (none with Kin off). commands.ts lists them. */
+export function kinNotNowPaletteCommands(): PaletteRow[] {
+  const sets = kinLooseTargets();
+  const labels = looseOfferLabels(sets);
+  return sets.map((t, i) => {
+    const name = kinNotNowName(t);
+    return {
+      name, title: `Not now: ${labels[i] ?? "Stack loose tabs from one thread"}`, sub: "Stop offering to stack these tabs for now, with Undo",
+      keywords: ["not now", "later", "dismiss", "hide", "keep loose", "loose", "stack", "tidy", "tabs", "related", "kin"], icon: "x",
+      available: () => kinLooseTargets().some((x) => kinNotNowName(x) === name),
+    };
+  });
+}
+/**
+ * Run a set's Not now row: the set is looked for again by its name, and put away only while it is still offered. False for a
+ * name that is not one, or when that set is no longer offered (then it says so, with the lab on).
+ */
+export function runKinNotNowCommand(name: string): boolean {
+  if (!name.startsWith(KIN_NOT_NOW_PREFIX)) return false;
+  close();
+  const t = kinLooseTargets().find((x) => kinNotNowName(x) === name);
+  if (!t) return notOffered("Those tabs are no longer offered as a stack, so nothing changed.");
+  notNowLoose(t);
+  return true;
+}
+/**
  * Kin, round two hundred and seventy-three: the closed relatives of the row in front, reached from the palette as its pulled
  * thread's buttons reach them, so they are found by their words without pulling the thread first: "Reopen Ring buffers" for a
  * closed Browser tab the Browser may still keep (kinReopen.ts `canReopen`) and "Open Queue notes in Notes" for a note that has
@@ -203,9 +238,25 @@ export function runKinClosedCommand(name: string): boolean {
   if (!kind) return false;
   const r = closedTargets(kind).find((x) => kinClosedName(x, kind) === name);
   close();
-  if (!r) return notOffered(kind === "tab" ? "That closed tab is no longer related to what is in front, so nothing was reopened." : "That note is no longer related to what is in front, so nothing opened.");
+  if (!r) {
+    // Round two hundred and seventy-six: still on the thread of what is in front, but the Browser said it no longer keeps it
+    // (asked as the palette opened, or a refused press): say so in the Browser's own words.
+    const gone = kind === "tab" ? kinFront()?.list.find((x) => kinClosedName(x, "tab") === name && !x.entry && !x.private && knownNotKept(x)) : undefined;
+    if (gone) return notOffered(`${kinName(gone)} is no longer in recently closed tabs, so it can't be reopened.`);
+    return notOffered(kind === "tab" ? "That closed tab is no longer related to what is in front, so nothing was reopened." : "That note is no longer related to what is in front, so nothing opened.");
+  }
   void (kind === "tab" ? reopenKin(r, kinName(r)) : openKinNote(r, kinName(r)));
   return true;
+}
+/**
+ * Kin, round two hundred and seventy-six: as the palette opens, ask the Browser which of the closed tabs related to what is in
+ * front it still keeps (kinReopen.ts `askKinKeptAtOpen`: ids only, one question, a ready Browser frame only), so the "Reopen …"
+ * rows leave out a tab it no longer keeps. Nothing with the lab off, in another layout, or with no closed tab in front's thread.
+ */
+export function checkKinClosedTargets(): void {
+  if (!labKin.peek()) return;
+  const f = kinFront();
+  if (f) void askKinKeptAtOpen(f.list);
 }
 /**
  * Kin, round two hundred and twenty-two: `list` with the found row the sidebar's focus was on as the palette opened put first,
@@ -416,6 +467,28 @@ function openKinChatNow(): void {
   if (t) void openFoundChat(t.entry, roomEntries.peek());
   else notOffered("What is in front no longer comes from a chat listed here, so nothing opened.");
 }
+/**
+ * Kin, round two hundred and seventy-six: the pulled thread's "Show all N" and "Show fewer" from the palette, while a thread is
+ * shown in the Rooms sidebar or Thread + Lens and is longer than its capped list: whether it lists all of it now, and how many
+ * it has in all. Null with the lab off, in another layout, with no thread shown, or when the capped list is the whole thread.
+ */
+export function kinAllTarget(): { all: boolean; whole: number } | null {
+  if (!labKin.value || !kinLayout()) return null;
+  const key = kinShown.value;
+  if (key === null) return null;
+  const listed = kinThreadListed(kinGraph(roomLayoutEntries.value, roomsState.value.rooms, hiddenKinKeys.value), key, kinShowsAll(key));
+  return listed.longer && listed.list.length ? { all: listed.all, whole: listed.whole } : null;
+}
+/** Run "Show all" (`all`) or "Show fewer": the thread's own button's press (`setKinAll`), which says what is listed now. */
+function setKinAllNow(all: boolean): void {
+  close();
+  const t = kinAllTarget();
+  if (!t) { notOffered("No related thread with more to list is shown in the sidebar."); return; }
+  if (t.all === all) { notOffered(all ? "The whole thread is already listed in the sidebar." : "Only the nearest related are already listed in the sidebar."); return; }
+  if (!sidebarShown.peek()) sidebarSheet.value = true;
+  setKinAll(all);
+}
+
 /** "Show what is related to this": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {
   close();
@@ -435,6 +508,8 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
+  "rooms.kinAll": () => { setKinAllNow(true); },
+  "rooms.kinFewer": () => { setKinAllNow(false); },
   "rooms.kinBeside": openKinBesideNow,
   "rooms.kinChat": openKinChatNow,
   "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); else notOffered("No tabs related to what is in front can be stacked here."); },
@@ -457,6 +532,8 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   // Round two hundred and seventy-three: "Kin" is our name for the lab, so the titles say what they do; it stays a search word.
   { name: "rooms.kin", title: "Show what is related to this", sub: "Where what is in front came from and what came from it, in the sidebar", keywords: ["kin", "thread", "related", "related tabs", "show related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
   { name: "rooms.kinHide", title: "Hide related", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "related tabs", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
+  { name: "rooms.kinAll", get title() { const t = kinAllTarget(); return t ? `Show all ${t.whole} related on this thread` : "Show all related on this thread"; }, sub: "List the whole thread in the sidebar, not only the nearest", keywords: ["kin", "related", "thread", "show all", "all", "more", "whole", "expand", "list"], icon: "branch", available: () => kinAllTarget()?.all === false },
+  { name: "rooms.kinFewer", title: "Show fewer related on this thread", sub: "List only the nearest related in the sidebar again", keywords: ["kin", "related", "thread", "show fewer", "fewer", "less", "collapse", "list"], icon: "branch", available: () => kinAllTarget()?.all === true },
   { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
   { name: "rooms.kinBeside", get title() { return kinBesideTitle(kinBesideTarget()); }, get sub() { return kinBesideSub(kinBesideTarget()); }, keywords: ["kin", "related", "side by side", "beside", "split", "panes", "thread", "chat", "note", "terminal", "rooms"], icon: "beside", available: () => kinBesideTarget() !== null },
   { name: "rooms.kinChat", get title() { return kinChatTarget()?.chat.title ?? "Open the chat this came from"; }, get sub() { const t = kinChatTarget(); return t ? `${t.chat.name}, in the Agent` : "The Agent chat whose run found, made or started what is in front"; }, get keywords() { return kinChatKeywords(); }, icon: "agent", available: () => kinChatTarget() !== null },

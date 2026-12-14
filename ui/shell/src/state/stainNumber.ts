@@ -1,6 +1,7 @@
 // Stain in the shell, card and routing numbers however their digits are separated (Labs, off by default; round two hundred
 // and twelve). A copy of the reading in the Agent's apps/agent/src/core/stain-number.ts, as ./stainAmount.ts is of its
-// amounts: the shell shares no package with the Agent. A change to one belongs in both.
+// amounts: the shell shares no package with the Agent. A change to one belongs in both, and in the Editor's copy
+// (apps/editor/src/stainNumber.ts, round two hundred and seventy-eight).
 //
 // The rule: written as digits with any common separators between them (spaces, no-break and thin spaces, hyphens and
 // dashes, dots, slashes, underscores, alone or mixed; look-alike digits and fullwidth signs read as ASCII), 13 to 19 digits

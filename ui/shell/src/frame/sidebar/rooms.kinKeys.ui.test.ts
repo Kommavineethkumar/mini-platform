@@ -117,6 +117,11 @@ const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="men
 /** A menu item's whole text, as a screen reader reads its name (the kit puts the muted words in the same button). */
 const nameOf = (b: HTMLElement) => (b.textContent ?? "").replace(/\s+/g, " ").trim();
 const itemNamed = (start: string) => items().find((b) => nameOf(b).startsWith(start));
+/** What a screen reader reads for an item: its text without what is hidden from it (aria-hidden); the kit's `.sr-only` comma counts. */
+const spokenName = (el: Node): string => {
+  const walk = (n: Node): string => (n.nodeType === 3 ? n.textContent ?? "" : n instanceof Element && n.getAttribute("aria-hidden") === "true" ? "" : [...n.childNodes].map(walk).join(""));
+  return walk(el).replace(/\s+/g, " ").trim();
+};
 const drawMenu = (m: MenuAt) => act(() => render(h(EntryMenu, { m, onClose: () => {}, onSnooze: () => {} }), host));
 const drawRooms = () => act(() => render(h(RoomsList, { onMenu }), host));
 const rowBtn = (e: SbEntry) => host.querySelector<HTMLButtonElement>(`[data-entry="${CSS.escape(`${e.appId}${SEP}${e.id}`)}"] .sb-r`);
@@ -162,6 +167,13 @@ describe("Kin's offers, lab on, with the real apps' rows", () => {
     expect(names).toContain("Open the chat that found it, Queues chat");
     expect(names.some((n) => n.startsWith(KIN_SHOW_WORDS))).toBe(true);
     for (const n of names.slice(0, 3)) expect(n).not.toMatch(NOT_PLAIN);
+    // Round two hundred and seventy-nine: the K drawn beside Show related is told as its shortcut, not read into its name
+    // ("Show relatedK"), and the chat's name is read after the kit's comma.
+    const show = must(itemNamed(KIN_SHOW_WORDS), "Show related");
+    expect(spokenName(show)).toBe(KIN_SHOW_WORDS);
+    expect(show.getAttribute("aria-keyshortcuts")).toBe("K");
+    expect(show.querySelector(".mi-k")?.textContent).toBe("K");
+    expect(spokenName(must(itemNamed("Open the chat that found it"), "chat item"))).toBe("Open the chat that found it, Queues chat");
     // A pinned note the run made offers its chat too, as Notes publishes it.
     drawMenu({ e: MADE, x: 0, y: 0 });
     expect(items().map(nameOf)).toContain("Open the chat that made it, Queues chat");

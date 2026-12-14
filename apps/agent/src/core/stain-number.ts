@@ -25,8 +25,10 @@
 // the ABA check with the host's prefixes, `abaValid`), as the host and memory read one; an unlabelled nine-digit number stays
 // as written. `numbersMasked` and `digitsMasked` mask it by its last three.
 //
-// The shell keeps a copy (ui/shell/src/state/stainNumber.ts). The host reads card and routing numbers in page text with the
-// same separators and stricter guards, since it reads free text (crates/mini-host/src/stain_origins.rs `card_at`, `aba_at`).
+// The shell keeps a copy (ui/shell/src/state/stainNumber.ts), and so does the Editor, for its read-only view of a proposed
+// change (apps/editor/src/stainNumber.ts, round two hundred and seventy-eight). The host reads card and routing numbers in
+// page text with the same separators and stricter guards, since it reads free text (crates/mini-host/src/stain_origins.rs
+// `card_at`, `aba_at`).
 // Pure; no imports.
 
 /** A Unicode decimal digit (any script). */

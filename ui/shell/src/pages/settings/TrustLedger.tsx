@@ -59,7 +59,11 @@
 // Round two hundred and seventy-four: each row's control is named by its words and its line (`rowControlLabel`), the status line
 // says the same words again when they are a new result (`useSaid`), and in a pane's sheet Escape closes a renewal or the ways to end
 // an agent before the sheet (`useEscapeLayer`).
+// Round two hundred and seventy-seven: the toasts for results the status line already says (Restored, Renewed, Kept for 30 days,
+// a disconnect, Line made) are shown but not said (`SAID_HERE`), so a screen reader hears each result once; and Details opened
+// from a row's menu is said (`detailsOpenSaid`) and takes the keyboard, which Escape gives back to the row's menu (`LineDetails`).
 import "./trustLedger.css";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
@@ -76,7 +80,7 @@ import {
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewGone, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   OWN_CHANGE_MS, changedElsewhereText, ledgerChanges,
-  expiringText, renewSoonLabel, renewingSaid, rowControlLabel, soonestToRenew,
+  detailsOpenSaid, expiringText, renewSoonLabel, renewingSaid, rowControlLabel, soonestToRenew,
   LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, LOADED_AGAIN, STILL_FAILING, lateFailedText, loadFailedText,
   scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
@@ -98,6 +102,8 @@ const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 const MENU_TRIGGER = 'button[aria-label^="More for: "]';
 /** Where the keyboard goes after a strike: Restore, else Renew, else the row's words ("It will ask again.", "Forgotten."). */
 const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
+/** Round two hundred and seventy-seven: a toast for a result the status line already says in longer words: shown, not said. */
+const SAID_HERE = { quiet: true } as const;
 /**
  * Round two hundred and forty-one: the controls on a row the keyboard can be on when a change made elsewhere redraws it. The one
  * it was on is tried first, then what a strike or a restore leaves (`AFTER_STRIKE`, Strike), then the row's menu, then the row.
@@ -173,7 +179,9 @@ type FocusMore = { first?: string; among?: string[]; onRow?: boolean };
 type FocusReq = { n: number; id: string; want: string[]; order: string[] } & FocusMore;
 
 export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn, forApp, openMode, rulesFailed, recovered }: {
-  rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
+  rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void;
+  /** A short toast for a result. `quiet`: the status line already says it, so the toast is shown but not said (round 277). */
+  toast: (t: string, o?: { quiet?: boolean }) => void;
   /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
   focusLine?: string;
   /**
@@ -643,7 +651,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       });
       if (ok === undefined) { await trust.reload(); askFocus(l.id, AFTER_STRIKE); return; }
       setSaid(`Restored: ${l.sentence}.`);
-      toast("Restored");
+      toast("Restored", SAID_HERE);
       await trust.reload();
       askFocus(l.id, [".tl-strike"]);
       reload();
@@ -656,7 +664,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     keep(struck.filter((x) => x !== s));
     askFocus(l.id, [".tl-strike"]);
     setSaid(`Restored: ${l.sentence}.`);
-    toast("Restored");
+    toast("Restored", SAID_HERE);
     reload();
   };
 
@@ -717,7 +725,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     }
     setRenewing(undefined);
     setSaid(renewedMessage(l, res.line?.expiresAt));
-    toast("Renewed");
+    toast("Renewed", SAID_HERE);
     // The renewed line moves (it no longer ends soon): the keyboard follows it to its menu, or from the banner back to its Renew
     // while another yes still ends soon.
     await trust.reload();
@@ -744,7 +752,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const done = res.kept.length;
     const end = keptEnd(res.kept, at);
     setSaid(one && done === 1 ? keptLineMessage(head, end) : gaveMessage(done, targets.length, end));
-    if (done) toast(`Kept for ${LEGACY_KEEP_DAYS} days`);
+    if (done) toast(`Kept for ${LEGACY_KEEP_DAYS} days`, SAID_HERE);
     await trust.reload();
     if (!done) pressed();
     else if (one) askFocus(head.id, [".tl-strike"]);
@@ -777,7 +785,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (ok === undefined) return;
     setDisconnecting(undefined);
     setSaid(`Disconnected ${target.name}. It has to ask before it connects again.`);
-    toast(`${target.name} was disconnected`);
+    toast(`${target.name} was disconnected`, SAID_HERE);
     // The dialog gives the focus back to its opener, which the reload may take away: the row's words, else its menu.
     await trust.reload();
     askFocus(target.from, [".tl-gone"]);
@@ -803,8 +811,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     setShut({ q: "", ids: new Set() });
     if (among.length) askFocus(among[0], [], { among, onRow: true });
   };
-  const toggleDetails = (id: string) => {
+  // Round two hundred and seventy-seven: `l` when the row's menu opened them, which says so in the status line and puts the keyboard
+  // on them; hiding them from the menu leaves the keyboard on the menu's button, where the menu gives it back.
+  const toggleDetails = (id: string, l?: TrustLine) => {
     const open = detailsOpen(id);
+    if (l && !open) { setSaid(detailsOpenSaid(l)); askFocus(id, [".tl-details"]); }
     setDetails((d) => { const n = new Set(d); if (open) n.delete(id); else n.add(id); return n; });
     if (detailOnly.has(id)) setShut((x) => {
       const ids = new Set(x.q === searchKey ? x.ids : []);
@@ -826,7 +837,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const target = disconnectTarget(l);
     // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
     if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
-    items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
+    items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id, l) });
     return items;
   };
 
@@ -860,7 +871,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       {adding && canAdd && (
         <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
-          onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
+          onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made", SAID_HERE); void trust.reload(); reload(); }} />
       )}
       {failed && (
         <div class="tl-load-failed" ref={failBox}>
@@ -956,9 +967,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
                       </div>
                       {detailsOpen(l.id) && (() => { const hits = new Set(detailHits(l, searchKey, now)); return (
-                        <dl class="tl-details" aria-label={`Details: ${l.sentence}`}>
+                        <LineDetails label={`Details: ${l.sentence}`} layer={!!forApp} onEscape={() => { toggleDetails(l.id); askFocus(l.id, []); }}>
                           {detailRows(l, now).map(([k, v]) => <div key={k} class={hits.has(k) ? "hit" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
-                        </dl>
+                        </LineDetails>
                       ); })()}
                       {renewing?.id === l.id && (
                         <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy} line={`${rowIdOf(l.id)}-sentence`} layer={!!forApp}
@@ -1049,6 +1060,29 @@ function useEscapeLayer(ref: { current: HTMLElement | null }, on: boolean | unde
   const latest = useRef(onEscape);
   latest.current = onEscape;
   useFocusScope(ref, { onEscape: on ? () => latest.current() : undefined, autofocus: false, restore: false });
+}
+
+/**
+ * Round two hundred and seventy-seven: a row's Details. It takes the keyboard from script only (the row's menu puts it here as it
+ * opens them), and Escape while it has the keyboard hides them, the keyboard back on the row's menu (`onEscape`). Inside the pane's
+ * sheet (`layer`) that Escape is a layer above the sheet only while the keyboard is in the Details, so an Escape anywhere else
+ * still closes the sheet, and open Details never stand between the person and closing it.
+ */
+function LineDetails({ label, layer, onEscape, children }: { label: string; layer: boolean; onEscape: () => void; children: ComponentChildren }) {
+  const ref = useRef<HTMLDListElement>(null);
+  const [inside, setInside] = useState(false);
+  return (
+    <dl ref={ref} class="tl-details" aria-label={label} tabIndex={-1} onFocus={() => setInside(true)} onBlur={() => setInside(false)}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onEscape(); } }}>
+      {layer && inside && <EscapeWhileIn at={ref} onEscape={onEscape} />}
+      {children}
+    </dl>
+  );
+}
+/** The Escape layer of `LineDetails` in the pane's sheet, mounted only while the keyboard is in them. Draws nothing. */
+function EscapeWhileIn({ at, onEscape }: { at: { current: HTMLElement | null }; onEscape: () => void }): null {
+  useEscapeLayer(at, true, onEscape);
+  return null;
 }
 
 /**
