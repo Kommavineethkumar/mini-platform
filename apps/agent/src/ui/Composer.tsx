@@ -1280,7 +1280,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       )}
       {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
         <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
-        <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
+        <Button size="sm" disabled={draftLocked} onClick={() => {
+          // The stored draft may still be unread, or input may already be ahead of the last paint.
+          if (draftWritable() && ta.current) void c.restoreFailedSend(ta.current.value);
+        }}>Restore to composer</Button>
         <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
       </div>}
       {kept && <div class="queue" role="status" aria-label="Unsent messages">

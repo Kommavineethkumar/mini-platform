@@ -86,6 +86,43 @@ describe("composer drafts", () => {
     expect(consumed).toEqual([1]);
   });
 
+  it.each(["waiting for saved draft", "typing before repaint"] as const)("checks the current composer before restoring a saved message (%s)", async scenario => {
+    let resolveDraft = (_: string) => {};
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending,
+      saveDraft: vi.fn(), restoreFailedSend: vi.fn(async (_: string) => {}), send: vi.fn(),
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true,
+      attachments: [], mode: "ask", thinking: "off", failedSend: { id: "saved", text: "Saved message text", attachments: [] } };
+    try {
+      await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
+      const restore = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
+      const input = root.querySelector("textarea")!;
+      expect(input.readOnly).toBe(true);
+      if (scenario === "waiting for saved draft") {
+        await act(() => restore.click());
+        expect(c.restoreFailedSend).not.toHaveBeenCalled();
+        expect(c.saveDraft).not.toHaveBeenCalled();
+      }
+      await act(async () => { resolveDraft(""); await pending; });
+      expect(input.readOnly).toBe(false);
+      await act(() => {
+        input.value = "My newer draft"; input.dispatchEvent(new Event("input", { bubbles: true }));
+        restore.click();
+      });
+      expect(c.restoreFailedSend).toHaveBeenCalledExactlyOnceWith("My newer draft");
+      expect(input.value).toBe("My newer draft");
+      await act(() => {
+        input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+        restore.click();
+      });
+      expect(c.restoreFailedSend.mock.calls).toEqual([["My newer draft"], [""]]);
+      expect(c.send).not.toHaveBeenCalled();
+    } finally { resolveDraft(""); }
+  });
+
   it("preserves a stored draft when a hand-off arrives before the draft loads", async () => {
     let resolveDraft!: (value: string) => void;
     const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
