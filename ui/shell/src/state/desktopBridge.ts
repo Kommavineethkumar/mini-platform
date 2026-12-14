@@ -239,6 +239,9 @@ export const requestPaletteReady = () => postDesktop({ type: "palette.ready" });
 export const closeFloatingPalette = () => postDesktop({ type: "palette.close" });
 export const dispatchPalettePayload = (payload: Record<string, unknown>) =>
   postDesktop({ type: "palette.dispatch", payload });
+/** Whether a palette.dispatch carrying this payload stays under the host's 8 KB message cap (counted in bytes, with margin for the envelope); the host drops a bigger one. */
+export const paletteFits = (payload: Record<string, unknown>) =>
+  new TextEncoder().encode(JSON.stringify({ type: "palette.dispatch", payload })).length <= 7000;
 export const tileActiveWindow = (op: TileOp) => postDesktop({ type: "window.tile", op });
 export const launchSystemApp = (path: string) => postDesktop({ type: "system.launchApp", path });
 export const clearClipboardHistory = () => {

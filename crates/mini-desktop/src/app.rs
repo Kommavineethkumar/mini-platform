@@ -649,7 +649,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Box::new(move |body: String| {
                 let msg = match ipc::parse(&body) {
                     Ok(msg) => msg,
-                    Err(e) => return tracing::debug!("ignored a shell message: {}", e.message),
+                    Err(e) => {
+                        // Warn, so a shell that drifts from the contract shows in release logs; the budget keeps a
+                        // remote page from filling the log with bad messages.
+                        if budget.borrow_mut().take(Instant::now()).is_some() {
+                            tracing::warn!(window = %sender.window(), "ignored a shell message: {}", e.message);
+                        }
+                        return;
+                    }
                 };
                 match ipc::in_callback(&sender, msg) {
                     InCallback::Minimize => {
