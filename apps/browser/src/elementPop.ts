@@ -218,22 +218,28 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs?: number; pollMs?: number } = {}): Promise<PickOutcome> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab || tab.private || tab.agent || !isWebUrl(tab.url) || picking) return { state: "unavailable" };
+  const page = pages.peek()[tabId];
+  const stillPickedPage = () => {
+    const current = tabs.peek().tabs.find((t) => t.id === tabId);
+    const live = pages.peek()[tabId];
+    return !!current && !current.private && !current.agent && current.url === tab.url &&
+      live?.wvId === page?.wvId && live?.loadStart === page?.loadStart && live?.loadCompletion === page?.loadCompletion;
+  };
   picking = true;
   try {
     try { await evalIn(tabId, opts.tip === undefined ? PICK_SCRIPT : pickScript(opts.tip)); } catch { return { state: "unavailable" }; }
     const until = Date.now() + (opts.timeoutMs ?? PICK_TIMEOUT_MS);
     while (Date.now() < until) {
       await sleep(opts.pollMs ?? PICK_POLL_MS);
+      if (!stillPickedPage()) return { state: "cancelled" };
       let reply: PickReply;
       try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return { state: "cancelled" }; } // the page went away
+      if (!stillPickedPage()) return { state: "cancelled" };
       if (reply.state === "picking") continue;
       if (reply.state === "cancelled") return { state: "cancelled" };
-      // The reply can arrive after the tab closed. Do not reopen the old address from a stale pick.
-      const current = tabs.peek().tabs.find((t) => t.id === tabId);
-      if (!current || current.private || current.agent || !isWebUrl(current.url)) return { state: "cancelled" };
-      return { state: "picked", selector: reply.selector, url: current.url };
+      return { state: "picked", selector: reply.selector, url: tab.url };
     }
-    await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
+    if (stillPickedPage()) await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
     return { state: "cancelled" };
   } finally { picking = false; }
 }

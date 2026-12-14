@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import { tabs } from "./state";
+import { pages } from "./pages";
 import type { WebviewEvent } from "./webview";
 
 const h = vi.hoisted(() => ({
@@ -188,19 +189,36 @@ describe("popOutElement", () => {
     expect(h.opened).toEqual([]);
   });
 
-  it("opens no pop-out when the selected tab closes before the pick reply", async () => {
-    let reply!: (value: unknown) => void;
-    h.answer = (s) => s === pop.PICK_POLL_SCRIPT ? new Promise(resolve => { reply = resolve; }) : true;
-    const before = tabs.value;
-    const picked = pop.popOutElement("t1", { pollMs: 1 });
-    try {
-      await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
-      tabs.value = { ...before, tabs: before.tabs.filter(t => t.id !== "t1") };
-      reply({ done: true, selector: "#chat" });
-      expect(await picked).toBe("cancelled");
-      expect(h.opened).toEqual([]);
-    } finally { tabs.value = before; }
-  });
+  it.each(["closed", "new address", "same-address reload"] as const)(
+    "opens no pop-out when the selected document was %s before the pick reply", async change => {
+      let reply!: (value: unknown) => void;
+      h.answer = (s) => s === pop.PICK_POLL_SCRIPT ? new Promise(resolve => { reply = resolve; }) : true;
+      const before = tabs.value, beforePages = pages.value;
+      const picked = pop.popOutElement("t1", { pollMs: 1 });
+      try {
+        await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
+        if (change === "closed") tabs.value = { ...before, tabs: before.tabs.filter(t => t.id !== "t1") };
+        else if (change === "new address") {
+          tabs.value = { ...before, tabs: before.tabs.map(t => t.id === "t1" ? { ...t, url: "https://example.com/replacement" } : t) };
+        } else pages.value = { ...beforePages, t1: { ...beforePages.t1, loading: false, loadStart: 10, loadCompletion: 11 } };
+        const beforeReply = h.evals.length;
+        reply({ done: true, selector: "#chat" });
+        expect(await picked).toBe("cancelled");
+        expect(h.opened).toEqual([]);
+        expect(h.evals).toHaveLength(beforeReply);
+
+        // A deliberate fresh selection can still use the current page.
+        if (change !== "closed") {
+          h.answer = (s) => s === pop.PICK_POLL_SCRIPT ? { done: true, selector: "#chat" } : true;
+          expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("opened");
+          expect(h.opened).toHaveLength(1);
+        }
+      } finally {
+        reply?.({ done: true, selector: null });
+        tabs.value = before; pages.value = beforePages;
+      }
+    },
+  );
 
   it("is unavailable for private tabs, non-web pages, unknown tabs and pages that cannot be scripted", async () => {
     for (const id of ["p1", "n1", "nope"]) expect(await pop.popOutElement(id, { pollMs: 1 })).toBe("unavailable");
