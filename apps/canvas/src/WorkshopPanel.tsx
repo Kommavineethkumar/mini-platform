@@ -685,9 +685,14 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
   </section>;
 }
 
+const confirmedVoteIdea = (entry: Stored<WorkshopEntry> | undefined, session: string) =>
+  !!entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
+  entry.value.kind === "idea" && entry.value.session === session;
+
 function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const ideas = visibleIdeas(p.state.entries, s);
+  const confirmedIdeas = new Set(p.state.entries.filter(entry => confirmedVoteIdea(entry, s.id)).map(entry => entry.id));
   const all = ballots(p.state.entries, s, ideas);
   const mine = all.get(me.id) ?? [];
   const counts = new Map<string, number>();
@@ -708,7 +713,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
     const session = readSession(entries);
     if (session?.id !== s.id || session.stage !== "vote") return;
     const available = visibleIdeas(entries, session);
-    if (!available.some(i => i.id === idea)) return;
+    if (!available.some(i => i.id === idea) || !confirmedVoteIdea(entries.find(row => row.id === idea), session.id)) return;
     const current = ballots(entries, session, available).get(me.id) ?? [];
     if (current.includes(idea) === select) return;
     const next = toggleVote(current, idea);
@@ -728,14 +733,14 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
       {showTotals && ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
       <ul class="wk-list" aria-label="Ideas to vote on">
         {ideas.map((i) => {
-          const on = mine.includes(i.id), n = counts.get(i.id) ?? 0;
+          const on = mine.includes(i.id), n = counts.get(i.id) ?? 0, confirmed = confirmedIdeas.has(i.id);
           return (
             <li key={i.id} class="wk-item">
               <div class="wk-idea">
                 <span class="chat-body">{i.text}</span>
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
-              {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} disabled={!connected} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
+              {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );

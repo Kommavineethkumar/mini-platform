@@ -1519,6 +1519,57 @@ describe("a facilitated workshop", () => {
     expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
   });
 
+  it("does not cast a Canvas Workshop vote for an optimistic idea awaiting sharing confirmation", async () => {
+    const net = relay();
+    const workshop = net.room(WORKSHOP_ROOM), open = workshop.driver;
+    let reached = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(workshop, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === ben.id && ops.some(op => op.op === "set" && op.id.startsWith("i:"))) {
+          reached++;
+          await held;
+        }
+        return driver.send(ops);
+      } };
+    });
+    const { a, b } = await startWorkshop(net);
+    const ready = "A confirmed idea from the facilitator", pending = "Still waiting to share";
+    await a.addIdea(ready);
+    await b.addIdea(pending);
+    try {
+      await a.click("Open review and vote");
+      await vi.waitFor(() => expect(reached).toBe(1));
+      await vi.waitFor(() => expect(numberedIdea(b.room, ready)).toBe(true));
+      const local = b.room.entries().find(row => row.value.kind === "idea" && row.value.text === pending);
+      expect(local?.pending).toBe(true);
+      expect(a.ideas()).not.toContain(pending);
+      const confirmed = must(b.room.entries().find(row => row.value.kind === "idea" && row.value.text === ready));
+      const update = vi.spyOn(b.room, "update");
+      const ballots = () => update.mock.calls.filter(([id]) => id.startsWith("v:"));
+      const target = must(b.button("Vote for: " + pending));
+      // An ordinary button activation must not create an entry for the unconfirmed idea.
+      await act(() => { target.click(); });
+      expect(ballots(), "the local optimistic idea is not yet eligible for a shared vote").toHaveLength(0);
+      expect(target.disabled).toBe(true);
+      expect(b.button("Vote for: " + ready)?.disabled).toBe(false);
+      await b.click("Vote for: " + ready);
+      expect(ballots()).toHaveLength(1);
+      expect(ballots()[0]?.[1]).toMatchObject({ kind: "ballot", ideas: [confirmed.id] });
+
+      await act(() => release());
+      await vi.waitFor(() => expect(numberedIdea(b.room, pending)).toBe(true));
+      await b.click("Vote for: " + pending);
+      expect(ballots()).toHaveLength(2);
+      expect(ballots()[1]?.[1]).toMatchObject({ kind: "ballot", ideas: [confirmed.id, local?.id] });
+      const ballot = ballotId(must(sessionIn(net)).id, ben.id);
+      await vi.waitFor(() => expect(workshop.entries.get(ballot)?.value).toMatchObject({ ideas: [confirmed.id, local?.id] }));
+      expect(reached).toBe(1);
+    } finally { release(); }
+  });
+
   it("can check the frozen counted ballot while a newer private ballot awaits confirmation", async () => {
     const net = relay();
     const workshop = net.room(WORKSHOP_ROOM);
