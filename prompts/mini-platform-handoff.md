@@ -23136,3 +23136,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Explain that previewing does not send a checkpoint. When a preview read fails, report only that failure. Keep the exact earlier confirmed receipt visible without claiming the new observation was shared.
 
 **Verification:** Three intended failures and one passing control before the fix. Four offline preview tests, one Inspector privacy check and Agent TypeScript passed. Wording only; no sends or persistence changes.
+
+## Prompt 2696: Browser research packets keep text composing when Close is pressed
+
+**Status:** Verified on main (51a60af15fd825da50f8a7bb52610e9e1387366f). Not deployed.
+
+**Prompt:** Do not close the research-packet composer when its title or note is still composing. Keep the same editor and explain how to finish first; a new Close after composition should work normally.
+
+**Verification:** Three intended failures before the fix; 63 offline tests and Browser TypeScript passed. Synthetic Close, Cancel, and Escape; no actual send, native IME, or live Portal claim.
