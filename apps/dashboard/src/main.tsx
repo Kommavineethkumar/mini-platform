@@ -12,6 +12,7 @@ import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
 import { wirePastedTile } from "./ui/pastedTile";
 import { watchPointParts } from "./pointParts";
+import { watchStart } from "./startPublisher";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -29,6 +30,8 @@ mini.ready().then(async () => {
   // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
   watchPointParts();
   wireAudience();
+  // What it draws, first few widgets, kept as a note so the Browser's new tab page can show them (`dashboard.widgets.read.v1`).
+  watchStart(store, mini.kv, { workspace: () => mini.context.workspace });
   wireSuggestions(bridge); // AK10: the Suggested shelf
   // Copy as call (labs.copycall): the shell says whether the lab is on and calls are shown; the tiles tell their line, never run it.
   watchCopyCall({ on: (ev, fn) => mini.on(ev, fn), actions: () => host.actions(), send: (show) => bridge.send("calls.show", { show }) });

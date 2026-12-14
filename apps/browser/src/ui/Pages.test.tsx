@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
 
 const store = new Map<string, unknown>();
+const startCall = vi.hoisted(() => vi.fn());
 const context: { workspace?: string; account?: string; org?: string; project?: string } = {};
 const frameContextListeners = new Set<() => void>();
 const announceFrameContext = () => { for (const receive of frameContextListeners) receive(); };
@@ -16,6 +17,7 @@ vi.mock("../mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     context,
+    call: (...a: unknown[]) => startCall(...a), audience: {}, redactWidget: (data: unknown) => ({ level: "full", data, interactive: false }),
     on: (event: string, receive: () => void) => {
       if (event === "context") frameContextListeners.add(receive);
       return () => { frameContextListeners.delete(receive); };
@@ -35,6 +37,7 @@ vi.mock("../mini", () => ({
 const S = await import("../state");
 const P = await import("./Pages");
 const { mini } = await import("../mini");
+const { resetStartWidgets } = await import("../startWidgets");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { addBookmark, emptyBookmarks, findBookmark } = await import("../core/bookmarks");
 /** `v`, or a failed test when it is missing. */
@@ -216,6 +219,7 @@ beforeEach(() => {
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
   P.startersHidden.value = null;
+  startCall.mockReset(); resetStartWidgets();
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); });
@@ -235,6 +239,31 @@ describe("resolveStartInput", () => {
 });
 
 describe("StartPage", () => {
+  it("puts the Dashboard widgets last, under the starters and the import row, and keeps them out of a private tab", async () => {
+    startCall.mockResolvedValue({ widgets: [{ id: "w1", title: "Steps", data: { kind: "metric", value: "4,200" }, at: Date.now() - 60_000 }] });
+    await mount();
+    expect(startCall).toHaveBeenCalledTimes(1);
+    const row = must(q(".start-widgets"), "widgets row");
+    for (const above of [".starters", ".start-import"]) {
+      const el = must(q(above), above);
+      expect(el.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(row.nextElementSibling).toBeNull();
+    await act(() => { render(null, root); });
+    startCall.mockClear();
+    await mount(true);
+    expect(q(".start-widgets")).toBeNull();
+    expect(startCall).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Dashboard widgets out of an agent's tab, which the agent can read", async () => {
+    startCall.mockResolvedValue({ widgets: [{ id: "w1", title: "Steps", data: { kind: "metric", value: "4,200" }, at: Date.now() - 60_000 }] });
+    await act(() => { render(<P.StartPage onOpen={onOpen} privateTab={false} viewer={{ id: "t1", agent: true } as never} />, root); });
+    await flush();
+    expect(q(".start-widgets")).toBeNull();
+    expect(startCall).not.toHaveBeenCalled();
+  });
+
   it("has a labelled search form that opens an address on Return", async () => {
     await mount();
     expect(q('form[role="search"]')!.getAttribute("aria-label")).toBe("Search or enter address");

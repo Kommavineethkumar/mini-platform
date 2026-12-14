@@ -155,11 +155,15 @@ export function parseRequests(json: unknown): PendingRequest[] {
   return out;
 }
 
+/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page). The host logs each
+ *  one; they are not something the person did, and shown as activity they would push out what was. */
+const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1"]);
+
 export function parseActivity(json: unknown): ActivityRow[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
   const out: ActivityRow[] = [];
   for (const r of list) {
-    if (!isObj(r) || typeof r.id !== "string") continue;
+    if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action)) continue;
     const actor = isObj(r.actor) ? r.actor : {};
     out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user" });
   }

@@ -10,7 +10,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - `apps/browser/manifest.json`: id `dev.mini.browser` 1.2.0. One view `main` (full-page or pane). Roles: `desktop` only.
 - Actions: `browser.navigate.v1`, `browser.read.v1`, `browser.click.v1`, `browser.type.v1` (UI handler; they drive agent tabs), `browser.screenshot.v1` (returns `unsupported_role` on desktop), and worker actions `browser.tabs.list.v1`, `browser.history.search.v1`, `browser.bookmarks.list.v1`, `browser.bookmark.add.v1`, `browser.snooze.wake.v1`.
 - Intent `open.url` (http, https). Capabilities: `host.webview`, `shell.views`, `storage.kv`, `notify`, `vault`, `shell.sidebar`, `schedule`.
-- Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`.
+- Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`, `startWidgets` (true: show up to four Dashboard widgets in one row under the new tab page's tiles, never in a private tab; off hides the row and the Browser stops asking the Dashboard).
 
 ### 1.2 What works today
 

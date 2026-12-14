@@ -458,6 +458,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-picks { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-6); }
 .start-picks-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
 .start-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+/* The Dashboard's widgets: always one row, never wrapped, the kit draws each card. How many fit follows the column's own width:
+   two on a narrow one, three on a middling one, four when there is room. The rest are not drawn rather than pushed to a second row. */
+.start-widgets { container-type: inline-size; }
+.start-widgets-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+@container (max-width: 559px) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
+@container (max-width: 419px) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
 .start-tile { min-width: 0; }
 /* Tiles sit on the page as soft fills, not outlined cards; a skin's own tile shadow still applies. */
 .start-tile.qtile { background: var(--fill); box-shadow: var(--c-tile-sh, none); }

@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-14: Dashboard widgets on the new tab page (see `docs/research/apps/browser.md`, `docs/research/apps/dashboard.md`)
+
+The Browser's new tab page can show a row of the person's Dashboard widgets under the starters. The owner approved the link on 2026-12-14; the limits below are the builder's recommended values, taken as approved.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D84 | What the new tab page shows from the Dashboard | At most four widgets in one row, in the Dashboard's own order, with an "Open Dashboard" link. Only what the Dashboard itself drew within the last three hours is shown: the Dashboard keeps a small note of its first app and custom widgets and its built-in Recent activity, and hands that note back through one read-only action (`dashboard.widgets.read.v1`). The Browser never resolves widget data itself. A card older than three hours is left out, not shown with an "old" label. The Dashboard's other built-in views, pinned actions, and loading, failed, paused or secret widgets are never handed over. The row belongs to one workspace: a workspace switch takes it off at once and asks again. It is not shown in a private tab or an agent's tab, and the setting "Show Dashboard widgets on new tabs" turns it off. | A person who has not opened the Dashboard in the last three hours sees no row, which is the calm default. The Browser's reads are kept out of Recent activity. Widgets hidden by the audience (presenting, shared screen) draw as a plain hidden line, as on the Dashboard. |
+
 ## 2026-12-13: The address bar sits inside the card (see `docs/design/browser-chrome-in-topbar.md` § 10)
 
 The Browser's bar in the top band stops looking like a control and reads as part of the page's card: a flat address field, quiet icons, and inks that follow the card.

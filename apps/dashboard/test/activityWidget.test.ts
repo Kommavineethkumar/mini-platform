@@ -12,6 +12,13 @@ describe("the Recent activity widget (AK8)", () => {
     expect(w.items!.map((i) => [i.id, i.title, i.icon])).toEqual([["a", "Created a note", "history"], ["b", "Agent finished", "warn"]]);
     expect(w.items!.every((i) => i.private === true)).toBe(true);
   });
+  it("leaves out the reads the Browser's new tab page makes to draw the Dashboard's widgets", () => {
+    const read = { ...row("r", "dev.mini.browser: Read Dashboard widgets"), action: "dashboard.widgets.read.v1" };
+    const w = activityWidget({ items: [read, row("a", "dev.mini.notes: Created a note"), { ...read, id: "r2" }] }, 5, 9);
+    expect((w.items ?? []).map((i) => i.id)).toEqual(["a"]);
+    expect(activityWidget([read], 5, 9).kind).toBe("empty");
+  });
+
   it("says so when nothing has happened, and honours the limit", () => {
     expect(activityWidget([], 5).kind).toBe("empty");
     expect(activityWidget(Array.from({ length: 9 }, (_, i) => row(String(i), "x")), 3).items).toHaveLength(3);

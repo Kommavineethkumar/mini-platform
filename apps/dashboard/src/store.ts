@@ -78,6 +78,8 @@ export class Store {
   private answering = new Map<string, { inst: string; until: number }>();
   private answerTimer: unknown = null;
   private loadedWorkspace = "";
+  /** The workspace `doc` was read for. `load` clears `doc` in the same step it moves this on, so a doc on hand is always this workspace's. */
+  get docWorkspace(): string { return this.loadedWorkspace; }
   private pending = new Map<string, Doc>();
   private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
   private lastResumeAt = -Infinity;

@@ -1,6 +1,9 @@
 // Headless actions, so the Agent (or the CLI) can use the Dashboard with its view closed.
 //  - dashboard.widget.add.v1: queue a widget spec; the Dashboard turns the queue into widgets when it is open.
 //  - dashboard.widgets.list.v1: what is on the Dashboard now, and the same as a shareable layout part (`layout`).
+//  - dashboard.widgets.read.v1: the first widgets the Dashboard last drew, as drawable data, for another app's start page. Read-only.
+//    Not resolved here: a worker cannot read an app's widget (the host's widget runtime is HTTP only), so the open Dashboard keeps
+//    a note (startPublisher.ts) and this hands it back, each at most three hours old (`START_MAX_AGE_MS`).
 //  - dashboard.layout.apply.v1: a shared layout's Dashboard part the person chose to apply (the shell's layout picker); it
 //    replaces the widgets the next time the Dashboard opens.
 import { defineWorker } from "@mini/sdk/worker";
@@ -8,6 +11,7 @@ import { DOC_KEY, sanitizeDoc } from "./core/doc";
 import { activityWidget } from "./core/activityWidget";
 import { INBOX_PREFIX, queueLayout, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
 import { dashboardPartOf } from "./core/layoutPart";
+import { START_KEY, readStart, startLimit, type StartWidget } from "./core/startWidgets";
 import type { DashboardPart } from "@mini/types/layoutBundle";
 import type { WidgetData } from "./core/types";
 
@@ -16,6 +20,7 @@ export type Actions = {
   "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string } };
   "dashboard.widget.activity.v1": { input: { limit?: number } | undefined; output: WidgetData };
   "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[]; layout?: DashboardPart; customsLeftOut?: number } };
+  "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: { widgets: StartWidget[] } };
   "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[] }; output: { queued: boolean; id?: string; note?: string } };
 };
 
@@ -51,6 +56,12 @@ export default defineWorker<Actions>({
     }));
     const { part, left } = dashboardPartOf(doc);
     return { widgets, ...(part ? { layout: part } : {}), ...(left ? { customsLeftOut: left } : {}) };
+  },
+
+  async "dashboard.widgets.read.v1"(input, ctx) {
+    const limit = startLimit(input);
+    const cur = await ctx.cap<{ value?: unknown } | undefined>("storage.kv", "get", { key: START_KEY });
+    return { widgets: readStart(cur?.value, limit, Date.now()) };
   },
 
   async "dashboard.layout.apply.v1"(input, ctx) {

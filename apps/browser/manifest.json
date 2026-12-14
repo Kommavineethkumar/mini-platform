@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2236,7 +2236,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask."
+      "reason": "Read selected page text aloud with Voice when you ask, and show a few of your Dashboard widgets on the new tab page."
     },
     {
       "id": "host.webview",
@@ -2244,7 +2244,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading."
+      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
     },
     {
       "id": "condense",
@@ -2293,6 +2293,13 @@
       "title": "Home page",
       "description": "Opened in new tabs. Leave as mini://newtab for the start page.",
       "default": "mini://newtab"
+    },
+    {
+      "key": "startWidgets",
+      "type": "boolean",
+      "title": "Show Dashboard widgets on new tabs",
+      "description": "Show up to four of your Dashboard widgets under the search field. Off hides them.",
+      "default": true
     },
     {
       "key": "sleepAfterMinutes",

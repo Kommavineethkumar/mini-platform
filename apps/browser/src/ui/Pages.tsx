@@ -18,6 +18,7 @@ import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
+import { StartWidgets } from "./StartWidgets";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
@@ -519,6 +520,8 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDr
           {hidden === true && <button ref={showSuggestions} type="button" class="btn ghost sm" onClick={e => toggleSuggestions(false, e)}>Show suggestions</button>}
         </div>
       )}
+      {/* Last, so it arrives under everything else and nothing above it moves when the Dashboard answers. */}
+      <StartWidgets privateTab={privateTab || !!viewer?.agent} />
     </div></div></div>
   );
 }

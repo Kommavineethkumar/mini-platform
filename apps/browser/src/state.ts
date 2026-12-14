@@ -35,6 +35,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (!raw) return s;
   if (raw.searchEngine === "google" || raw.searchEngine === "bing" || raw.searchEngine === "duckduckgo") s.searchEngine = raw.searchEngine;
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
+  if (typeof raw.startWidgets === "boolean") s.startWidgets = raw.startWidgets;
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
   if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;

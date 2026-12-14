@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
@@ -70,6 +70,15 @@
       "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } }, "layout": { "type": "object" }, "customsLeftOut": { "type": "integer" } }, "required": ["widgets"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.widgets.read.v1",
+      "title": "Read Dashboard widgets",
+      "description": "The first few widgets your Dashboard last showed, ready to draw (up to four, in the Dashboard's order). Read-only. Only what the Dashboard showed in the last few hours, so it is empty until the Dashboard has been opened.",
+      "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 4 } } },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "data": { "type": "object" }, "privacy": { "type": "string" }, "style": { "type": "object" }, "at": { "type": "number" } }, "required": ["id", "title", "data", "at"] } } }, "required": ["widgets"] },
       "sideEffect": "none",
       "handler": "worker"
     },

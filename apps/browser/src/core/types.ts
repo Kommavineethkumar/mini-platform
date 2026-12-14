@@ -99,6 +99,8 @@ export type SearchEngine = "duckduckgo" | "google" | "bing";
 export interface Settings {
   searchEngine: SearchEngine;
   homePage: string;
+  /** Show the first few Dashboard widgets under the new tab page's tiles (L2). Off hides the row and never asks the Dashboard. */
+  startWidgets: boolean;
   sleepAfterMinutes: number;
   /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
   maxLiveTabs: number;
@@ -141,6 +143,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
   homePage: "mini://newtab",
+  startWidgets: true,
   sleepAfterMinutes: 3,
   maxLiveTabs: 8,
   blockThirdPartyCookies: true,
