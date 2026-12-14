@@ -26822,3 +26822,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While checking Portal, keep affected team names visible but do not show cached Not shared or Awaiting response as current. Leave sharing controls disabled and show the fresh acknowledgement after readback.
 
 **Verification:** 115 focused offline tests and Team Board TypeScript passed. Two intended old failures; held read verified exactly two GETs and no send or preview.
+
+## Prompt 3155: Reader returns focus after compact sidebar navigation
+
+**Status:** Verified on main (dfec535a3e124222a7190c843d70b2b76f87334e). Not deployed.
+
+**Prompt:** When choosing a page or chapter closes the compact sidebar, return focus to the document if the sidebar owned focus. Leave an outside control alone and do not change the destination.
+
+**Verification:** 174 focused tests and Reader TypeScript passed again after the upstream stylesheet change. Contents and Pages reproduced old focus loss; outside focus stayed put. No native check.
+
+## Prompt 3156: Portal Team Skills history shows only the exact selected revision
+
+**Status:** Verified on main (8105db4c4db6ebea6537ea32f6fb062ded630076). Not deployed.
+
+**Prompt:** Hide historical instructions and Copy until Portal confirms the selected skill name and version. Offer Retry if it returns a mismatch; keep current revision, permissions, and actions unchanged.
+
+**Verification:** Five scoped offline tests and Portal TypeScript passed. Pending and mismatched reads showed neither old text nor Copy; exact retry restored both. No clipboard write or publication.
+
+## Prompt 3157: Agent keeps Context Review while launch is unconfirmed
+
+**Status:** Verified on main (49595b52d224ebc5f10e77ef96551dbc238b3aef). Not deployed.
+
+**Prompt:** Prevent Cancel review from erasing the exact draft while Launch is awaiting confirmation. Restore ordinary Cancel after settlement or refusal; do not turn draft cancellation into a stop-run action.
+
+**Verification:** 37 focused Agent tests and TypeScript passed. Held synthetic launch covered same-turn click and direct controller; no draft removal or competing send while pending. No live model call.
