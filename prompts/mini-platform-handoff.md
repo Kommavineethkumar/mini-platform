@@ -27894,3 +27894,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the current Workspace Access panel visible while the empty-view retry read is pending and coalesce rapid clicks into the same read. Preserve confirmed-empty and compatible missing-route behavior, existing rows, and all approval actions and authority.
 
 **Verification:** 18 offline Portal tests and scoped TypeScript passed. The old blank retry reproduced; held exact fixture showed one existing queue read and no decision POST.
+
+## Prompt 3289: Agent Bot Studio: check one exact retry trace at a time
+
+**Status:** Verified on main (5b8d0e6049c467ee4b3e3fc55cd4cd6e180cf9ac). Not deployed.
+
+**Prompt:** Coalesce rapid evidence checks into one exact pending read for the open Bot Studio view, announce the initiating row, and discard results for a replaced attempt. Allow a deliberate next check when it settles. Do not retry, reconcile, start workers or call providers.
+
+**Verification:** 11 offline Agent tests and TypeScript passed; the old three-read sequence reproduced, and corrected fake cases invoked no mutation or model.
+
+## Prompt 3290: Browser Downloads: avoid competing retries in one tab
+
+**Status:** Verified on main (39a7bb7fa2c1ac28d38bec23f7b9fcbb0dde3c96). Not deployed.
+
+**Prompt:** Keep one manual failed-download retry pending per exact webview. Leave other failed rows visible and let people retry them deliberately after it settles. Separate tabs remain independent; do not add automatic retry, alter transport, or change navigation policy.
+
+**Verification:** 110 offline Browser tests and TypeScript passed; one opt-in skipped. The prior fake duplicate navigation reproduced and separate-tab control passed. No live site or actual download.
+
+## Prompt 3291: Canvas Workshop: wait for a shared idea to be confirmed before voting
+
+**Status:** Verified on main (b8234da4e0146fe155e96aacc59add76e355e7b7). Not deployed.
+
+**Prompt:** Keep a pending local idea visible but require that exact same-session idea to be confirmed before enabling or recording its vote. Other confirmed ideas remain votable, and a fresh click works after confirmation. Use the current room snapshot without rereading or replaying anything.
+
+**Verification:** 106 offline Canvas tests and TypeScript passed, five existing opt-ins skipped. A held fake reveal reproduced the old ballot invocation; corrected fixture still votes on confirmed ideas only.
