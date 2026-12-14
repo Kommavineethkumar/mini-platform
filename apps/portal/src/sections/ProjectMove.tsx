@@ -128,6 +128,9 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
 /** Choose a bundle, map every person, import, then show the receipt. */
 export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { org: string; workspaces: { id: string; name: string }[]; onClose: () => void; onImported?: () => void }) {
   const people = useResource(() => api.members(org), [org]);
+  const activePeople = (people.data ?? []).filter(m => m.status === "active" || !m.status);
+  const confirmedPeople = useRef<typeof activePeople>();
+  confirmedPeople.current = people.error || people.loading ? undefined : activePeople;
   const retryingPeople = useRef(false);
   const retryPeople = async () => {
     if (retryingPeople.current || people.loading || !people.error) return;
@@ -151,7 +154,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
   const fileRead = useRef(0);
-  const lastReviewedBundle = useRef<string>();
+  const lastReviewedBundle = useRef<{ bundle: string; identities: string }>();
   const composingName = useRef<number>();
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [unconfirmedDestination, setUnconfirmedDestination] = useState<string | null>(null);
@@ -173,10 +176,20 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
       const r = parseBundle(text);
       if ("error" in r) { setFileErr(r.error); return; }
       const { exportId, payloadSha256, source, identities } = r.bundle.manifest;
-      const bundleId = JSON.stringify([exportId, payloadSha256, source.orgId, source.workspaceId, source.projectId]);
-      const sameBundle = lastReviewedBundle.current === bundleId;
-      lastReviewedBundle.current = bundleId;
-      editOptions(prev => ({ ...prev, name: sameBundle ? prev.name : "", choice: initialChoice(identities) }));
+      const bundleId = JSON.stringify([org, exportId, payloadSha256, source.orgId, source.workspaceId, source.projectId]);
+      const mappingKey = JSON.stringify(identities);
+      const sameBundle = lastReviewedBundle.current?.bundle === bundleId;
+      const sameMapping = sameBundle && lastReviewedBundle.current?.identities === mappingKey;
+      lastReviewedBundle.current = { bundle: bundleId, identities: mappingKey };
+      const available = new Set(confirmedPeople.current?.map(member => member.userId));
+      editOptions(prev => {
+        const choice = initialChoice(identities);
+        if (sameMapping) for (const { sourceUserId } of identities) {
+          const prior = prev.choice[sourceUserId];
+          if (prior === null || typeof prior === "string" && available.has(prior)) choice[sourceUserId] = prior;
+        }
+        return { ...prev, name: sameBundle ? prev.name : "", choice };
+      });
       setPicked({ bundle:r.bundle, read });
     } catch {
       if (read === fileRead.current) setFileErr("Could not read the selected project file. Choose it again or select another file.");
@@ -240,7 +253,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
       ));
     } finally { importing.current = false; }
   };
-  const opts = (people.data ?? []).filter((m) => m.status === "active" || !m.status).map((m) => ({ value: m.userId, label: m.name || m.email }));
+  const opts = activePeople.map(m => ({ value: m.userId, label: m.name || m.email }));
 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={busy ? undefined : close}
