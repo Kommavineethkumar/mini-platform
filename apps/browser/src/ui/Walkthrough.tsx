@@ -170,8 +170,18 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
     let tabId = stepTab(step.url, nav, tabs.value.tabs);
     let since: number | undefined;
     if (tabId) {
+      const reuseId = tabId;
+      const stillWalkthroughTab = () => {
+        if (stepTab(step.url, nav, tabs.peek().tabs) === reuseId) return true;
+        // The teammate reused or closed the old tab while we waited. An explicit retry starts in a new tab.
+        const key = withoutHash(step.url);
+        if (nav.tab === reuseId) nav.tab = null;
+        if (nav.pages.get(key)?.id === reuseId) nav.pages.delete(key);
+        follower.failed(step.seq, "The walkthrough tab changed before Mini could open this step.");
+        return false;
+      };
       await activate(tabId);
-      if (!current()) return;
+      if (!current() || !stillWalkthroughTab()) return;
       const visit = followerVisit(tabId);
       const page = pages.value[tabId];
       const prior = nav.pages.get(withoutHash(step.url));
@@ -180,7 +190,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
         page?.wvId && !page.loading && !page.failed && !page.elsewhere;
       if (!reuseLoaded) {
         since = await logEnd(tabId);
-        if (!current()) return;
+        if (!current() || !stillWalkthroughTab()) return;
         await navigate(tabId, step.url);
       }
     } else tabId = await openTab(step.url, { private: identityFor(room.scope).private });

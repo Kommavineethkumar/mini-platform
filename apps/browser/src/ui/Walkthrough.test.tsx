@@ -2214,6 +2214,55 @@ describe("teammate", () => {
     expect(tabs.value.tabs.find(t => t.id === "w")?.url).toBe("https://docs.example/personal-work");
   });
 
+  it.each(["activation", "navigation preparation"] as const)(
+    "does not overwrite a reused Walkthrough tab repurposed during %s", async stage => {
+      await join();
+      const first = "https://docs.example/guide";
+      const next = first + "#install";
+      const myPage = "https://docs.example/my-own-work";
+      await act(() => {
+        follower.apply({ type: "access", guests: [guest], self: guest.id });
+        follower.apply({ type: "step", step: step(1, first) });
+      });
+      await flush();
+      expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+      expect(openTab).toHaveBeenCalledTimes(1);
+
+      let finish!: () => void;
+      const held = new Promise<void>(resolve => { finish = resolve; });
+      if (stage === "activation") activate.mockReturnValueOnce(held);
+      else network.mockImplementationOnce(async () => { await held; return { entries: [], next: 7, complete: true }; });
+      try {
+        await act(() => follower.apply({ type: "step", step: step(2, next, "Installation") }));
+        await flush();
+        if (stage === "activation") expect(activate).toHaveBeenCalledExactlyOnceWith("w");
+        else expect(network).toHaveBeenLastCalledWith("wv-w", { limit: 1 });
+
+        await act(async () => {
+          tabs.value = { tabs: tabs.value.tabs.map(t => t.id === "w" ? { ...t, url: myPage } : t) };
+          finish();
+          await held;
+        });
+        await flush();
+        expect(tabs.value.tabs.find(t => t.id === "w")?.url).toBe(myPage);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(findIn).not.toHaveBeenCalled();
+        expect(follower.failed).toHaveBeenCalledWith(2, "The walkthrough tab changed before Mini could open this step.");
+
+        await act(() => press("Try again"));
+        await flush();
+        expect(openTab).toHaveBeenCalledTimes(2);
+        expect(openTab).toHaveBeenLastCalledWith(next, { private: false });
+        expect(tabs.value.tabs.find(t => t.id === "w")?.url).toBe(myPage);
+        const fresh = need(tabs.value.tabs.find(t => t.url === next), "new walkthrough tab");
+        expect(fresh.id).not.toBe("w");
+        expect(findIn).toHaveBeenCalledExactlyOnceWith(fresh.id, "Installation");
+        expect(follower.opened).toHaveBeenLastCalledWith(2);
+      } finally { finish(); }
+    },
+  );
+
   it("shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin", async () => {
     await join();
     follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
