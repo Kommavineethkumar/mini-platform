@@ -1273,9 +1273,15 @@ it("starts one deliberately submitted access review and none from a canceled sta
   clearPortalGetCache(fx.account);
 });
 
-it("does not call a research source unreviewed when the teammate review list fails", async () => {
+it.each([false, true])("keeps one exact retry for an unreadable teammate review list (closed: %s)", async closed => {
   const reviewList = "/orgs/org/snapshots?kind=note&project=project&limit=50";
   let reads = 0;
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  function ReviewFixture() {
+    const [open, setOpen] = useState(true);
+    return open ? h(SnapshotSheet, { id: "snap_1", onOpen: vi.fn(), onClose: () => setOpen(false), onDelete: async () => false }) : null;
+  }
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
     if (path === "/snapshots/snap_1") {
@@ -1287,6 +1293,7 @@ it("does not call a research source unreviewed when the teammate review list fai
     if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
     if (path === reviewList) {
       if (++reads === 1) throw new Error("Temporary reviewer directory outage");
+      await held;
       return { snapshots: [{ id: "teammate", title: "Review", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 }] };
     }
     if (path === "/snapshots/teammate") return { snapshot: { id: "teammate", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" } }, content: {
@@ -1294,12 +1301,28 @@ it("does not call a research source unreviewed when the teammate review list fai
     } };
     throw new Error("Unknown fixture route");
   });
-  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await act(() => render(h(ReviewFixture, null), root));
   await waitText("Could not load teammate reviews");
   expect(root.textContent).toContain("Exact excerpt number 1");
   expect(root.textContent).not.toContain("Not reviewed");
-  await click("Retry teammate reviews");
+  const retry = need(button("Retry teammate reviews"), "retry reviews");
+  try {
+    if (closed) {
+      await act(() => {
+        need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "close packet").click();
+        retry.click();
+      });
+      expect(reads, "Only the open packet may retry its teammate reviews").toBe(1);
+      expect(root.textContent).not.toContain("Exact excerpt number 1");
+      return;
+    }
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads, "Only the open packet may retry its teammate reviews once").toBe(2);
+    expect(root.textContent).toContain("Checking teammate reviews");
+  } finally { finish(); }
   await waitText("Checked the exact quote.");
+  await act(() => retry.click());
+  expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === "/snapshots/teammate")).toHaveLength(1);
   expect(root.textContent).not.toContain("Verified");
   expect(root.textContent).toContain("Teammate verified");
   expect(root.textContent).toContain("Review history may be incomplete");

@@ -222,12 +222,14 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   };
   const snap = res.error || (res.loading && retrying.current) ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
+  const closing = useRef(false);
+  const close = () => { closing.current = true; onClose(); };
 
   const [sharing, setSharing] = useState(false);
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
-    <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={onClose}
+    <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>Delete</Button>}
         <span style={{ flex: 1 }} />
@@ -248,7 +250,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
             {packet && snap.projectId && snap.orgId && bare(snap.orgId) === bare(s.org.id) && !res.loading
               ? <PacketReviewBody key={JSON.stringify([snap.id, snap.projectId, snap.packetLineage?.revision ?? packet.revision])}
-                  account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} />
+                  account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
                   <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
@@ -269,14 +271,25 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   );
 }
 
-function PacketReviewBody({ account, org, project, id, packet }: { account: string; org: string; project: string; id: string; packet: NonNullable<ReturnType<typeof packetOf>> }) {
+function PacketReviewBody({ account, org, project, id, packet, current }: {
+  account: string; org: string; project: string; id: string; packet: NonNullable<ReturnType<typeof packetOf>>; current: () => boolean;
+}) {
   const lifetime = useMemo(() => new AbortController(), []);
   useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const reviews = useResource(() => api.packetReviews(account, org, project, id, lifetime.signal), [account, org, project, id]);
+  const retrying = useRef(false);
+  const retryable = useRef(false);
+  retryable.current = !!reviews.error && !reviews.loading;
+  useLayoutEffect(() => { if (!reviews.loading) retrying.current = false; }, [reviews.loading, reviews.error, reviews.loadedAt]);
+  const retry = () => {
+    if (!retryable.current || retrying.current || lifetime.signal.aborted || !current() || api.getAccount() !== account) return;
+    retrying.current = true;
+    void reviews.reload();
+  };
   const data = reviews.loading || reviews.error ? undefined : reviews.data;
   return <>
     {reviews.loading && <p role="status">Checking teammate reviews…</p>}
-    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={reviews.reload}>Retry teammate reviews</Button></p>}
+    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={retry}>Retry teammate reviews</Button></p>}
     {data && <p role="status">{data.coverage === "partial" ? "Review history may be incomplete. Showing only the reviews Mini could check." : "Review history may be incomplete. Portal did not confirm the full history."}</p>}
     <SnapshotBody view={packet} reviews={data?.entries} reviewsUnavailable />
   </>;
