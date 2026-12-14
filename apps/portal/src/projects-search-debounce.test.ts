@@ -4,25 +4,29 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn(), patchMilestone:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async (_project?: string):Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn(), patchMilestone:vi.fn(), useRealUpdates:false, wire:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
   return { ...real, filterRows: spy.filterRows };
 });
-vi.mock("./portal", async (orig) => ({
-  ...(await orig<typeof import("./portal")>()),
+vi.mock("./portal", async (orig) => {
+  const actual = await orig<typeof import("./portal")>();
+  return {
+    ...actual,
   orgTasks: spy.orgTasks, projects: async () => [], projectSummaries: async () => null,
-  projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
+  projectUpdates: (project: string) => spy.useRealUpdates ? actual.projectUpdates(project) : spy.getUpdates(project),
+    checkRecentProjectUpdates: (account: string, project: string) => spy.useRealUpdates ? actual.checkRecentProjectUpdates(account, project) : spy.getUpdates(project), postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
   milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone, patchMilestone:spy.patchMilestone,
-}));
+  };
+});
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
   useSession: () => session,
 }));
 vi.mock("@mini/sdk", async original => ({
   ...await original<typeof import("@mini/sdk")>(),
-  mini: { context: { workspace: "acct/ws_1" } },
+  mini: { context: { workspace: "acct/ws_1" }, portal: { request: spy.wire } },
 }));
 const session = {
   account: "acct", people: [], isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
@@ -414,6 +418,45 @@ it("keeps a check-in draft from being resent before checking after an unconfirme
   expect(dialog().textContent).toContain("That doesn't prove this post wasn't recorded");
   expect(button("Post again")?.disabled).toBe(false);
   expect(spy.postCheckIn).toHaveBeenCalledTimes(1);
+});
+
+it("checks Portal directly rather than replaying the cached check-in list after a lost post reply", async () => {
+  const { setAccount, clearPortalGetCache } = await import("./portal");
+  const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0]!;
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  let recorded = false;
+  spy.useRealUpdates = true;
+  clearPortalGetCache("acct");
+  setAccount("acct");
+  spy.wire.mockImplementation(async (_account, _method, path) => {
+    expect(path).toMatch(/^\/projects\/p1\/updates\?limit=(50|3)$/);
+    return { updates: recorded ? [{ id: "saved", body: "Shared release status", health: "on_track", createdAt: Date.now() }] : [] };
+  });
+  spy.postCheckIn.mockImplementationOnce(async () => { recorded = true; throw new Error("Response lost"); });
+  try {
+    await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08",
+      onClose: () => {}, onChanged: async () => {} }), root));
+    await advance(0);
+    expect(spy.wire.mock.calls).toEqual([["acct", "GET", "/projects/p1/updates?limit=50", undefined]]);
+    await act(() => button("Post the first check-in")?.click());
+    const input = root.querySelector("textarea")!;
+    await act(() => { input.value = "Shared release status"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => [...root.querySelectorAll('[role="dialog"]')].at(-1)?.querySelector<HTMLButtonElement>("button.primary")?.click());
+    await advance(0);
+    expect(root.textContent).toContain("Portal did not confirm this check-in");
+    await act(async () => button("Check recent posts")?.click());
+    await advance(0);
+    expect(spy.wire.mock.calls.at(-1)).toEqual(["acct", "GET", "/projects/p1/updates?limit=3", undefined]);
+    expect(root.querySelector('[aria-label="Recent check-ins"]')?.textContent).toContain("Shared release status");
+    expect(input.value).toBe("Shared release status");
+    expect(spy.postCheckIn).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.useRealUpdates = false;
+    spy.wire.mockReset();
+    clearPortalGetCache("acct");
+    setAccount("");
+  }
 });
 
 it("keeps the selected project tab consistent when Access is unavailable", async () => {

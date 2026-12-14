@@ -1127,6 +1127,9 @@ export function normUpdate(r: any): ProjectUpdate {
   return { ...r, id: String(r?.id ?? ""), health: String(r?.health ?? "on_track"), body: String(r?.body ?? ""), title: r?.title ?? null, author: r?.author && typeof r.author === "object" ? r.author : null, createdAt: num(r?.createdAt) };
 }
 export const projectUpdates = async (p: string, limit = 50) => asList(await req("GET", `/projects/${enc(p)}/updates${qs({ limit })}`), "updates").map(normUpdate);
+/** An unconfirmed post must not compare against the cached or already-running ordinary list read. */
+export const checkRecentProjectUpdates = async (targetAccount: string, project: string) =>
+  asList(await readForExplicitCheck(targetAccount, `/projects/${enc(project)}/updates${qs({ limit: 3 })}`), "updates").map(normUpdate);
 /** Credentials in the text are refused with `400` and `detail.code: "secret_detected"` (see `isSecretDetected`). `syncProjectHealth: false` keeps `project.health` reserved for explicit manager overrides (owner decision 3). */
 export const postProjectUpdate = (p: string, body: { health: string; title?: string; body: string }) => req<any>("POST", `/projects/${enc(p)}/updates`, { syncProjectHealth: false, ...body }).then((r) => normUpdate(r?.update ?? r));
 export const deleteProjectUpdate = (id: string) => req("DELETE", `/project-updates/${enc(id)}`);
