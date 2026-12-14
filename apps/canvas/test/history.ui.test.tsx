@@ -451,7 +451,7 @@ describe("the view by itself", () => {
     expect(onCopy).not.toHaveBeenCalled();
   });
 
-  it("does not substitute a later board when a teammate thins the selected moment", async () => {
+  it.each([false, true])("does not substitute a later board when a teammate thins the selected moment (outside focus: %s)", async outside => {
     const before = timelineOf([ONE, TWO, THREE]), onRestore = vi.fn(), onCopy = vi.fn();
     await show({ timeline: before, onRestore, onCopy });
     await scrub(0);
@@ -462,7 +462,17 @@ describe("the view by itself", () => {
     expect(thinning.id).toBe(selected);
     const thinned = readTimeline([...before.entries.values()].map(e => e.id === thinning.id
       ? { id: e.id, value: thinning.value, seq: e.seq + 1 } : e));
-    await show({ timeline: thinned, onRestore, onCopy });
+    const pane = need(view(), "history pane");
+    const slider = need(pane.querySelector<HTMLInputElement>('input[type="range"]'), "history scrubber");
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      (outside ? other : slider).focus();
+      expect(document.activeElement).toBe(outside ? other : slider);
+      await show({ timeline: thinned, onRestore, onCopy });
+      expect(slider.isConnected).toBe(false);
+      expect(view()).toBe(pane);
+      expect(document.activeElement).toBe(outside ? other : pane);
+    } finally { other.remove(); }
     expect(status()).toContain("The selected moment is no longer in this history.");
     expect(button("Restore this moment")).toBeNull();
     expect(button("Copy to board")).toBeNull();

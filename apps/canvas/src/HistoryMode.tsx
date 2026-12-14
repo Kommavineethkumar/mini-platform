@@ -66,6 +66,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const [vp, setVp] = useState<Viewport>(viewport);
   const [size, setSize] = useState("");
   const root = useRef<HTMLElement>(null);
+  const scrubber = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const exit = () => {
     const pane = root.current, previous = previousFocus.current;
@@ -84,6 +85,16 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   // A default-following view can keep showing latest, but never substitute it for an explicit selection.
   const unavailable = at !== null && moments[index]?.id !== at;
   const moment = unavailable ? undefined : moments[index];
+  // Retention can retire the focused scrubber. Keep focus in History without choosing another moment.
+  const pane = root.current;
+  const active = pane?.ownerDocument.activeElement;
+  const retiredScrubber = unavailable && active === scrubber.current ? scrubber.current : null;
+  useLayoutEffect(() => {
+    if (!retiredScrubber || retiredScrubber.isConnected || !pane?.isConnected || root.current !== pane) return;
+    const { activeElement, body } = pane.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === retiredScrubber) pane.focus({ preventScroll: true });
+  });
+
   const reviewedMoment = !readOnly && !restoreBlocked && !restoreStatus && confirming?.epoch === restoreEpoch ? moments.find((m) => m.id === confirming.id) : undefined;
   useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
   useLayoutEffect(() => () => { pendingRestore.current = null; }, []);
@@ -283,7 +294,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           <IconButton icon="left" label="Earlier moment" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
           <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} disabled={moments.length < 2} onClick={toggle} />
           <IconButton icon="right" label="Later moment" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
-          <input class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
+          <input ref={scrubber} class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />
           <span class="canvas-history-count num">{index + 1} / {moments.length}</span>
