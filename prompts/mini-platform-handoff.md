@@ -24156,3 +24156,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the mounted My Tasks pane, open the exact confirmed assignment via its own project context when a Shell sidebar row is activated. Decline stale, reassigned, or ambiguous rows and ask the user to refresh, without extra network calls.
 
 **Verification:** Old fixture omitted required project context. All 86 focused tests and scoped TypeScript passed; one opt-in skipped. Two same-title destinations and refreshed reassignment were tested in the source renderer, not native Shell.
+
+## Prompt 2823: Retry the exact Reader review link after a temporary opening failure
+
+**Status:** Verified on main (b5b93a43ea5c80fe5a64536b3b52b24db05cdd74). Not deployed.
+
+**Prompt:** Offer a read-only retry for the exact PDF, revision and page when opening an incoming review fails. Suppress duplicate clicks and stale actions after the workspace changes.
+
+**Verification:** Old renderer had no Retry. All 134 focused tests and scoped TypeScript passed; two existing opt-ins skipped. No write, send or approval happened in the synthetic fixture; no native or deployed verification.
+
+## Prompt 2824: Show the first workspace’s apps when Portal membership arrives
+
+**Status:** Verified on main (154fa6c032796c7561be619ce67f014f5b0f7b17). Not deployed.
+
+**Prompt:** When the first membership appears in an already-open Portal Home, load that workspace’s exact app setup and catalog rather than leaving organization defaults on screen. Keep explicit picks and report unavailable linked workspaces without silently substituting another.
+
+**Verification:** Two old synthetic cases rendered the wrong app rows. All 15 focused tests and scoped TypeScript passed on 230 inputs. This verifies rendered onboarding, not a trusted installed app or production Portal.
+
+## Prompt 2825: Keep newer Reader highlights when an older Browser pane read finishes late
+
+**Status:** Verified on main (696640f958de48adb2e3cf39216e5d9e89ee8083). Not deployed.
+
+**Prompt:** A slow initial or earlier notification read must not hide a newer saved highlight and note from another Browser pane. Leave storage writes and permissions unchanged.
+
+**Verification:** Two old rendered races replaced the newer highlight and note. All 110 focused tests and scoped TypeScript passed with unchanged saved data. No native or live navigation check.
