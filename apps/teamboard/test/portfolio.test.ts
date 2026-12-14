@@ -395,6 +395,69 @@ it.each(["status check", "status check with dismissal open", "dismissal confirma
   },
 );
 
+it("keeps an exact off-page goal work order visible and removable without reloading", async () => {
+  const { GoalChangeProposal } = await import("../src/GoalChangeProposal");
+  const path = "portfolios/pf1/goal-change-options?requestingWorkspaceId=ws_1";
+  const after = `${path}&after=page-two`;
+  const first = {workOrderId: "work_api11111", label: "Launch review", status: "accepted",
+    recipient: {id: "api", name: "Integrations"}};
+  const second = {workOrderId: "work_ops22222", label: "Launch review", status: "closed",
+    recipient: {id: "ops", name: "Operations"}};
+  const request = sdk.mini.portal.request.mockImplementation(async (account, method, route) => {
+    if (account !== ctx.account || method !== "GET" || (route !== path && route !== after))
+      throw new Error("Unexpected goal work-order operation");
+    return {portfolioId: "pf1", requestingWorkspaceId: "ws_1", orders: [route === path ? first : second],
+      next: route === path ? "page-two" : null};
+  });
+  await act(() => render(h(GoalChangeProposal, {ctx, portfolio: "pf1", owner: "u_lead", onClose: vi.fn()}), host));
+  await flush();
+
+  const currentPage = () => need(host.querySelector('[aria-label="Work orders available to review"]'), "work order page");
+  const checkbox = () => need(currentPage().querySelector<HTMLInputElement>('input[type="checkbox"]'), "work order checkbox");
+  const selections = () => host.querySelector('[aria-label="Selected from other pages"]');
+  const exactRemove = (row: typeof first) => need([...need(selections(), "other-page selections")
+    .querySelectorAll<HTMLButtonElement>("button")].find(button =>
+      button.getAttribute("aria-label") === `Remove ${row.label} for ${row.recipient.name} (${row.workOrderId.slice(-8)})`), "exact Remove");
+  const text = need(host.querySelector<HTMLTextAreaElement>("textarea"), "goal text");
+  const draft = "Pilot only after both teams review.";
+  await act(() => { text.value = draft; text.dispatchEvent(new Event("input", {bubbles: true})); });
+  await click(checkbox());
+  expect(selections()).toBeNull();
+  await click(need(button("More work orders"), "next page"));
+  expect(currentPage().textContent).toContain(second.recipient.name);
+  expect(currentPage().textContent).not.toContain(first.recipient.name);
+  expect(host.textContent).toContain("1 selected");
+  expect(text.value).toBe(draft);
+  expect(selections(), "the selected work order is still visible off-page").not.toBeNull();
+  expect(selections()?.textContent).toContain("Launch review · Integrations · api11111");
+  expect(selections()?.textContent).not.toContain("accepted");
+  expect(selections()?.textContent).not.toContain("Operations");
+  await click(checkbox());
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("2 selected");
+
+  const remove = exactRemove(first);
+  await act(() => { remove.click(); remove.click(); });
+  expect(selections()).toBeNull();
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("1 selected");
+  expect(request.mock.calls).toEqual([[ctx.account, "GET", path, undefined], [ctx.account, "GET", after, undefined]]);
+
+  await click(need(button("First work-order page"), "first page"));
+  expect(checkbox().checked).toBe(false);
+  expect(selections()?.textContent).toContain("Launch review · Operations · ops22222");
+  await click(checkbox());
+  await click(need(button("More work orders"), "second visit"));
+  // The earlier Remove cannot remove a new deliberate selection of the same exact order.
+  await act(() => remove.click());
+  expect(exactRemove(first).disabled).toBe(false);
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("2 selected");
+  expect(text.value).toBe(draft);
+  expect(request.mock.calls).toEqual([path, after, path, after].map(route => [ctx.account, "GET", route, undefined]));
+  expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+});
+
 it("P67 records the exact reviewed proposal and privately checks a lost confirmation after reopening", async () => {
   const base = process.env.MINI_P67_BASE;
   const portfolio = process.env.MINI_P67_PORTFOLIO ?? "pf1";

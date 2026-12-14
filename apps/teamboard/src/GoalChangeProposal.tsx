@@ -26,6 +26,7 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64
 
 export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options>();
+  const currentPage = useRef<Options>();
   const [discard, paintDiscard] = useState<symbol>();
   const discardReview = useRef<symbol>();
   const setDiscard = (review?: symbol) => { discardReview.current = review; paintDiscard(review); };
@@ -89,6 +90,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     if (page?.portfolioId !== portfolio || page.requestingWorkspaceId !== workspace || !Array.isArray(page.orders)) {
       throw new Error("Portal did not return work orders for this portfolio and workspace.");
     }
+    currentPage.current = page;
     setOptions(page);
   };
   const run = async (operation: () => Promise<void>) => {
@@ -191,6 +193,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     setResult(shown => shown === result ? undefined : shown);
   };
 
+  const offPage = options ? selected.filter(row => !options.orders.some(current => current.workOrderId === row.workOrderId)) : [];
+
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
     onClose={close} footer={discard ? <>
       <span role="status">Discard your unsent goal proposal?</span>
@@ -262,6 +266,18 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy || !!discard} maxLength={1800} />
         </div>
         <p>{selected.length} selected (up to 24)</p>
+        {offPage.length > 0 && <section aria-label="Selected from other pages">
+          <h4>Selected from other pages</h4>
+          <ul>{offPage.map(row => <li key={row.workOrderId}>
+            {row.label} · {row.recipient.name} · {row.workOrderId.slice(-8)}{" "}
+            <Button size="sm" label={`Remove ${row.label} for ${row.recipient.name} (${row.workOrderId.slice(-8)})`}
+              disabled={busy || !!discard} onClick={() => {
+                if (!current() || lock.current || discardReview.current || activeReview.current ||
+                    currentPage.current !== options || currentSelection.current !== selected) return;
+                changeSelection(row, false);
+              }}>Remove</Button>
+          </li>)}</ul>
+        </section>}
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
             checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
