@@ -22560,3 +22560,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Files or Folders hides the other kind in a nonempty directory, say what is hidden and point to All. Keep confirmed empty, search, availability and file operations unchanged.
 
 **Verification:** Two false-empty cases reproduced; 140 offline tests and Files TypeScript passed. No real file access or native testing.
+
+## Prompt 2624: Browser Find keeps focus on Next and Previous match
+
+**Status:** Verified on main (207ba4621033b17b820173c475a3fb6c63aaf4df). Not deployed.
+
+**Prompt:** Do not move keyboard focus back to the Find input after the selected match button receives a result. Keep existing restoration from the page or body.
+
+**Verification:** Two intended test failures; 16 targeted offline tests and Browser TypeScript passed. One pre-existing IME failure reproduced unchanged and remains open. No native address-bar or keyboard verification.
