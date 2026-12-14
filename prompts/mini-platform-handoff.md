@@ -28062,3 +28062,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a confirmed teammate resolution removes the Reply button that owns keyboard focus, return focus to the same surviving thread without scrolling or focusing Reopen. Leave any deliberate outside focus and other thread controls intact, even when the thread list reorders. Do not open a draft or issue extra reads or writes.
 
 **Verification:** Offline two-teammate original failed the exact focus target while outside focus passed. All 114 focused Comments on Frames tests and Canvas TypeScript passed after the fix; 104 unrelated cases were outside scope. No native/live verification or deployment.
+
+## Prompt 3310: Team Board distinguishes an unconfirmed Portfolio from verified empty
+
+**Status:** Verified on main (5ef2e4af6f72859623f896b6b5ca9334907bc8a1). Not deployed.
+
+**Prompt:** For the exact selected Portfolio snapshot and API scope, show that shared commitments are being checked or could not be confirmed instead of implying there are zero. Keep previously visible commitments visible; restore the existing empty message on confirmed zero. Preserve scope, lead controls, request behavior and Retry; do not add writes.
+
+**Verification:** Two old-source offline cases failed on stale empty wording. Both synthetic Portfolio suites passed, 48 tests total, and Team Board TypeScript passed. Live opt-in removed for this run; no native test or deployment.
