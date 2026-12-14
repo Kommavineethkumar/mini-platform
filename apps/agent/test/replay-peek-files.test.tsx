@@ -254,6 +254,43 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(c.state.conv?.checkpoints?.map((x) => x.id)).toEqual(["cp_r2", "cp_r3"]);
   });
 
+  it("distinguishes an unconfirmed step from a confirmed empty saved file list", async () => {
+    const { c, mini, invoked } = await setup();
+    const original = JSON.stringify(c.state.conv);
+    const write = vi.spyOn(mini.kv, "set");
+    const load = c.replayPeekFiles.bind(c);
+    let finish!: () => void;
+    const read = vi.spyOn(c, "replayPeekFiles")
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(undefined); }))
+      .mockImplementationOnce(async (...args) => ({ ...must(await load(...args)), files: [], hidden: 0 }));
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    const step = must([...look.querySelectorAll("li.ag-replay-peek-step")].find(row => row.textContent?.startsWith("Edit a.ts")), "step");
+    const box = () => must(step.querySelector(".ag-replay-peek-filebox"), "files");
+    await press(button("See its files", step));
+    expect(box().textContent).toContain("Reading the kept copies");
+    await act(async () => { finish(); });
+    expect(box().textContent).toContain("Mini could not confirm saved files for this step.");
+    expect(box().textContent).not.toContain(PEEK_FILE_WORDS.none);
+    expect(box().querySelector(".ag-replay-peek-filelist")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await press(button("Hide its files", step));
+    await press(button("See its files", step));
+    await settleUntil(() => box().textContent?.includes(PEEK_FILE_WORDS.none) ?? false);
+    expect(box().textContent).toContain(PEEK_FILE_WORDS.none);
+    expect(box().textContent).not.toContain("Mini could not confirm");
+    await press(button("Hide its files", step));
+    await press(button("See its files", step));
+    await settleUntil(() => !!box().querySelector(".ag-replay-peek-filelist"));
+    expect(box().textContent).toContain("src/a.ts");
+    expect(read.mock.calls.map(([id]) => id)).toEqual(Array(3).fill(read.mock.calls[0]?.[0]));
+    expect(write).not.toHaveBeenCalled();
+    expect(invoked).toEqual([]);
+    expect(JSON.stringify(c.state.conv)).toBe(original);
+  });
+
   it("shows unavailable on-screen text without substituting a split diff in See its files", async () => {
     const { c, mini, invoked } = await setup({ labsReplay: true }, rewoundThenUnreadable());
     await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
