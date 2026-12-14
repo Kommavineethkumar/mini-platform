@@ -23388,3 +23388,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a successful local review-note save, return focus to exactly that note’s Edit button when focus was in the editor. Keep rejected edits and any newer external focus unchanged.
 
 **Verification:** One intended old-source focus loss reproduced; all 37 offline tests and Agent TypeScript passed. No send, policy, approval, native interaction or provider behavior changed.
+
+## Prompt 2727: Files: retain Recent entries after their folder is renamed
+
+**Status:** Verified on main (8670863796a5945f0de1369c8ce07415ec65b696). Not deployed.
+
+**Prompt:** After an exact confirmed folder rename, update all recently opened descendants in the mounted view while leaving never-opened files, the draft and exact active preview behavior unchanged.
+
+**Verification:** Old clean preview hid a formerly opened sibling even though the fixture worker had remapped both entries. 230 offline tests and Files TypeScript passed. No extra file open or persistence; fake data only.
