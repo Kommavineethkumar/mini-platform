@@ -23492,3 +23492,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After an ordinary Suggest action, keep the form if Portal does not echo the exact new suggestion. Ask the person to check History rather than automatically retrying. A matching result still clears the submitted draft.
 
 **Verification:** Four intended old-source failures showed draft loss from incomplete or mismatched receipts. 123 focused offline tests and Team Board TypeScript passed, with one opt-in skipped. No scope or approval change; no live suggestion sent.
+
+## Prompt 2740: Browser: keep recently closed history intact when a tab closes
+
+**Status:** Verified on main (1632025c9701cd5092670c44c3ca97249f018758). Not deployed.
+
+**Prompt:** If the recently closed history cannot be read completely, close the requested tab without rewriting the older history or offering an Undo that was not stored. Keep ordinary confirmed Close and Undo unchanged.
+
+**Verification:** The old source erased an undecodable older row. All 31 offline tests and Browser TypeScript passed. No live sites, native shortcuts, or production history touched.
