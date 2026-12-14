@@ -637,7 +637,8 @@ it("keeps one Agent recipe save with the run that started it", async () => {
   }
 });
 
-it.each([true, false])("announces a pending Run Details retry without saying the run is deleted (recovered: %s)", async recovered => {
+it.each([{ recovered: true, move: false }, { recovered: true, move: true }, { recovered: false, move: true }])(
+  "announces a pending Run Details retry without saying the run is deleted ($recovered, focus moves: $move)", async ({ recovered, move }) => {
   const { c, id, mini } = await setup();
   const fixture = run("run_retry", id, { title: "Recovered Agent run" });
   let finish!: () => void;
@@ -651,26 +652,32 @@ it.each([true, false])("announces a pending Run Details retry without saying the
   const resume = vi.spyOn(c, "resumeInterrupted");
   const stop = vi.spyOn(c, "requestStop");
   const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+  const outside = document.body.appendChild(document.createElement("button"));
   try {
     await act(() => render(<RunView c={c} runId={fixture.id} />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
     expect(root.textContent).not.toContain("This run is gone");
     const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run details");
     if (!retry) throw new Error("Missing read-only Retry");
-    await act(() => { retry.click(); retry.click(); });
+    const region = retry.parentElement;
+    await act(() => { retry.focus(); retry.click(); retry.click(); });
+    expect(document.activeElement).toBe(region);
     expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
     expect(root.querySelector('[role="status"]')?.textContent ?? "").toBe("Checking saved run details…");
     expect(root.textContent).not.toContain("Could not read this run");
     expect(retry.disabled).toBe(true);
     expect(retry.getAttribute("aria-busy")).toBe("true");
+    if (move) outside.focus();
     await act(async () => { finish(); await held; });
 
     if (recovered) {
       await vi.waitFor(() => expect(root.textContent).toContain(fixture.title));
       expect(retry.isConnected).toBe(false);
+      expect(document.activeElement).toBe(move ? outside : root.querySelector("h1"));
     } else {
       await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
       expect(retry.disabled).toBe(false);
+      expect(document.activeElement).toBe(outside);
     }
     expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
     expect(resume).not.toHaveBeenCalled();
@@ -680,7 +687,8 @@ it.each([true, false])("announces a pending Run Details retry without saying the
     await act(() => render(<RunView c={c} runId="really-missing" />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("This run is gone"));
     expect(root.textContent).not.toContain("Could not read this run");
-  } finally {
+  } finally { outside.remove();
+    if (move) outside.focus();
     await act(async () => { finish(); await held; });
   }
 });

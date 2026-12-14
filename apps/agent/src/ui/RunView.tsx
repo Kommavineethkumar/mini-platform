@@ -278,6 +278,17 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
   const retryRead = useRef<() => void>(() => {});
+  const retryRegion = useRef<HTMLDivElement>(null);
+  const recoveredHeading = useRef<HTMLElement>(null);
+  const moveRetryFocus = useRef<HTMLDivElement>();
+  useLayoutEffect(() => {
+    const from = moveRetryFocus.current;
+    moveRetryFocus.current = undefined;
+    const active = from?.ownerDocument.activeElement;
+    if (from && (active === from || (!from.isConnected && active === from.ownerDocument.body))) {
+      recoveredHeading.current?.focus({ preventScroll: true });
+    }
+  }, [readIssue, run]);
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
   const opening = useRef({ controller: c, scope: activityScope, retired: false });
@@ -335,6 +346,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       // A decision can update the open run without changing its status while this saved record is being read.
       const newer = c.state.runs[runId];
       if (newer?.id === runId && newer !== before && runActivityScope(c, runId) === activityScope) r = newer;
+      const region = retryRegion.current;
+      if (failed && region && region.ownerDocument.activeElement === region && (!r || r.id === runId)) {
+        moveRetryFocus.current = region;
+      }
       failed = false;
       setReadIssue(undefined);
       setRun(r ?? null);
@@ -459,13 +474,20 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [visibleTrigger]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
+  if (readFailed) return <div ref={retryRegion} tabIndex={-1} role="region" aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
     {readIssue === "retrying" ? <p class="muted" role="status">Checking saved run details…</p>
       : <ErrorNote error="Could not read this run. Checking again will not restart it." />}
-    <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={() => retryRead.current()}>Retry run details</Button>
+    <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={event => {
+      if (readIssue !== "failed") return;
+      const region = retryRegion.current;
+      if (region && event.currentTarget === region.ownerDocument.activeElement) region.focus({ preventScroll: true });
+      retryRead.current();
+    }}>Retry run details</Button>
   </div>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
-  if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
+  if (run === null) return <div ref={node => { recoveredHeading.current = node; }} tabIndex={-1} role="region" aria-label="This run is gone">
+    <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />
+  </div>;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
   const startedBy = runStartedBy(run, { triggers: visibleTrigger?.list, convs: s.convs });
@@ -550,7 +572,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
-            <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
+            <h1 ref={node => { recoveredHeading.current = node; }} tabIndex={-1} style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
