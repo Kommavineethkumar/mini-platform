@@ -195,6 +195,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   const composingText = useRef<HTMLTextAreaElement | null>(null);
+  const chatCloseRequest = useRef<() => void>();
+  const toggleChat = () => {
+    if (chatOpen && chatCloseRequest.current) chatCloseRequest.current();
+    else setChatOpen(!chatOpen);
+  };
   const commentFocus = useRef<{ room: CanvasRoom; frame: ShapeId; source: Element | null }>();
   const currentComment = (move: NonNullable<typeof commentFocus.current>) =>
     feedbackOpen && move.room === room && move.frame === focus;
@@ -291,7 +296,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             }}>Workshop</Button>
           )}
           {chat.status !== "off" && (
-            <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={() => setChatOpen(!chatOpen)}>
+            <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={toggleChat}>
               Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
             </Button>
           )}
@@ -422,7 +427,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
-          onClose={() => setChatOpen(false)} />}
+          closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
         {feedbackOpen && room && feedbackMod && (
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}

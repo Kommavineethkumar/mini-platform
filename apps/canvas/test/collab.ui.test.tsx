@@ -2089,6 +2089,44 @@ describe("Canvas chat", () => {
     return { ...other, kind: "project", key: collabScopeKey("project", other), label: { ...base.label, project: "Field team" } };
   };
 
+  it("routes the Canvas Chat toolbar through review before discarding unsent text", async () => {
+    const chat = chatNet();
+    chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    mocks.messages = chat.api("usr_me");
+    const device = fakeKv();
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    const privateText = "  Exact unsent draft\nfor this board  ";
+    await typeIn(privateText);
+    await click(chatButton());
+    expect(composer()?.value, "the toolbar must not discard a dirty Chat composer").toBe(privateText);
+    expect(chatButton()?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("Close without keeping your message?");
+    await click(button("Keep chat open"));
+    expect(composer()?.value).toBe(privateText);
+    expect(chat.posts).toEqual([]);
+    expect(device.store.size).toBe(0);
+
+    await click(button("Save draft on this device"));
+    await waitFor(() => expect(device.store.size).toBe(1));
+    await click(chatButton());
+    expect(composer()).toBeNull();
+    expect(button("Keep chat open")).toBeNull();
+    await click(chatButton());
+    await waitFor(() => expect(composer()?.value).toBe(privateText));
+
+    await typeIn(privateText + " newer unsaved addition");
+    await click(chatButton());
+    await click(button("Discard message and close"));
+    expect(composer()).toBeNull();
+    await click(chatButton());
+    await waitFor(() => expect(composer()?.value).toBe(privateText));
+    expect(chat.posts).toEqual([]);
+    expect(device.store.size).toBe(1);
+  });
+
   it("does not carry an unsent chat message into the next Canvas project", async () => {
     const chat = chatNet();
     mocks.messages = chat.api("usr_me");

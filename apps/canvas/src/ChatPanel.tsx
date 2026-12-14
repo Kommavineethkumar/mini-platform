@@ -30,10 +30,12 @@ const validDraft = (value: SavedDraft) => value.v === 1 && typeof value.id === "
   value.picked.every(p => p && typeof p.name === "string" && addressParts(p.address)?.kind === "user");
 type DraftStorage = { kv: Kv; workspace: string; key: string };
 
-export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true }: {
+export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest }: {
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
+  /** Toolbar dismissal goes through the same draft review as the header. */
+  closeRequest?: { current?: (() => void) | undefined };
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
@@ -162,6 +164,11 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     activeCloseReview.current = review;
     showCloseReview(review);
   };
+  useLayoutEffect(() => {
+    if (!closeRequest) return;
+    closeRequest.current = requestClose;
+    return () => { if (closeRequest.current === requestClose) closeRequest.current = undefined; };
+  });
   const dismissRefusal = async (clientId: string) => {
     if (closed.current || dismissal.current || writing.current || !loaded || !live.current) return;
     dismissal.current = true;
