@@ -28190,3 +28190,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When See its files cannot confirm the exact saved Replay step, say it could not be confirmed instead of claiming there were no saved files. Keep a verified empty result, actual files, partial data, and existing retryable errors distinct. Do not auto-reload, launch a run or change stored files.
 
 **Verification:** One old-source rendered regression failed as intended. All 14 focused offline tests and Agent TypeScript passed. Exact deliberate reopening only; no actual file mutation, provider run, native verification or deployment.
+
+## Prompt 3326: Browser Bookmarks stops pending bulk opens when their view changes
+
+**Status:** Verified on main (6ca5e16c2814d8cb01f51e6c54a506f014653d25). Not deployed.
+
+**Prompt:** Stop issuing additional Open all tabs after the exact initiating Bookmarks visit closes, is replaced, or changes workspace or project. Leave already-issued opens untouched, suppress late obsolete error feedback, and preserve current ordering, ordinary failures and confirmation.
+
+**Verification:** Three old-source behavioral failures reproduced. Candidate passed all 195 focused offline Browser tests and Browser TypeScript. No native launch, live test, or deployment.
+
+## Prompt 3327: Canvas keeps an unsaved frame comment during text composition
+
+**Status:** Verified on main (e15c24ad1c013925adff76f910e9d80777de1d13). Not deployed.
+
+**Prompt:** When the exact local frame-comment field is mid-composition, do not close it or honor an old discard confirmation. Stage only its completed text even if the input method sends no trailing Input event, then use the existing explicit Keep/Discard review. Never auto-send or change persisted drafts or reply composers.
+
+**Verification:** Three old-source composition losses reproduced; 117 focused offline Comments on Frames tests and Canvas TypeScript passed after the fix. 106 unrelated cases outside scope. No native, live, or deployment check.
+
+## Prompt 3328: Team Board protects unsent Agent plan feedback from a readiness check
+
+**Status:** Verified on main (b036748df69e0280af64d2db65cd6f7aff2bc2c7). Not deployed.
+
+**Prompt:** While the exact v2 or v3 Agent plan feedback draft has unsent or composing text, keep it open when Check completion readiness is pressed and explain how to continue. After explicit Cancel or completion, the ordinary deliberate check works. Do not change background refresh, writes, status authority or plan approval.
+
+**Verification:** Four old-source cases lost the draft after a fake 503. Candidate passed 106 offline collaboration tests and Team Board TypeScript; two opt-ins skipped. No real Portal calls or deployment.
