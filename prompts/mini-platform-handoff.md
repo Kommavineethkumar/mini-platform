@@ -22920,3 +22920,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not replace a Quick Add draft with an unfinished title, required field, or active composition when another column opens. Let people finish or choose Done; keep navigation between empty forms unchanged.
 
 **Verification:** Three intended failures before the fix; 10 focused offline tests and Team Board TypeScript passed. Broader planning suite was not green due to the established Timeline date expectation and an unrelated transport mock gap.
+
+## Prompt 2669: Notes hands off only current open checklist items
+
+**Status:** Verified on main (f23e5e00ce6dff9aae749b75c6c74b3c7aabf9d9). Not deployed.
+
+**Prompt:** Ignore a retired note control or an empty current checklist. A deliberate handoff with open items should open an unsent Agent prompt with only those items.
+
+**Verification:** One intended failure before the fix; 95 offline Notes tests and TypeScript passed. Mocked panel opening only, no provider, native, or live run.
