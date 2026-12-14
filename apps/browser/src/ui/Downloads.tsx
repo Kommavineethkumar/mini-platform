@@ -55,9 +55,30 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  const readHistory = async () => {
+  const historyError = useRef<HTMLDivElement>(null);
+  const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
+  const retryButton = () => historyError.current?.querySelector("button");
+  useLayoutEffect(() => {
+    const handoff = retryFocus.current;
+    if (!handoff || !live.current) return;
+    const active = document.activeElement;
+    if (handoff.atHeading ? active !== heading.current : active !== handoff.from && active !== document.body) {
+      retryFocus.current = undefined;
+      return;
+    }
+    if (history === "loading") {
+      // Retry's button disappears, but the closeable popup and its heading are still here.
+      heading.current?.focus({ preventScroll: true });
+      handoff.atHeading = true;
+      return;
+    }
+    retryFocus.current = undefined;
+    (history === "unavailable" ? retryButton() : heading.current)?.focus({ preventScroll: true });
+  }, [history]);
+  const readHistory = async (from?: HTMLElement | null) => {
     if (!live.current || reading.current) return;
     reading.current = true;
+    retryFocus.current = from && document.activeElement === from ? { from } : undefined;
     setHistory("loading");
     const ok = await loadDownloads();
     reading.current = false;
@@ -122,14 +143,17 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
-        <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
+        <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}
+          onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</span>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
       {history === "loading" && <EmptyPanel size={list.length ? "inline" : "compact"} kind="loading"
         title={list.length ? "Loading saved downloads…" : "Loading downloads…"} />}
-      {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
-        action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory() }} />}
+      {history === "unavailable" && <div ref={historyError}>
+        <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
+          action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
+      </div>}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {visible.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
