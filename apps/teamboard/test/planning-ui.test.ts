@@ -1048,6 +1048,51 @@ describe("the timeline view", () => {
     expect(sdk.mini.ui.toast).toHaveBeenCalledExactlyOnceWith(notice);
   });
 
+  it("keeps the newer teammate date after a successfully applied Timeline drag replies late", async () => {
+    const fallback = must(sdk.mini.portal.request.getMockImplementation());
+    const task = must(tasks.find(t => t.id === "a1"));
+    const oldDue = task.due;
+    let deliver: (value: { task: Task }) => void = () => {};
+    const pending = new Promise<{ task: Task }>(resolve => { deliver = resolve; });
+    let committed: Task | undefined;
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "PATCH" && path === "tasks/a1") {
+        task.due = body.due;
+        task.updatedAt++;
+        committed = { ...task };
+        return pending;
+      }
+      return fallback(account, method, path, body);
+    });
+    try {
+      sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+      await mount();
+      const pill = () => must(host.querySelector<HTMLButtonElement>('.tl [data-task="a1"]'));
+      const grid = must(host.querySelector<HTMLElement>(".tl-grid"));
+      must(pill().parentElement).getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+      const fire = (type: string, clientX: number) => pill().dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX, bubbles: true }));
+      await act(() => { fire("pointerdown", 0); fire("pointermove", 20); fire("pointerup", 40); });
+      expect(sent("PATCH", /tasks\/a1$/)).toEqual([expect.objectContaining({ body: { due: offset(5), base: expect.objectContaining({ due: oldDue }) } })]);
+
+      task.due = offset(8);
+      task.updatedAt++;
+      await click(byLabel("Refresh board", host));
+      const laterPosition = pill().style.left;
+      const reads = seen().length;
+      await act(async () => { deliver({ task: must(committed) }); await pending; });
+      await flush();
+
+      expect.soft(pill().style.left).toBe(laterPosition);
+      expect.soft(host.textContent).not.toMatch(/Write docs:.*→/);
+      expect.soft(host.textContent).toContain("Write docs: the board has a newer due date.");
+      expect(seen()).toHaveLength(reads);
+      expect(task.due).toBe(offset(8));
+    } finally {
+      deliver({ task });
+      sdk.mini.portal.request.mockImplementation(fallback);
+    }
+  });
+
   it("keeps a view picked before delayed preferences finish loading", async () => {
     const read = sdk.mini.kv.get.getMockImplementation();
     if (!read) throw new Error("Expected preference store fixture");

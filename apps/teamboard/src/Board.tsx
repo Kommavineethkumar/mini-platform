@@ -195,12 +195,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [recoveredComment, setRecoveredComment] = useState<{ api: typeof api; text: string }>();
   useLayoutEffect(() => setRecoveredComment(undefined), [api]);
   const setOpenId = useCallback((id: string | null) => { openEpoch.current++; openIdNow.current = id; paintOpenId(id); }, []);
-  const boardForFollowing = useRef(data);
-  boardForFollowing.current = data;
+  const latestBoard = useRef(data);
+  latestBoard.current = data;
   const followTask = useCallback((id: string) => {
     if (id === openIdNow.current || blockFollowing.current?.()) return;
     // Presence can arrive before the board read for a teammate's new card.
-    const board = boardForFollowing.current;
+    const board = latestBoard.current;
     if (board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) setOpenId(id);
   }, [setOpenId]);
   useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
@@ -401,6 +401,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const text = draft.text();
         if (text) setRecoveredComment(previous => previous?.api === api ? previous : { api, text });
       }
+      latestBoard.current = d;
       setData(d);
       if (read === nextBoardRead.current) {
         const board = d.board;
@@ -721,8 +722,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
         mini.ui.toastError("Team Board could not confirm this due date. Check the task before trying again.");
         return;
       }
-      replaceTask(fresh);
-      say(`${t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+      const shared = !data.board.personal;
+      const current = latestBoard.current?.tasks.find(task => task.id === t.id);
+      if (shared && !current) return;
+      if (shared && current && current.updatedAt > fresh.updatedAt && current.due !== due) {
+        say(`${current.title}: the board has a newer due date.`);
+        return;
+      }
+      replaceTask(fresh, { keepNewer: shared });
+      say(`${current?.title ?? t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
   };
   const afterSave = (t: Task) => {
