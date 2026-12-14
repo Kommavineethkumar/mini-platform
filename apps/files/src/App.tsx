@@ -1395,11 +1395,15 @@ export function App() {
         {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
         {storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>}
         {unreadableFolder && <Banner class="error-note" tone="danger"
-          action={<Button size="sm" onClick={() => {
+          action={<Button size="sm" onClick={(event) => {
             if (!mounted.current || folderFailureNow.current !== unreadableFolder
                 || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
+            const sameFolder = unreadableFolder.folder === pathRef.current;
+            const field = filterRef.current;
+            // The focused Retry disappears as soon as the same-folder refresh begins.
+            if (sameFolder && field?.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
             // Re-reading the folder already on screen does not leave the current editor.
-            void loadFolder(unreadableFolder.folder, unreadableFolder.folder === pathRef.current);
+            void loadFolder(unreadableFolder.folder, sameFolder);
           }}>Retry folder</Button>}>{unreadableFolder.message}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>

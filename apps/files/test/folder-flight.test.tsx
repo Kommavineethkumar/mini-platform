@@ -66,6 +66,42 @@ it("retries an unreadable workspace folder without calling it empty", async () =
   }
 });
 
+it.each(["owned", "elsewhere"] as const)("keeps keyboard focus usable while retrying the shown Files folder (%s)", async focus => {
+  sdk.workspace = "local:a";
+  let finish!: (reply: { path: string; entries: never[] }) => void;
+  const held = new Promise<{ path: string; entries: never[] }>(resolve => { finish = resolve; });
+  api.list.mockReset().mockRejectedValueOnce(new Error("Fixture folder read failed")).mockReturnValueOnce(held);
+  api.read.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<App />, root));
+    const retry = await vi.waitFor(() => {
+      const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
+      if (!button) throw new Error("Missing Retry folder");
+      return button;
+    });
+    const filter = root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')!;
+    const other = root.querySelector<HTMLButtonElement>('[aria-label="New file"]')!;
+    const startingFocus = focus === "owned" ? retry : other;
+    startingFocus.focus();
+    expect(document.activeElement).toBe(startingFocus);
+    await act(() => { retry.click(); retry.click(); });
+    expect(root.textContent).toContain("Loading workspace");
+    expect(document.activeElement).toBe(focus === "owned" ? filter : other);
+    expect(api.list.mock.calls).toEqual([["", true], ["", true]]);
+
+    other.focus();
+    await act(async () => { finish({ path: "", entries: [] }); await held; });
+    expect(root.textContent).toContain("Folder is empty");
+    expect(document.activeElement).toBe(other);
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { finish({ path: "", entries: [] }); await held; });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([
   ["entries", { path: "" }],
   ["path", { entries: [] }],
