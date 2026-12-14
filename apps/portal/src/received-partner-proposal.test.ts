@@ -901,6 +901,43 @@ it.skipIf(!process.env.MINI_P69_APPROVAL_CASE)("recipient explicitly accepts one
   }
 }, 30_000);
 
+it("keeps an unsent partner result change request when the recipient checks the attachment again", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "d".repeat(64);
+  const artifact = { title: "Original partner result", kind: "report", expiresAt: Date.now() + 60_000 };
+  const draft = "Please add the restore check before handoff.";
+  const statusReads = () => request.mock.calls.filter(([, , path]) => path.endsWith("/result-status"));
+  request.mockImplementation(async (_a, _m, path) => {
+    if (path.endsWith("/review")) return v;
+    if (path.endsWith("/result-status")) return { messageId, result: { state: "available", agreement, resultDigest,
+      attachedAt: 2, artifact, readOnly: true, accepted: false, workStarted: false } };
+    if (path.endsWith("/result-open")) return { messageId, agreement, resultDigest, readOnly: true, resultAccepted: false,
+      workStarted: false, artifact: { ...artifact, content: "Synthetic result evidence" } };
+    throw new Error("Unexpected request");
+  });
+  await show();
+  await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
+  await click("Review change request");
+  const check = mustButton("Check attached result");
+  await act(() => {
+    const input = textarea(root);
+    input.value = draft;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    check.click();
+  });
+  expect(root.querySelector("textarea")?.value, "attached-result refresh must not erase the unsent feedback").toBe(draft);
+  expect(topic()).toContain("Your unsent change request is still here.");
+  expect(statusReads()).toHaveLength(1);
+  await click("Cancel change request");
+  expect(topic()).not.toContain("Your unsent change request is still here.");
+  await click("Check attached result");
+  await vi.waitFor(() => expect(statusReads()).toHaveLength(2));
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(request.mock.calls.some(([, , path]) => path.endsWith("/result-request-changes") || path.endsWith("/result-accept"))).toBe(false);
+  expect(store.size).toBe(0);
+});
+
 it.each(["matching change request", "approval recorded elsewhere"] as const)(
   "P125 checks a lost change reply after reopening: %s",
   async (recordedElsewhere) => {

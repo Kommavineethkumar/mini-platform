@@ -6,6 +6,8 @@ import * as api from "../portal";
 import { fmtTime } from "../util";
 import { partnerResultReceipt, partnerRevisionApprovalReceipt, type PendingRevisionApproval, partnerChangeNoteDigest, validPartnerChangeNote, type PendingPartnerResult, type PendingPartnerChanges } from "../partnerResultReceipt";
 
+const KEEP_CHANGE_DRAFT = "Your unsent change request is still here. Cancel it before checking the attachment again.";
+
 export function ReceivedPartnerResultPanel({ account, org, recipientId, conversationId, messageId, agreement, workspace }: {
   account: string; org: string; recipientId: string; conversationId: string; messageId: string;
   agreement: api.PartnerResultAgreement; workspace?: string;
@@ -135,6 +137,10 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   }
   async function check(reviewed: number) {
     if (reviewed !== version.current || !inOpeningWorkspace()) return;
+    if (liveChangeDraft.current?.note) {
+      setProblem(KEEP_CHANGE_DRAFT);
+      return;
+    }
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -607,7 +613,10 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         </> : <>
           <label>Requested changes<textarea value={changeDraft.note} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
           <p class="muted">Write up to 500 characters for the sender. Mini won’t send anything before you confirm.</p>
-          <Button size="sm" disabled={deciding} onClick={() => setChangeNote(undefined)}>Cancel change request</Button>
+          <Button size="sm" disabled={deciding} onClick={() => {
+            setChangeNote(undefined);
+            setProblem(current => current === KEEP_CHANGE_DRAFT ? "" : current);
+          }}>Cancel change request</Button>
           <Button size="sm" kind="primary" disabled={deciding || !validPartnerChangeNote(changeDraft.note.trim())}
             onClick={() => void requestChanges(changeDraft)}>Review and send changes</Button>
         </>)}
