@@ -106,6 +106,47 @@ describe("TurnRail", () => {
     expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
   });
 
+  it.each([
+    ["Ctrl+Alt+Up", "ArrowUp", { ctrlKey: true, altKey: true }],
+    ["Command+Option+Down", "ArrowDown", { metaKey: true, altKey: true }],
+    ["Alt+Up", "ArrowUp", { altKey: true }],
+    ["Command+Down", "ArrowDown", { metaKey: true }],
+    ["Ctrl+Home", "Home", { ctrlKey: true }],
+    ["Shift+End", "End", { shiftKey: true }],
+  ] as const)("leaves %s to the workspace or platform instead of moving rail focus", async (_name, key, modifiers) => {
+    await show(chat(4));
+    const focused = dash(1);
+    await act(() => focused.focus());
+    const caught = vi.fn(), reveal = vi.fn();
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    document.addEventListener("keydown", caught);
+    document.addEventListener(REVEAL_ITEM, reveal);
+    try {
+      await act(() => { focused.dispatchEvent(event); });
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Message 2: Question 2");
+      expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 2");
+      expect(dashes().filter(button => button.tabIndex === 0)).toEqual([focused]);
+      expect(event.defaultPrevented).toBe(false);
+      expect(caught).toHaveBeenCalledExactlyOnceWith(event);
+      expect(reveal).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", caught);
+      document.removeEventListener(REVEAL_ITEM, reveal);
+    }
+  });
+
+  it("still consumes each plain movement key and keeps one message rail tab stop", async () => {
+    await show(chat(4));
+    await act(() => dash(1).focus());
+    for (const [key, next] of [["ArrowUp", 0], ["ArrowDown", 1], ["End", 3], ["Home", 0]] as const) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(() => { document.activeElement?.dispatchEvent(event); });
+      expect(document.activeElement).toBe(dash(next));
+      expect(dashes().filter(button => button.tabIndex === 0)).toEqual([dash(next)]);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+
   it("keeps the focused message as newer messages shift the window", async () => {
     await show(chat(TURN_RAIL_MAX));
     const focused = dash(8);
