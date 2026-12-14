@@ -1,7 +1,7 @@
 // The canvas's feedback panel: comment threads on frames (feedback.ts), kept in the `canvas-feedback` room beside
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -90,6 +90,9 @@ export function FeedbackPanel(p: FeedbackProps) {
     liveReply.current = thread === null ? null : { thread };
     paintReply(liveReply.current);
   };
+  // A closed in-memory reply editor still holds its draft in the overview thread component.
+  const localReplyDrafts = useMemo(() => new Set<ThreadId>(), [room, me.id]);
+  const replyNeedsAttention = () => !!liveReply.current || [...localReplyDrafts].some(id => room?.get(id)?.value.kind === "thread");
   const composer = useRef<HTMLTextAreaElement>(null);
   const roomFull = !roomHas(state.entries.length);
   const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
@@ -246,7 +249,8 @@ export function FeedbackPanel(p: FeedbackProps) {
           </p>}
           {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           {!focus && room && state.status === "live" && p.reviewQueue?.current() &&
-            <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true} />}
+            <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true}
+              replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
           <ol aria-label="Threads">
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
@@ -256,6 +260,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
+                localDraftScope={localReplyDrafts} onLocalDraft={dirty => { if (dirty) localReplyDrafts.add(v.id); else localReplyDrafts.delete(v.id); }}
                 canSend={() => canReply(v.id) && replying?.thread === v.id && liveReply.current === replying}
                 onReplying={(on) => { if (on ? canReply(v.id) : liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
@@ -416,9 +421,12 @@ function ThreadItem(p: {
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
+  localDraftScope: ReadonlySet<ThreadId>;
+  onLocalDraft(dirty: boolean): void;
   canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
+  useLayoutEffect(() => () => p.onLocalDraft(false), [p.localDraftScope, v.id]);
   const row = useRef<HTMLLIElement>(null);
   const closingFocus = useRef<Element | null>(null);
   const closeReply = () => {
@@ -489,10 +497,10 @@ function ThreadItem(p: {
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
-            setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
+            setDraft={text => { draftEdit.current++; p.onLocalDraft(!!text); setDraft(text); }} submit="Reply" autoFocus
             onCancel={closeReply} onSubmit={async (t) => {
               const sentEdit = draftEdit.current;
-              if (await p.onReply(t) && draftEdit.current === sentEdit) { setDraft(""); p.onReplying(false); }
+              if (await p.onReply(t) && draftEdit.current === sentEdit) { p.onLocalDraft(false); setDraft(""); p.onReplying(false); }
             }} /> : p.replying && p.roomFull && draft && <div class="chat-compose">
               <label class="chat-input">Unsent reply to {name(v.value.author)}<textarea class="inp" rows={2} value={draft} readOnly /></label>
               <Button size="sm" kind="ghost" onClick={closeReply}>Close reply</Button>

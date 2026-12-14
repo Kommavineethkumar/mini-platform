@@ -3866,6 +3866,50 @@ describe("Comments on frames", () => {
     expect(opens).not.toHaveBeenCalled();
   });
 
+  it("opens the exact Canvas review queue frame without dropping an open or hidden reply draft", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    for (const id of ["asha1:1", "asha1:2"]) {
+      const frame = must(asha.get(id));
+      await asha.update(id, { ...frame.value, text: "Same heading" }, { ifSeq: frame.seq });
+    }
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First frame feedback", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Exact second frame feedback", 2));
+    const c = await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    await click(button("Review queue"));
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const opens = vi.spyOn(c.collab, "room");
+    const target = () => host.querySelector<HTMLButtonElement>('[aria-label="Review queue"] button[aria-label="Open comments on Frame 2, 1 open thread"]');
+    expect(target()?.disabled).toBe(false);
+    await openReply();
+    const type = async (text: string) => {
+      const editor = must(field("Reply to Asha"));
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await type("Do not drop this exact unsent reply");
+    expect(target()?.disabled).toBe(true);
+    await click(target());
+    expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
+    await click(button("Cancel"));
+    expect(field("Reply to Asha")).toBeNull();
+    expect(target()?.disabled).toBe(true);
+    await openReply();
+    expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
+    await type("");
+    await click(button("Cancel"));
+    expect(target()?.disabled).toBe(false);
+    must(target()).focus();
+    await click(target());
+    await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame 2"));
+    expect(document.activeElement?.textContent).toBe("Comments on Frame 2");
+    expect(shownThreads().map(row => row.textContent)).toEqual([expect.stringContaining("Exact second frame feedback")]);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+    expect(opens).not.toHaveBeenCalled();
+  });
+
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
 import { isThreadId, type ThreadId } from "./feedback";
@@ -14,22 +14,38 @@ export interface ReviewQueueSource {
 const numbered = (row: { seq: number; pending?: true }) => !row.pending && Number.isSafeInteger(row.seq) && row.seq > 0;
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-export function ReviewQueue({ source, comments, resolving }: {
-  source: ReviewQueueSource; comments: FeedbackRoom; resolving(id: ThreadId): boolean;
+export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, onShow }: {
+  source: ReviewQueueSource;
+  comments: FeedbackRoom;
+  resolving(id: ThreadId): boolean;
+  replyNeedsAttention(): boolean;
+  onShow(frame: ShapeId, source: EventTarget | null): void;
 }) {
   const { board } = source;
   const pair = useMemo(() => ({}), [board, comments]);
   const [opened, setOpened] = useState<object>();
+  const openNow = useRef<object>();
+  const setOpen = (value: object | undefined) => { openNow.current = value; setOpened(value); };
   useLayoutEffect(() => {
-    const close = () => setOpened(undefined);
+    const close = () => setOpen(undefined);
     const status = () => { if (board.status !== "live" || comments.status !== "live") close(); };
     const offs = [board.subscribe("replaced", close), comments.subscribe("replaced", close),
       board.subscribe("status", status), comments.subscribe("status", status)];
-    return () => { for (const off of offs) off(); };
+    return () => { openNow.current = undefined; for (const off of offs) off(); };
   }, [board, comments]);
   if (!source.current()) return null;
 
   const expanded = opened === pair;
+  const openFrame = (id: ShapeId, trigger: EventTarget | null) => {
+    if (openNow.current !== pair || !source.current() || replyNeedsAttention()) return;
+    const frame = board.get(id);
+    if (!frame || !numbered(frame) || frame.value.kind !== "frame" || !source.frameName(id)) return;
+    if (!comments.entries().some(row => isThreadId(row.id) && numbered(row) && !resolving(row.id) &&
+      row.value.kind === "thread" && !row.value.resolved && row.value.frame === id)) return;
+    setOpen(undefined);
+    onShow(id, trigger);
+  };
+  const blocked = replyNeedsAttention();
   const frames = new Map<ShapeId, { name: string; open: number }>();
   let pending = 0, unavailable = 0;
   if (expanded) for (const row of comments.entries()) {
@@ -41,14 +57,18 @@ export function ReviewQueue({ source, comments, resolving }: {
     frames.set(id, { name, open: (frames.get(id)?.open ?? 0) + 1 });
   }
   return <section class="chat-note" aria-label="Review queue">
-    <Button size="sm" kind="ghost" class="flush" aria-expanded={expanded}
-      onClick={() => { if (source.current()) setOpened(expanded ? undefined : pair); }}>
+    <Button size="sm" kind="ghost" class="flush" expanded={expanded}
+      onClick={() => { if (source.current()) setOpen(openNow.current === pair ? undefined : pair); }}>
       {expanded ? "Hide review queue" : "Review queue"}
     </Button>
     {expanded && <div>
       <p>Based on the board and comments currently visible in Mini.</p>
+      {frames.size > 0 && blocked && <p role="status">Close your reply before switching frames. If it has unsent text, send or clear it first.</p>}
       {frames.size > 0 && <ul aria-label="Frames with open feedback">
-        {[...frames].map(([id, { name, open }]) => <li key={id}>{name}: {count(open, "open thread")}</li>)}
+        {[...frames].map(([id, { name, open }]) => <li key={id}>
+          <Button size="sm" kind="ghost" class="flush" disabled={blocked} label={`Open comments on ${name}, ${count(open, "open thread")}`}
+            onClick={e => openFrame(id, e.currentTarget)}>{name}: {count(open, "open thread")}</Button>
+        </li>)}
       </ul>}
       {pending > 0 && <p>{count(pending, "thread")} awaiting confirmation.</p>}
       {unavailable > 0 && <p>{count(unavailable, "open thread")} on frames that aren’t available.</p>}
