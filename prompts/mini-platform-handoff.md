@@ -23016,3 +23016,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ask before Escape, backdrop, or Close discards a new shared event draft. Keep editing restores the same text and focus. Blank close, explicit Cancel, and ordinary Save remain unchanged.
 
 **Verification:** Three intended failures and one passing control before the fix. 106 offline Schedule tests and TypeScript passed. Two SDK clients on a fake relay; no extra writes or native test.
+
+## Prompt 2681: Canvas confirms only the exact saved comment receipt
+
+**Status:** Verified on main (7c55af003b560bca2d3272bf8a0f4b7bcef03bc2). Not deployed.
+
+**Prompt:** Do not claim a saved comment or reply was sent when the immediate receipt identifies another row or lacks a valid sequence. Retain the private draft and existing readback without sending again.
+
+**Verification:** Two intended failures before the fix; 42 focused offline tests and Canvas TypeScript passed. Synthetic peer and local exact receipt only, no live delivery claim.
