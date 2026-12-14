@@ -637,6 +637,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => window.clearTimeout(t);
   }, [query, taskCount]);
   const effectiveQuery = !query || taskCount < SEARCH_DEBOUNCE_THRESHOLD ? query : debouncedQuery;
+  const searchPending = query !== effectiveQuery;
 
   // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
   const msSel = milestones.find((m) => m.id === msFilter);
@@ -1220,7 +1221,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const wasFiltering = useRef(false);
   const firstCount = useRef(true);
   useEffect(() => {
-    if (!data) return;
+    if (!data || searchPending) return;
     if (firstCount.current) { firstCount.current = false; wasFiltering.current = filtering; return; }
     const t = window.setTimeout(() => {
       if (filtering) say(`${shown.length} of ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} shown`);
@@ -1228,7 +1229,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       wasFiltering.current = filtering;
     }, 500);
     return () => window.clearTimeout(t);
-  }, [shown.length, tasks.length, filtering]);
+  }, [shown.length, tasks.length, filtering, searchPending]);
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
@@ -1345,11 +1346,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <ChipGroup label="Quick filters">
             {QUICK_FILTERS.map((q) => (
-              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
+              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={searchPending ? undefined : counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
             ))}
           </ChipGroup>
           <span class="grow" />
-          {data && filtering && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
+          {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
+          {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
           {data && !personal && <Button size="sm" icon="send" onClick={() => setShareOpen(true)} label="Share the board as filtered with your team">Share snapshot</Button>}
           {data && <IconButton icon="flag" label="Manage milestones" onClick={() => setMsManager({ focus: null })} />}

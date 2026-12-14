@@ -2791,3 +2791,34 @@ it.each(["different same-title milestone", "missing milestone", "exact milestone
     }
   },
 );
+
+it.each([
+  { next: "release", shown: ["Write release notes", "Release acceptance"], count: 2 },
+  { next: "No matching task in this workspace", shown: [], count: 0 },
+])("labels the previous results while Team Board settles a replacement search for $next", async ({ next, shown, count }) => {
+  tasks.push(mk("teammate-release", "Release acceptance", "todo", 9));
+  tasks.push(...Array.from({ length: 95 }, (_, i) => mk(`fill-${i}`, `Fixture task ${i}`, "todo", i + 10)));
+  await mount();
+  const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+  search.focus();
+  await type(search, "login");
+  const tally = () => host.querySelector(".tb-count")?.textContent;
+  await vi.waitFor(() => expect(tally()).toBe("1 of 100 tasks"));
+  expect(titles()).toEqual(["Fix login redirect"]);
+  const previousReads = sdk.mini.portal.request.mock.calls.length;
+
+  await type(search, next);
+  expect(host.textContent).toContain("Searching tasks… Showing previous results.");
+  expect(tally()).toBeUndefined();
+  expect(titles()).toEqual(["Fix login redirect"]);
+  expect(document.activeElement).toBe(search);
+
+  await vi.waitFor(() => expect(tally()).toBe(`${count} of 100 tasks`));
+  expect(host.textContent).not.toContain("Searching tasks… Showing previous results.");
+  expect(titles()).toEqual(shown);
+  const live = must(host.querySelector('.tb-sr[aria-live="polite"]'));
+  await vi.waitFor(() => expect(live.textContent).toBe(`${count} of 100 tasks shown`));
+  expect(document.activeElement).toBe(search);
+  expect(sdk.mini.portal.request.mock.calls).toHaveLength(previousReads);
+  expect(sdk.mini.portal.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
