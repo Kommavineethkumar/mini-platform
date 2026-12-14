@@ -579,6 +579,31 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
+  it.each([
+    [false, "focused"], [true, "focused"], [false, "moved"], [true, "moved"],
+    [false, "unfocused"], [true, "unfocused"],
+  ] as const)("handles focus while toggling Start suggestions (hidden: %s, %s)", async (hidden, mode) => {
+    P.startersHidden.value = hidden;
+    await mount();
+    const sourceLabel = hidden ? "Show suggestions" : "Hide suggestions";
+    const targetLabel = hidden ? "Hide suggestions" : "Show suggestions";
+    const action = must(btn(sourceLabel), sourceLabel);
+    const input = must(q<HTMLInputElement>('input[aria-label="Search or enter address"]'), "Start input");
+    await act(() => { input.value = "Unsent fixture text"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    if (mode === "unfocused") input.focus();
+    else action.focus();
+
+    await act(() => {
+      action.click();
+      if (mode === "moved") input.focus();
+    });
+    const next = must(btn(targetLabel), targetLabel);
+    expect(document.activeElement).toBe(mode === "focused" ? next : input);
+    expect(input.value).toBe("Unsent fixture text");
+    expect(onOpen).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(store.get(P.HIDE_STARTERS_KEY)).toBe(!hidden));
+  });
+
   it.each([false, true])("keeps rapid Hide then Show preference saves ordered (workspace changes: %s)", async (changed) => {
     context.workspace = "start-fixture";
     await mount();
