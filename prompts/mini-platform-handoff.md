@@ -25116,3 +25116,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On hosts without device draft storage keep the exact local text read-only while its original thread is resolved. Restore the editor on Reopen without sending or taking keyboard focus.
 
 **Verification:** Baseline hid the draft on resolution; 87 focused candidate tests and Canvas TypeScript passed. One later deliberate send reached the original thread in the fixture only.
+
+## Prompt 2943: Retire stale onboarding app review when the active workspace changes
+
+**Status:** Verified on main (d01b9e19173e5cdf03181b505d3436295c3a3d3e). Not deployed.
+
+**Prompt:** Close a joined-workspace app review and its local picker when the member, account, org or active workspace no longer matches. Its old toast must not reopen it; review for the current workspace stays available.
+
+**Verification:** Two original rendered cases showed a stale review across switches. Eight candidate tests and Shell TypeScript passed with zero install calls. No actual invite, install or native launch verified.
+
+## Prompt 2944: Keep Team Board Notes fresh without overwriting local edits
+
+**Status:** Verified on main (99c78c7fd20ebe44da85f49248274d2aedb2a105). Not deployed.
+
+**Prompt:** Apply confirmed teammate Notes changes and clears if the field is untouched. Do not resend untouched Notes with another save; preserve local draft and conflict base once editing starts.
+
+**Verification:** Three original UI cases displayed old Notes. 158 candidate tests and Team Board TypeScript passed; three opt-ins skipped. No native or deployed test.
+
+## Prompt 2945: Confirm a new Files checkpoint before history finishes loading
+
+**Status:** Verified on main (3882e4e1538a791267ce7e9a2ab3556a5b2ffb3f). Not deployed.
+
+**Prompt:** On an exact manual checkpoint receipt, show confirmation and open Rewind with its existing loading state. Closing the sheet remains final; history retry does not write a second checkpoint.
+
+**Verification:** Old renderer hid Rewind while the checkpoint history request was held. 156 candidate tests and Files TypeScript passed; no native or live test.
