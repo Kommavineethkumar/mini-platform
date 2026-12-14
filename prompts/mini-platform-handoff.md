@@ -27582,3 +27582,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a shared Show/Skip update disables the exact slide checkbox holding keyboard focus, transfer focus to the enabled Slides control. Keep the same deck and current slide, do not steal outside focus or refocus on receipt, and issue no additional writes.
 
 **Verification:** 88 offline Navigation tests and Canvas TypeScript passed. Old rendered control retained focus while disabled; the test now verifies the enabled destination and unchanged slide. No native or live collaboration claim.
+
+## Prompt 3250: Team Board Follow: don't reopen a task on unrelated presence
+
+**Status:** Verified on main (7a26ecd5e7f798ff21c418a5c7861e62742f00ef). Not deployed.
+
+**Prompt:** Follow fresh selections from the exact teammate session, not replays of a selection already handled. Closing or leaving that card locally stays respected when others join or leave; a new selection, clear and reselect, or explicit refollow still works. Preserve current dirty or unloaded retries and issue no extra writes or reads.
+
+**Verification:** 131 offline Team Board tests passed (3 opt-in skipped) plus TypeScript. Both presence regressions reproduced before the fix. No native or live multiplayer claim.
+
+## Prompt 3251: Reader: don't confirm a saved spot after another pane removed its pin
+
+**Status:** Verified on main (a59c98425ff2c722c922e1ac1519b190e4728e1c). Not deployed.
+
+**Prompt:** When Remember this spot re-reads saved places and the exact pin is gone, tell the reader and refresh the ready pin menu instead of writing or claiming success. Leave the current PDF and other pins unchanged; preserve the normal fresh pin and remember flow from both entry points.
+
+**Verification:** 45 offline Reader tests and TypeScript passed. Both old false-success paths reproduced, with zero writes after refusal. No native or live claim.
+
+## Prompt 3252: Portal Goal Reviews: preserve feedback when returning to reviews
+
+**Status:** Verified on main (033ac9f6183eeb2e1d6b056f59b62392565ee46c). Not deployed.
+
+**Prompt:** Treat Back with typed or composing feedback as an explicit local discard decision. Keep the exact draft and review unless the reviewer chooses Discard, retire stale discard after Keep editing, and return keyboard focus to the exact list row for clean or confirmed Back. Do not add any Portal read, write, or send.
+
+**Verification:** 28 offline Portal Goal Review tests and TypeScript passed. Both typed and composing loss reproduced before the fix. No live or native surface tested.
