@@ -23500,3 +23500,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the recently closed history cannot be read completely, close the requested tab without rewriting the older history or offering an Undo that was not stored. Keep ordinary confirmed Close and Undo unchanged.
 
 **Verification:** The old source erased an undecodable older row. All 31 offline tests and Browser TypeScript passed. No live sites, native shortcuts, or production history touched.
+
+## Prompt 2741: Canvas: keep an unsent shape comment when Inspect closes
+
+**Status:** Verified on main (5480a76bba74df9281de2fd7bc416ae10dae92c4). Not deployed.
+
+**Prompt:** Keep a shape comment draft private to the same open board, feedback room and author when Inspect closes and reopens. Allow an already-pending receipt to settle without replay, clear on scope change and do not open controls or listeners for a never-opened panel.
+
+**Verification:** The old rendered close/reopen lost the draft. The final patch passed 36 focused offline tests and Canvas TypeScript, including hidden panel, acknowledgement, focus and scope controls. Not across app restart, live or native.
+
+## Prompt 2742: Portal: clear stale Pending for the exact finished workspace request
+
+**Status:** Verified on main (e19ee0ed119aaa80adeb2ebee3cc895b8c72d7d8). Not deployed.
+
+**Prompt:** If the current applicant's overview confirms the exact same workspace request was denied or withdrawn, remove the local Pending overlay. Keep it for missing, incomplete or unrelated results, and leave any new request to the person.
+
+**Verification:** Two old rendered failures reproduced. All 47 offline Workspaces tests and Portal TypeScript passed. This is display/retry reconciliation only: no grant, authority change, fabricated result or real request.
+
+## Prompt 2743: Reader: show a privately kept comment draft immediately
+
+**Status:** Verified on main (249ac436b65935b8e7ae27eae96a7e2e6ff39e4b). Not deployed.
+
+**Prompt:** Use the exact successful scoped device save result to immediately offer Restore. Do not rely on another device read before showing it or clear newer typing.
+
+**Verification:** One old rendered regression left the draft saved but unreachable in the pane. All 135 focused offline tests and Reader TypeScript passed, two live opt-ins skipped. One save, no redundant read and no comment submission.
