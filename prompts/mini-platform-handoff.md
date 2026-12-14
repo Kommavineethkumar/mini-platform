@@ -22600,3 +22600,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep last-seen open, resolved and unconfirmed counts clearly separate from the current live state. Preserve existing warning, visible cached rows and live behavior.
 
 **Verification:** One intended offline status failure; 131 focused tests across two suites and Canvas TypeScript passed. No extra writes or real room use.
+
+## Prompt 2629: Agent checkpoint naming returns focus after Escape or Cancel
+
+**Status:** Verified on main (1e63c4a8828317b5c9a65ca82afd4eb9b1907e4c). Not deployed.
+
+**Prompt:** Return focus to the current Add a checkpoint button if canceling removed the focused inline form. Leave focus alone if it already moved, and preserve composition and save behavior.
+
+**Verification:** Two intended offline failures reproduced; 37 focused tests and Agent TypeScript passed. No actual checkpoint or native keyboard use.
