@@ -1491,12 +1491,15 @@ export function Main() {
    */
   async function openGathered(url: string, id?: string) {
     if (!isWebUrl(url)) return;
-    const from = activeTab.value;
+    const from = activeTab.peek();
+    const profile = from?.profile ?? null;
     if (id) (await import("../highlights")).requestJump(url, id);
-    const existing = tabs.value.tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil && sameDoc(x.url, url));
+    // The same address in another profile may show a different copy of the page.
+    const existing = tabs.peek().tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil &&
+      (x.profile ?? null) === profile && sameDoc(x.url, url));
     let tabId: string;
     if (existing) { tabId = existing.id; await activate(existing.id); }
-    else tabId = await openTab(url, { after: from?.id });
+    else tabId = await openTab(url, { after: from?.id, profile });
     if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 

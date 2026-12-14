@@ -82,6 +82,27 @@ it("uses the tab that already shows that page", async () => {
   await vi.waitFor(() => expect(root.querySelector('mark[data-hl="k1"]')?.classList.contains("hl-flash")).toBe(true));
 });
 
+it("opens a gathered passage in the source profile rather than a same-address tab in another profile", async () => {
+  expect(activeTab.value?.profile).toBeUndefined();
+  const decoy = `${tabId}-other-profile`;
+  await act(async () => {
+    await dispatch({ type: "open", id: decoy, url: B, profile: "fixture-other-project",
+      private: false, agent: false, activate: false, now: Date.now() });
+  });
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article(B, "Durable queues", ["Queues hold work.", kept]));
+  await press(button(`Open “${kept}” in Durable queues`), "The kept passage");
+  await vi.waitFor(() => expect(activeTab.value?.url).toBe(B));
+  const opened = must(activeTab.value, "The opened reading tab");
+  expect(opened.id).not.toBe(decoy);
+  expect(opened.profile).toBeUndefined();
+  expect(tabs.value.tabs.find(t => t.id === decoy)?.profile).toBe("fixture-other-project");
+
+  await loaded(opened.id);
+  await vi.waitFor(() => expect(fetchArticle).toHaveBeenLastCalledWith(opened.id));
+  await vi.waitFor(() => expect(root.querySelector('mark[data-hl="k1"]')?.classList.contains("hl-flash")).toBe(true));
+  expect(vi.mocked(fetchArticle).mock.calls.some(([id]) => id === decoy)).toBe(false);
+});
+
 it("takes an explicit link to a highlight over the restored Reader position", async () => {
   const scroller = () => must(root.querySelector<HTMLElement>("article.reader"), "Reader scroller");
   const move = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
