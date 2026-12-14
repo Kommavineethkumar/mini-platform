@@ -22496,3 +22496,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disable Record review and require a fresh choice if the selected decision disappears. Preserve a same-ID rename, and do not silently select a same-title decision or a reappearing row.
 
 **Verification:** Intended baseline failure, 93 offline tests and Team Board TypeScript passed; one opt-in skipped. No real decision recorded.
+
+## Prompt 2616: Agent Past Chats restores the saved reply for a selected branch
+
+**Status:** Verified on main (01d82eebac9d8e85355aa7ec6d91c1b6d3f3f117). Not deployed.
+
+**Prompt:** Load only the exact selected branch of the saved chat. Keep archive reads read-only, ignore late replies from previous selections, and leave the main view and branch retry independent.
+
+**Verification:** Three intended regressions; 23 offline tests and Agent TypeScript passed. No runs, provider calls, writes or child-job repair. Not a native/production test.
