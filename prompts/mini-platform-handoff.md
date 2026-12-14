@@ -24788,3 +24788,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the person moved keyboard focus to another Browser control while the picture was preparing, leave it there once the Lasso layer arrives. Keep normal keyboard focus transfer from the original opener.
 
 **Verification:** Rendered delayed-ready transition preserves focus on an alternate control and still hands it to Lasso if the opener remains. 33 focused tests and TypeScript passed; no actual captures or native check.
+
+## Prompt 2902: Files: leave text Redo alone in the editor or filter
+
+**Status:** Verified on main (6a8bba56198075485d65a66f802a9531f32de6ac). Not deployed.
+
+**Prompt:** Ctrl/Cmd+Shift+Z must not activate Rewind from editable text. Preserve callback focus and draft, and keep the shortcut when using the file list.
+
+**Verification:** Rendered shortcut tests confirm only file list opens Rewind; editor/filter chord is not consumed and text stays intact. All 178 focused tests and TypeScript passed. This verifies event handling, not native OS redo execution.
+
+## Prompt 2903: Portal Project Export: remove picks that become ineligible
+
+**Status:** Verified on main (45bec84d2ff46085db62fc4438600177a65340c5). Not deployed.
+
+**Prompt:** If a fresh project preview makes a checked artifact ineligible, remove that pick visibly and preserve other eligible choices. Don’t silently reselect the artifact if it becomes eligible again, and only export after the explicit action.
+
+**Verification:** Rendered fixture removes then restores one previously chosen artifact. Notice is visible, unaffected picks remain, the recovered artifact stays unchecked, and the synthetic export includes only the remaining selected artifact. 17 focused tests and TypeScript passed. No real export.
+
+## Prompt 2904: Agent Memory: use the text just typed when adding a new note
+
+**Status:** Verified on main (cb729389f6ec629a90d4051c6ee70c02c6361269). Not deployed.
+
+**Prompt:** Add should use the latest text before the next repaint. If the person just cleared it, do not add the earlier text. Preserve anything else typed after the save begins without changing the note type or scope.
+
+**Verification:** Rendered same-turn add tests verify exact latest wording and no save after clearing; existing pending-add control keeps newer typing. All 29 focused tests and TypeScript passed. No real memory or provider writes.
