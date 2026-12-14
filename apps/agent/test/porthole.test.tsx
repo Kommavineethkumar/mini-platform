@@ -290,6 +290,41 @@ describe("Porthole in the composer", () => {
     expect(root.textContent).toContain("Checklist item");
   });
 
+  it("does not label pixels from another page on the same site as the current step", async () => {
+    const { c, state, invoked } = setup({ labsPorthole: true });
+    const screenshot = (id: string, page: string, title: string) => step({
+      id, action: "browser.screenshot.v1", output: { url: page, title, mime: "image/png", data: PNG, tabId: "t1" },
+    });
+    const old = screenshot("old-page", "https://fixture.test/old", "Old page");
+    const navigation = step({
+      id: "new-navigation", action: "browser.navigate.v1", output: { url: "https://fixture.test/new", title: "New page", tabId: "t1" },
+    });
+    const display = (steps: Step[]) => show(c, state({ ...running(run(steps, { tabId: "t1" })), actions: [] }));
+    await display([old]);
+    expect(q(".ph-glass img").getAttribute("alt")).toContain("Old page");
+
+    await display([old, navigation]);
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+    expect(q(".ph-sketch").textContent).toContain("New page");
+
+    await display([old, navigation, screenshot("new-page", "https://fixture.test/new", "New page")]);
+    expect(q(".ph-glass img").getAttribute("alt")).toContain("New page");
+    expect(invoked).toEqual([]);
+  });
+
+  it("does not keep a late picture from another run with the same step IDs", async () => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const { c, state, invoked } = setup({ labsPorthole: true }, () => pending);
+    await show(c, state(running(browsing())));
+    expect(invoked).toEqual([{ action: "browser.screenshot.v1", input: { tabId: "t1", runId: "r1" } }]);
+    await show(c, state({ ...running(browsing({ id: "another-run" })), actions: [] }));
+    await act(async () => { finish({ status: "ok", output: { mime: "image/png", data: PNG } }); await pending; });
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+    expect(q(".ph-sketch").textContent).toContain("LukeW");
+    expect(invoked).toHaveLength(1);
+  });
+
   it("shows the wake under the window, and holds an earlier picture until Back to now", async () => {
     const r = run([
       step({ id: "p1", action: "browser.screenshot.v1", output: { url: "https://github.com/k", mime: "image/png", data: PNG } }),
@@ -301,11 +336,15 @@ describe("Porthole in the composer", () => {
     const stops = [...root.querySelectorAll(".ph-wake li")].map((l) => l.textContent);
     expect(stops).toEqual(["github.com", "x.com", "Terminal"]);
     expect(q(".ph-wake li.here").textContent).toBe("Terminal");
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+    expect(q(".ph-sketch").textContent).toContain("Terminal");
     await act(() => { q('.ph-wake button[title="See github.com as it was"]').click(); });
     expect(q(".ph-back").textContent).toBe("Back to now");
     expect(q(".ph-glass img").getAttribute("alt")).toContain("github.com");
     await act(() => { q(".ph-back").click(); });
     expect(root.querySelector(".ph-back")).toBeNull();
+    expect(root.querySelector(".ph-glass img")).toBeNull();
+    expect(q(".ph-sketch").textContent).toContain("Terminal");
   });
 
   it("leaves the run's working line to the card when Shades is on too, but still docks a request", async () => {
