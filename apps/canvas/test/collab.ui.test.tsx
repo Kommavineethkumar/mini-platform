@@ -132,6 +132,48 @@ const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
+  it("clears a teammate's drag preview without saving when Canvas loses the active pointer capture", async () => {
+    const asha = await teammate();
+    const shape = "asha1:1";
+    await asha.update(shape, rect({ x: 100, y: 100 }));
+    await mount(teamScope("member"));
+    const preview = () => {
+      const me = peerOf(asha, "usr_me");
+      return me ? canvasRules.liveDrag(me) : null;
+    };
+    const before = net.log.length;
+    const event = (type: string, x: number, y: number) => new PointerEvent(type,
+      { clientX: x + 40, clientY: y + 40, bubbles: true, button: 0, pointerId: 1 });
+    await act(() => {
+      canvas().dispatchEvent(event("pointerdown", 140, 125));
+      canvas().dispatchEvent(event("pointermove", 200, 145));
+    });
+    await waitFor(() => expect(preview()).toMatchObject({ ids: [shape], dx: 60, dy: 20 }));
+    expect(asha.get(shape)?.value).toMatchObject({ x: 100, y: 100 });
+    await pointer("lostpointercapture", 200, 145, { pointerId: 2 });
+    expect(preview()).toMatchObject({ ids: [shape], dx: 60, dy: 20 });
+    await act(() => {
+      canvas().dispatchEvent(event("lostpointercapture", 200, 145));
+      canvas().dispatchEvent(event("pointerup", 200, 145));
+    });
+    await waitFor(() => expect(preview()).toBeNull());
+    expect(asha.get(shape)?.value).toMatchObject({ x: 100, y: 100 });
+    expect(net.log).toHaveLength(before);
+    await drag([140, 125], [200, 145]);
+    await waitFor(() => expect(asha.get(shape)?.value).toMatchObject({ x: 160, y: 120 }));
+    await pointer("lostpointercapture", 200, 145);
+    expect(asha.get(shape)?.value).toMatchObject({ x: 160, y: 120 });
+    expect(net.log).toHaveLength(before + 1);
+    await act(() => {
+      canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 240, clientY: 185, bubbles: true }));
+    });
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    expect(editor).toBeTruthy();
+    await pointer("lostpointercapture", 200, 145);
+    expect(host.querySelector("textarea.text-edit")).toBe(editor);
+    expect(net.log).toHaveLength(before + 1);
+  });
+
   it("discards the old selection and undo stack when an identical canvas replaces this one", async () => {
     await mount(teamScope("member"));
     await click(tab("Rectangle"));

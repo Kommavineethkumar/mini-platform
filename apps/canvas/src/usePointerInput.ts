@@ -67,6 +67,7 @@ export interface PointerApi {
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
+  onPointerCancel(e: PointerEvent): void;
   onDblClick(e: MouseEvent): void;
 }
 
@@ -74,6 +75,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   // The latest host: a handler kept from an earlier render still acts on today's board.
   const hostRef = useRef(host);
   hostRef.current = host;
+  const activePointer = useRef<number | null>(null);
   const textStart = useRef<{ room: CanvasRoom | null; id: ShapeId; value: string } | null>(null);
   const cursorThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
     room: null, last: 0, timer: null, pending: null,
@@ -148,6 +150,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     });
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    if (r.mode.kind === "idle" || r.mode.kind === "editingText") activePointer.current = null;
     if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
     if (before.kind !== "editingText" && r.mode.kind === "editingText") {
       const { id } = r.mode;
@@ -267,8 +270,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     return handle ? { handle, rot: turnOf(m) } : null;
   };
   const onPointerDown = (e: PointerEvent) => {
-    const { canvasRef, canvasRect, vpRef, store, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
-    if (e.button === 2) return;
+    const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
+    if (e.button === 2 || (activePointer.current !== null && mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     canvasRef.current?.focus();
     const canvasEl = canvasRef.current;
@@ -284,6 +287,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const handle = handleUnder(at)?.handle ?? null;
     const end = line && !readOnly ? endAt(line, at.x, at.y, 6 / z) : null;
     const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
+    activePointer.current = e.pointerId;
     dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -291,7 +295,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
-    if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
     const cursor = grip ? handleCursor(grip.handle, grip.rot) : "";
@@ -299,11 +303,21 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (activePointer.current !== e.pointerId) return;
+    // The browser then releases capture normally; that follow-on event must not cancel the result.
+    activePointer.current = null;
     const { mode, store, canvasRef } = hostRef.current;
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
       dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
     } else dispatch({ type: "up" });
+    if (canvasRef.current) canvasRef.current.style.cursor = "";
+  };
+  const onPointerCancel = (e: PointerEvent) => {
+    if (activePointer.current !== e.pointerId) return;
+    activePointer.current = null;
+    const { mode, canvasRef } = hostRef.current;
+    if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "cancel" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
   };
   const onDblClick = (e: MouseEvent) => {
@@ -317,5 +331,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }
