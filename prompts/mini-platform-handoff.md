@@ -23072,3 +23072,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the failed History retry button owns focus, move it to the same History pane before the button disappears. Leave outside focus and retry behavior unchanged.
 
 **Verification:** One intended failure and one passing outside-focus control. All 80 offline Canvas History tests and TypeScript passed; no live or native verification.
+
+## Prompt 2688: Files keeps search shortcut from interrupting wide-layout edits
+
+**Status:** Verified on main (b292f18f060c501d343260317fb9b501f4010787). Not deployed.
+
+**Prompt:** Do not take focus from a composing editor or an open Rename dialog in wide Files when Ctrl or Command+P is pressed. A fresh shortcut works once composition or Rename is finished.
+
+**Verification:** Two intended failures and five passing behavior controls before the fix. 153 offline Files tests and TypeScript passed. No real files or native input claims.
