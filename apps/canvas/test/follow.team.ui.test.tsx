@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { CollabRole } from "@mini/types";
+import { collabScopeKey, type CollabRole, type CollabScope } from "@mini/types";
+import type { MiniCollab } from "@mini/sdk";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -388,6 +389,77 @@ describe("presenting to teammates", () => {
     await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F1, index: 0 }));
     expect(view()).not.toBeNull();
     expect(net.log).toHaveLength(written);
+  });
+
+  it("retires a Canvas presentation when the pane opens another team's board", async () => {
+    const firstScope = teamScope("member");
+    if (firstScope.kind !== "workspace") throw new Error("Missing source workspace");
+    const ids = { account: firstScope.account, orgId: firstScope.orgId, workspaceId: "ws_next" };
+    const nextScope = { ...firstScope, ...ids, key: collabScopeKey("workspace", ids), label: { ...firstScope.label, workspace: "Next design" } };
+    const nextNet = relay();
+    const nextObserver = fakeCollab({ ...nextScope, self: { id: "usr_leo", name: "Leo" } }, nextNet);
+    const leo = await nextObserver.collab.room<Shape, never>("canvas") as CanvasRoom;
+    try {
+      await leo.batch([
+        { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+        { op: "set", id: F1, value: frame("a", 0, "New board intro"), ifSeq: 0 },
+        { op: "set", id: F2, value: frame("c", 1000, "New board plan"), ifSeq: 0 },
+      ]);
+      const first = fakeCollab(firstScope, net), next = fakeCollab(nextScope, nextNet);
+      let current = first, oldCanvas: CanvasRoom | undefined;
+      const listeners = new Set<(s: CollabScope) => void>();
+      const switched: MiniCollab = {
+        ...first.collab,
+        scope: () => current.collab.scope(),
+        room: (async (name, opts) => {
+          const opening = current;
+          const room = await opening.collab.room(name, opts);
+          if (opening === first && name === "canvas") oldCanvas = room as CanvasRoom;
+          return room;
+        }) as MiniCollab["room"],
+        onScope(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+      };
+      mocks.collab = switched;
+      await act(() => { render(<App />, el); });
+      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      const canvas = el.querySelector("canvas");
+      if (!canvas || !oldCanvas) throw new Error("Missing first board");
+      await act(() => {
+        for (const type of ["pointerdown", "pointerup"]) {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: 210, clientY: 140, pointerId: 1, button: 0, bubbles: true }));
+        }
+      });
+      expect(canvas.getAttribute("aria-label")).toContain("1 selected");
+      const writes = [net.log.length, nextNet.log.length];
+      await click("Present frames as slides");
+      await key("ArrowRight");
+      await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F2, index: 1 }));
+      const oldPresence = vi.spyOn(oldCanvas, "setPresence");
+      const oldClose = vi.spyOn(oldCanvas, "close");
+      await act(() => {
+        current = next;
+        for (const fn of listeners) fn(nextScope);
+      });
+      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      await cross();
+      expect(view(), "the source show must not carry onto the destination board").toBeNull();
+      expect(oldPresence).toHaveBeenCalledWith({ live: null });
+      expect(oldClose).toHaveBeenCalledOnce();
+      // The fixture's transport only removes the old member on close; it doesn't send a goodbye.
+      const outgoing = oldPresence.mock.calls.findIndex(([presence]) => presence.live === null);
+      expect(oldPresence.mock.invocationCallOrder[outgoing]).toBeLessThan(oldClose.mock.invocationCallOrder[0]!);
+      expect(mine(leo)).toBeNull();
+      expect(canvas.getAttribute("aria-label")).not.toContain("selected");
+      expect([net.log.length, nextNet.log.length]).toEqual(writes);
+
+      await click("Present frames as slides");
+      await vi.waitFor(() => expect(mine(leo)).toEqual({ slide: F1, index: 0 }));
+      expect(said()).toBe("Slide 1 of 2: New board intro");
+      await click("Exit");
+      await vi.waitFor(() => expect(mine(leo)).toBeNull());
+      expect(canvas.getAttribute("aria-label")).not.toContain("selected");
+      expect([net.log.length, nextNet.log.length]).toEqual(writes);
+    } finally { render(null, el); leo.close(); }
   });
 
   it("carries the slide in presence while the show runs, and withdraws it at the end", async () => {

@@ -28,6 +28,8 @@ export interface BoardRoomHost {
   setSelectionState(ids: ShapeId[]): void;
   setEditing(id: ShapeId | null): void;
   setToast(t: string | null): void;
+  /** End the outgoing presentation without restoring that board's view on its successor. */
+  retirePresentation(): void;
   invalidate(): void;
 }
 
@@ -111,6 +113,8 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       if (!c) { h.setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
       h.setError(null);
       const old = roomRef.current;
+      // Withdraw the outgoing presentation while its presence callbacks still use the old room.
+      if (old) h.retirePresentation();
       roomRef.current = null;
       old?.close();
       h.setRoom(null);

@@ -227,7 +227,8 @@ export function App() {
   const { vp, vpRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
-    setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast, invalidate: () => invalidate(),
+    setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
+    retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
   });
   const canvasRect = useRef<DOMRect | null>(null);
 
