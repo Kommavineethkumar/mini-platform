@@ -136,6 +136,59 @@ afterEach(() => { render(null, host); });
 const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ctx }), host); }); await flush(); };
 
 describe("the list", () => {
+  it.each(["empty list", "no search matches"] as const)("does not treat an old %s as current after a conversation refresh fails", async mode => {
+    seedTeam();
+    if (mode === "empty list") fake.convs = [];
+    const read = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      if (mode === "no search matches") {
+        const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+        await type(search, "release");
+      }
+      const emptyText = mode === "empty list" ? "No conversations yet" : "Nothing matches.";
+      expect(host.textContent).toContain(emptyText);
+      read.mockRejectedValueOnce(new Error("Current conversation read unavailable"));
+      await emitHost("visibility", true);
+      await vi.waitFor(() => expect(host.textContent).toContain("Current conversation read unavailable"));
+      expect(host.textContent).not.toContain(emptyText);
+      expect(host.textContent).toContain("The current conversation list can’t be confirmed.");
+      expect(rowTitles()).toEqual([]);
+
+      let finish!: () => void;
+      read.mockImplementationOnce(async () => {
+        await new Promise<void>(resolve => { finish = resolve; });
+        return [conv({ id:"new-release", kind:"channel", title:"release" })];
+      });
+      try {
+        const retry = need(btn("Try again"));
+        await act(() => { retry.click(); retry.click(); });
+        expect(read).toHaveBeenCalledTimes(3);
+        expect(host.textContent).not.toContain(emptyText);
+        expect(host.textContent).toContain("The current conversation list can’t be confirmed.");
+      } finally {
+        if (finish) await act(() => finish());
+      }
+      await vi.waitFor(() => expect(rowTitles()).toEqual(["# release"]));
+      expect(host.textContent).not.toContain("The current conversation list can’t be confirmed.");
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+      expect(fake.read).toEqual([]);
+    } finally { read.mockRestore(); }
+  });
+
+  it("keeps a confirmed empty conversation list when only mail previews fail", async () => {
+    seedTeam();
+    fake.convs = [];
+    const mail = vi.spyOn(sdk.mini.messages.mail, "inbox").mockRejectedValueOnce(new Error("Mail previews not reachable"));
+    try {
+      await mount(TEAM);
+      expect(host.textContent).toContain("Mail previews not reachable");
+      expect(host.textContent).toContain("No conversations yet");
+      expect(host.textContent).not.toContain("The current conversation list can’t be confirmed.");
+    } finally { mail.mockRestore(); }
+  });
+
   it("retries a failed refresh in place without clearing previously loaded conversations", async () => {
     seedTeam();
     const read = vi.spyOn(sdk.mini.messages, "conversations");
