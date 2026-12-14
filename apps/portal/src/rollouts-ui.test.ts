@@ -840,6 +840,50 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
   expect(posts()).toHaveLength(1);
 });
 
+it("keeps a confirmed promotion separate from a failed and retried current rollout read", async () => {
+  const rollout = { id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" },
+    toVersion: "2.0.0", stage: "pilot", readyToPromote: true, promotionReview: "reviewed", pilots: [] };
+  const snapshot = { rollouts: [{ ...rollout, stage: "broad", readyToPromote: false, promotionReview: undefined }] };
+  let failRead!: (reason: unknown) => void;
+  const pending = new Promise<never>((_resolve, reject) => { failRead = reject; });
+  let promoted = false, postPromotionReads = 0;
+  fx.request.mockImplementation(async (account, method, target, body) => {
+    expect(account).toBe("fixture");
+    if (target === "/rollouts/fixture/promote") {
+      expect(method).toBe("POST");
+      expect(body).toEqual({ expectedReview: "reviewed" });
+      promoted = true;
+      return { rollout: snapshot.rollouts[0] };
+    }
+    expect(method).toBe("GET");
+    if (target !== path) return { listings: [] };
+    if (!promoted) return { rollouts: [rollout] };
+    return ++postPromotionReads === 1 ? pending : snapshot;
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest", dialog()).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Checking rollouts. Showing the last known pilot reports."));
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toContain("Organisation-wide");
+  expect(postPromotionReads).toBe(1);
+
+  await act(async () => { failRead({ code: "unavailable", status: 503, message: "Portal is temporarily unavailable." }); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Showing the last known rollout state."));
+  expect(root.textContent, "Confirmed promotion must not claim a refresh that has ended").not.toContain("Refreshing the current offer.");
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toContain("Organisation-wide");
+  expect(postPromotionReads).toBe(1);
+
+  await act(async () => { button("Refresh rollouts").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  expect(root.textContent).toContain("Rollout promoted.");
+  expect(root.textContent).not.toMatch(/Refreshing the current offer|Checking rollouts|last known rollout state/);
+  expect(postPromotionReads).toBe(2);
+  expect(posts()).toHaveLength(1);
+});
+
 it("recovers an exact promotion after reopen and rollback without replaying the write", async () => {
   fx.workspace = "acct/eng";
   const binding = "a".repeat(64);

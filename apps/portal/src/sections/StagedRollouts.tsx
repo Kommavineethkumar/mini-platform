@@ -291,7 +291,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         const saved = await readPending();
         if (active()) setPending(saved);
       }
-      if (active()) setNotice("Rollout promoted. Refreshing the current offer.");
+      if (active()) setNotice("Rollout promoted.");
     } catch (e) {
       if (!active()) return;
       const error = toPortalError(e);
