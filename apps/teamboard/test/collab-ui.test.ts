@@ -1001,6 +1001,50 @@ describe("organisation board", () => {
     expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("Move undone. Write release notes is back in To do, position 1");
   });
 
+  it.each(["confirmed", "refused"] as const)("allows only one pending shared move per card until the first is %s", async outcome => {
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "POST" && path === "tasks/t2/move" && body.column === "review") {
+        await held;
+        if (outcome === "refused") throw new Error("The first move was refused");
+      }
+      return original(account, method, path, body);
+    });
+    const moves = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/move"))
+      .map(([, , path, body]) => [path, body.column]);
+    const status = (title: string) => must(host.querySelector<HTMLSelectElement>(`select[aria-label="Status of ${title}"]`));
+    const choose = (select: HTMLSelectElement, value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    try {
+      sdk.kv.set("teamboard.view.prj_1", { view: "table", sort: null });
+      await mount();
+      const pick = await vi.waitFor(() => status("Write release notes"));
+      await act(() => { choose(pick, "review"); choose(pick, "doing"); });
+      expect(moves()).toEqual([["tasks/t2/move", "review"]]);
+      expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Wait for the current move before moving this card again.");
+
+      // The other card still works while this one waits for its result.
+      await act(() => choose(status("Fix login redirect"), "review"));
+      expect(moves()).toEqual([["tasks/t2/move", "review"], ["tasks/t1/move", "review"]]);
+      await act(async () => { release(); await held; });
+      await flush();
+      expect(status("Write release notes").value).toBe(outcome === "confirmed" ? "review" : "todo");
+      expect(moves()).toHaveLength(2); // no replay of the suppressed click
+
+      await act(() => choose(status("Write release notes"), "doing"));
+      await flush();
+      expect(moves()).toEqual([["tasks/t2/move", "review"], ["tasks/t1/move", "review"], ["tasks/t2/move", "doing"]]);
+      expect(status("Write release notes").value).toBe("doing");
+      expect(status("Fix login redirect").value).toBe("review");
+    } finally {
+      await act(async () => { release(); await held; });
+    }
+  });
+
   it("Alt+Arrow moves a card, and the Undo button restores column and index", async () => {
     await mount();
     const card = host.querySelector('[data-task="t2"]') as HTMLElement; // first in To do (t3 is blocked: see the blocked-move tests)

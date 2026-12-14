@@ -352,6 +352,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const stale = useRef(false); // a refresh was skipped because a write or drag was under way: do it when that ends
   const busy = useRef(0); // writes in flight: the poll waits for them
   const completing = useRef(new Set<string>());
+  const movingSharedCards = useMemo(() => new Set<string>(), [api]);
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
@@ -936,6 +937,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     reviewed?: CompletionReview, onConfirmed?: () => void) => {
     const cur = tasks.find((t) => t.id === id);
     if (!cur || !can.write || completing.current.has(id)) return;
+    if (movingSharedCards.has(id)) {
+      mini.ui.toast("Wait for the current move before moving this card again.");
+      return;
+    }
     if (cur.column === column && at === undefined) return;
     const workflow = reviewWorkflow;
     const authority = cur.projectId && workflow?.requireExactReview ? (reviewed ? reviewed.authorized : "pending") : undefined;
@@ -963,6 +968,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
       setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
     };
+    const ordinarySharedMove = !personal && !confirmCompletion;
+    if (ordinarySharedMove) movingSharedCards.add(id);
     if (confirmCompletion) completing.current.add(id);
     else place();
     busy.current++;
@@ -1040,7 +1047,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           mini.ui.toastError(explain(e)); void load();
         }
       }
-    } finally { completing.current.delete(id); busy.current--; flush(); }
+    } finally {
+      if (ordinarySharedMove) movingSharedCards.delete(id);
+      completing.current.delete(id); busy.current--; flush();
+    }
   };
   const doMove = async (id: string, column: string, index?: number) => {
     const cur = tasks.find((t) => t.id === id);
