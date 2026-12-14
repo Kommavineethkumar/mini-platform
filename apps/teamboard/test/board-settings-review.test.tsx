@@ -358,6 +358,43 @@ it.each(["Save", "Close"] as const)(
   },
 );
 
+it.each(["before composition repaints", "while the provisional name is visible"] as const)(
+  "waits for the finished shared column name before saving %s", async attempt => {
+    const { put, close, saved } = mount(data(board));
+    const name = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
+    const edit = (value: string) => {
+      name.value = value;
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => edit("Earlier finished name"));
+    const before = footerButton("Save");
+    expect(before.disabled).toBe(false);
+    await act(() => {
+      name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      if (attempt === "before composition repaints") before.click();
+      edit("共同");
+    });
+    if (attempt === "while the provisional name is visible") await act(() => footerButton("Save").click());
+    expect(put).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(footerButton("Save").disabled).toBe(true);
+
+    const final = "共同レビュー";
+    await act(() => {
+      name.value = final;
+      name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(name.value).toBe(final);
+    expect(put).not.toHaveBeenCalled();
+    await act(() => { const commit = footerButton("Save"); commit.click(); commit.click(); });
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+      onboarded: true, columns: [{ id: "review", name: final }, { id: "done", name: "Done" }],
+    });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
 it.each(["Save", "Close"] as const)(
   "keeps the latest Shown on cards draft when the previous %s is activated before repaint", async action => {
     const { put, close, saved } = mount(data({ ...board, fields: [
