@@ -1140,6 +1140,47 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")?.value).toBe(draft);
   });
 
+  it.each(["match", "different", "newer", "composing", "unverified"] as const)("reports verified draft equality in the Files disk comparison only for the exact reviewed draft: %s", async issue => {
+    const draft = "# Préparation";
+    const disk = issue === "different" ? "# Other disk change" : draft;
+    apiMocks.write.mockClear().mockResolvedValueOnce({
+      path: "README.md", bytes: 1, revision: contentHash(draft),
+    });
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(byText("Edit"));
+    const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+    await type(editor, draft);
+    await click(byText("Save file"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Files could not confirm this save."));
+
+    const receipt = {
+      path: "README.md",
+      preview: { kind: "markdown" as const, content: disk, size: new TextEncoder().encode(disk).byteLength },
+      revision: contentHash(issue === "unverified" ? "# Wrong revision" : disk),
+    };
+    let finish!: (read: typeof receipt) => void;
+    apiMocks.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const reads = apiMocks.read.mock.calls.length;
+    await click(byText("Compare with disk"));
+    if (issue === "newer") await type(editor, "# Newer text");
+    if (issue === "composing") await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await act(async () => { finish(receipt); await Promise.resolve(); });
+    const dialog = must(host.querySelector('[aria-label="Compare with disk"]'));
+    const match = "The file on disk matched your draft when checked.";
+    if (issue === "match") expect(dialog.querySelector('[role="status"]')?.textContent).toBe(match);
+    else expect(dialog.textContent).not.toContain(match);
+    if (issue === "unverified") expect(dialog.textContent).toContain("Files could not verify this disk comparison.");
+    else {
+      expect(dialog.querySelector("pre")?.textContent).toContain("--- Opened version");
+      expect(dialog.querySelector("pre")?.textContent).toContain("+" + disk);
+    }
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md", { trackRecent: false }]]);
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", draft, contentHash("# Welcome"));
+    expect(editor.value).toBe(issue === "newer" ? "# Newer text" : draft);
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  });
+
   it("keeps newer typing in the Files editor after an earlier save confirms", async () => {
     apiMocks.write.mockClear();
     let finish!: (saved: { path: string; bytes: number; revision?: string }) => void;

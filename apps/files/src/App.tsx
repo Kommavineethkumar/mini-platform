@@ -187,7 +187,7 @@ export function App() {
    *  line while that same failure is showing and the lab is on (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
   const premended = usePremended();
-  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number } | null>(null);
+  const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number; draftMatched?: boolean } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
     diskReviewRequest.current++;
@@ -1125,6 +1125,9 @@ export function App() {
     const view = previewRequest.current;
     const currentView = () => mounted.current && request === diskReviewRequest.current && view === previewRequest.current;
     if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
+    const opening = editOpening.current;
+    const draftAtRequest = opening && !fileTextComposing()
+      ? { text: currentDraft.current, revision: draftRevision.current } : undefined;
     setDiskReview({ pending: true });
     try {
       const current = await api.read(selection, { trackRecent: false });
@@ -1139,7 +1142,9 @@ export function App() {
       const text = disk === undefined ? "The current file is not readable as text."
         : disk === opened ? "The current file matches the text you opened."
         : unifiedDiff(opened, disk, 500).replace(/^--- checkpoint\n\+\+\+ current/, "--- Opened version\n+++ Disk version");
-      setDiskReview({ text });
+      const draftMatched = !!draftAtRequest && editOpening.current === opening &&
+        draftRevision.current === draftAtRequest.revision && !fileTextComposing() && disk === draftAtRequest.text;
+      setDiskReview({ text, draftMatched });
     } catch (e) {
       if (currentView()) {
         setDiskReview(workspace === mini.context?.workspace
@@ -1499,7 +1504,10 @@ export function App() {
       }}>Retry comparison</Button>}
       <Button onClick={closeDiskReview}>Close comparison</Button>
     </>}>
-      {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskShown}</pre></div>}
+      {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <>
+        {diskReview.draftMatched && <p role="status">The file on disk matched your draft when checked.</p>}
+        <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskShown}</pre></div>
+      </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) setNameValue(e.currentTarget.value); }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
