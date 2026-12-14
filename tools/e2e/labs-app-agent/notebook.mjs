@@ -58,7 +58,7 @@ export default async function notebook(t) {
     await agent.getByText("Noted, saved.").nth(1).waitFor();
     await idle();
     await openMemory();
-    await sheet().getByRole("tab", { name: /^Remembered/ }).click();
+    await sheet().getByRole("tab", { name: /^Items/ }).click();
     await sheet().getByLabel("Add something").fill(YOU);
     await sheet().getByLabel("Add something").press("Enter");
     await sheet().getByText(YOU).first().waitFor();
@@ -230,7 +230,7 @@ export default async function notebook(t) {
     await setLab("notebook", "labsNotebook", false);
     await openAgent();
     await openMemory();
-    await sheet().getByRole("tab", { name: /^Remembered/ }).waitFor();
+    await sheet().getByRole("tab", { name: /^Items/ }).waitFor();
     assert.equal(await nbTab().count(), 0, "off again: Memory has no Notebook tab");
     assert.equal((await agentSettings()).labsNotebook, false);
     await closeMemory();

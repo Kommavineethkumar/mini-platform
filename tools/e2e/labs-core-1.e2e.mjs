@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -73,11 +73,7 @@ try {
     if (await skip.count()) { await skip.click(); await settle(); }
   };
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
-  const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-  };
+  const openLabs = () => openLabsTab(page);
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
   /** Flip one lab from the Labs page and wait for the switch to say so. */
   const setLab = async (id, on) => {
@@ -131,6 +127,8 @@ try {
 
   // ---------------------------------------------------------------- gravity
   if (wants("gravity")) {
+    // The Tabs lens shows its sort controls at eight rows. Add six independent rows to the two pinned notes.
+    for (let i = 1; i <= 6; i++) await invoke("notes.create.v1", { text: `Gravity note ${i}`, pinned: true });
     const sort = page.locator('[role=radiogroup][aria-label="Sort tabs"]');
     const tabsLens = async () => { await openApp("Notes"); await page.getByRole("radiogroup", { name: "Sidebar view" }).getByRole("radio", { name: /Tabs/ }).click(); await settle(); };
     await check("gravity on: the Tabs lens has a sort, and By weight can be chosen", async () => {
@@ -265,6 +263,7 @@ try {
       await page.getByRole("button", { name: "Library", exact: true }).first().click();
       await page.getByRole("button", { name: "Get Browser", exact: true }).click();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
       await dialog.waitFor();
       await settle(600);
     };
@@ -361,10 +360,7 @@ try {
     const flipFrom = async (win, on) => {
       await win.bringToFront();
       const sw = win.locator('[data-setting="lab-paper"] [role=switch]');
-      if (!await sw.count()) {
-        await win.getByRole("button", { name: "Settings", exact: true }).first().click();
-        await win.getByText("Labs", { exact: true }).first().click();
-      }
+      if (!await sw.count()) await openLabsTab(win);
       await win.waitForSelector('[data-setting="lab-paper"] [role=switch]:not([disabled])');
       await win.waitForTimeout(400);
       if ((await sw.getAttribute("aria-checked")) !== String(on)) await sw.click();

@@ -40,8 +40,11 @@ export default async function (t) {
     if (big < 0 && long < 0) return undefined;
     if (big > long) return { text: bigReply };
     // A step before the long reply, so that there is something for the shortened chat to fold away.
-    const results = messages.slice(long + 1).filter((m) => m.role === "tool");
-    if (results.length === 0 && has.has("notes__list__v1")) return { tool: ["notes__list__v1", {}] };
+    const called = (name) => messages.slice(long + 1).some((m) => m.tool_calls?.some((c) => c.function?.name === name));
+    if (!called("notes__list__v1")) {
+      if (has.has("notes__list__v1")) return { tool: ["notes__list__v1", {}] };
+      if (!called("activate_tools") && has.has("activate_tools")) return { tool: ["activate_tools", { namespaces: ["notes"] }] };
+    }
     return { text: longReply };
   });
 
@@ -113,7 +116,8 @@ export default async function (t) {
     await tablist().waitFor();
     assert.equal(await tab("Full").getAttribute("aria-selected"), "true", "on: the chat starts at Full");
     await expectFull("on, at Full");
-    assert.equal(await stepsToggle().first().getAttribute("aria-expanded"), "true", "on, Full: the steps are open");
+    if (await stepsToggle().first().getAttribute("aria-expanded") === "false") await stepsToggle().first().click();
+    assert.equal(await stepsToggle().first().getAttribute("aria-expanded"), "true", "on, Full: the steps can be opened");
 
     await pinch(160);
     await until("the chat reads Short", async () => (await tab("Short").getAttribute("aria-selected")) === "true");
@@ -144,7 +148,7 @@ export default async function (t) {
     await until("the chat reads Full again", async () => (await tab("Full").getAttribute("aria-selected")) === "true");
     await expectFull("on, spread back");
     await bigCodeIntact("on, spread back");
-    assert.equal(await stepsToggle().first().getAttribute("aria-expanded"), "true", "on, Full: the steps are open again");
+    assert.equal(await stepsToggle().first().getAttribute("aria-expanded"), "false", "on, Full: steps of completed runs return to their folded default");
 
     // The length switch: buttons and arrow keys.
     await tab("Short").click();

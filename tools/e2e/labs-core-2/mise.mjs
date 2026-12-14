@@ -1,5 +1,5 @@
 // Live check of the Mise en place lab: empty pane off/on, "Set the desk for", Set it up, Put it back (one undo restores exactly).
-import { boot, shot, setLab, openLabs } from "./lib.mjs";
+import { boot, installForMe, shot, setLab, openLabs } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -24,8 +24,7 @@ const install = async (name) => {
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);
   await page.locator(`button[aria-label="Get ${name}"]`).first().click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click().catch(() => {});
-  await page.getByRole("button", { name: /^Install for/ }).click();
+  await installForMe(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 };
 // What the stage looks like: the panes (aria-label of each region / pane) and the grid.

@@ -150,6 +150,9 @@ export async function openSettingsTab(page, section, name) {
   if (!(await settings.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   const tab = settings.getByRole("tab", { name, exact: true });
   if (!(await tab.isVisible())) {
+    // In a narrow pane, the section list and the tab strip take turns.
+    const back = settings.getByRole("button", { name: "Back to Settings", exact: true });
+    if (await back.isVisible()) await back.click();
     await settings.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: section, exact: true }).click();
   }
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();

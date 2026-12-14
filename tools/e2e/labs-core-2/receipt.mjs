@@ -1,12 +1,12 @@
 // Live check for the data receipt (labs.receipt, on by default).
+import { openSettingsTab } from "../lib.mjs";
 import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
 
 const openPrivacy = async () => {
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.locator("nav, aside, [role=tablist], body").getByText("Privacy and data", { exact: true }).first().click();
+  await openSettingsTab(page, "Privacy and security", "Privacy and data");
   await page.waitForTimeout(600);
 };
 const lines = () => page.evaluate(() => [...document.querySelectorAll("[data-line]")].map((l) => ({

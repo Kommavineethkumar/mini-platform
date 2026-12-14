@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup } from "./lib.mjs";
+import { check, done, openLabsTab, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -78,8 +78,7 @@ const settingOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k]
 // too and the engine gives each page to one view.
 let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
 const toLabs = async () => {
-  await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
-  await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
+  await openLabsTab(shellPage);
   await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
@@ -241,7 +240,11 @@ try {
     assert.equal(await frame.locator(".zoom-control").count(), 0, "the control goes with the switch");
     assert.equal(await words() >= full - 5, true, "the whole article is back");
     assert.equal(modelCalls.length, before + 1, "nothing more was sent");
-    await more(/Leave reader mode|^Reader mode/); await frame.waitForTimeout(1500);
+    // While Reader is open its button moves to the band if there is room.
+    const leave = page.getByRole("button", { name: /^Leave reader mode/ }).first();
+    if (await leave.isVisible()) await leave.click();
+    else await more(/Leave reader mode|^Reader mode/);
+    await frame.locator(".reader").waitFor({ state: "hidden" });
   });
 
   await check("xray: holding Option outlines what the page loads from other sites until the key is let go; off, nothing", async () => {

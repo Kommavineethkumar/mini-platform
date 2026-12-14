@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, openLabsTab, openSettingsTab, snap, startRealHost } from "./lib.mjs";
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")));
@@ -60,8 +60,9 @@ const until = async (what, fn, ms = 8000) => {
 const settle = async () => { for (let i = 0; i < 5 && (await count("[role=dialog], .pal-item")); i++) { await page.keyboard.press("Escape"); await wait(200); } };
 const settings = async (section) => {
   await settle();
-  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-  await page.getByRole("button", { name: section, exact: true }).click();
+  if (section === "Labs") await openLabsTab(page);
+  else if (section === "Accounts and organisations") await openSettingsTab(page, "Accounts", section);
+  else await openSettingsTab(page, "Appearance", section);
   await wait(300);
 };
 const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -142,7 +143,7 @@ try {
     const dash = await dashboard();
     assert.equal(await dash.locator('[data-testid="dashwrite"]').count(), 0, "no Written for you row on the Dashboard");
     await settings("Labs");
-    await page.getByRole("button", { name: "3 panes", exact: true }).click();
+    await page.keyboard.press("ControlOrMeta+3");
     await wait(600);
     assert.ok(await count(".slot-empty"), "there is an empty pane to look at");
     assert.equal(await count(".dh"), 0, "no desk in the empty pane");
@@ -202,7 +203,7 @@ try {
   // ------------------------------------------------------------------ deskhour
   await check("deskhour: the first empty pane becomes the desk at this hour, and goes back when off", async () => {
     await setLab("deskhour", true);
-    await page.getByRole("button", { name: "3 panes", exact: true }).click().catch(() => {});
+    await page.keyboard.press("ControlOrMeta+3");
     await until("the desk", async () => (await count(".dh")) === 1);
     assert.ok((await count(".slot-empty")) >= 1, "still an empty pane underneath");
     const hour = new Date().getHours();
@@ -338,7 +339,7 @@ try {
 
   // ------------------------------------------------------------------ lanes
   await check("lanes: a room can be shown as lanes; off puts the room's list back", async () => {
-    await settings("Appearance");
+    await settings("Look");
     await page.locator('[aria-label="Sidebar layout"]').getByText("Rooms", { exact: true }).click();
     await page.getByRole("button", { name: "Save as room" }).click();
     await wait(600);

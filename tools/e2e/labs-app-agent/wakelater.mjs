@@ -46,7 +46,7 @@ export default async function wakelater(t) {
       await agent.locator(".bot-studio:visible .bs-grid").first().waitFor();
     };
     const closeStudio = async () => {
-      await studio().getByRole("button", { name: "Close", exact: true }).last().click();
+      await studio().getByRole("button", { name: "Close", exact: true }).first().click();
       await studio().waitFor({ state: "hidden" });
     };
 
