@@ -1020,6 +1020,29 @@ it("does not redirect an accepted hosted address command after its local lookup 
   } finally { lookup.mockRestore(); }
 });
 
+it("keeps the latest hosted address commit when an older lookup finishes in the same tab", async () => {
+  const bar = await import("../lookAgainBar");
+  await call("toolbar.item", { id: "menu:newTab" });
+  const tabId = must(tabs.peek().activeId);
+  let release!: (rows: Awaited<ReturnType<typeof bar.bandRowChanges>>) => void;
+  const lookup = vi.spyOn(bar, "bandRowChanges").mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const request = (text: string) => ({ text, row: { kind: "url", url: text }, tabId });
+  const old = "https://older.fixture.invalid/old";
+  const choice = "https://chosen.fixture.invalid/current";
+  const url = () => tabs.peek().tabs.find(tab => tab.id === tabId)?.url;
+  try {
+    const commit = must(handlers.get("toolbar.commit"));
+    let previous: Promise<unknown> | undefined;
+    await act(() => { previous = commit(request(old)); });
+    expect(release).toBeTypeOf("function");
+    await call("toolbar.commit", request(choice));
+    expect(url()).toBe(choice);
+    await act(async () => { release(new Map()); await previous; });
+    expect(tabs.peek().activeId).toBe(tabId);
+    expect(url()).toBe(choice);
+  } finally { release?.(new Map()); lookup.mockRestore(); }
+});
+
 it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved during compare"] as const)(
   "does not remove or announce a stale Edit bookmark row (%s)", async change => {
     const key = "browser.bookmarks";

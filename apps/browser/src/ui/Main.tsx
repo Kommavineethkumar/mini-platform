@@ -245,6 +245,7 @@ export function Main() {
   const idleBlank = useRef<string | null>(null);
   const [addressRequest, requestAddress] = useState<{ id: string | null }>();
   const commandRef = useRef<(name: string) => void>(() => {});
+  const toolbarCommit = useRef(0);
   const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, paintMenu] = useState<Menu>(null);
@@ -999,10 +1000,11 @@ export function Main() {
       const pick = given ?? enterPick(text, suggestFor(text), 0, false, settings.value.searchEngine);
       const c = resolveCommit(text, pick, { alt, meta }, settings.value.searchEngine, tab?.id);
       if (!c) return;
+      const commit = ++toolbarCommit.current;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
       const at = !!pick && c.kind !== "ask" && opensAtChange((await bandRowChanges([pick], tab)).get(0), { alt, meta });
       const current = activeTab.peek();
-      if (current?.id !== tab?.id) return;
+      if (commit !== toolbarCommit.current || current?.id !== tab?.id) return;
       if (c.kind === "switch" && (!pick || !isCurrentTabPick(pick, current, tabs.peek().tabs))) return;
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
