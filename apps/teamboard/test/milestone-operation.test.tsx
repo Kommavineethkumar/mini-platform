@@ -173,6 +173,51 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
   }
 });
 
+it.each([
+  { before: "open", current: "closed", local: "title" },
+  { before: "closed", current: "open", local: "title" },
+  { before: "open", current: "open", local: "status" },
+] as const)("shows confirmed milestone status $before → $current while preserving the local $local draft", async ({ before, current, local }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Release", dueDate: null, status: before };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { latest = { ...latest, ...patch }; return latest; });
+  const changed = vi.fn();
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+  try {
+    await show();
+    const status = must(root.querySelector<HTMLSelectElement>("#ms-status"));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    expect(status.value).toBe(before);
+    await act(() => {
+      if (local === "title") {
+        title.value = "Release for the support team";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        status.value = "closed";
+        status.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    latest = { ...latest, status: current, description: "Teammate's changed checklist" };
+    await show();
+    expect(root.querySelector("#ms-status")).toBe(status);
+    expect(status.value).toBe(local === "title" ? current : "closed");
+    expect(title.value).toBe(local === "title" ? "Release for the support team" : "Release");
+    expect(save).not.toHaveBeenCalled();
+
+    const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
+    await act(() => submit.click());
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", local === "title" ?
+      { title: "Release for the support team" } : { status: "closed" });
+    expect(latest.description).toBe("Teammate's changed checklist");
+    expect(changed).toHaveBeenCalledOnce();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps the milestone draft when a teammate already changed the same field", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let latest: Milestone = { id: "one", title: "Original title", description: "Original notes", dueDate: null, status: "open" };

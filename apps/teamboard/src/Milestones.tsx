@@ -123,6 +123,18 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     setDiscard(undefined);
     if (leaveNow) finishLeaving(discard.destination);
   };
+  const statusTarget = useRef({ api, id: milestone?.id });
+  useLayoutEffect(() => {
+    if (!active.current || !milestone || missing || operation.current ||
+        statusTarget.current.api !== api || statusTarget.current.id !== milestone.id) return;
+    const baseline = initialDraft.current;
+    const latest = currentDraft.current;
+    // A refresh updates an untouched status, without making it part of another edit.
+    if (latest.status !== baseline.status || latest.status === milestone.status) return;
+    initialDraft.current = { ...baseline, status: milestone.status };
+    currentDraft.current = { ...latest, status: milestone.status };
+    setDraft(currentDraft.current);
+  }, [api, milestone, missing, saving, confirmDelete, discard]);
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
     if (!active.current || !milestone || targetMissing.current || operation.current) return;
