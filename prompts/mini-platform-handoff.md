@@ -22104,3 +22104,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused review opener is activated, focus Keep send check, never the confirmation. On an explicit focused Keep, return to the same pending check’s review opener. Don’t move newer outside focus or cross contexts. Leave all send and closure behavior unchanged.
 
 **Verification:** Both modal and standalone cases lost focus on baseline. Five related offline checks and full Browser TypeScript passed. No new requests, POSTs or storage mutations, no actual send, native test or deployment.
+
+## Prompt 2567: Check the selected workspace’s published onboarding configuration sources
+
+**Status:** Verified on main (efa9fc66a8459d45d5646368573b515bc139c126). Not deployed.
+
+**Prompt:** First implementation slice of #2562. From Catalog’s Templates tab, an administrator can deliberately check the existing published settings read for the exact selected workspace. Separate source labels from the unsaved draft. Don’t infer install eligibility, the cause of Required status, or the installed package.
+
+**Verification:** The actual Catalog renderer covered inherited, override and listing-only rows; a clicked check performed one scoped no-store GET, and the held response was discarded on a workspace or actor change. 24 affected offline tests and Portal TypeScript passed. No live Portal, installed client, or deployment; independent requirement provenance is outside this slice.
