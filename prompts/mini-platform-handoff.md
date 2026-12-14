@@ -27798,3 +27798,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep first-workspace drafts scoped by the exact Portal, account, person and organization. Move the submitted draft only to the exact newly confirmed team and retain a newer draft there. Preserve manual partial-setup recovery and prevent duplicate or retired-scope creation. Never infer identity from organization labels.
 
 **Verification:** 22 offline Shell onboarding tests and scoped TypeScript passed. Old same-name organization carried the wrong draft; existing partial setup controls stay green. No real setup or external writes.
+
+## Prompt 3277: Agent Held Mail: show the action actually in progress
+
+**Status:** Verified on main (d1c30fc0a958e68bd990036fb0c5597fbc38e135). Not deployed.
+
+**Prompt:** Label and announce Start, Ignore, or Delete only for the exact held item and action pending. An Ignore or Delete must not say Starting. Keep same-row mutual exclusion and other rows available without changing actions, model runs or settings.
+
+**Verification:** 19 offline Agent tests and TypeScript passed. Both old labels reproduced; held fixtures make only one exact fake action and no starts, model calls or replies.
+
+## Prompt 3278: Browser: preserve named Start tabs when opening a new tab
+
+**Status:** Verified on main (efebdded59236dd58479b37d56d74ebb3828ecff). Not deployed.
+
+**Prompt:** Treat a deliberately named Start tab as a saved starting point, whether active or remembered in the background. Open and focus a fresh tab instead of reusing either named tab, while retaining existing reuse for truly untouched anonymous blank tabs.
+
+**Verification:** 121 offline Browser tests and TypeScript passed after refreshed Shell inputs. Both old reuse failures reproduced. No native keyboard or installed Browser claim.
+
+## Prompt 3279: Canvas: let a delayed board link wait for the text you are editing
+
+**Status:** Verified on main (9e23b0165b84dfc4e7d24204e2138d690d01d7a4). Not deployed.
+
+**Prompt:** If an incoming checked link resolves while newer inline text is being edited, keep the exact link pending until deliberate finish and its existing write settles. On unconfirmed save, leave the private recovery copy visible until deliberate dismissal. Preserve original room/link fencing, make no extra lookup or automatic write, and open the checked board once.
+
+**Verification:** 91 offline Canvas tests and TypeScript passed. Three old typed, composing and unconfirmed cases reproduced. Synthetic storage and input only; no live collaboration or native build.
