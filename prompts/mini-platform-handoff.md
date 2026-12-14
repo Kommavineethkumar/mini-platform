@@ -25616,3 +25616,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If two deliberate Look Again destinations are chosen before local baseline reads finish, let only the newest choice act within that tab. Keep existing single-open and diff behavior.
 
 **Verification:** An older-first response triggered obsolete navigation on the baseline. All 94 offline focused tests and Browser TypeScript passed. No live navigation or native verification.
+
+## Prompt 3005: Canvas stops a pending PNG copy when a teammate replaces the board
+
+**Status:** Verified on main (d18b02777f803ce7cd4ed489aceeb5e41ba0084f). Not deployed.
+
+**Prompt:** Keep clipboard initiation inside the click, but reject still-encoding bytes from a replaced board before handing them to the clipboard. A new copy should deliver fresh bytes, and stale completion should not show success.
+
+**Verification:** The old synthetic clipboard received the outgoing Blob. Twelve focused tests and Canvas TypeScript passed; 187 outside filter. OS clipboard and already-delivered bytes were not tested.
+
+## Prompt 3006: Team Board keeps the current card-field selection during quick Save or Close
+
+**Status:** Verified on main (44ec6c0935c5dff4c04bf47377ac842972463fc5). Not deployed.
+
+**Prompt:** Guard the shared Board Settings footer with the latest Shown on cards draft. A stale Save or Close must not write the previous selection or discard the latest one; preserve existing confirmation and exact project semantics.
+
+**Verification:** Two old cases incorrectly saved or closed. 158 offline tests and Team Board TypeScript passed; two opt-ins skipped. No real service writes.
+
+## Prompt 3007: Reader keeps the current page when a scanned PDF cannot reflow
+
+**Status:** Verified on main (90713445406a86c9f4c0817f59224665ff0c4ef2). Not deployed.
+
+**Prompt:** When text extraction has completed with no selectable text, the Reading shortcut should explain why it cannot switch and leave the exact page and preference unchanged. Keep the shortcut back to Pages and partial-extraction behavior.
+
+**Verification:** Old shortcut entered Reading mode on a completed image-only PDF. All 143 offline tests and Reader TypeScript passed. No native or deployed check.
