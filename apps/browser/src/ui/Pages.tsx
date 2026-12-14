@@ -10,7 +10,7 @@ import { RenameField } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
-import type { Bookmark, HistoryEntry, SearchEngine } from "../core/types";
+import type { Bookmark, BookmarkFolder, HistoryEntry, SearchEngine } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
@@ -897,12 +897,20 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
       setCreating(false);
     }
   };
-  const removeFolder = async (id: string) => {
+  const removeFolder = async (reviewed: BookmarkFolder) => {
     if (folderWrite.current) return;
     folderWrite.current = true;
     setDeletingFolder(true);
     setFolderProblem("");
-    try { await mutateBookmarks(s => bm.removeFolder(s, id)); }
+    try {
+      const next = await mutateBookmarks(s => {
+        const current = s.folders.find(folder => folder.id === reviewed.id);
+        return current?.name === reviewed.name ? bm.removeFolder(s, reviewed.id) : s;
+      });
+      if (next.folders.some(folder => folder.id === reviewed.id)) {
+        setFolderProblem("That bookmark folder was renamed. Choose the current folder to delete it.");
+      }
+    }
     catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
     finally { folderWrite.current = false; setDeletingFolder(false); }
   };
@@ -954,7 +962,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
                 ? renameInput(renaming)
                 : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, folderCounts.counts.get(f.id) ?? 0)}</div>}
               <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={(e) => startRename(e, "folder", f.id, f.name)} />
-              <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
+              <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f)} />
             </div>
           ))}
           <div style={{ marginTop: "var(--sp-2)" }}>

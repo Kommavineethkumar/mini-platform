@@ -1783,6 +1783,23 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(document.activeElement === opener).toBe(true);
   });
 
+  it("keeps a renamed bookmark folder when another view changed the folder before deletion", async () => {
+    await seed();
+    const stale = must(byLabel("Delete folder Travel"));
+    const newest = structuredClone(S.bookmarks.peek());
+    must(newest.folders[0]).name = "Trips";
+    store.set(key, newest);
+
+    await act(() => stale.click());
+    await vi.waitFor(() => expect(byLabel("Delete folder Travel")).toBeNull());
+    expect(store.get(key)).toEqual(newest);
+    expect(q('[role="alert"]')?.textContent).toContain("Choose the current folder");
+
+    await act(() => must(byLabel("Delete folder Trips")).click());
+    await vi.waitFor(() => expect(saved().folders).toEqual([{ id: "f2", name: "Work" }]));
+    expect(saved().items).toMatchObject([{ id: "b1", folder: null }, { id: "b2", folder: "f2" }]);
+  });
+
   it("renames a folder, and refuses a name another folder has", async () => {
     await seed();
     await act(() => must(byLabel("Rename folder Travel"), "rename").click());
