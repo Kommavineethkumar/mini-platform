@@ -61,7 +61,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<"reader" | "page">();
   const flight = useRef<object>();
   const [failedPage, showFailedPage] = useState<{ ref: ReviewRef; revision: number }>();
   const currentFailedPage = useRef<typeof failedPage>();
@@ -73,7 +73,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
     const request = {};
     flight.current = request;
     const current = () => isOpen() && flight.current === request;
-    setOpening(true);
+    setOpening(retry ? "page" : "reader");
     setError("");
     setNotice("");
     setFallback(null);
@@ -87,6 +87,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
         if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
         if (r !== "unavailable") return;
         readingPage = true;
+        setOpening("page");
       }
       const page = await api.withFreshPortalReads(() => api.documentRevisionText(id, revision));
       if (!current()) return;
@@ -100,7 +101,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
         if (readingPage) setFailedPage({ ref, revision });
       }
     } finally {
-      if (flight.current === request) { flight.current = undefined; setOpening(false); }
+      if (flight.current === request) { flight.current = undefined; setOpening(undefined); }
     }
   };
   const openNote = (n: ReviewNote) => {
@@ -118,7 +119,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
       {(d) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-15) 0" }}>
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
-          <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
+          <Button size="sm" kind="ghost" disabled={!!opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n, index) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>
@@ -126,14 +127,16 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>
               {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: "var(--sp-25)" }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
-              <Button size="sm" kind="ghost" disabled={opening}
+              <Button size="sm" kind="ghost" disabled={!!opening}
                 label={`Open in Reader: note ${index + 1}, revision ${n.revision}, page ${n.anchor.page}`}
                 onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
-          {notice && <p role="status" class="muted">{notice}</p>}
+          {(opening || notice) && <p role="status" class="muted">
+            {opening === "reader" ? "Checking Reader…" : opening === "page" ? "Reading page text…" : notice}
+          </p>}
           {error && <div role="alert" class="muted">{error}</div>}
-          {failedPage && <Button size="sm" disabled={opening} onClick={() => void openRef(failedPage.ref, failedPage.revision, failedPage)}>Retry page text</Button>}
+          {failedPage && <Button size="sm" disabled={!!opening} onClick={() => void openRef(failedPage.ref, failedPage.revision, failedPage)}>Retry page text</Button>}
           {fallback && (
             <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>

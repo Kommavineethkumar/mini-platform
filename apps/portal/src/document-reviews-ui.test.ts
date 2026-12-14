@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallbackHold: null as Promise<void> | null, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -33,13 +33,14 @@ vi.mock("./portal", async (orig) => {
   })) }),
   documentRevisionText: async () => {
     world.fallbackReads++;
+    if (world.fallbackHold) await world.fallbackHold;
     if (world.failFallback) throw new Error("Page text temporarily unavailable");
     return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: world.fallback.page, text: "Launch plan. Budget revised.", hasText: true }] };
   },
 }; });
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallbackHold = null; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -162,6 +163,7 @@ it("opens a document review once and does not fetch text while Reader is waiting
     act(() => { button.click(); button.click(); });
     expect(world.sent).toHaveLength(1);
     expect(button.disabled).toBe(true);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking Reader…");
     await act(async () => finish({ ok: false, status: "pending" }));
     await vi.waitFor(() => expect(root.textContent).toContain("Reader is waiting for approval in Requests."));
     expect(world.fallbackReads).toBe(0);
@@ -191,9 +193,12 @@ it("does not read fallback text after the document review is closed", async () =
     await act(() => button.click());
     const row = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
     if (!row) throw new Error("Missing review row");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking Reader…");
     await act(() => row.click());
+    expect(root.textContent).not.toContain("Checking Reader…");
     await act(async () => { finish({ ok: false, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(world.fallbackReads).toBe(0);
+    expect(root.textContent).not.toContain("Checking Reader…");
   } finally { finish({ ok: false, status: "cancelled" }); }
 });
 
@@ -272,9 +277,15 @@ it("retries an unavailable page-text fallback without reopening Reader", async (
   const retry = [...root.querySelectorAll("button")].find(button => button.textContent === "Retry page text")!;
   expect(retry).toBeDefined();
   world.failFallback = false;
+  let release!: () => void;
+  world.fallbackHold = new Promise(resolve => { release = resolve; });
   await act(() => { retry.click(); retry.click(); });
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Reading page text…");
+  expect(world.sent).toHaveLength(1);
+  await act(async () => { release(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Launch plan. Budget revised."));
   expect(world.fallbackReads).toBe(2);
   expect(world.sent).toHaveLength(1);
   expect(root.textContent).not.toContain("Retry page text");
+  expect(root.textContent).not.toContain("Reading page text…");
 });
