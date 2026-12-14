@@ -313,6 +313,36 @@ describe("opening at the change", () => {
     } finally { release(); read.mockRestore(); }
   });
 
+  it("honors the newer reviewed destination when both Look Again reads are pending", async () => {
+    await unseenChanges();
+    await visit("t1", OTHER, P("Somewhere"), P("Else"));
+    const newer = "https://elsewhere.fixture.invalid/newer";
+    const navigateOld = vi.fn(async () => { setTab("t1", { url: STORY }); });
+    const navigateNew = vi.fn(async () => { setTab("t1", { url: newer }); });
+    let releaseOld!: () => void, releaseNew!: () => void;
+    const a = new Promise<void>(resolve => { releaseOld = resolve; });
+    const b = new Promise<void>(resolve => { releaseNew = resolve; });
+    const read = vi.spyOn(L.snapshots(), "read")
+      .mockImplementationOnce(async () => { await a; return undefined; })
+      .mockImplementationOnce(async () => { await b; return undefined; });
+    try {
+      const old = R.openAtChange("t1", STORY, navigateOld);
+      const latest = R.openAtChange("t1", newer, navigateNew);
+      expect(read.mock.calls.map(([url]) => url)).toEqual([STORY, newer]);
+
+      releaseOld();
+      await old;
+      expect(navigateOld).not.toHaveBeenCalled();
+      expect(tabOf("t1").url).toBe(OTHER);
+
+      releaseNew();
+      await latest;
+      expect(navigateNew).toHaveBeenCalledExactlyOnceWith();
+      expect(tabOf("t1").url).toBe(newer);
+      expect(L.lookingAgain.value).toBeNull();
+    } finally { releaseOld(); releaseNew(); read.mockRestore(); }
+  });
+
   it("a navigation that fails rejects and leaves nothing behind", async () => {
     await unseenChanges();
     await visit("t1", OTHER, P("Somewhere"), P("Else"));

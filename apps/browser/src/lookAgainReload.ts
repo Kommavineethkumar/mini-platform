@@ -65,6 +65,8 @@ async function showWhatChanged(s: number, tabId: string, url: string, since: num
   done((after?.streak ?? 0) >= CHURN_VISITS ? "churn" : "same");
 }
 
+const pendingOpenAtChange = new Map<string, symbol>();
+
 /**
  * Open a page at the change (Look again in the address bar, src/lookAgainBar.ts): `go` loads `target` in the tab (the Browser's
  * own navigation), and once the page has been read the diff opens and the changes are marked, as after a Look again; with nothing
@@ -74,9 +76,18 @@ async function showWhatChanged(s: number, tabId: string, url: string, since: num
 export async function openAtChange(tabId: string, target: string, go: () => Promise<unknown>): Promise<void> {
   const tab = tabOf(tabId);
   const url = normalisePageUrl(target);
-  if (!tab || !url || !mayKeep({ ...tab, url }, lookAgainOn.peek(), neverHosts.peek())) { await go(); return; }
+  if (!tab || !url || !mayKeep({ ...tab, url }, lookAgainOn.peek(), neverHosts.peek())) {
+    pendingOpenAtChange.delete(tabId);
+    await go();
+    return;
+  }
+  const attempt = Symbol();
+  pendingOpenAtChange.set(tabId, attempt);
   const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  // A more recent destination may still be reading; matching the old source URL alone is not enough.
+  if (pendingOpenAtChange.get(tabId) !== attempt) return;
+  pendingOpenAtChange.delete(tabId);
   const current = tabOf(tabId);
   // The address-bar selection belonged to the original page and workspace, even if there is nothing to compare.
   if (!current || current.url !== tab.url || current.private || current.agent || current.profile !== tab.profile
