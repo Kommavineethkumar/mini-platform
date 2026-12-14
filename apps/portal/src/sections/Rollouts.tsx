@@ -25,7 +25,7 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
     <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation." />
     {canManage && <Button onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button>}
     {canManage && creation && <Create org={org} account={account} isCurrent={() => currentCreation.current === creation && api.getAccount() === account}
-      onChecked={res.set}
+      captureChecked={res.captureSet}
       onCreated={() => {
         if (!mounted.current || api.getAccount() !== account) return;
         if (currentCreation.current === creation) setCreation(null);
@@ -60,8 +60,8 @@ function pilotWorkspaceLabels(rows: Workspace[]): Map<string, string> {
   return labels;
 }
 
-function Create({ org, account, isCurrent, onChecked, onCreated }: {
-  org: string; account: string; isCurrent: () => boolean; onChecked: (rows: api.Rollout[]) => void; onCreated: () => void;
+function Create({ org, account, isCurrent, captureChecked, onCreated }: {
+  org: string; account: string; isCurrent: () => boolean; captureChecked: () => (rows: api.Rollout[]) => void; onCreated: () => void;
 }) {
   const currentRoster = useRef<Set<string>>();
   const spaces = useResource(() => {
@@ -113,6 +113,7 @@ function Create({ org, account, isCurrent, onChecked, onCreated }: {
     try {
       await wrap(async () => {
         try {
+          const applyChecked = captureChecked();
           const rows = await api.checkAppRollouts(account, org);
           if (!isCurrent()) return;
           const pilotIds = JSON.stringify([...submitted.pilotWorkspaces].sort());
@@ -124,7 +125,7 @@ function Create({ org, account, isCurrent, onChecked, onCreated }: {
               && Array.isArray(row.pilots) && JSON.stringify(row.pilots.map(pilot => pilot.workspaceId).sort()) === pilotIds
               && (initial.note ?? undefined) === submitted.note;
           });
-          onChecked(rows);
+          applyChecked(rows);
           setStatus(same
             ? "A matching pilot is visible. This does not confirm which request created it."
             : "No matching pilot was found. This does not confirm that your earlier request failed.");

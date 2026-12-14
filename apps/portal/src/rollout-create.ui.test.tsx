@@ -100,6 +100,12 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
   setAccount("fixture");
   const existing = { id: "pilot-rollout", subject: { kind: "app", id: "fixture.app" }, fromVersion: null,
     toVersion: "2.0.0", stage: "pilot", pilots: [{ workspaceId: "other" }], history: [{ stage: "pilot", note: null }] };
+  const matching = { ...existing, pilots: [{ workspaceId: "pilot" }] };
+  let releaseOlder!: (rows: { rollouts: typeof existing[] }) => void;
+  let releaseChecked!: (rows: { rollouts: typeof existing[] }) => void;
+  const olderList = new Promise<{ rollouts: typeof existing[] }>(resolve => { releaseOlder = resolve; });
+  const laterCheck = new Promise<{ rollouts: typeof existing[] }>(resolve => { releaseChecked = resolve; });
+  const refresh = () => window.dispatchEvent(new CustomEvent("mini:portal.invalidate"));
   let read = 0;
   request.mockImplementation(async (account, method, path) => {
     expect(account).toBe("fixture");
@@ -109,7 +115,10 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
     if (++read === 1) return { rollouts: [] };
     if (read === 2) throw { status: 503, message: "Synthetic check unavailable" };
     if (read === 3) return { rollouts: [existing] };
-    return { rollouts: [{ ...existing, pilots: [{ workspaceId: "pilot" }] }] };
+    if (read === 4) return olderList;
+    if (read === 5) return { rollouts: [matching] };
+    if (read === 6) return laterCheck;
+    return { rollouts: [] };
   });
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
@@ -139,14 +148,26 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
     await act(async () => check.click());
     await vi.waitFor(() => expect(root.textContent).toContain("No matching pilot was found"));
     expect(root.textContent).not.toContain("A matching pilot is visible");
+    await act(() => { refresh(); });
+    expect(read).toBe(4);
     await act(async () => check.click());
     await vi.waitFor(() => expect(root.textContent).toContain("A matching pilot is visible"));
     expect(root.textContent).toContain("This does not confirm which request created it.");
     expect(root.textContent).toContain("fixture.app · 2.0.0");
     expect(root.textContent).not.toContain("No visible rollouts");
+    await act(async () => { releaseOlder({ rollouts: [] }); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(root.textContent, "An older rollout read must not erase a checked pilot").toContain("fixture.app · 2.0.0");
+
+    await act(() => check.click());
+    expect(read).toBe(6);
+    await act(() => { refresh(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No visible rollouts"));
+    await act(async () => { releaseChecked({ rollouts: [matching] }); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(root.textContent).toContain("No visible rollouts");
+    expect(root.textContent).not.toContain("fixture.app · 2.0.0");
     expect([pkg.value, version.value, pilot.checked]).toEqual(["fixture.app", "2.0.0", true]);
     expect(writes()).toHaveLength(1);
-    expect(request.mock.calls.filter(([, method, route]) => method === "GET" && route === "/orgs/org/rollouts")).toHaveLength(4);
+    expect(request.mock.calls.filter(([, method, route]) => method === "GET" && route === "/orgs/org/rollouts")).toHaveLength(7);
   } finally {
     await act(() => render(null, root));
     root.remove();
