@@ -22808,3 +22808,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Label only a positively confirmed missing current file in the accepted comparison. Keep the text diff and Restore behavior unchanged, and clear the notice when returning to Current.
 
 **Verification:** One intended old missing-label failure; 141 offline tests and Files TypeScript passed. Both states used the real worker with an in-memory fake filesystem. No actual restore.
+
+## Prompt 2655: Compact Browser tabs render the scrolled viewport independently of selection
+
+**Status:** Verified on main (b69bd704176a54495e9d69495dfd6d808c89664b). Not deployed.
+
+**Prompt:** In large sessions, keep the scrolled window visible while retaining the selected and focused chips. Arrow keys reach the next logical tab without activating it.
+
+**Verification:** Two intended failures with 80 synthetic tabs; 78 related offline tests and Browser TypeScript passed. No native scrolling, layout performance or benchmark claim.
