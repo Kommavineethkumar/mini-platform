@@ -284,6 +284,53 @@ describe("Canvas in a team workspace", () => {
   });
 
 
+  it("uses the live Layers selection when a teammate deletes the previously selected shape during Shift-click", async () => {
+    const asha = await teammate();
+    const removed = "asha1:1", survivor = "asha1:2", third = "asha1:3";
+    await asha.batch([
+      { op: "set", id: removed, value: rect({ parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: survivor, value: rect({ parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+      { op: "set", id: third, value: rect({ parent: { id: "root", pos: "C" } }), ifSeq: 0 },
+    ]);
+    const open = net.driver;
+    let onRemoval: (() => void) | undefined, races = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(next) {
+        return driver.listen(event => {
+          next(event);
+          if (event.k !== "ops" || !event.ops.some(op => op.op === "del" && op.id === removed) || !onRemoval) return;
+          const shiftClick = onRemoval;
+          onRemoval = undefined;
+          races++;
+          shiftClick();
+        });
+      } };
+    });
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const layer = (id: string) => must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="' + id + '"]'));
+    const selected = () => [...host.querySelectorAll<HTMLButtonElement>('.layers button[aria-pressed="true"]')].map(row => row.dataset.layerId);
+    const shift = (row: HTMLButtonElement) => row.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    await click(layer(removed));
+    expect(selected()).toEqual([removed]);
+    const stillHere = layer(survivor);
+    onRemoval = () => shift(stillHere); // The clicked row survives; only the old selection is gone.
+    const writes = net.log.length;
+    await act(async () => { await asha.remove(removed); });
+    expect(races).toBe(1);
+    expect(canvas().getAttribute("aria-label"), "a stale layer event must not resurrect a deleted selection").toBe("Canvas with 2 shapes, 1 selected");
+    expect(selected()).toEqual([survivor]);
+
+    await act(() => { shift(layer(third)); });
+    expect(new Set(selected())).toEqual(new Set([survivor, third]));
+    await act(() => { shift(layer(survivor)); });
+    expect(selected()).toEqual([third]);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+    expect(net.log).toHaveLength(writes + 1); // The teammate's removal is the only board write.
+  });
+
   it.each(["before a checkpoint", "after a checkpoint", "unrelated color", "unrelated color after a checkpoint"] as const)(
     "preserves a teammate's edit when rectangle resize sees %s", async change => {
       const checkpoint = change.includes("after a checkpoint"), color = change.startsWith("unrelated color");

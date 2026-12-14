@@ -161,6 +161,7 @@ export interface BoardViewProps {
   setLayersOpen: Dispatch<StateUpdater<boolean>>;
   setReviewOpen: (on: boolean) => void;
   setSelection: (ids: ShapeId[]) => void;
+  selectLayer: (id: ShapeId, additive: boolean) => void;
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -430,7 +431,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </>}
         </div>
         {!unavailable && layersOpen && (
-          <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} setSelection={setSelection} />
+          <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
@@ -489,14 +490,14 @@ function LayersList({
   order,
   selection,
   store,
-  setSelection,
+  selectLayer,
 }: {
   boardKey: string;
   layersRef: RefObject<HTMLUListElement>;
   order: ShapeId[];
   selection: ShapeId[];
   store: MutableRef<Layout>;
-  setSelection: (ids: ShapeId[]) => void;
+  selectLayer: (id: ShapeId, additive: boolean) => void;
 }) {
   const reversed = order.length ? [...order].reverse() : order;
   const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: boardKey });
@@ -510,7 +511,7 @@ function LayersList({
         const on = selectedSet.has(id);
         return (
           <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
-            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
+            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => selectLayer(id, e.shiftKey)}>{layerName(s)}</button>
           </li>
         );
       })}
