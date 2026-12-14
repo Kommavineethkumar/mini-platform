@@ -3012,14 +3012,23 @@ it("recovers the Files Recent filter without opening or forgetting any file", as
   apiMocks.recent.mockReturnValueOnce(pending);
   const opened = apiMocks.read.mock.calls.length;
   try {
+    const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]');
+    if (!filter) throw new Error("Missing Files filter");
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
     await act(() => { retry.click(); retry.click(); });
     expect(host.textContent).toContain("Checking saved recent files");
     expect(count()).toBeUndefined();
+    expect(document.activeElement).toBe(filter);
+    const all = controls("All");
+    if (!all) throw new Error("Missing All filter");
+    all.focus();
   } finally {
     await act(async () => { complete({ items: [{ id: "later.md" }] }); await pending; });
   }
   await vi.waitFor(() => expect([...host.querySelectorAll(".file-row .file-name")].map(r => r.textContent)).toEqual(["README.md", "later.md"]));
   expect(count()).toBe("2 items");
+  expect(document.activeElement).toBe(controls("All"));
   expect(apiMocks.recent.mock.calls).toHaveLength(initial + 2);
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
@@ -3038,8 +3047,12 @@ it.each([{}, { items: [{ id: "later.md" }, { id: 42 }] }])("offers read-only Rec
   expect(names()).toEqual([]);
   const opened = apiMocks.read.mock.calls.length;
   apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as unknown as Awaited<ReturnType<typeof apiMocks.recent>>);
+  const recentFilter = controls("Recent");
+  if (!recentFilter) throw new Error("Missing Recent filter");
+  recentFilter.focus();
   await act(() => controls("Retry recent files")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("No recent files in this folder"));
+  expect(document.activeElement).toBe(recentFilter);
   expect(host.querySelector(".location-count")?.textContent).toBe("0 items");
   expect(host.textContent).not.toContain("Saved recent files could not be loaded");
   expect(apiMocks.read.mock.calls).toHaveLength(opened);

@@ -1411,9 +1411,13 @@ export function App() {
           {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
         </Banner>}
         {showingRecent && recentUnavailable && <Banner tone="warn">
-          Saved recent files could not be loaded. <Button size="sm" onClick={() => {
+          Saved recent files could not be loaded. <Button size="sm" onClick={(event) => {
             const read = recentReadNow.current;
-            if (read.kind === "error" && read.workspace === mini.context?.workspace) void loadRecent();
+            if (!mounted.current || read !== recentRead || read.kind !== "error" || read.workspace !== mini.context?.workspace) return;
+            const field = filterRef.current;
+            // The Retry button disappears as soon as the read begins.
+            if (field?.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
+            void loadRecent();
           }}>Retry recent files</Button>
         </Banner>}
         {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
