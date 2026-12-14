@@ -22120,3 +22120,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the existing 52-week display range excludes today, omit the marker and show that today is outside the displayed dates. Keep every displayed week label, the exact in-range boundary, tasks/milestones and narrow Agenda unchanged.
 
 **Verification:** Two intended baseline failures covered a clamped model offset and false rendered marker. 37 focused offline tests and Team Board TypeScript passed. No actual task changes, native test or deployment.
+
+## Prompt 2569: Don’t substitute a different workspace for a missing Portal link
+
+**Status:** Verified on main (02f5ccf3710f490ac84b29f97f7ae8b8fad50794). Not deployed.
+
+**Prompt:** For an explicit non-admin workspace link, keep the exact requested selection. If the accepted directory omits it, say it isn’t in the current list, without inferring an access decision. Keep Back and deliberate row choices available; don’t silently select or read a sibling.
+
+**Verification:** Both member and guest rendered cases failed on baseline. 41 offline tests and scoped Portal TypeScript passed, including held and failed directory reads and manual selection. No live service, native test or deployment.
