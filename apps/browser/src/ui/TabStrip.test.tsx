@@ -470,6 +470,41 @@ describe("TabStrip sound control", () => {
     expect(activate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["mute", "current"], ["retry", "current"], ["mute", "workspace"], ["retry", "project"],
+    ["retry", "account"], ["mute", "closed tab"], ["retry", "unmounted strip"], ["mute", "newer click"],
+  ] as const)("reports an unconfirmed %s only for the current tab-strip action (%s)", async (action, after) => {
+    const before = { ...context };
+    const target = tab("b", { muted: action === "retry" });
+    tabs.value = { tabs: [tab("a"), target], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    audible.value = new Set(["b"]);
+    if (action === "retry") muteStatus.value = { b: { muted: true, state: "failed" } };
+    const dispatch = action === "retry" ? retryTabMute : setTabMuted;
+    let fail!: (error: Error) => void;
+    const inFlight = new Promise<void>((_, reject) => { fail = reject; });
+    // Observe the fixture promise even on the old code, so its missing notice is the only failure.
+    const observed = inFlight.catch(() => {});
+    dispatch.mockReturnValueOnce(inFlight);
+    try {
+      await show();
+      await act(() => { must(soundOf("b"), "sound control").click(); });
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith("b");
+      if (after === "closed tab") await act(() => { tabs.value = { tabs: [tabs.value.tabs[0]], groups: [] }; });
+      else if (after === "unmounted strip") await act(() => render(null, root));
+      else if (after === "newer click") await act(() => { must(soundOf("b"), "sound control").click(); });
+      else if (after !== "current") context[after] = "next-fixture";
+
+      await act(async () => { fail(new Error("Fixture state save failed")); await observed; });
+
+      if (after === "current") expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t confirm the tab’s audio setting. Check the tab before trying again.");
+      else expect(quietToast).not.toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledTimes(after === "newer click" ? 2 : 1);
+      expect(action === "retry" ? setTabMuted : retryTabMute).not.toHaveBeenCalled();
+      expect(activate).not.toHaveBeenCalled();
+    } finally { fail(new Error("Fixture cleanup")); Object.assign(context, before); }
+  });
+
   it.each(["stayed on audio", "moved to another control"] as const)("keeps useful focus when a quiet tab’s Unmute button disappears (%s)", async where => {
     const speaking = tab("b", { muted: true });
     tabs.value = { tabs: [tab("a"), speaking], groups: [] };
