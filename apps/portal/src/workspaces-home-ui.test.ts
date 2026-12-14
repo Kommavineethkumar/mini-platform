@@ -8,7 +8,7 @@ import { SessionProvider, useBoot, type Session } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, clearPortalGetCache } from "./portal";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, terminal: undefined as { id: string; workspaceId: string; status: string } | undefined, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[], directoryRead: undefined as (() => Promise<unknown>) | undefined, projectRead: undefined as ((path: string) => Promise<unknown>) | undefined }));
 
 vi.mock("./host", async (orig) => {
@@ -31,7 +31,8 @@ vi.mock("./host", async (orig) => {
           if (u === "/orgs/acme/workspace-access") {
             await state.readHold;
             if (state.accessStatus !== 200) throw { status: state.accessStatus, message: "fixture access read failed" };
-            return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }] };
+            return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }],
+              mine: state.terminal?.status === "denied" ? [state.terminal] : [], recentWithdrawals: state.terminal?.status === "withdrawn" ? [state.terminal] : [] };
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests") {
             await state.accessHold;
@@ -75,7 +76,7 @@ function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
-beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
+beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.terminal = undefined; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
   state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; state.projectRead = undefined; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
@@ -307,6 +308,37 @@ it("sends one access request while pending and allows a separate retry after ref
   click("Request access");
   await findText("Pending with Priya Nair");
   expect(writes()).toHaveLength(2);
+});
+
+it.each(["denied", "withdrawn"])("retires only the exact locally pending request when the overview confirms it was %s", async status => {
+  state.workspaces = [];
+  state.offer = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  await click("Request access");
+  await findText("Pending with Priya Nair");
+  const ask = () => root.querySelector<HTMLButtonElement>('button[aria-label="Request access to Platform"]');
+  const withdraw = () => root.querySelector('button[aria-label="Withdraw your request to join Platform"]');
+  const reread = async () => {
+    await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Checking workspace access"));
+  };
+  state.asked = false;
+  for (const terminal of [undefined, { id: "war_other", workspaceId: "platform", status },
+    { id: "war_1", workspaceId: "other", status }]) {
+    state.terminal = terminal;
+    await reread();
+    expect(withdraw()).not.toBeNull();
+    expect(ask()).toBeNull();
+  }
+  state.terminal = { id: "war_1", workspaceId: "platform", status };
+  await reread();
+  await vi.waitFor(() => expect(ask()?.disabled).toBe(false));
+  expect(withdraw()).toBeNull();
+  expect(state.requests.filter(row => row.startsWith("POST "))).toEqual(["POST /workspaces/platform/access-requests"]);
+  state.terminal = undefined;
+  await click("Request access");
+  await vi.waitFor(() => expect(state.requests.filter(row => row === "POST /workspaces/platform/access-requests")).toHaveLength(2));
 });
 
 it.each(["success", "refusal"])("keeps a late workspace access %s off the workspace detail", async (outcome) => {

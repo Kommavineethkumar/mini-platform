@@ -8,7 +8,7 @@ import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Workspace } from "../types";
-import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption } from "../workspaceAccess";
+import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
 import { Workspaces } from "./Workspaces";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
@@ -97,10 +97,10 @@ function MemberWorkspaces() {
     return () => { active.current = false; dialogs.current?.abort(); };
   }, []);
   // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
-  const asks = useResource<AccessOption[]>(async () => {
-    try { return (await workspaceAccess(s.account, org)).available; }
+  const asks = useResource<WorkspaceAccess>(async () => {
+    try { return await workspaceAccess(s.account, org); }
     catch (e) {
-      if (e instanceof PortalError && e.status === 404) return []; // Older Portals lack this route.
+      if (e instanceof PortalError && e.status === 404) return { available: [], mine: [], toDecide: [] }; // Older Portals lack this route.
       throw e;
     }
   }, [s.account, org]);
@@ -119,7 +119,7 @@ function MemberWorkspaces() {
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   // Once the Portal itself no longer lists a withdrawn request as pending, its word is enough again.
   useEffect(() => {
-    const data = asks.data;
+    const data = asks.data?.available;
     if (!data) return;
     setWithdrawn((w) => {
       const still = [...w].filter((id) => data.some((o) => o.workspaceId === id && o.requested));
@@ -128,6 +128,21 @@ function MemberWorkspaces() {
   }, [asks.data]);
   const pending = useRef(new Set<string>());
   const confirmedPending = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (asks.loading || asks.error || !asks.data) return;
+    const terminal = [...asks.data.mine, ...(asks.data.recentWithdrawals ?? [])]
+      .filter(row => row.status === "denied" || row.status === "withdrawn");
+    // Absence in the overview is not proof that a previously confirmed request ended.
+    const retired = Object.entries(sent).filter(([workspaceId, receipt]) =>
+      receipt.requestId && terminal.some(row => row.id === receipt.requestId && row.workspaceId === workspaceId));
+    if (!retired.length) return;
+    const next = { ...sent };
+    for (const [workspaceId] of retired) {
+      confirmedPending.current.delete(workspaceId);
+      delete next[workspaceId];
+    }
+    setSent(next);
+  }, [asks.data, asks.loading, asks.error, sent]);
   const withdrawalChecks = useRef(new Map<string, { requestId: string; approved?: boolean }>());
   const unconfirmed = useRef(new Set<string>());
   const [unconfirmedIds, setUnconfirmedIds] = useState<string[]>([]);
@@ -248,7 +263,7 @@ function MemberWorkspaces() {
     const name = s.nameOf(ws.leadUserId);
     return name === "Someone" || name === "System" ? "" : name;
   };
-  const options = asks.loading || asks.error ? [] : asks.data ?? [];
+  const options = asks.loading || asks.error ? [] : asks.data?.available ?? [];
   const optionFor = (id: string) => options.find((o) => bare(o.workspaceId) === bare(id));
   /** The chip, second line and buttons of a workspace the member could join. `facts` leads the second line when known. */
   const askParts = (o: AccessOption, facts: string) => {
