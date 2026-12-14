@@ -16,7 +16,7 @@ import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
 import type { EditConfirmation } from "./edits";
 import {
-  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf,
+  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
   type HistoryLimits, type Moment, type MomentId, type MomentNote,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
@@ -375,7 +375,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!room || !view || activeView.current !== view || h.room !== view.board ||
         h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration || historyGeneration.current !== copyEpoch ||
         copyForView(activeCopy.current) || restoreForBoard()) return;
-    const past = readTimeline(room.entries()).docAt(id);
+    const past = visibleMomentDoc(readTimeline(room.entries()), id);
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
     if (!made.ops.length) return;
