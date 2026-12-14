@@ -91,6 +91,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   const timed = agentElapsed(node, node.startedAt) !== undefined;
   // The trace is drawn again only when what it shows changes: this run, or a run one of its steps started (a step's
   // card reads that run). A press inside it reaches the newest `onOpen` through the ref.
+  const stepsHead = useRef<HTMLDivElement>(null);
   const openNow = useRef(onOpen);
   openNow.current = onOpen;
   const viewHere = useCallback((_runId: string, id: string) => openNow.current(id), []);
@@ -151,11 +152,15 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
         </div>
       )}
       <section class="ag-agent-sec" aria-label="Steps">
-        <div class="cap">Steps{tools.length ? ` · ${tools.length}` : ""}</div>
+        <div ref={stepsHead} class="cap" tabIndex={-1}>Steps{tools.length ? ` · ${tools.length}` : ""}</div>
         {trace ?? (!own && stepsUnavailable
           ? <div class="ag-agent-none">
             <span role="status">Couldn’t read this sub-agent’s steps.</span>{" "}
-            <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button>
+            <Button size="sm" kind="ghost" onClick={(event) => {
+              const heading = stepsHead.current;
+              if (heading && heading.ownerDocument.activeElement === event.currentTarget) heading.focus({ preventScroll: true });
+              onRetrySteps();
+            }}>Retry steps</Button>
           </div>
           : <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>)}
       </section>

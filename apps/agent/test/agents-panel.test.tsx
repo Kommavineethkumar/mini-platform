@@ -237,10 +237,16 @@ describe("the Agents list", () => {
       expect(steps().textContent).toContain("Couldn’t read this sub-agent’s steps.");
       expect(steps().textContent).not.toContain("Loading its steps");
       const retry = must(all("button", steps()).find(b => b.textContent === "Retry steps"));
+      const heading = the(".cap", steps());
+      const elsewhere = must(byLabel("Open trace of Researcher", the(".ag-agent-detail")));
+      const usingKeyboard = issue === "read failed";
+      (usingKeyboard ? retry : elsewhere).focus();
       const previouslyRead = read.mock.calls.map(([id]) => id);
       await act(() => { retry.click(); retry.click(); });
       expect(steps().textContent).toContain("Loading its steps");
       expect(read.mock.calls.slice(previouslyRead.length)).toEqual([["sub_res"]]);
+      expect(retry.isConnected).toBe(false);
+      expect(document.activeElement === (usingKeyboard ? heading : elsewhere)).toBe(true);
       await click(all("button").find(b => b.textContent === "Back to all agents"));
       await click(row("Relay"));
       await act(async () => { finish(); await pending; });
