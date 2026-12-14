@@ -23056,3 +23056,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the member catalog section visible while Retry checks the current workspace. Show the confirmed entries when they arrive, and keep the usual omission for a confirmed empty catalog.
 
 **Verification:** Two intended failures before the fix; 13 offline Portal Home tests and TypeScript passed. Rapid clicks issue one scoped read, no app launch or publication.
+
+## Prompt 2686: Team Board Inbox distinguishes failed refresh from no conversations
+
+**Status:** Verified on main (fd73cf8641339baacd08dff94fea0fcc66ac65d8). Not deployed.
+
+**Prompt:** If the latest conversation list cannot be confirmed, show that instead of an empty Inbox or no search matches. Preserve known rows and keep the existing read-only Retry.
+
+**Verification:** Two intended failures and a passing mail-preview control; 46 offline Inbox tests and Team Board TypeScript passed. No message or read-cursor writes.
