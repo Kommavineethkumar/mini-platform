@@ -27846,3 +27846,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep private catalog status visible when the last import lookup is unavailable. Let the operator issue one exact-account, fresh read and display only confirmed status; preserve a mounted local builder. Do not sign, import, run commands, install, or change member access or global caching.
 
 **Verification:** 26 offline Portal tests and scoped TypeScript passed; four opt-ins skipped. Old recovery control was missing. Fake held check verified no other directory or health reads and no writes.
+
+## Prompt 3283: Agent: respect display masking in stopped-tool explanations
+
+**Status:** Verified on main (dc3eb83795992ce90cf0506a7690495381c332fb). Not deployed.
+
+**Prompt:** Apply the existing display mask to friendly stopped-tool captions in collapsed and expanded views, without changing stored errors, ordinary wording, recovery controls or tool behavior.
+
+**Verification:** Nine offline Agent tests and TypeScript passed. The previous unmasked synthetic caption reproduced, with no tool calls or stored changes.
+
+## Prompt 3284: Browser downloads: don't stop a newer page when an earlier retry fails
+
+**Status:** Verified on main (1218cffd9f4e085d22e16bfc3e7b5158d9f29c89). Not deployed.
+
+**Prompt:** Only clear a refused Retry’s spinner when the same observed tab, webview and visit still own it. Leave later navigation or completion alone even at the same address; retain the failed entry and current same-visit cleanup without changing transport.
+
+**Verification:** 108 offline Browser tests and TypeScript passed; one opt-in skipped. Three regressions reproduced with fake navigation/control; no real site, native control or transport changes.
+
+## Prompt 3285: Canvas Layers: select only shapes that still exist
+
+**Status:** Verified on main (7ba4003a1f84309e537da5eb005980a14e7860ce). Not deployed.
+
+**Prompt:** When a teammate removes a shape just before a Layers Shift-click, merge against the live selection and exact current board rather than the old rendered list. Never revive a removed selection, keep the surviving click and normal additive selection, and add no board write.
+
+**Verification:** 62 offline Canvas tests passed with the rest filtered, and TypeScript passed. Two-actor fixture reproduces the old ghost count; only the peer deletion was written.
