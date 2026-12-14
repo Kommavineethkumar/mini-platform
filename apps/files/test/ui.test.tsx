@@ -11,7 +11,7 @@ import { fakeCtx } from "./fake-ctx";
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async (): Promise<{ bookmarks: string[] }> => ({ bookmarks: [] })),
-  read: vi.fn(async (_path: string): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
+  read: vi.fn(async (_path: string): Promise<{ path?: string; preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
   search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
   diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
@@ -2647,4 +2647,35 @@ it.each([false, true])("does not add a failed open to Recent until the preview r
   expect(names()).toEqual(["README.md"]);
   await clickLabel("Retry preview");
   await vi.waitFor(() => expect(names()).toEqual(["README.md", "later.md"]));
+});
+
+
+it.each(["text", "PDF"] as const)("does not preview or add a mismatched %s reply to Recent", async kind => {
+  const target = kind === "PDF" ? "chosen.pdf" : "chosen.md";
+  const returned = kind === "PDF" ? "other.pdf" : "other.md";
+  const files = ["README.md", target].map(path => ({ path, name: path, kind: "file", size: 14, mtime: 1, hidden: false, blocked: false }));
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
+  await mount();
+  const row = () => host.querySelector<HTMLButtonElement>(`[role="option"][title="${target}"]`);
+  const btn = (label: string) => [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+  const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length, handoffs = sdkMocks.send.mock.calls.length;
+  const text = "This content belongs to the other file.";
+  apiMocks.read.mockResolvedValueOnce({ path: returned, preview: previewOf(returned, text), revision: contentHash(text) });
+  await act(() => row()?.click());
+  const previewText = () => host.querySelector(".preview-content")?.textContent ?? "";
+  await vi.waitFor(() => expect(previewText()).not.toContain(`Reading ${target}`));
+  expect(previewText()).not.toContain(text);
+  expect(btn("Edit")).toBeUndefined();
+  expect(btn("Open in Reader")).toBeUndefined();
+  expect(previewText()).toContain("The read did not confirm the selected file.");
+  await act(() => btn("Recent")?.click());
+  expect(row()).toBeNull();
+  const preview = previewOf(target, "The actual selected file.");
+  apiMocks.read.mockResolvedValueOnce({ path: target, preview, revision: contentHash("The actual selected file.") });
+  await act(() => btn("Retry preview")?.click());
+  await vi.waitFor(() => expect(row()).not.toBeNull());
+  expect(apiMocks.read.mock.calls.slice(reads)).toEqual([[target], [target]]);
+  expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  expect(sdkMocks.send.mock.calls).toHaveLength(handoffs);
+  expect(btn(kind === "PDF" ? "Open in Reader" : "Edit")).toBeDefined();
 });

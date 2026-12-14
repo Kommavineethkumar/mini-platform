@@ -358,6 +358,7 @@ export function App() {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       if (!value?.preview) throw new Error("The file read did not include a preview.");
+      if (value.path !== undefined && value.path !== file) throw new Error("The read did not confirm the selected file.");
       unconfirmedPreview.current = undefined;
       openedWorkspace.current = workspace;
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
