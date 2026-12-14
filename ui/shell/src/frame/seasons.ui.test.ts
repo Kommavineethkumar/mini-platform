@@ -170,6 +170,37 @@ describe("with the lab on", () => {
     expect(toasts.value.at(-1)!.text).toMatch(/^Weekend is on\./);
   });
 
+  it("crosses the Friday schedule boundary, explains the automatic change and honours Go back on the next tick", async () => {
+    vi.setSystemTime(new Date(2026, 11, 11, 17, 59));
+    seed({ ask: false });
+    wireSeasons();
+    await settle();
+    act(() => render(h(SeasonChip, {}), root));
+    const label = () => root.querySelector("[data-testid=season-chip]")?.getAttribute("aria-label");
+    expect(label()).toContain("Season: Work.");
+    expect(dnd.value).toBe(false);
+
+    act(() => { vi.advanceTimersByTime(60_000); });
+    await settle();
+    const change = toasts.value.at(-1);
+    expect(change?.action).toBe("Go back");
+    expect(change?.text).toContain("Because your schedule has Weekend on Fridays");
+    expect(label()).toContain("Season: Weekend. Because your schedule has Weekend on Fridays");
+    expect(currentRoomId.value).toBe("rm_home");
+    expect(dnd.value).toBe(true);
+
+    act(() => { change?.onAction?.(); });
+    await settle();
+    expect(label()).toContain("Season: Work. Because you went back to it at");
+    expect(layout.value).toEqual(start);
+    expect(placedOf(roomsState.value)).toEqual(["rm_atlas"]);
+    expect(dnd.value).toBe(false);
+    act(() => { vi.advanceTimersByTime(60_000); });
+    await settle();
+    expect(activeSeason.value?.id).toBe("s_work");
+    expect(seasonPlan.value.kind).toBe("stay");
+  });
+
   it("changes nothing and offers nothing while presenting", async () => {
     seed({ ask: false });
     presenting.value = true;
