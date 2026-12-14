@@ -722,18 +722,23 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
+  const discardEditor = () => {
+    setEdit(false);
+    setDraft(rawText(preview) ?? "");
+    setSaveError("");
+    setSaveFail(null);
+    dirtyRef.current = false;
+  };
   const cancelEdit = () => {
     if (deferWhileComposing()) return;
     if (dirtyRef.current) setPendingNav(() => {});
-    else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); }
+    else { editActionEpoch.current++; discardEditor(); }
   };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);
     if (pendingNav.workspace !== mini.context?.workspace) return;
-    setEdit(false);
-    setDraft(rawText(preview) ?? "");
-    dirtyRef.current = false;
+    discardEditor();
     pendingNav.run();
   };
   const openNameDialog = (mode: NameMode, target: string) => {

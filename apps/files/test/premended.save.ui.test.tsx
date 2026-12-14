@@ -60,6 +60,27 @@ describe("a failed save in Files", () => {
     expect(apiMocks.checkpoints).not.toHaveBeenCalledWith("README.md");
   });
 
+  it.each([false, true])("does not carry a discarded draft's save failure into the next edit (recovery card: %s)", async enabled => {
+    act(() => premended.setPremended(enabled));
+    const message = "The file changed since you opened it. Compare before saving.";
+    apiMocks.write.mockRejectedValueOnce(coded("conflict", message));
+    await editAndSave("# Old draft");
+    const failure = () => root.querySelector(".preview-column .files-save-fail, .preview-column .error-note");
+    expect(failure()).not.toBeNull();
+    await press("Cancel");
+    await press("Keep editing");
+    expect(failure()).not.toBeNull();
+    expect(root.querySelector("textarea")?.value).toBe("# Old draft");
+    await press("Cancel");
+    await press("Discard changes");
+    expect(root.querySelector("textarea")).toBeNull();
+    await press("Edit");
+    expect(root.querySelector("textarea")?.value).toBe("# Welcome");
+    expect(failure()).toBeNull();
+    expect(button("Compare with disk")).toBeNull();
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Old draft", contentHash("# Welcome"));
+  });
+
   it("with the lab on, a full disk is the three-part card, names the checkpoint and compares the possibly incomplete copy without resaving", async () => {
     act(() => premended.setPremended(true));
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });
