@@ -24228,3 +24228,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the focused Undo button in place while History is restoring, announce restoration rather than deletion, and allow retry after a lost reply without duplicate visits. Return focus to the History heading only when Undo still has focus.
 
 **Verification:** Two old rendered cases lost focus. All 152 focused tests and scoped TypeScript passed on exact source; no native keyboard or address-bar click-away verification.
+
+## Prompt 2832: Recheck an Agent project destination without disturbing the unsent draft
+
+**Status:** Verified on main (e94b44440122dc09f811c6910e15370b74dac917). Not deployed.
+
+**Prompt:** After failed or stale project confirmation, allow a read-only recheck in the same dialog. Present the fresh destination, retire the earlier confirmation and require another deliberate press. Leave the draft, attachments and send behavior unchanged.
+
+**Verification:** Two old rendered cases lacked recovery. All 34 Composer tests and scoped TypeScript passed. No live calls or changes to Agent tools or execution.
+
+## Prompt 2833: Recover the newer Canvas comment draft after confirmed-send cleanup
+
+**Status:** Verified on main (29da7e2c938168399eabb6243fab82b0cb10fa87). Not deployed.
+
+**Prompt:** If another view clears an already-sent comment and saves a newer draft at the same key, let Retry local cleanup recover the exact valid newer draft without deleting or sending it. Keep stale view and same-send checks.
+
+**Verification:** Old rendered case kept displaying the sent text. Both exact final regression cases and Canvas TypeScript passed; 75 comments tests passed before the type-only correction. Simulated teammate received just the original comment; no native/deployed check.
