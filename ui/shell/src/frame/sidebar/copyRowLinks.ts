@@ -4,7 +4,7 @@
 // `URL.href`, so no control character in a published address can add a line. The label, the toast and the text all come from
 // `pickedLinks`, so the counts cannot disagree. Nothing is sent to an app and no address is logged.
 import { announce } from "../../state/announce";
-import { canStack, clearPicked } from "../../state/makeStack";
+import { canStack, clearPicked, pickedRows } from "../../state/makeStack";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 
@@ -48,7 +48,8 @@ export async function copyPickedLinks(list: readonly SbEntry[], picked: Readonly
     await navigator.clipboard.writeText(links.join("\n"));
   } catch { failed(); return false; }
   const words = `Copied ${links.length} links.`;
-  clearPicked();
+  // A delayed clipboard reply owns only the selection it was asked to copy.
+  if (pickedRows.peek() === picked) clearPicked();
   announce(words);
   toast(words, { icon: "copy" });
   return true;

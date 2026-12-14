@@ -61,6 +61,28 @@ it("offers Copy 3 links on a picked row and writes the addresses in sidebar orde
   expect(cmd).not.toHaveBeenCalled();
 });
 
+it.each(["added a row", "cleared and reselected"] as const)("keeps newer picks after a clipboard receipt when the user %s", async change => {
+  pick("Tab a"); pick("Tab b");
+  const original = pickedRows.peek();
+  let finish!: () => void;
+  write.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  rightClick("Tab a");
+  act(() => { must(menuItem("Copy 2 links"), "copy item").click(); });
+  expect(write).toHaveBeenCalledExactlyOnceWith("https://a.example/\nhttps://b.example/");
+  if (change === "added a row") pick("Tab c");
+  else {
+    act(() => clearPicked());
+    pick("Tab a"); pick("Tab b");
+  }
+  const newer = pickedRows.peek();
+  expect(newer).not.toBe(original);
+  await act(async () => { finish(); await Promise.resolve(); });
+  await flush();
+  expect(lastToast()?.text).toBe("Copied 2 links.");
+  expect(pickedRows.peek()).toBe(newer);
+  expect(cmd).not.toHaveBeenCalled();
+});
+
 it("offers nothing on an unpicked row, or with only one tab picked", () => {
   pick("Tab a"); pick("Tab b");
   rightClick("Tab c");
