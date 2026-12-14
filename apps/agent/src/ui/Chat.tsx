@@ -840,9 +840,10 @@ export function Chat({ c }: { c: Controller }) {
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
     if (!s.conv) return;
+    const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
-    setEarlier((prev) => ({ id: s.conv!.id, n: (prev.id === s.conv!.id ? prev.n : 0) + THREAD_WINDOW }));
+    setEarlier((prev) => ({ id: convId, n: (prev.id === convId ? prev.n : 0) + THREAD_WINDOW }));
   }, [s.conv, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;

@@ -124,7 +124,7 @@ describe("the cited report under the answer", () => {
 
   it("keeps an oversized report selection in Agent until a shorter passage is chosen", async () => {
     const { c, mini, views } = await setup();
-    const long = "a".repeat(SAVE_SELECTION_MAX) + " tail";
+    const long = `${"a".repeat(SAVE_SELECTION_MAX)} tail`;
     const result = run({ segments: [{ type: "text", text: long }] });
     await act(() => render(<div data-item="report"><RunBody run={result} c={c} /></div>, root));
     const text = must(must(root.querySelector(".msg-agent p")).firstChild);

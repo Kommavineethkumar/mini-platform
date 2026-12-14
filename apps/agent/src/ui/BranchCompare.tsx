@@ -57,7 +57,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const [read, setRead] = useState<{ scope: typeof scope; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
   const retried = useRef<typeof read>();
-  const title = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const retry = (event: MouseEvent) => {
     if (!read || read.scope !== scope || retried.current === read) return;
     retried.current = read;
@@ -84,7 +84,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     <section class="ag-compare" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
       <div class="ag-compare-head">
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
-        <b ref={title} role="heading" aria-level={2} tabIndex={-1}>Compare branches</b>
+        <h2 ref={title} tabIndex={-1}>Compare branches</h2>
         <span style={{ flex: 1 }} />
         {choices.length > 0 && <Select ariaLabel="Compare with" value={missing ? key : selected}
           options={missing ? [{ value: key, label: "Selected thread unavailable" }, ...options] : options} onChange={setKey} />}

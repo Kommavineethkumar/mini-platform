@@ -136,7 +136,7 @@ describe("New worktree thread dialog", () => {
       const fields = [...root.querySelectorAll<HTMLInputElement>("form input")].slice(0, 3);
       const values = ["Keep my worktree title", "mini/keep-this", "review~2"];
       await act(() => fields.forEach((field, i) => {
-        field.value = values[i]!;
+        field.value = values[i] ?? "";
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }));
       const oldMake = button("Make thread");

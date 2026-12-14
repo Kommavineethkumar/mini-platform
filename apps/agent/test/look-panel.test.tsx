@@ -8,6 +8,12 @@ import { LOOK_COLUMNS } from "../src/core/look";
 import { ColumnResizer, LookPanel } from "../src/ui/LookPanel";
 import { applyLook } from "../src/ui/look";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+
 let root: HTMLElement;
 let saved: Record<string, unknown>[];
 const mini = { settings: {}, updateSettings: async (patch: Record<string, unknown>) => { saved.push(patch); return patch; } };
@@ -44,13 +50,13 @@ describe("the Appearance panel", () => {
       </>;
     }
     await act(() => render(<Host />, root));
-    const opener = root.querySelector<HTMLButtonElement>("#appearance")!;
-    const chat = root.querySelector<HTMLButtonElement>("#chat")!;
+    const opener = must(root.querySelector<HTMLButtonElement>("#appearance"), "#appearance");
+    const chat = must(root.querySelector<HTMLButtonElement>("#chat"), "#chat");
     const panel = () => root.querySelector('[role="dialog"][aria-label="Appearance"]');
     opener.focus();
     await press(opener);
     expect(document.activeElement).toBe(panel());
-    const choice = root.querySelector<HTMLButtonElement>('[data-look="accent:violet"]')!;
+    const choice = must(root.querySelector<HTMLButtonElement>('[data-look="accent:violet"]'), "violet choice");
     choice.focus();
     await key(choice, "Escape");
     expect(panel()).toBeNull();
@@ -102,7 +108,7 @@ describe("a column edge", () => {
   it.each(["pointerup", "pointercancel"] as const)("keeps an Agent resize with its starting pointer across another %s", async (foreignEnd) => {
     const width = LOOK_COLUMNS.list.default;
     await act(() => render(<ColumnResizer mini={mini} col="list" />, root));
-    const edge = root.querySelector<HTMLElement>(".ag-resizer")!;
+    const edge = must(root.querySelector<HTMLElement>(".ag-resizer"), ".ag-resizer");
     const pointer = (type: string, pointerId: number, clientX: number) => act(() => {
       edge.dispatchEvent(new PointerEvent(type, { clientX, pointerId, pointerType: "touch", button: 0, bubbles: true }));
     });
@@ -139,8 +145,8 @@ describe("a column edge", () => {
 
   it("accumulates arrow presses before repaint without resizing the other column", async () => {
     await act(() => { render(<><ColumnResizer mini={mini} col="list" /><ColumnResizer mini={mini} col="inspector" /></>, root); });
-    const list = root.querySelector<HTMLElement>('[aria-label="Resize chat list"]')!;
-    const inspector = root.querySelector<HTMLElement>('[aria-label="Resize inspector"]')!;
+    const list = must(root.querySelector<HTMLElement>('[aria-label="Resize chat list"]'), "chat list resizer");
+    const inspector = must(root.querySelector<HTMLElement>('[aria-label="Resize inspector"]'), "inspector resizer");
     const arrow = (edge: HTMLElement, key: string, repeat = false) =>
       edge.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true }));
     await act(() => {

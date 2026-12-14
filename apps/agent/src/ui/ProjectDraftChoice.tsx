@@ -14,7 +14,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
   const [error, setError] = useState<ReviewFailure>();
   const [busy, setBusy] = useState(false);
   const viewer = useRef<ReviewView>();
-  const details = useRef<HTMLDivElement>(null);
+  const details = useRef<HTMLFieldSetElement>(null);
   const confirming = useRef(false);
   useLayoutEffect(() => () => { viewer.current = undefined; }, []);
   const close = () => {
@@ -60,7 +60,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button>
         {error?.retry && <Button onClick={(event) => void preview(error.retry, event.currentTarget)}>Check project again</Button>}
         {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
-      <div ref={details} tabIndex={-1} role="group" aria-label="Project draft review">
+      <fieldset ref={details} tabIndex={-1} aria-label="Project draft review" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         {!review && !error && <p role="status">Checking the current project…</p>}
         {review && <>
           <p>Project: <strong>{review.destination.organisation} / {review.destination.project}</strong></p>
@@ -68,7 +68,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
           <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
         </>}
         {error && <p role="alert">{error.message}</p>}
-      </div>
+      </fieldset>
     </Dialog>}
   </>;
 }

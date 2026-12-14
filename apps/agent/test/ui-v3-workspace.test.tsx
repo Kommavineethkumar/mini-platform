@@ -81,7 +81,7 @@ const need = <T,>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
   return value;
 };
-const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
 const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
@@ -1133,7 +1133,7 @@ it("keeps the latest match selected when an older jump finishes late", async () 
 it.each(["keep", "move"] as const)("keeps the intended DOM focus after an Agent output jump (%s)", async (focus) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const line = "Reviewed line: the sample passed.";
-  const output = "x\n".repeat(10_000) + line + "\n";
+  const output = `${"x\n".repeat(10_000)}${line}\n`;
   const ref = "out:fixture:focus-jump";
   let release!: (value: string) => void;
   const pending = new Promise<string>(resolve => { release = resolve; });

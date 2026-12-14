@@ -337,7 +337,7 @@ describe("the Work page's held report", () => {
     expect(box.value).toBe(report);
     expect(box.maxLength).toBe(4000);
     // as shown
-    await act(async () => { button(root, "Post report")!.click(); });
+    await act(async () => { must(button(root, "Post report")).click(); });
     expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
     // edited by the owner first
     const edited = "Checked: the notes are fine.";

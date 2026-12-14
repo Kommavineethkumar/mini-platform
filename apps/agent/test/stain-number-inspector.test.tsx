@@ -24,6 +24,8 @@ function must<T>(v: T | null | undefined, what = "value"): T {
 }
 
 /** Every digit run a card or routing number below is written with, none of which may be shown. */
+/** The world file's real field is named "then"; a computed key keeps the fixture readable to the linter. */
+const THEN = "then";
 const FULL = ["4242 4242", "4242424242424242", "4242-4242", "5555 5555", "5555555555554444", "021000021", "4111111111111111"];
 
 /** All a person can read or hear in `el`: its text and every title, accessible name, value and placeholder. */
@@ -330,7 +332,7 @@ describe("Replay's world at a step", () => {
   it("shows the step, the file, the file as it was and the change since masked", async () => {
     const step: WorldStep = { id: "r1:s1", runId: "r1", stepId: "s1", turn: 1, title: "Save card 4242 4242 4242 4242", status: "ok",
       files: ["cards/4242424242424242.json"], outside: false, simulated: false, app: "files", undo: "back" } as WorldStep;
-    const file = { label: "cards/4242424242424242.json", state: "changed", existedThen: true, existsNow: true, then: "card: 4242 4242 4242 4242\nrouting 021000021",
+    const file = { label: "cards/4242424242424242.json", state: "changed", existedThen: true, existsNow: true, [THEN]: "card: 4242 4242 4242 4242\nrouting 021000021",
       diff: { path: "cards/4242424242424242.json", unified: PATCH, additions: 1, deletions: 1 }, changedHere: true, laterChanges: 1,
       summary: "Changed later by routing 021000021", app: "files" } as WorldFile;
     const world: WorldAt = { turn: 1, total: 1, step, steps: [step], laterInTurn: [], files: [file], apps: [], readOnly: [] };

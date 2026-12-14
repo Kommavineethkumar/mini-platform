@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewReport } from "../src/core/types";
 import { ReviewCard, filterLine, severityCount } from "../src/ui/PlanReviewCards";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const review: ReviewReport = {
   summary: "",
   verdict: "changes_requested",
@@ -89,7 +94,7 @@ describe("review count chips", () => {
     await act(() => render(<ReviewCard review={review} />, root));
     const warnings = chip("2 warnings");
     await act(() => warnings.click());
-    const all = root.querySelector<HTMLButtonElement>(".review-show-all")!;
+    const all = must(root.querySelector<HTMLButtonElement>(".review-show-all"));
     all.focus();
     expect(document.activeElement).toBe(all);
     await act(() => all.click());
@@ -102,12 +107,12 @@ describe("review count chips", () => {
   });
 
   it("does not move focus from a control outside the review when clearing a filter", async () => {
-    const other = root.parentElement!.appendChild(document.createElement("input"));
+    const other = must(root.parentElement).appendChild(document.createElement("input"));
     try {
       await act(() => render(<ReviewCard review={review} />, root));
       await act(() => chip("2 warnings").click());
       other.focus();
-      const all = root.querySelector<HTMLButtonElement>(".review-show-all")!;
+      const all = must(root.querySelector<HTMLButtonElement>(".review-show-all"));
       await act(() => all.click());
       expect(titles()).toHaveLength(6);
       expect(document.activeElement === other).toBe(true);

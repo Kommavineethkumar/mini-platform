@@ -15,7 +15,7 @@ it("shows a recorded step error in Timeline without assuming how the review or a
     { title: "Read a declined brief", status: "denied" },
     { title: "Read a stopped brief", status: "stopped" },
     { title: "Read the next brief", status: "waiting" },
-  ].map((step, i) => ({ ...step, kind: "tool", id: "step-" + i, request: "review-" + i, startedAt: i + 2 }));
+  ].map((step, i) => ({ ...step, kind: "tool", id: `step-${i}`, request: `review-${i}`, startedAt: i + 2 }));
   const s = {
     conv: { id: "chat", lastRunId: "run", items: [{ kind: "run", id: "row", runId: "run", at: 1 }] },
     runs: { run: { id: "run", conversationId: "chat", status: "waiting", title: "Review fixture briefs", startedAt: 1, steps } },

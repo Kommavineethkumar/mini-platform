@@ -65,7 +65,7 @@ const refusedReceipt = "approval.md: Restore was refused.";
 it.each([
   { label: "failure alongside distinct skipped items", reviewed: [modifiedReceiptFile, unsafeReceiptFile],
     conflicts: [], errors: [refusedReceipt], recordWarning: receiptWarning,
-    expected: "Put back 1 file. 1 changed since and was left alone. 1 file could not be restored and was left alone. " + refusedReceipt + " " + receiptWarning },
+    expected: `Put back 1 file. 1 changed since and was left alone. 1 file could not be restored and was left alone. ${refusedReceipt} ${receiptWarning}` },
   { label: "unavailable snapshot without an edit", reviewed: [unsafeReceiptFile],
     conflicts: [], errors: [], recordWarning: undefined,
     expected: "Put back 1 file. 1 file could not be restored and was left alone." },
@@ -643,9 +643,9 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
       button("Add").click();
     });
     expect(save).toHaveBeenCalledExactlyOnceWith("Before the release");
-    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(() => { button("Close").focus(); button("Close").dispatchEvent(escape); });
-    expect(escape.defaultPrevented).toBe(true);
+    const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { button("Close").focus(); button("Close").dispatchEvent(escapeKey); });
+    expect(escapeKey.defaultPrevented).toBe(true);
     expect(editor()?.value).toBe("Before the release");
     expect(button("Adding…").disabled || button("Adding…").getAttribute("aria-busy") === "true").toBe(true);
     await act(() => button("Adding…").click());
@@ -976,7 +976,7 @@ it.each(["turn", "message"] as const)("requires a successful check before rewind
     await vi.waitFor(() => expect(mount.textContent).toContain("Fixture file check unavailable"));
     expect(button("Rewind")?.disabled).toBe(true);
     expect(mount.textContent).not.toContain("No file changes to take back.");
-    const retry = button("Retry rewind check")!;
+    const retry = must(button("Retry rewind check"), "rewind retry button");
     expect(retry).toBeDefined();
     await act(() => { retry.click(); retry.click(); });
     expect(preview.mock.calls).toEqual([[itemId], [itemId]]);

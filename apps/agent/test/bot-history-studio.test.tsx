@@ -12,6 +12,11 @@ import { BotHistory } from "../src/ui/bots/History";
 import type { Controller } from "../src/ui/controller";
 import { studioHarness } from "./studioHarness";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const h = studioHarness();
 
 const profile = () => h.panel("overview");
@@ -127,8 +132,7 @@ describe("the Profile tab's history", () => {
     await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
     broken = K.botHistory(scout);
     await h.open(c, scout);
-    const retry = h.button("Retry", history())!;
-    expect(retry).toBeTruthy();
+    const retry = need(h.button("Retry", history()), "Retry button");
     const load = c.loadBotHistory.bind(c);
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -268,7 +272,7 @@ it("restores a bot version once when the same control receives rapid clicks", as
     await pending;
     await restore(...args);
   });
-  const button = restoreIn(rows()[1])!;
+  const button = need(restoreIn(rows()[1]), "Restore button");
   try {
     await act(() => { button.click(); button.click(); });
     expect(spy).toHaveBeenCalledTimes(1);

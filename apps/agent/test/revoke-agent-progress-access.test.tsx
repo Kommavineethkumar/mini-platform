@@ -6,6 +6,11 @@ import { RevokeAgentProgressAccess } from "../src/ui/RevokeAgentProgressAccess";
 import { SavedAgentProgress } from "../src/ui/SavedAgentProgress";
 import type { Controller } from "../src/ui/controller";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 it("keeps checkpoint access when a canceled revocation confirmation arrives before repaint", async () => {
   const root = document.createElement("div");
   const revokeAgentProgress = vi.fn(async () => {});
@@ -40,7 +45,7 @@ it("keeps checkpoint access when a canceled revocation confirmation arrives befo
 
 it.each(["current sender receipt", "saved checkpoint"] as const)("can recheck a revocation not yet recorded from the %s without sending another revoke", async (surface) => {
   const root = document.body.appendChild(document.createElement("div"));
-  const id = "agp_" + "a".repeat(32);
+  const id = `agp_${"a".repeat(32)}`;
   const revokeAgentProgress = vi.fn().mockRejectedValue(new Error("Fixture lost the original revoke reply"));
   const readSavedAgentProgress = vi.fn().mockRejectedValue(new Error("Fixture could not read saved status"));
   const checkAgentProgressRevocation = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -50,7 +55,7 @@ it.each(["current sender receipt", "saved checkpoint"] as const)("can recheck a 
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const click = async (label: string) => {
     const found = button(label);
-    if (!found) throw new Error("Missing " + label);
+    if (!found) throw new Error(`Missing ${label}`);
     await act(async () => { found.click(); });
   };
   const check = saved ? "If you shared it, check revocation" : "Check revocation";
@@ -58,7 +63,7 @@ it.each(["current sender receipt", "saved checkpoint"] as const)("can recheck a 
     await act(() => render(saved ? <SavedAgentProgress c={c} />
       : <RevokeAgentProgressAccess c={c} checkpointId={id} current={() => true}>Ready</RevokeAgentProgressAccess>, root));
     if (saved) {
-      const field = root.querySelector("input")!;
+      const field = must(root.querySelector("input"));
       await act(() => { field.value = id; field.dispatchEvent(new Event("input", { bubbles: true })); });
       await click("Check saved status");
     } else {

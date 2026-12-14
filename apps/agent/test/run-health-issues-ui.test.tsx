@@ -16,6 +16,11 @@ import { IssuesTab } from "../src/ui/IssuesTab";
 import { CHANGE_HINTS } from "../src/ui/runHealth";
 import type { HealthViewState } from "../src/ui/uiState";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const TITLE = "Fetch page keeps failing inside a run";
 const view = (o: Partial<IssueView> = {}): IssueView => ({
   fp: "fp1", subject: "chats", signal: "repeated_tool_error", key: "web.fetch.v1", group: "open", openedAt: 1000, lastSeenAt: Date.now() - 60_000,
@@ -185,7 +190,7 @@ it("retries an unreadable Issues list in place, once per deliberate click", asyn
   expect(load).toHaveBeenCalledTimes(1);
   expect(root.textContent).not.toContain("No issues.");
 
-  const retry = named("Retry issue list")!;
+  const retry = must(named("Retry issue list"));
   expect(retry).toBeDefined();
   let fail!: (e: Error) => void;
   const held = new Promise<never>((_, reject) => { fail = reject; });

@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SideAnswer } from "../src/core/side-chat";
 import { SideChat } from "../src/ui/SideChat";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -34,10 +39,10 @@ const mountTranscriptSideQuestion = async () => {
   }
   await act(() => render(<Panel />, root));
   return {
-    box: root.querySelector("textarea")!, askAside, closed, threadPointer,
+    box: must(root.querySelector("textarea")), askAside, closed, threadPointer,
     pointer(target: string) {
       const event = new Event("pointerdown", { bubbles: true, cancelable: true });
-      root.querySelector('[data-test="' + target + '"]')!.dispatchEvent(event);
+      must(root.querySelector(`[data-test="${target}"]`)).dispatchEvent(event);
       return event;
     },
   };
@@ -142,8 +147,8 @@ describe("the side chat panel", () => {
     const pending = new Promise<SideAnswer>(resolve => { finish = resolve; });
     const askAside = vi.fn((_q: string) => pending);
     await act(() => { render(<SideChat c={{ askAside }} onClose={() => {}} />, root); });
-    const box = root.querySelector("textarea")!;
-    const submit = () => box.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const box = must(root.querySelector("textarea"));
+    const submit = () => must(box.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     const input = (value: string) => {
       box.value = value;
       box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -172,14 +177,14 @@ describe("the side chat panel", () => {
   it("does not send partly composed side question text", async () => {
     const askAside = vi.fn(async (_q: string): Promise<SideAnswer> => ({ ok: true, text: "Fixture answer" }));
     await act(() => { render(<SideChat c={{ askAside }} onClose={() => {}} />, root); });
-    const box = root.querySelector("textarea")!;
+    const box = must(root.querySelector("textarea"));
     const input = (value: string) => {
       box.value = value;
       box.dispatchEvent(new Event("input", { bubbles: true }));
     };
     await act(() => input("Earlier question"));
     await act(async () => {
-      const ask = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      const ask = must(root.querySelector<HTMLButtonElement>('button[type="submit"]'));
       box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       input("どこ");
       box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
@@ -245,13 +250,13 @@ describe("the side chat panel", () => {
       const closed = vi.fn(), bubbled = vi.fn();
       function Panel() {
         const [open, setOpen] = useState(true);
-        return <div onKeyDown={bubbled}>
+        return <div ref={(el: HTMLDivElement | null) => el?.addEventListener("keydown", bubbled)}>
           {open && <SideChat c={{ askAside }} onClose={() => { closed(); setOpen(false); }} />}
         </div>;
       }
       await act(() => render(<Panel />, root));
-      const box = root.querySelector("textarea")!;
-      const escape = (options: KeyboardEventInit = {}, legacy = false) => {
+      const box = must(root.querySelector("textarea"));
+      const pressEscape = (options: KeyboardEventInit = {}, legacy = false) => {
         const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
         if (legacy) Object.defineProperty(event, "keyCode", { value: 229 });
         box.dispatchEvent(event);
@@ -264,7 +269,7 @@ describe("the side chat panel", () => {
         if (signal === "composition event") box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       });
       let imeEscape: KeyboardEvent | undefined;
-      await act(() => { imeEscape = escape({ isComposing: signal === "composing flag" }, signal === "legacy key code"); });
+      await act(() => { imeEscape = pressEscape({ isComposing: signal === "composing flag" }, signal === "legacy key code"); });
       expect(closed).not.toHaveBeenCalled();
       expect(root.querySelector("textarea")).toBe(box);
       expect(document.activeElement).toBe(box);
@@ -275,10 +280,10 @@ describe("the side chat panel", () => {
 
       await act(() => {
         if (signal === "composition event") box.dispatchEvent(new Event("compositionend", { bubbles: true }));
-        escape({ repeat: true });
+        pressEscape({ repeat: true });
       });
       expect(closed).not.toHaveBeenCalled();
-      await act(() => { escape(); });
+      await act(() => { pressEscape(); });
       expect(closed).toHaveBeenCalledTimes(1);
       expect(root.querySelector("textarea")).toBeNull();
       expect(askAside).not.toHaveBeenCalled();

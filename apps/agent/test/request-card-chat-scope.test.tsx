@@ -97,7 +97,7 @@ it.each(["final text", "composition", "canceled form"] as const)("Deny & steer o
   const submit = (box: HTMLInputElement = field()) => {
     box.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   };
-  const escape = (box: HTMLInputElement = field(), composing = false) => {
+  const pressEscape = (box: HTMLInputElement = field(), composing = false) => {
     box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: composing, bubbles: true, cancelable: true }));
   };
   try {
@@ -114,7 +114,7 @@ it.each(["final text", "composition", "canceled form"] as const)("Deny & steer o
       });
       expect(stop).not.toHaveBeenCalled();
       expect(send).not.toHaveBeenCalled();
-      await act(() => escape(field(), true));
+      await act(() => pressEscape(field(), true));
       expect(field().value).toBe("短");
       await act(async () => {
         field().value = "短い段落にする。";
@@ -124,7 +124,7 @@ it.each(["final text", "composition", "canceled form"] as const)("Deny & steer o
     } else {
       await act(() => {
         const old = field();
-        escape(old);
+        pressEscape(old);
         submit(old);
       });
       expect(stop).not.toHaveBeenCalled();

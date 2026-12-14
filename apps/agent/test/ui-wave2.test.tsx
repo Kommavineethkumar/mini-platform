@@ -245,7 +245,7 @@ describe("interrupted runs in the chat", () => {
     await show(c);
     expect(root.textContent).toContain("Interrupted");
     expect(root.querySelector(".ag-status-dot.waiting")).not.toBeNull();
-    await act(async () => { btn("Resume")!.click(); });
+    await act(async () => { need(btn("Resume"), "Resume").click(); });
     await idle(c);
     expect((await c.store.getRun(runId))?.status).toBe("done");
     expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
@@ -285,7 +285,7 @@ describe("interrupted runs in the chat", () => {
   it("discards an interrupted run from the card", async () => {
     const { c, runId } = await interruptedChat();
     await show(c);
-    await act(async () => { btn("Discard")!.click(); });
+    await act(async () => { need(btn("Discard"), "Discard").click(); });
     await settle(40);
     expect(await c.store.getRun(runId)).toMatchObject({ status: "stopped", reason: "discarded" });
   });
@@ -294,7 +294,7 @@ describe("interrupted runs in the chat", () => {
     const { c, runId } = await interruptedChat();
     await show(c);
     const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
-    const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "message box");
     await type(input, "/resume");
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle();
@@ -506,7 +506,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
   });
 
   it("scheduleSuggestion: the blueprint's at creation, then the bot's own hint, then its unchanged blueprint", () => {
-    const bp = BLUEPRINTS.find((b) => b.id === "research")!;
+    const bp = need(BLUEPRINTS.find((b) => b.id === "research"), "research blueprint");
     expect(scheduleSuggestion({ id: "c1", botRole: bp.role, botInstructions: bp.instructions })).toEqual({ when: "Daily at 17:00", prompt: bp.checkIn!.prompt, args: { daily: "17:00" } });
     expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "", botScheduleHint: "Every 30m" })).toEqual({ when: "Every 30m", prompt: DEFAULT_CHECKIN_PROMPT, args: { every: "30m" } });
     expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "" }, { convId: "c1", when: "Weekdays 09:00", prompt: "Hi" })).toMatchObject({ args: { daily: "09:00", weekdays: true } });
@@ -526,22 +526,22 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
         return { status: "ok", output: {} };
       },
     });
-    const bp = BLUEPRINTS.find((b) => b.id === "morning")!;
+    const bp = need(BLUEPRINTS.find((b) => b.id === "morning"), "morning blueprint");
     await act(async () => { await c.createBot("Daybreak", bp.role, bp.instructions, { mode: "read", scopes: bp.scopes, suggest: bp.checkIn }); });
     await show(c);
     await settle(10);
-    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
+    const strip = need(root.querySelector<HTMLElement>(".bot-duties"), "duties strip");
     expect(strip.textContent).toContain("Weekdays at 08:30");
     expect(strip.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
     const lists = invoked.filter((x) => x.action === "recipes.routine.list.v1").length;
-    await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
-    const create = invoked.find((x) => x.action === "recipes.routine.create.v1")!;
+    await act(async () => { need(btn("Turn on schedule"), "Turn on schedule").click(); await new Promise((r) => setTimeout(r, 20)); });
+    const create = need(invoked.find((x) => x.action === "recipes.routine.create.v1"), "routine create call");
     expect(create.input).toEqual({ label: "Daybreak", conversationId: c.state.conv!.id, prompt: "Write this morning's briefing.", mode: "read", tzOffsetMinutes: -new Date().getTimezoneOffset(), daily: "08:30", weekdays: true });
     expect(invoked.filter((x) => x.action === "recipes.routine.list.v1").length).toBeGreaterThan(lists);
-    expect(root.querySelector(".bd-row .bd-t")!.textContent).toBe("Daybreak");
+    expect(need(root.querySelector(".bd-row .bd-t"), "duty title").textContent).toBe("Daybreak");
     expect(btn("Turn on schedule")).toBeUndefined();
     expect(toasts.join(" ")).toContain("Schedule on: Weekdays at 08:30");
-    expect(root.querySelector(".bd-note")!.textContent).toContain("checks in on its own");
+    expect(need(root.querySelector(".bd-note"), "duty note").textContent).toContain("checks in on its own");
   });
 
   it("the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off", async () => {
@@ -552,14 +552,14 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     await act(async () => { await c.open(id); });
     await show(c);
     await settle(10);
-    expect(root.querySelector(".bot-duties")!.textContent).toContain("Every 30m");
-    await act(() => { btn("Customize…")!.click(); });
+    expect(need(root.querySelector(".bot-duties"), "duties strip").textContent).toContain("Every 30m");
+    await act(() => { need(btn("Customize…"), "Customize").click(); });
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", view: "main", params: expect.objectContaining({ conversationId: id, label: "Watcher", prompt: DEFAULT_CHECKIN_PROMPT, schedule: "Every 30m" }) }));
     await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(invoked.find((x) => x.action === "recipes.routine.create.v1")!.input).toMatchObject({ conversationId: id, label: "Watcher", every: "30m", mode: "ask", prompt: DEFAULT_CHECKIN_PROMPT });
     // This Recipes stub never lists the new routine, so the suggestion stays until "Not now" puts it off for the session.
     expect(root.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
-    await act(() => { btn("Not now")!.click(); });
+    await act(() => { need(btn("Not now"), "Not now").click(); });
     expect(root.querySelector('[aria-label="Suggested schedule"]')).toBeNull();
     expect(c.scheduleSuggestion(c.state.conv!)).toBeUndefined();
   });
@@ -4334,7 +4334,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     await c.store.saveRun(run("versionless_skill", { skills: [...recorded, earlier, newer], skillsContext: original }));
     await act(() => render(<RunView c={c} runId="versionless_skill" />, root));
     const list = () => need(root.querySelector('[aria-label="Skills used"]'), "skill receipt");
-    const row = (id: string) => need(list().querySelector('[data-skill="' + id + '"]'), id).textContent;
+    const row = (id: string) => need(list().querySelector(`[data-skill="${id}"]`), id).textContent;
     // Wait for both the saved receipt and its latest metadata to be presented.
     await vi.waitFor(() => expect(row(newer.id)).toContain("Superseded"));
     expect(skillCalls.slice(before)).toEqual([original]);

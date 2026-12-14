@@ -16,6 +16,11 @@ import type { UiState } from "../src/ui/uiState";
 import { createMailPort } from "../src/platform/mail";
 import { action, done, text, tool } from "./fake";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const TEAM = { kind: "workspace", key: "w:a/o1/test", account: "a", orgId: "o1", workspaceId: "test", label: { workspace: "Test" }, role: "member", capabilities: {}, self: { id: "u1", name: "Una" } };
 const PERSONAL = { kind: "personal", key: "p:test", workspaceId: "test", label: { workspace: "Test" }, role: "owner", capabilities: {} };
 
@@ -261,7 +266,7 @@ describe("saved mail reads", () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "Review the brief");
     seed(data, sibling, "Check the build");
     const original = structuredClone(data.get(journal(id)));
@@ -300,7 +305,7 @@ describe("saved mail reads", () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "Held review draft");
     seed(data, sibling, "Keep the other inbox visible");
     const original = structuredClone(data.get(journal(id)));
@@ -358,7 +363,7 @@ describe("saved mail reads", () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "First fixture");
     seed(data, sibling, "Second fixture");
     const button = (verb: string, subject: string) => {

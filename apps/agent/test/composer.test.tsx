@@ -8,6 +8,11 @@ import { ProjectDraftChoice } from "../src/ui/ProjectDraftChoice";
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
+const textarea = (): HTMLTextAreaElement => {
+  const el = root.querySelector("textarea");
+  if (!el) throw new Error("missing textarea");
+  return el;
+};
 
 describe("composer focus", () => {
   const props = () => {
@@ -105,7 +110,7 @@ describe("composer drafts", () => {
     };
     const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
     await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
-    const input = root.querySelector("textarea")!;
+    const input = textarea();
     await act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { render(<Composer c={c as never} s={{ ...state, prefill: { text: "hand-off", n: 1 } } as never} />, root); });
     await act(async () => { await Promise.resolve(); });
@@ -127,7 +132,7 @@ describe("composer drafts", () => {
     try {
       await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
       const restore = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
-      const input = root.querySelector("textarea")!;
+      const input = textarea();
       expect(input.readOnly).toBe(true);
       if (scenario === "waiting for saved draft") {
         await act(() => restore.click());
@@ -190,7 +195,7 @@ describe("composer drafts", () => {
     const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true,
       attachments: [], mode: "ask", thinking: "off", failedSend: { id: "saved", text: "Saved message text", attachments: [] } };
     await act(async () => render(<Composer c={c as never} s={state as never} />, root));
-    const input = root.querySelector("textarea")!;
+    const input = textarea();
     const restore = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
     await vi.waitFor(() => expect(input.readOnly).toBe(false));
     expect(input.value).toBe("");
@@ -235,7 +240,7 @@ describe("composer drafts", () => {
     const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
     await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
     await act(async () => { resolveDraft("stored draft"); await pending; });
-    expect(root.querySelector("textarea")!.value).toBe("stored draft\n\nhand-off");
+    expect(textarea().value).toBe("stored draft\n\nhand-off");
     expect(saved).toBe("stored draft\n\nhand-off");
   });
 
@@ -268,7 +273,7 @@ describe("composer drafts", () => {
         expect(document.activeElement).toBe(retry);
       }
       await act(async () => { release("stored draft"); await pending; });
-      const input = root.querySelector("textarea")!;
+      const input = textarea();
       expect(input.value).toBe("stored draft\n\nhand-off");
       expect(document.activeElement).toBe(focus === "retry" ? input : outside);
       expect(saveDraft).toHaveBeenCalledExactlyOnceWith("a", input.value);
@@ -286,7 +291,7 @@ describe("composer drafts", () => {
     };
     const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
     await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
-    const input = root.querySelector("textarea")!;
+    const input = textarea();
     expect(input.readOnly).toBe(true);
     // A real user cannot type into this field yet. Force a DOM input event to verify it cannot erase the saved words.
     await act(() => {
@@ -315,17 +320,17 @@ describe("composer drafts", () => {
     const state = (id?: string) => ({ conv: id ? { id } : undefined, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" });
     const show = async (id?: string) => { await act(async () => { render(<Composer key={id ?? "new"} c={c as never} s={state(id) as never} />, root); }); };
     await show();
-    let input = root.querySelector("textarea")!;
+    let input = textarea();
     await act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await show("existing");
-    expect(root.querySelector("textarea")!.value).toBe("");
+    expect(textarea().value).toBe("");
     await show();
-    input = root.querySelector("textarea")!;
+    input = textarea();
     expect(input.value).toBe("unfinished");
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
     await show("existing");
     await show();
-    expect(root.querySelector("textarea")!.value).toBe("");
+    expect(textarea().value).toBe("");
   });
   for (const method of ["Tab", "Enter", "mouse"] as const) {
     it(`keeps slash completion after switching chats (${method})`, async () => {
@@ -338,7 +343,7 @@ describe("composer drafts", () => {
       const state = (id: string) => ({ conv: { id }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" });
       const show = async (id: string) => { await act(async () => { render(<Composer key={id} c={c as never} s={state(id) as never} />, root); }); };
       await show("a");
-      let input = root.querySelector("textarea")!;
+      let input = textarea();
       await act(() => { input.value = "/com"; input.dispatchEvent(new Event("input", { bubbles: true })); });
       await act(() => {
         if (method === "mouse") root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
@@ -347,7 +352,7 @@ describe("composer drafts", () => {
       expect(input.value).toBe("/compact ");
       await show("b");
       await show("a");
-      input = root.querySelector("textarea")!;
+      input = textarea();
       expect(input.value).toBe("/compact ");
     });
   }
@@ -380,7 +385,7 @@ describe("hero starters go through the composer's own submission", () => {
     return starter;
   };
   const type = async (value: string) => {
-    const input = root.querySelector("textarea")!;
+    const input = textarea();
     await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
   const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
@@ -462,7 +467,7 @@ describe("hero starters go through the composer's own submission", () => {
     await click("triage-tasks");
     expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { attachments: [] } }]);
     expect(t.c.setEnsemble).toHaveBeenCalledWith(false);
-    expect(root.querySelector("textarea")!.value).toBe("my unfinished thought");
+    expect(textarea().value).toBe("my unfinished thought");
     expect(t.drafts.get(undefined)).toBe("my unfinished thought");
   });
 
@@ -470,7 +475,7 @@ describe("hero starters go through the composer's own submission", () => {
     const t = setup();
     await show(t);
     await type("Review open tasks and suggest priorities");
-    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
     await click("triage-tasks");
     expect(t.sent).toEqual([
       { text: "Review open tasks and suggest priorities", opts: { fromDraft: true } },
@@ -484,11 +489,11 @@ describe("hero starters go through the composer's own submission", () => {
     t.c.send.mockImplementationOnce(async (text: string, opts: unknown) => { t.sent.push({ text, opts }); return new Promise<boolean>((r) => { finish = r; }); });
     await show(t);
     await type("Tidy my notes");
-    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
     await type("");
     await type("Tidy my notes");
     await act(async () => { finish(true); await Promise.resolve(); await Promise.resolve(); });
-    expect(root.querySelector("textarea")!.value).toBe("Tidy my notes");
+    expect(textarea().value).toBe("Tidy my notes");
     expect(t.drafts.get(undefined)).toBe("Tidy my notes");
   });
 
@@ -496,8 +501,8 @@ describe("hero starters go through the composer's own submission", () => {
     const t = setup();
     await show(t);
     await type("Tidy my notes");
-    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
-    expect(root.querySelector("textarea")!.value).toBe("");
+    await act(async () => { textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(textarea().value).toBe("");
     expect(t.drafts.get(undefined)).toBe("");
   });
 
@@ -521,7 +526,7 @@ describe("hero starters go through the composer's own submission", () => {
     });
     await open("a");
     await type("/goal show");
-    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(() => { textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(c.goalCommand).toHaveBeenCalledExactlyOnceWith("show");
     if (scenario === "same words") {
       await type("");
@@ -535,13 +540,13 @@ describe("hero starters go through the composer's own submission", () => {
     }
     await act(async () => { finish(scenario !== "failed command"); await Promise.resolve(); await Promise.resolve(); });
     const expected = scenario === "unchanged" ? "" : scenario === "reopened chat" ? "Keep this newer draft" : "/goal show";
-    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(textarea().value).toBe(expected);
     expect(t.drafts.get("a")).toBe(expected);
     if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("Another chat's words");
     await open("b");
     await open("a");
     await act(async () => { await Promise.resolve(); });
-    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(textarea().value).toBe(expected);
     expect(t.c.send).not.toHaveBeenCalled();
   });
 
@@ -577,7 +582,7 @@ describe("hero starters go through the composer's own submission", () => {
     const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);
     await click("draft-reply");
-    expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
+    expect(textarea().value).toBe("Draft a reply to ");
     const draft = () => {
       const input = root.querySelector("textarea");
       assert(input, "Missing draft textarea after choosing a starter");
@@ -720,7 +725,7 @@ it("leaves composing shortcut keys to the input method and sends only on a separ
   };
   const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
   await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
-  const input = root.querySelector("textarea")!;
+  const input = textarea();
   const draft = (value: string) => act(() => {
     input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
   });

@@ -2909,7 +2909,8 @@ export class Controller {
     if (!convId) return Promise.resolve(this.newChatDraft);
     const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
     if (review) return Promise.resolve(review.text ?? "");
-    if (this.pendingDrafts.has(convId)) return Promise.resolve(this.pendingDrafts.get(convId)!);
+    const pending = this.pendingDrafts.get(convId);
+    if (pending !== undefined) return Promise.resolve(pending);
     const read = this.store.getDraft(convId);
     return requireReadable ? read : read.catch(() => "");
   }
@@ -3437,7 +3438,7 @@ export class Controller {
    * it goes out, that saved draft is cleared here, even if its composer is gone by then, unless it was edited after
    * this call.
    */
-  async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
+  async send(text: string, opts: SendOptions = {}): Promise<boolean | undefined> {
     const t = text.trim();
     if (!t) return;
     // Stain (labs): wait for the paste's marks, but keep the send tied to the chat and draft at the press.
@@ -3573,7 +3574,7 @@ export class Controller {
     return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
   }
 
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | void> {
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | undefined> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -8738,11 +8739,11 @@ export class Controller {
     } catch (e) { if (shown()) this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
   }
 
-  removeQueued(id: string): Promise<BotCancelState | void> {
+  removeQueued(id: string): Promise<BotCancelState | undefined> {
     const conv = this.state.conv;
     if (conv?.bot) return this.cancelBotQueued(conv.id, id);
     this.session.remove(id);
-    return Promise.resolve();
+    return Promise.resolve(undefined);
   }
 
   /**

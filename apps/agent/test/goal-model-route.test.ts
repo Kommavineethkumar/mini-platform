@@ -13,9 +13,11 @@ function stub() {
   const mini = {
     context: { workspace: "test" }, settings: {},
     on(ev: string, cb: (v: any) => void) {
-      if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      let set = listeners.get(ev);
+      if (!set) { set = new Set(); listeners.set(ev, set); }
+      const mine = set;
+      mine.add(cb);
+      return () => mine.delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async (): Promise<{ id: string; provider: string; name?: string; default?: boolean }[]> => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },

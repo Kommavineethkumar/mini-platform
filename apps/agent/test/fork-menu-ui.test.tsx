@@ -143,7 +143,7 @@ describe("The ⋯ menu on a message and an answer", () => {
 
   it("keeps an oversized answer selection in Agent until a shorter passage is chosen", async () => {
     const { c, mini, failures, sent } = await setup();
-    const long = "a".repeat(SAVE_SELECTION_MAX) + " tail";
+    const long = `${"a".repeat(SAVE_SELECTION_MAX)} tail`;
     const views = vi.fn();
     mini.ui.openView = views;
     await seed(c, chat(), [run("r1", long), must(runs[1])]);
@@ -352,7 +352,7 @@ describe("The Fork confirm card", () => {
     await act(async () => { finish("fixture-fork"); await held; });
     expect(replacement).not.toBeNull();
     expect(document.querySelector('[role="dialog"][aria-label="Fork from here"]')).toBe(replacement);
-    expect(btn("Fork", replacement!)).toBeDefined();
+    expect(btn("Fork", must(replacement, "replacement dialog"))).toBeDefined();
   });
 
   it("says what the new chat keeps; Cancel forks nothing", async () => {

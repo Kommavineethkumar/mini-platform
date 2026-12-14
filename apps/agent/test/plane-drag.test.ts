@@ -3,10 +3,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isDragPress, PLANE_DRAG, relayPlaneDrag } from "../src/ui/planeDrag";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+
 function row(): { head: HTMLElement; button: HTMLButtonElement; gap: HTMLElement } {
   document.body.innerHTML = `<header><button type="button"><svg><path></path></svg></button><span class="gap"></span></header>`;
-  const head = document.querySelector("header")!;
-  return { head, button: head.querySelector("button")!, gap: head.querySelector(".gap")! };
+  const head = must(document.querySelector("header"), "header");
+  return { head, button: must(head.querySelector("button"), "button"), gap: must(head.querySelector<HTMLElement>(".gap"), "gap") };
 }
 
 function pointer(type: string, at: { x?: number; y?: number; sx: number; sy: number; id?: number; button?: number }): PointerEvent {
