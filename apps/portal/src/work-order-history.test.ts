@@ -338,6 +338,41 @@ it("does not display a late timeline after the connected account changes", async
   expect(fx.request.mock.calls.every(([,method]) => method === "GET")).toBe(true);
 });
 
+it("clearing a verification outcome before Review leaves the next choice editable", async () => {
+  const order = { ...row("review-pick", "Current verification"), status: "delivered" };
+  fx.request.mockImplementation(async (account, method, route: string) => {
+    expect(account).toBe("verification-outcome-fixture");
+    expect(method).toBe("GET");
+    if (route === "/workspaces/support/work-orders") return { sent: [], received: [order] };
+    if (route === "/work-orders/review-pick/timeline") return timeline(order.id, "fixture-delivery");
+    if (route === "/work-orders/review-pick/verification-checkpoints") return {
+      acceptedRevision: { number: 2, binding: "f".repeat(64) }, canPropose: true, canReview: false, checkpoints: [],
+    };
+    throw new Error(`Unexpected request ${method} ${route}`);
+  });
+  await show("verification-outcome-fixture", "support", "provider-person");
+  await click("View timeline for Current verification (review-pick)");
+  await click("Open verification checkpoints");
+  await choose("Reported verification outcome", "failed");
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent?.trim() === "Reported verification outcome"), "outcome label");
+  const field = need(document.getElementById(label.htmlFor) as HTMLSelectElement | null, "outcome selector");
+  const review = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Review verification report"), "review control");
+  await act(() => {
+    field.value = "";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    review.click();
+  });
+  expect(field.disabled, "Cleared outcome must not lock the verification picker").toBe(false);
+  expect(field.value).toBe("");
+  expect(root.textContent).not.toContain("Send for review");
+  await choose("Reported verification outcome", "passed");
+  await click("Review verification report");
+  expect(root.textContent).toContain("Report passed for revision 2?");
+  expect(root.textContent).toContain("Send for review");
+  expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "GET"]);
+  expect(fx.saved.size).toBe(0);
+});
+
 it("recovers the exact verification receipt without another write after a lost reply", async () => {
   const order = { ...row("verify-order", "Verification fixture"), status: "delivered" };
   const binding = "a".repeat(64);

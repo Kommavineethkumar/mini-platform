@@ -61,7 +61,9 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   const [storageWarning, setStorageWarning] = useState("");
   const [working, setWorking] = useState(false);
   const [invalid, invalidate] = useState(false);
-  const [outcomeDraft, pick] = useState<{ revision: Revision; outcome: Outcome }>();
+  const [outcomeDraft, paintOutcome] = useState<{ revision: Revision; outcome: Outcome }>();
+  const currentOutcome = useRef<typeof outcomeDraft>();
+  const pick = (draft?: typeof outcomeDraft) => { currentOutcome.current = draft; paintOutcome(draft); };
   const [proposalReview, paintProposalReview] = useState<symbol | null>(null);
   const liveProposalReview = useRef<symbol | null>(null);
   const setProposalReview = (open: boolean) => {
@@ -91,7 +93,8 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     return { ...got, checkpoints: got.checkpoints.filter(row => row.revision === got.acceptedRevision?.number) };
   }
   const showReadSnapshot = (next: Snapshot) => {
-    pick(draft => draft && sameRevision(draft.revision, next.acceptedRevision) ? draft : undefined);
+    const draft = currentOutcome.current;
+    pick(draft && sameRevision(draft.revision, next.acceptedRevision) ? draft : undefined);
     setSnapshot(next);
   };
   async function read() {
@@ -283,7 +286,11 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         {viewer && snapshot.canPropose && !storageWarning && !pending && !selectedReview && <>
           <Select label="Reported verification outcome" value={picked} disabled={working || !!proposalReview}
             options={[{ value: "", label: "Choose an outcome" }, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))]}
-            onChange={value => { if (current() && !running.current) pick(outcome(value) ? { revision, outcome: value } : undefined); }} />
+            onChange={value => {
+              if (current() && !running.current && !liveProposalReview.current) {
+                pick(outcome(value) ? { revision, outcome: value } : undefined);
+              }
+            }} />
           {proposalReview && picked ? <>
             <p>Report {OUTCOMES[picked].toLowerCase()} for revision {revision.number}? This shares only the outcome with its reviewer.</p>
             <Button size="sm" disabled={working} onClick={() => setProposalReview(false)}>Cancel report</Button>
@@ -291,7 +298,12 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
               if (liveProposalReview.current !== proposalReview || running.current || !current()) return;
               void perform({ kind: "proposal", id: crypto.randomUUID(), revision, outcome: picked }, "write");
             }}>Send for review</Button>
-          </> : <Button size="sm" disabled={working || !picked} onClick={() => setProposalReview(true)}>Review verification report</Button>}
+          </> : <Button size="sm" disabled={working || !picked} onClick={() => {
+            if (current() && !running.current && !liveProposalReview.current &&
+                currentOutcome.current && sameRevision(currentOutcome.current.revision, revision)) {
+              setProposalReview(true);
+            }
+          }}>Review verification report</Button>}
         </>}
       </>}
       {snapshot && !pending && <Button size="sm" disabled={working} onClick={() => void read()}>Refresh verifications</Button>}
