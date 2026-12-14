@@ -386,6 +386,30 @@ it.each([true, false])("keeps the newer saved site mute choice over an older sta
   } finally { finish(previous); read.mockRestore(); }
 });
 
+it("applies confirmed site mute only to tabs opened while the initial rules are loading", async () => {
+  const rules = { "docs.example": true };
+  store.set(scoped(KEY), rules);
+  await open("already-open", "https://docs.example/existing");
+  let finish!: (value: unknown) => void;
+  const waiting = new Promise<unknown>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockReturnValueOnce(waiting);
+  try {
+    stop = M.startSiteMute();
+    await open("arrives", "https://docs.example/new");
+    await open("restored", "https://docs.example/restored", { now: Date.now() - 60_000 });
+    await open("other", "https://other.example/new");
+    expect(mutedOf("arrives")).toBeUndefined();
+
+    finish(rules);
+    await tick();
+    expect(mutedOf("arrives")).toBe(true);
+    expect(mutedOf("already-open")).toBeUndefined();
+    expect(mutedOf("restored")).toBeUndefined();
+    expect(mutedOf("other")).toBeUndefined();
+    expect(M.siteMutes.peek()).toEqual(rules);
+  } finally { finish(rules); read.mockRestore(); }
+});
+
 describe("workspaces", () => {
   it("never applies one workspace's rules to another's tabs; the new workspace's own rules apply only to tabs that arrive later", async () => {
     store.set(`w1|${KEY}`, { "docs.example": true });

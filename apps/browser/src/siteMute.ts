@@ -131,27 +131,29 @@ const JUST_OPENED_MS = 15_000;
 export function startSiteMute(): () => void {
   const seen = new Map<string, string | null>();
   let live = true;
-  let ready = false;
+  const ready = signal(false);
   let ws: string | undefined;
   let round = 0;
   const reseed = () => { seen.clear(); for (const t of tabs.peek().tabs) seen.set(t.id, siteKey(t.url)); };
-  const load = async () => {
+  const load = async (initial = false) => {
     const mine = ++round;
-    ready = false;
-    seen.clear();
+    ready.value = false;
+    // Keep the original tabs unchanged, but don't treat new arrivals during startup as already seen.
+    if (initial) reseed(); else seen.clear();
     siteMutes.value = {};
     const asked = mini.context?.workspace;
     await loadSiteMutes();
     if (!live || mine !== round || !sameWorkspace(asked)) return;
     ws = asked;
-    reseed();
-    ready = true;
+    // The switch may have restored other tabs while storage was loading.
+    if (!initial) reseed();
+    ready.value = true;
   };
   const stopEffect = effect(() => {
     const list = tabs.value.tabs;
     const rules = siteMutes.value;
     // Not yet read for this workspace, or the workspace moved on before the switch was reported: apply nothing.
-    if (!ready || !sameWorkspace(ws)) return;
+    if (!ready.value || !sameWorkspace(ws)) return;
     const todo: { type: "update"; id: string; patch: { muted: true } }[] = [];
     const ids = new Set<string>();
     for (const t of list) {
@@ -170,6 +172,6 @@ export function startSiteMute(): () => void {
     if (todo.length) void dispatch(...todo).catch(() => {});
   });
   const stopContext = mini.on?.("context", () => { void load(); }) ?? (() => {});
-  void load();
+  void load(true);
   return () => { live = false; round++; stopEffect(); stopContext(); };
 }
