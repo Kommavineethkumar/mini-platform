@@ -2743,3 +2743,51 @@ it.each(["initial milestone read", "cached milestone refresh"] as const)(
     } finally { layout.mockRestore(); }
   },
 );
+
+it.each(["different same-title milestone", "missing milestone", "exact milestone"] as const)(
+  "keeps a shared Quick Add draft unless its selected milestone is confirmed: %s", async receipt => {
+    const target: Milestone = { id: "team-target", title: "Review release", status: "open", dueDate: null };
+    const other: Milestone = { ...target, id: "same-title-other" };
+    const title = "Review the launch handoff";
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "projects/prj_1/milestones") return { milestones: [target, other] };
+      if (method === "POST" && path === "projects/prj_1/tasks") {
+        const made = mk("new-launch", title, "todo", 9, receipt === "exact milestone"
+          ? { milestoneId: target.id } : receipt === "different same-title milestone" ? { milestoneId: other.id } : {});
+        if (receipt === "exact milestone") tasks.push(made);
+        return { task: { ...made } };
+      }
+      return original(account, method, path, body);
+    });
+    await mount();
+    const filter = must(host.querySelector<HTMLSelectElement>('[aria-label="Filter by milestone"]'));
+    const choose = (value: string) => act(() => { filter.value = value; filter.dispatchEvent(new Event("change", { bubbles: true })); });
+    await choose(target.id);
+    await act(() => must(button("New task", host)).click());
+    const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    const draft = `  ${title}  `;
+    await type(input, draft);
+    const add = must(button("Add task", must(input.closest(".quick"))));
+    await act(async () => { add.click(); add.click(); });
+    await flush();
+
+    const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET");
+    expect(writes()).toEqual([["acct", "POST", "projects/prj_1/tasks", expect.objectContaining({
+      title, column: "todo", milestoneId: target.id,
+    })]]);
+    expect(filter.value).toBe(target.id);
+    if (receipt === "exact milestone") {
+      expect(input.value).toBe("");
+      expect(host.querySelectorAll('[data-task="new-launch"]')).toHaveLength(1);
+      expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+    } else {
+      expect(input.value).toBe(draft);
+      expect(input.readOnly).toBe(false);
+      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("could not confirm this new task"));
+      await choose("");
+      expect(host.querySelector('[data-task="new-launch"]')).toBeNull();
+      expect(writes()).toHaveLength(1);
+    }
+  },
+);

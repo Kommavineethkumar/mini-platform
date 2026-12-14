@@ -901,9 +901,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (!result || liveBoardApi.current !== api) return false;
       const made = result.task;
       const expectedTitle = data.board.personal ? t.slice(0, 200) : t.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
-      // The response must describe a new card, not a card present when the draft was submitted.
+      // Confirm the new card and any shared milestone that was explicitly selected for it.
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
-          made.title !== expectedTitle || data.tasks.some(task => task.id === made.id)) {
+          made.title !== expectedTitle || data.tasks.some(task => task.id === made.id) ||
+          (!data.board.personal && milestoneId !== undefined && made.milestoneId !== milestoneId)) {
         mini.ui.toastError("Team Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
         return false;
       }
