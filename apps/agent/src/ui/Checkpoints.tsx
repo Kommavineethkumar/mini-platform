@@ -158,8 +158,9 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || composingName.current) return;
     e.preventDefault();
     e.stopPropagation();
-    if (naming) dismissNaming();
-    else if (pick) choose(null);
+    if (naming) {
+      if (!addFlight.current) dismissNaming();
+    } else if (pick) choose(null);
     else close();
   };
 

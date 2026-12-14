@@ -621,6 +621,46 @@ describe("checkpoint naming keyboard focus", () => {
   });
 });
 
+it("keeps a pending Agent checkpoint submission visible if Escape is pressed", async () => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const conv = chat();
+  const state = { conv, runs: {} } as unknown as Controller["state"];
+  type AddResult = Awaited<ReturnType<Controller["addCheckpoint"]>>;
+  let finish!: (result: AddResult) => void;
+  const held = new Promise<AddResult>(resolve => { finish = resolve; });
+  const save = vi.fn<Controller["addCheckpoint"]>(() => held);
+  const c = { state, addCheckpoint: save } as unknown as Controller;
+  const close = vi.fn();
+  const button = (text: string) => must(within(el, text), text) as HTMLButtonElement;
+  const editor = () => el.querySelector<HTMLInputElement>('[aria-label="Checkpoint name"]');
+  try {
+    await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
+    await act(() => button("Add a checkpoint").click());
+    await act(() => {
+      const input = must(editor(), "checkpoint editor");
+      input.value = "Before the release";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Add").click();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith("Before the release");
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { button("Close").focus(); button("Close").dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(editor()?.value).toBe("Before the release");
+    expect(button("Adding…").disabled).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Before the release", afterItemId: "i3", at: 4 }, renamed: false }));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Before the release” added."));
+    expect(editor()).toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  } finally {
+    finish?.({ ok: false, error: "Fixture ended" });
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 describe("checkpoints: Add a checkpoint", () => {
   it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
     const { c, files } = await setup();
