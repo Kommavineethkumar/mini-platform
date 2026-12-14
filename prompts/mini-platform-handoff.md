@@ -22320,3 +22320,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an asynchronous clipboard request fails, try its existing compatibility fallback only while the exact note visit, textarea, scope and text still match. Never select or copy a newer draft for the old request. Leave ordinary clipboard success and unchanged-draft fallback alone.
 
 **Verification:** The old held-rejection fixture copied newly edited text. All 47 focused offline tests and Notes TypeScript passed with a fake clipboard. No actual clipboard, native test or deployment.
+
+## Prompt 2594: Show stored target dates, not overdue labels, for completed Team Board Table tasks
+
+**Status:** Verified on main (667b8e815e5275461e1f3a9aa75ce7d1928f413c). Not deployed.
+
+**Prompt:** Use the Board’s existing completion column in both Table date displays. For a completed task, show its stored target date without claiming it is currently overdue or that it was completed on time. Reopened and active tasks keep their normal due labels; sort and filter are unchanged.
+
+**Verification:** Two rendered baseline failures. 87 related offline tests and Team Board TypeScript passed; two opt-ins and one unchanged baseline Portal-resync fixture were excluded. No real task updates, native testing or deployment.
