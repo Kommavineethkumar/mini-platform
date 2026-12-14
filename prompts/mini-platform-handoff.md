@@ -22640,3 +22640,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a notice for the same shared event when a teammate’s confirmed timing change prevents a stale move or resize. Do not write, rebase or retry automatically; let a fresh gesture use the current time.
 
 **Verification:** Two intended failures, 88 affected offline tests and Schedule TypeScript passed. Verified two synthetic SDK clients only, not installed or native.
+
+## Prompt 2634: Canvas Workshop keeps focus while retrying Earlier Drafts
+
+**Status:** Verified on main (8197c3690d5c2932f3ff00826df747498f1df86f). Not deployed.
+
+**Prompt:** When focused Retry disappears, move focus to the open Earlier Drafts heading before loading. Leave focus outside the section alone and do not change what is read.
+
+**Verification:** One intended focus loss, 94 active offline tests and Canvas TypeScript passed. Five existing skips; no native keyboard or real service.
