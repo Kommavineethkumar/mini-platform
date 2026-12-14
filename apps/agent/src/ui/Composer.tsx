@@ -527,7 +527,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file from your computer, by its path", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by its path, PDFs too", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");

@@ -470,3 +470,105 @@ describe("@tab: what the model is given", () => {
     expect(text.length).toBeLessThan(41_500 + 1_500);
   });
 });
+
+describe("PDF chip: Controller.attach with a path", () => {
+  const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none" }];
+  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
+  const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
+  const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
+
+  it("calls the Reader with the path and a budget, never the Files action; the chip holds the pages, marked untrusted", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, " docs/report.pdf ");
+    expect(inv.mock.calls).toEqual([["reader.text.v1", { path: "docs/report.pdf", maxChars: 36_000 }]]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true }]);
+    expect(c.state.error).toBeUndefined();
+    expect(c.state.attaching).toBeUndefined();
+    expect(String(userContent("hi", chips(c)))).toContain("the attached file 'report.pdf'");
+  });
+
+  it("keeps a near-cap result within 40,000 characters, so the model's own cut changes nothing and the note survives", async () => {
+    const pages = [1, 2, 3, 4].map((n) => ({ page: n, label: String(n), text: `${n}`.repeat(9_990) }));
+    const { c } = start(async () => pdfOf({ pages, totalPages: 9 }), pdfActions);
+    await c.attach(fileSrc, "big.pdf");
+    const text = chips(c)[0].text;
+    expect(text.length).toBeLessThanOrEqual(40_000);
+    expect(text.endsWith("The PDF goes on: the text stops on page 3 of 9.")).toBe(true);
+    expect(String(userContent("hi", chips(c)))).toContain("The PDF goes on: the text stops on page 3 of 9.");
+    expect(c.attachmentCut(chips(c)[0])).toBeUndefined();
+  });
+
+  it("shows the Reader's own sentence for a scanned PDF, adds no chip and ends the reading", async () => {
+    const { c } = start(async () => denied("This PDF has no selectable text, and Mini does not do OCR."), pdfActions);
+    await c.attach(fileSrc, "scan.pdf");
+    expect(c.state.error).toBe("Could not attach file: This PDF has no selectable text, and Mini does not do OCR.");
+    expect(chips(c)).toEqual([]);
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("waits for approval in the same words as any file read, and adds no chip", async () => {
+    const { c } = start(async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }), pdfActions);
+    await c.attach(fileSrc, "a.pdf");
+    expect(c.state.error).toBe("Could not attach file: Waiting for approval to read it.");
+    expect(chips(c)).toEqual([]);
+  });
+
+  it("takes the Reader route for .PDF in capitals and for a path in folders, labelled with the last segment", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "Reports/2025/Q3.PDF");
+    expect(inv).toHaveBeenCalledWith("reader.text.v1", { path: "Reports/2025/Q3.PDF", maxChars: 36_000 });
+    expect(chips(c).map((x) => x.label)).toEqual(["Q3.PDF"]);
+  });
+
+  it("names the chip after the file for a Windows-style or mixed path, and keeps the full path for the Reader", async () => {
+    const { c, inv } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "docs\\report.pdf");
+    expect(inv).toHaveBeenCalledWith("reader.text.v1", { path: "docs\\report.pdf", maxChars: 36_000 });
+    expect(chips(c).map((x) => x.label)).toEqual(["report.pdf"]);
+    await c.attach(fileSrc, "other/2025\\report.pdf");
+    expect(chips(c).map((x) => x.label)).toEqual(["report.pdf"]);
+  });
+
+  it("names a non-PDF file chip after the file for a Windows-style path too", async () => {
+    const { c } = start(async () => ok({ text: "# Notes" }), pdfActions);
+    await c.attach(fileSrc, "notes\\plan.md");
+    expect(chips(c).map((x) => x.label)).toEqual(["plan.md"]);
+  });
+
+  it("with no Reader installed invokes nothing, adds no chip and says to install it", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(chips(c)).toEqual([]);
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("does not use a Reader action that is anything but read-only", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "local" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+  });
+
+  it("still reads a .md path with the Files action and builds the chip as before", async () => {
+    const { c, inv } = start(async () => ok({ text: "# Notes" }), pdfActions);
+    await c.attach(fileSrc, "notes/plan.md");
+    expect(inv.mock.calls).toEqual([["files.read.v1", { path: "notes/plan.md" }]]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes" }]);
+  });
+
+  it("adds no chip for a PDF whose pages hold no text", async () => {
+    const { c } = start(async () => pdfOf({ pages: [] }), pdfActions);
+    await c.attach(fileSrc, "blank.pdf");
+    expect(c.state.error).toBe("Could not attach file: that PDF has no text to read");
+    expect(chips(c)).toEqual([]);
+  });
+
+  it("leaves one chip when the same PDF is attached twice", async () => {
+    const { c } = start(async () => pdfOf(), pdfActions);
+    await c.attach(fileSrc, "docs/a.pdf");
+    await c.attach(fileSrc, "other/a.pdf");
+    expect(chips(c).map((x) => x.label)).toEqual(["a.pdf"]);
+  });
+});

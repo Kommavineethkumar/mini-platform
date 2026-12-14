@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { openTabsFrom, tabReadError, tabText, type OpenTab } from "./composerAdd";
+import { fileNameOf, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type OpenTab } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1568,16 +1568,32 @@ export class Controller {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
       return;
     }
+    // A typed .pdf path is read by the Reader, which has the words; the Files action answers a PDF with a hint and no text.
+    const pdfPath = src.needsPath && path && /\.pdf$/i.test(path.trim()) ? path.trim() : undefined;
+    const pdf = pdfPath ? pdfSource(this.state.actions) : undefined;
+    if (pdfPath && !pdf) {
+      this.set({ error: "Install the Reader app to read PDFs." });
+      return;
+    }
     const read = this.startAttachmentRead(src.kind);
     let error: string | undefined;
     try {
-      const res = await this.mini.invoke(src.action, src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
+      // The margin leaves room for the page headings and the closing note: the Reader counts only the page text.
+      const res = await this.mini.invoke(pdf ?? src.action, pdf ? { path: pdfPath, maxChars: ATTACH_MAX_CHARS - 4_000 } : src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
       if (!read.current()) return;
       if (res.status !== "ok" && tab) {
         error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined);
         return;
       }
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
+      if (pdfPath) {
+        // Already within the cap, with a closing line saying where it stops: nothing is cut again below.
+        const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
+        if (!body) throw new Error("that PDF has no text to read");
+        const name = fileNameOf(pdfPath) || "PDF";
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+        return;
+      }
       if (src.kind === "image") {
         // A screenshot goes through the same checks and shrinking as a picture the person pastes.
         const shot = imageFromOutput(res.output);
@@ -1597,7 +1613,7 @@ export class Controller {
         : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
           ? String(out.title ?? out.url).slice(0, 40)
           : src.kind === "file" && path
-            ? path.split("/").pop() || path
+            ? fileNameOf(path) || path
             : src.label;
       // A tab's chip names the tab (`refId`) and carries no address, so a page that moved on is still the one picked.
       const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS), ...(tab ? { refId: tab.id } : {}) };

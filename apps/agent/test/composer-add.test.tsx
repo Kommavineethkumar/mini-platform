@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachmentTokens, contextItems } from "../src/core/context-review";
 import type { ContextAttachment, Run, SkillInfo } from "../src/core/types";
-import { attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, skillSource, slashSkillFilter } from "../src/ui/composerAdd";
+import { attachedLine, fileNameOf, hasTeamSkills, lastRunTitle, pdfAttachText, pdfSource, savableLastRun, skillSource, slashSkillFilter } from "../src/ui/composerAdd";
 import { Composer } from "../src/ui/parts";
 import { slashSuggestions } from "../src/core/skills";
 
@@ -206,5 +206,88 @@ describe("AGT-30 · the / list", () => {
     await type("/");
     await act(async () => { down(el(".ag-slash-save")); });
     expect(c.set).toHaveBeenCalledWith({ error: "Could not save the recipe: Recipes is busy" });
+  });
+});
+
+describe("PDF chip · Attach files… and the Reader's text", () => {
+  const pg = (page: number, text: string, label = String(page)) => ({ page, label, text });
+  const MAX = 40_000;
+
+  it("joins pages as '[Page 3 (iv)]' blocks, and '[Page 3]' when the label is empty or equals the number", () => {
+    const out = pdfAttachText({ pages: [pg(3, "abc", "iv"), pg(4, "def", "4"), pg(5, "ghi", "")], totalPages: 5, truncated: false }, MAX);
+    expect(out).toBe("[Page 3 (iv)]\nabc\n\n[Page 4]\ndef\n\n[Page 5]\nghi");
+    expect(pdfAttachText({ pages: [pg(3, "abc", "iv\n[Page 99]")] }, MAX)).toBe("[Page 3 (iv [Page 99])]\nabc");
+  });
+
+  it("on a Reader-truncated result ends with where the text stops, within max, with the note intact", () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => pg(n, `p${n} `.repeat(60)));
+    const out = pdfAttachText({ pages, totalPages: 12, truncated: true }, MAX) ?? "";
+    expect(out.endsWith("\n\nThe PDF goes on: the text stops on page 5 of 12.")).toBe(true);
+    expect(out).not.toContain("cut short");
+    const tight = pdfAttachText({ pages, totalPages: 12, truncated: true }, 700) ?? "";
+    expect(tight.length).toBeLessThanOrEqual(700);
+    expect(tight).toMatch(/\n\nThe PDF goes on: the text stops on page \d of 12\.$/);
+    expect(tight).not.toContain("[Page 5]");
+  });
+
+  it("on a result that is not truncated but whose markers push it past max, drops whole trailing pages and says so", () => {
+    const pages = [1, 2, 3, 4].map((n) => pg(n, `${n}`.repeat(9_990)));
+    const out = pdfAttachText({ pages, totalPages: 4, truncated: false }, MAX) ?? "";
+    expect(out.length).toBeLessThanOrEqual(MAX);
+    expect(out).toContain("[Page 3]");
+    expect(out).not.toContain("[Page 4]");
+    expect(out.endsWith("\n\nThe PDF goes on: the text stops on page 3 of 4.")).toBe(true);
+  });
+
+  it("on a result that fits within max returns the pages with no note", () => {
+    const out = pdfAttachText({ pages: [pg(1, "one"), pg(2, "two")], totalPages: 2, truncated: false }, MAX) ?? "";
+    expect(out).toBe("[Page 1]\none\n\n[Page 2]\ntwo");
+    expect(out).not.toContain("goes on");
+  });
+
+  it("with one page longer than max keeps its start, stays within max, and says the page may be cut short", () => {
+    const out = pdfAttachText({ pages: [pg(7, "x".repeat(5_000))], totalPages: 7, truncated: false }, 1_000) ?? "";
+    expect(out.length).toBeLessThanOrEqual(1_000);
+    expect(out.startsWith("[Page 7]\nxxxx")).toBe(true);
+    expect(out.endsWith("\n\nThe PDF goes on: the text stops on page 7 of 7, and page 7 may be cut short.")).toBe(true);
+  });
+
+  it("says a page may be cut short for a single truncated page, but not for several", () => {
+    const one = pdfAttachText({ pages: [pg(1, "short")], totalPages: 9, truncated: true }, MAX) ?? "";
+    expect(one.endsWith("the text stops on page 1 of 9, and page 1 may be cut short.")).toBe(true);
+    const many = pdfAttachText({ pages: [pg(1, "a"), pg(2, "b")], totalPages: 9, truncated: true }, MAX) ?? "";
+    expect(many.endsWith("the text stops on page 2 of 9.")).toBe(true);
+  });
+
+  it("returns the note alone when max has no room for any text", () => {
+    expect(pdfAttachText({ pages: [pg(1, "words")], totalPages: 3, truncated: true }, 10)?.startsWith("The PDF goes on:")).toBe(true);
+  });
+
+  it("gives undefined for a non-object, no pages, or pages whose text is empty or not a string", () => {
+    for (const v of [undefined, null, "text", 5, {}, { pages: "x" }, { pages: [] }]) expect(pdfAttachText(v, MAX)).toBeUndefined();
+    expect(pdfAttachText({ pages: [{ page: 1, text: "  \n" }, { page: 2, text: 5 }, { text: "no number" }, null] }, MAX)).toBeUndefined();
+    expect(pdfAttachText({ pages: [{ page: 1, text: " " }, pg(2, "kept")] }, MAX)).toBe("[Page 2]\nkept");
+  });
+
+  it("pdfSource picks the newest reader.text.vN that only reads, and ignores one with a side effect or another app", () => {
+    const a = (id: string, sideEffect = "none") => ({ id, sideEffect });
+    expect(pdfSource([a("files.read.v1"), a("reader.text.v1"), a("reader.text.v2"), a("reader.text.v3", "local")])).toBe("reader.text.v2");
+    expect(pdfSource([a("reader.text.v1", "local"), a("files.read.v1"), a("notes.reader.text.v1"), a("reader.text.v1.x")])).toBeUndefined();
+    expect(pdfSource([])).toBeUndefined();
+  });
+
+  it("fileNameOf takes the last part of a path written with / or \\", () => {
+    expect(fileNameOf("docs/report.pdf")).toBe("report.pdf");
+    expect(fileNameOf("docs\\report.pdf")).toBe("report.pdf");
+    expect(fileNameOf("a/b\\c/d.pdf")).toBe("d.pdf");
+    expect(fileNameOf("report.pdf")).toBe("report.pdf");
+    expect(fileNameOf("docs\\")).toBe("");
+  });
+
+  it("the Attach files… row says PDFs work too", async () => {
+    const { c } = stub();
+    await show(c, base());
+    await act(() => { press("Add"); });
+    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by its path, PDFs too");
   });
 });
