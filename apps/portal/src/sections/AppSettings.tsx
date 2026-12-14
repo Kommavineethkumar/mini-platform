@@ -109,6 +109,19 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
     }
     return config;
   }, [org, app.appId, level, wsId, projectId]);
+  const [edits, paintEdits] = useState<Record<string, unknown>>({});
+  const currentEdits = useRef(edits);
+  const setEdits = (next: Record<string, unknown>) => { currentEdits.current = next; paintEdits(next); };
+  const recovering = useRef(false);
+  const error = res.error;
+  const retryable = error && (["network_error", "upstream_error", "timeout"].includes(error.code) ||
+    [502, 503, 504].includes(error.status));
+  useLayoutEffect(() => {
+    if (!res.loading) recovering.current = !!error;
+    if (error ? !retryable : !res.loading && res.data && !res.data.can[level]) {
+      if (Object.keys(currentEdits.current).length) setEdits({});
+    }
+  }, [error, retryable, res.loading, res.data, level]);
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = async () => {
@@ -116,19 +129,25 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
     await res.reload();
     if (active.current) onChanged();
   };
-  return <Async res={res.error ? { ...res, data: undefined, loadedAt: undefined } : res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
+  return <Async res={error || (res.loading && recovering.current) ? { ...res, data: undefined, loadedAt: undefined } : res} rows={5}>
+    {(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh}
+      edits={edits} latestEdits={() => currentEdits.current} setEdits={setEdits} />}
+  </Async>;
 }
 
 // ---------------------------------------------------------------- the form
 
-function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSettings; cfg: AppConfig; scopeName?: string; targetId: string; onSaved: () => Promise<void> }) {
+function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits, latestEdits, setEdits }: {
+  app: AppWithSettings; cfg: AppConfig; scopeName?: string; targetId: string; onSaved: () => Promise<void>;
+  edits: Record<string, unknown>; latestEdits: () => Record<string, unknown>; setEdits: (next: Record<string, unknown>) => void;
+}) {
   const s = useSession();
   const level = cfg.level;
   const writable = !!(level === "org" ? cfg.can.org : level === "workspace" ? cfg.can.workspace : cfg.can.project);
   const defs = settingsAt(cfg.schema, level);
-  const [edits, paintEdits] = useState<Record<string, unknown>>({});
-  const currentEdits = useRef(edits);
-  const setEdits = (next: Record<string, unknown>) => { currentEdits.current = next; paintEdits(next); };
+  const visibleEdits = (values: Record<string, unknown>) => Object.fromEntries(
+    defs.filter(def => Object.hasOwn(values, def.key)).map(def => [def.key, values[def.key]]));
+  const edits = writable ? visibleEdits(draftEdits) : {};
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
   const writing = useRef(false);
@@ -156,12 +175,12 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
 
-  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits({ ...currentEdits.current, [key]: v }); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
-  const dropEdit = (key: string) => { const { [key]: _, ...rest } = currentEdits.current; setEdits(rest); };
+  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits({ ...latestEdits(), [key]: v }); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const dropEdit = (key: string) => { const { [key]: _, ...rest } = latestEdits(); setEdits(rest); };
 
   const save = async () => {
     if (!writable || writing.current) return;
-    const latest = Object.entries(changedEdits(cfg, currentEdits.current));
+    const latest = Object.entries(changedEdits(cfg, visibleEdits(latestEdits())));
     if (!latest.length) return;
     const out: Record<string, unknown> = {};
     const bad: Record<string, string> = {};

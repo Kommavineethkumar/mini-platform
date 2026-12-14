@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { AppSettings } from "./sections/AppSettings";
 import { ConfirmHost } from "./kitx";
+import { PortalError } from "./host";
 
 const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture", account:"fixture", workspaces:[] as {id:string; name:string; projects:{id:string; name:string}[]}[] }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
@@ -179,6 +180,38 @@ describe("Portal app settings form", () => {
     await act(async () => { button("Reset").click(); });
     expect(ui.put).not.toHaveBeenCalled();
     expect(field(3).value).toBe("Before");
+  });
+
+  it.each(["network_error", "not_found"])("keeps a separate staged setting only across temporary read failures after Reset: %s", async code => {
+    await mount(true);
+    const initial = await ui.config.mock.results[0]!.value as AppConfig;
+    const refreshed: AppConfig = { ...initial, values: { ...initial.values, message: "Inherited notice" },
+      layers: { ...initial.layers, org: {} } };
+    let recover!: (value: AppConfig) => void;
+    const delayedRead = new Promise<AppConfig>(resolve => { recover = resolve; });
+    ui.config.mockRejectedValueOnce(new PortalError(code, "Settings could not be read.")).mockReturnValueOnce(delayedRead);
+    ui.put.mockResolvedValue({});
+    try {
+      await act(() => button("Advanced: edit as code").click());
+      await act(() => { const code = field(10); code.value = '["Retain this rule"]'; code.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => button("Use this code").click());
+      expect(root.textContent).toContain("Unsaved change");
+      await act(() => button("Reset to inherited").click());
+      await vi.waitFor(() => expect(button("Reset")).toBeTruthy());
+      await act(() => button("Reset").click());
+      await vi.waitFor(() => expect(button("Try again")).toBeTruthy());
+      expect(field(3)).toBeNull();
+      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message: null }]]);
+      await act(() => button("Try again").click());
+      await act(async () => { recover(refreshed); await delayedRead; });
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Inherited notice"));
+      await act(() => button("Advanced: edit as code").click());
+      expect(JSON.parse(field(10).value), "the exact remaining draft survives the offline read")
+        .toEqual(code === "network_error" ? ["Retain this rule"] : []);
+      expect(ui.put).toHaveBeenCalledTimes(1);
+    } finally {
+      recover(refreshed);
+    }
   });
 
   it("does not refresh another settings view when the old save completes", async () => {
