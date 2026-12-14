@@ -31,6 +31,8 @@ export interface MindMapHost {
   /** The board is loaded. */
   ready: boolean;
   readOnly: boolean;
+  /** Retain only the readable board that owned an outline copy. */
+  copyTarget(): (() => boolean) | null;
   /** Retain only the destination that was open when an asynchronous clipboard read began. */
   pasteTarget(): (() => boolean) | null;
   selection: readonly ShapeId[];
@@ -162,11 +164,18 @@ export function useMindMap(host: MindMapHost): MindMap {
     return true;
   }, []);
 
+  const outlineCopy = useRef(0);
   const copyOutline = useCallback(() => {
-    const h = live.current, id = h.selection.length === 1 ? h.selection[0] : undefined;
+    const h = live.current, target = h.copyTarget(), id = h.selection.length === 1 ? h.selection[0] : undefined;
+    if (!h.ready || !target?.()) return;
     const text = id ? outlineOf(h.layout().doc, id) : null;
     if (text === null) { h.say("Select one mind map node to copy its branch as an outline.", false); return; }
-    void copyText(text).then((ok) => live.current.say(ok ? "Copied the branch as an outline." : "Could not copy the outline here: the clipboard was refused.", ok));
+    const attempt = ++outlineCopy.current;
+    const current = () => outlineCopy.current === attempt && target();
+    // An already-started clipboard write is outside our control; only guard the fallback and its notice.
+    void copyText(text, current).then((ok) => {
+      if (current()) h.say(ok ? "Copied the branch as an outline." : "Could not copy the outline here: the clipboard was refused.", ok);
+    });
   }, []);
 
   const turn = useCallback((dir: MindDir) => { const id = node(); if (id) run(directionOps(ctx(), id, dir)); }, []);

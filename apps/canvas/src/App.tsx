@@ -455,9 +455,15 @@ export function App() {
   };
   useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
+  const readableCopyTarget = () => {
+    const board = roomRef.current, epoch = boardEpoch.current;
+    return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
+      (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
+  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
+    copyTarget: readableCopyTarget,
     pasteTarget: () => {
       const board = roomRef.current, epoch = boardEpoch.current;
       if (!board) return null;
@@ -600,11 +606,6 @@ export function App() {
   // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
   const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
   const diagramBoard = () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; };
-  const readableCopyTarget = () => {
-    const board = roomRef.current, epoch = boardEpoch.current;
-    return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
-      (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
-  };
   const mermaid = useMermaid({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
     boardIdentity: diagramBoard, copyTarget: readableCopyTarget,
