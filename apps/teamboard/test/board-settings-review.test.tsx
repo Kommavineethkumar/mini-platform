@@ -481,3 +481,50 @@ it.each(["finished change", "reserved name", "unfinished composition"] as const)
       expect.objectContaining({ fields: [expect.objectContaining({ name: final })] }));
   },
 );
+
+it.each([
+  { change: "Hide Impact", footer: "Save", initiallyHidden: false, ids: ["impact", "priority"], hidden: true },
+  { change: "Show Impact", footer: "Close", initiallyHidden: true, ids: ["impact", "priority"], hidden: false },
+  { change: "Move Impact down", footer: "Save", initiallyHidden: false, ids: ["priority", "impact"], hidden: false },
+] as const)(
+  "keeps the latest shared custom field draft when $change is followed by an old $footer", async mode => {
+    const { put, close, saved } = mount(data({ ...board, fields: [
+      { id: "impact", name: "Impact", type: "text", ...(mode.initiallyHidden ? { hidden: true } : {}) },
+      { id: "priority", name: "Priority", type: "text" },
+    ] }));
+    if (mode.footer === "Save") {
+      const rename = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]')!;
+      await act(() => { rename.value = "Draft review label"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    const previous = footerButton(mode.footer);
+    const field = root.querySelector<HTMLButtonElement>(`button[aria-label="${mode.change}"]`)!;
+    expect(previous.disabled).toBe(false);
+    expect(field.disabled).toBe(false);
+    await act(async () => { field.click(); previous.click(); });
+    expect(put).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    const fieldRows = () => [...root.querySelectorAll(".bs-list .bs-name")];
+    const expectDraft = () => {
+      expect(fieldRows().map(row => row.querySelector(".n")?.textContent)).toEqual(mode.ids.map(id => id === "impact" ? "Impact" : "Priority"));
+      expect(root.querySelector(`button[aria-label="${mode.hidden ? "Show" : "Hide"} Impact"]`)).not.toBeNull();
+    };
+    expectDraft();
+
+    if (mode.footer === "Close") {
+      await act(() => footerButton("Cancel").click());
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => footerButton("Keep editing").click());
+      expectDraft();
+    }
+    await submit();
+    const fields = mode.ids.map(id => expect.objectContaining(id === "impact" && mode.hidden ? { id, hidden: true } : { id }));
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+      onboarded: true, fields,
+      ...(mode.footer === "Save" ? { columns: [{ id: "review", name:"Draft review label" }, { id: "done", name: "Done" }] } : {}),
+    });
+    const sent = put.mock.calls[0]?.[1].fields as { id: string; hidden?: boolean }[];
+    expect(!!sent.find(field => field.id === "impact")?.hidden).toBe(mode.hidden);
+    expect(saved).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  },
+);

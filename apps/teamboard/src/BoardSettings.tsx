@@ -31,7 +31,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
   const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
-  const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
+  const [fields, paintFields] = useState<FieldDef[]>(board.fields ?? []);
+  const latestFields = useRef(fields);
   const [cardFields, paintCardFields] = useState<string[]>(board.cardFields ?? []);
   const latestCardFields = useRef(cardFields);
   const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
@@ -52,6 +53,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     if (closed.current || savingNow.current) return;
     latestColumns.current = change(latestColumns.current);
     paintColumns(latestColumns.current);
+  };
+  const setFields = (change: (current: FieldDef[]) => FieldDef[]) => {
+    if (closed.current || savingNow.current) return;
+    latestFields.current = change(latestFields.current);
+    paintFields(latestFields.current);
   };
   const setCardFields = (change: (current: string[]) => string[]) => {
     if (closed.current || savingNow.current) return;
@@ -97,7 +103,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   // An older footer must not save or discard a layout that is still repainting.
-  const layoutCurrent = () => columns === latestColumns.current && cardFields === latestCardFields.current;
+  const layoutCurrent = () => columns === latestColumns.current && fields === latestFields.current && cardFields === latestCardFields.current;
   const save = async () => {
     if (closed.current || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
