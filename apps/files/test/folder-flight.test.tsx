@@ -4,6 +4,11 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
 
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
+
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
@@ -80,8 +85,8 @@ it.each(["owned", "elsewhere"] as const)("keeps keyboard focus usable while retr
       if (!button) throw new Error("Missing Retry folder");
       return button;
     });
-    const filter = root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')!;
-    const other = root.querySelector<HTMLButtonElement>('[aria-label="New file"]')!;
+    const filter = must(root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]'), "the filter box");
+    const other = must(root.querySelector<HTMLButtonElement>('[aria-label="New file"]'), "the New file button");
     const startingFocus = focus === "owned" ? retry : other;
     startingFocus.focus();
     expect(document.activeElement).toBe(startingFocus);

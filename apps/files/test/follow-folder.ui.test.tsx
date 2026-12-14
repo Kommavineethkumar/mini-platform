@@ -5,6 +5,11 @@ import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/policy";
 
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
+
 const api = vi.hoisted(() => ({
   list: vi.fn(async (path: string) => ({ path, entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 1 }] })),
   read: vi.fn(async () => ({ preview: { kind: "text", content: "a" }, revision: "r" })),
@@ -43,7 +48,7 @@ it.each(["still present", "removed"] as const)("keeps the compact Files keyboard
   const listing = (names: string[]) => ({ path:"", entries:names.map(path => ({ path, name:path, kind:"file", size:1 })) });
   api.list.mockResolvedValueOnce(listing(["a.txt", "b.txt"]));
   fs.slot = "sidebar-panel";
-  const list = () => root.querySelector<HTMLDivElement>('[role="listbox"]')!;
+  const list = () => must(root.querySelector<HTMLDivElement>('[role="listbox"]'), "the file list");
   const active = () => list()?.querySelector('[aria-selected="true"]')?.getAttribute("title");
   const key = (value: string) => act(() => {
     list().dispatchEvent(new KeyboardEvent("keydown", { key:value, bubbles:true, cancelable:true }));
@@ -133,7 +138,7 @@ it.each(["same folder", "now empty", "different failed folder", "incomplete repl
 
       const result = outcome === "incomplete reply" ? { path: "" } as typeof updated
         : outcome === "now empty" ? { path: "", entries: [] } : updated;
-      await act(async () => { fulfill!(result); await api.list.mock.results.at(-1)?.value; });
+      await act(async () => { must(fulfill, "the pending folder reply")(result); await api.list.mock.results.at(-1)?.value; });
       if (outcome === "incomplete reply" || outcome === "different failed folder") {
         expect(retry()).toBeDefined();
         expect(root.textContent).toContain(error);

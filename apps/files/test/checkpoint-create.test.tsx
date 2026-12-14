@@ -6,6 +6,10 @@ import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
 const api = vi.hoisted(() => ({
   list: async () => ({ path: "", entries: ["first.txt", "second.txt"].map(name => ({ path: name, name, kind: "file", size: 1 })) }),
   read: vi.fn(async () => ({ preview: { kind: "text", content: "Fixture" } })),
@@ -197,12 +201,12 @@ it("does not create a Files checkpoint from a just-closed Rewind footer", async 
   lifecycle.toast.mockClear();
   const rewind = () => root.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
   const open = () => act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
-  const create = () => [...(rewind()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Create checkpoint")!;
+  const create = () => [...(rewind()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Create checkpoint");
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture"));
     await open();
-    const old = create(), close = rewind()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    const old = must(create(), "the Create checkpoint button"), close = must(rewind()?.querySelector<HTMLButtonElement>('[aria-label="Close"]'), "the Close button");
     expect(old.disabled).toBe(false);
     await act(() => { close.click(); old.click(); });
     expect(api.createCheckpoint).not.toHaveBeenCalled();
@@ -210,7 +214,7 @@ it("does not create a Files checkpoint from a just-closed Rewind footer", async 
     expect(lifecycle.toast).not.toHaveBeenCalled();
 
     await open();
-    const fresh = create();
+    const fresh = must(create(), "the Create checkpoint button");
     await act(() => { old.click(); fresh.click(); fresh.click(); });
     await vi.waitFor(() => expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created"));
     expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("first.txt", "Manual checkpoint");
