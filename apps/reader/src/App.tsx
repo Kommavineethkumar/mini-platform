@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -139,9 +139,9 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number }>();
-  const notice = noticeEntry?.presentationGeneration !== undefined && noticeEntry.presentationGeneration !== s.generation
-    ? "" : noticeEntry?.text ?? "";
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number }>();
+  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration;
+  const notice = noticeGeneration !== undefined && noticeGeneration !== s.generation ? "" : noticeEntry?.text ?? "";
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -164,7 +164,8 @@ export function App() {
   }, [s.generation, s.status]);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
-  const [printFor, setPrintFor] = useState<number | null>(null);
+  const [printFor, setPrintFor] = useState<{ generation: number; visit: number } | null>(null);
+  const printVisit = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
@@ -227,9 +228,13 @@ export function App() {
   }, [propertiesOpen, s.generation, s.page]);
   // ---- the Print dialog --------------------------------------------------------------------------------------
   // Modal like the sheets; one at a time. Closing it stops any job in flight and clears the job's state.
-  const printOpen = ready && printFor === s.generation;
-  const print = usePrint({ doc: session.doc, generation: s.generation, rotation: s.rotation, onDone: () => { layers.current.print = false; setPrintFor(null); } });
-  const closePrint = useCallback(() => { layers.current.print = false; setPrintFor(null); print.cancel(); print.reset(); }, [print.cancel, print.reset]);
+  const printOpen = ready && printFor?.generation === s.generation;
+  const retirePrint = useCallback(() => { printVisit.current++; layers.current.print = false; setPrintFor(null); }, []);
+  const print = usePrint({ doc: session.doc, generation: s.generation, rotation: s.rotation, onDone: retirePrint });
+  const closePrint = useCallback(() => { retirePrint(); print.cancel(); print.reset(); }, [retirePrint, print.cancel, print.reset]);
+  const currentPrintOpening = () => !!printFor && layers.current.print && printFor.visit === printVisit.current
+    && session.state.status === "ready" && printFor.generation === session.state.generation;
+  const cancelPrintOpening = () => { if (currentPrintOpening()) closePrint(); };
   const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
 
   // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
@@ -244,7 +249,8 @@ export function App() {
   const openPrint = () => {
     if (session.state.status !== "ready" || layers.current.print) return;
     setPopover(""); closeProperties(); closeShortcuts();
-    layers.current.print = true; setPrintFor(session.state.generation);
+    setNoticeEntry(current => current?.printGeneration !== undefined ? undefined : current);
+    layers.current.print = true; setPrintFor({ generation: session.state.generation, visit: ++printVisit.current });
   };
 
   // ---- Presentation ----------------------------------------------------------------------------------------
@@ -1226,7 +1232,17 @@ export function App() {
           onClose={closeProperties} />
       )}
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
-      {printOpen && <PrintDialog page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={closePrint} onClose={closePrint} onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset} />}
+      {printOpen && printFor && <PrintDialog key={printFor.visit} page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={closePrint} onClose={closePrint}
+        onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset}
+        loading={<Dialog title="Print" width={420} onClose={cancelPrintOpening}
+          footer={<Button kind="ghost" onClick={cancelPrintOpening}>Cancel</Button>}>
+          <p role="status">Opening print options…</p>
+        </Dialog>}
+        onLoadFailed={() => {
+          if (!currentPrintOpening()) return;
+          closePrint();
+          setNoticeEntry({ text: "Couldn’t open print options. Your PDF is still open.", printGeneration: printFor.generation });
+        }} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
