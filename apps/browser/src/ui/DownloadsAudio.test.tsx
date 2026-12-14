@@ -428,6 +428,31 @@ it("keeps a transfer visible when removal is refused or completion wins the race
   expect(document.querySelector('[role="progressbar"]')).toBeNull();
 });
 
+it.each(["surviving row", "newer focus", "moved then left", "last row"] as const)("preserves keyboard position after Cancel and remove (%s)", async where => {
+  let finish!: (result: { ok: boolean }) => void;
+  const receipt = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(receipt);
+  const ctx = { wvId: "cancel-remove-view", private: true };
+  live.noteDownload({ downloadId: "target", state: "started", suggestedFilename: "target.pdf" }, ctx);
+  if (where !== "last row") live.noteDownload({ downloadId: "other", state: "started", suggestedFilename: "other.pdf" }, ctx);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const trigger = must(document.querySelector<HTMLButtonElement>('[aria-label="Cancel and remove target.pdf from the list"]'));
+  const neighbour = document.querySelector('[role="group"][aria-label="other.pdf"]');
+  const heading = must(document.querySelector('.dl-head [role="heading"]'));
+  const outside = document.body.appendChild(document.createElement("input"));
+  try {
+    trigger.focus();
+    await act(() => { trigger.click(); });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("cancel-remove-view", "target");
+    await act(() => { live.noteDownload({ downloadId: "target", state: "progress", receivedBytes: 2, totalBytes: 10 }, ctx); });
+    if (where === "newer focus" || where === "moved then left") outside.focus();
+    if (where === "moved then left") outside.blur();
+    await act(async () => { finish({ ok: true }); await receipt; });
+    expect(trigger.isConnected).toBe(false);
+    expect(document.activeElement).toBe(where === "newer focus" ? outside : where === "moved then left" ? document.body : (neighbour ?? heading));
+  } finally { finish({ ok: true }); outside.remove(); }
+});
+
 it.each([false, true])("preserves keyboard focus after a download cancellation (deliberate move: %s)", async (moved) => {
   let finish!: (result: { ok: boolean }) => void;
   const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });

@@ -44,10 +44,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     }
   }, [list]);
   const heading = useRef<HTMLSpanElement>(null);
-  const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[] }>();
+  const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[]; awaitsCancel?: boolean }>();
   useLayoutEffect(() => {
     const restore = dismissFocus.current;
-    if (!restore) return;
+    if (!restore || (restore.awaitsCancel && restore.trigger.isConnected)) return;
     dismissFocus.current = undefined;
     if (restore.trigger.isConnected || !live.current
       || (document.activeElement !== restore.trigger && document.activeElement !== document.body)) return;
@@ -89,15 +89,23 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const removeFrom = (d: Download, event: MouseEvent) => {
     if (!live.current) return;
     const current = downloads.peek().find(row => row.id === d.id);
-    if (current?.state !== d.state || current.path !== d.path || current.downloadId !== d.downloadId) return;
+    if (current?.state !== d.state || current.path !== d.path || current.downloadId !== d.downloadId ||
+        cancellingDownloads.peek().includes(d.id)) return;
     const trigger = event.currentTarget;
-    if (current.state !== "started" && trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
+    if (trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
       const row = trigger.closest(".dl-row");
       const neighbours = [row?.nextElementSibling, row?.previousElementSibling]
         .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
-      dismissFocus.current = { trigger, neighbours };
+      dismissFocus.current = { trigger, neighbours, awaitsCancel: current.state === "started" };
     }
-    removeDownload(d.id);
+    if (current.state !== "started") { removeDownload(d.id); return; }
+    const restore = dismissFocus.current;
+    void cancelDownload(d.id, true).then(() => {
+      if (restore?.trigger === trigger && dismissFocus.current === restore && downloads.peek().some(row => row.id === d.id)) {
+        // A refusal or normal completion kept this row; it will not disappear for this request.
+        dismissFocus.current = undefined;
+      }
+    });
   };
   const clearFrom = (event: MouseEvent) => {
     if (!live.current) return;
@@ -137,9 +145,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             }
           }}
           onBlurCapture={(e) => {
-            if (finishFocus.current?.trigger === e.target && e.relatedTarget instanceof Element && e.relatedTarget !== document.body) {
-              finishFocus.current = undefined;
-            }
+            if (!(e.relatedTarget instanceof Element) || e.relatedTarget === document.body) return;
+            if (finishFocus.current?.trigger === e.target) finishFocus.current = undefined;
+            if (dismissFocus.current?.trigger === e.target) dismissFocus.current = undefined;
           }}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
