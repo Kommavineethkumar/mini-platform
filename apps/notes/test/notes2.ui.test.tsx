@@ -13,7 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   search: vi.fn(async () => []),
   create: vi.fn(async (text: string) => ({ id: "n_new", note: { id: "n_new", text, title: text.trim(), pinned: false, createdAt: 9, updatedAt: 9 } })),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
-  remove: vi.fn(async (_id: string, _ws?: string, _permanent?: boolean, _expectedTrashedAt?: number) => true),
+  remove: vi.fn(async (_id: string, _ws?: string, _permanent?: boolean, _expectedTrashedAt?: number): Promise<boolean | undefined> => true),
   restore: vi.fn(async (id: string, _ws?: string) => ({ id, text: "Plan\nrestored", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 })),
   trash: vi.fn(async () => [] as any[]),
   revisions: vi.fn(async () => [] as any[]),
@@ -293,6 +293,24 @@ describe("Trash", () => {
     await click(buttons(/^Delete note$/)[0]);
     await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_2", "local:ws_1");
+  });
+
+  it.each([false, undefined])("keeps the personal note open when Move to Trash is unconfirmed (%s)", async receipt => {
+    apiMocks.remove.mockResolvedValueOnce(receipt);
+    await mount();
+    const before = host.querySelector("textarea")?.value;
+    expect(before).toBe(PLAN_TEXT);
+    await click(buttons(/^Delete note$/)[0]);
+    await click(buttons(/^Delete$/)[0]);
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_1", "local:ws_1");
+    expect(host.querySelector("textarea")?.value).toBe(before);
+    expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
+    expect(host.textContent).toContain("Notes could not confirm the move to Trash.");
+    expect(sdk.toast).not.toHaveBeenCalled();
+    await act(() => { sdk.listeners.get("command")!({ name: "toast.action", args: { action: "Undo" } }); });
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    expect(apiMocks.remove).toHaveBeenCalledTimes(1);
   });
 
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {

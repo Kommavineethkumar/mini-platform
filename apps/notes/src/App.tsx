@@ -847,8 +847,14 @@ export function App() {
     try {
       if (!await flush() || !inScope() || navigation.current !== nav || readOnlyRef.current) return;
       const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
-      await originalStore.remove(id, ws);
+      const deleted = await originalStore.remove(id, ws);
       if (!inScope()) return;
+      if (originalStore === api && deleted !== true) {
+        if (navigation.current === nav && selRef.current.kind === "note" && selRef.current.id === id) {
+          setError("Notes could not confirm the move to Trash. Check Notes and Trash before trying again.");
+        }
+        return;
+      }
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
       if (!inRoom) {
