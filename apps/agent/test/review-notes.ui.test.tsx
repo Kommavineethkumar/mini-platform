@@ -448,6 +448,27 @@ describe("sending the queue from the Changes pane", () => {
     expect(reviewNoteQueues.get(key).map(note => note.text)).toEqual(["New reviewed wording", "Sibling comment"]);
   });
 
+  it("keeps a private review draft when the last saved comment is removed elsewhere", async () => {
+    reviewNoteQueues.update(key, () => queue({ text: "Original saved comment" }));
+    const p = pane();
+    await open(p);
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "Keep my unsent correction");
+    await act(() => { reviewNoteQueues.update(key, () => []); });
+
+    const draft = byLabel("Unsaved edit to the removed comment") as HTMLTextAreaElement | null;
+    expect(draft?.value).toBe("Keep my unsent correction");
+    expect(draft?.readOnly).toBe(true);
+    expect(byText("Save")).toBeUndefined();
+    expect(reviewNoteQueues.get(key)).toEqual([]);
+    expect(p.pinContext).not.toHaveBeenCalled();
+
+    await click(byText("Discard local draft"));
+    expect(byLabel("Unsaved edit to the removed comment")).toBeNull();
+    expect(reviewNoteQueues.get(key)).toEqual([]);
+    expect(p.pinContext).not.toHaveBeenCalled();
+  });
+
   it("splits a long queue into numbered pins and marks all of it sent", async () => {
     reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
     const p = pane();

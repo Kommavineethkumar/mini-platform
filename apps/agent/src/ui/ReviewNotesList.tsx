@@ -51,7 +51,9 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     }
   };
   useLayoutEffect(() => () => { activeEdit.current = null; }, []);
-  if (!notes.length) return null;
+  const removedDraft = (edit: Edit | null) => edit && edit.text !== edit.original.text && !notes.some(note => note.id === edit.id) ? edit : null;
+  const orphan = removedDraft(editing);
+  if (!notes.length && !orphan) return null;
   const counts = noteCounts(notes);
   const summary = [
     counts.unsent ? `${counts.unsent} pending comments` : "",
@@ -66,13 +68,13 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     && (edit.composing || edit.text !== edit.original.text)
     && notes.some(n => n.id === edit.id && (!group || group === (n.sentAt === undefined ? "pending" : "sent")));
   const openEdit = (note: ReviewNote, target: EventTarget | null) => {
-    if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current)) return;
+    if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current) || removedDraft(activeEdit.current)) return;
     const trigger = target instanceof HTMLButtonElement ? target : undefined;
     editButton.current = trigger;
     if (trigger && document.activeElement === trigger) focusChange.current = { from: trigger, to: "editor" };
     setEditing({ id: note.id, text: note.text, original: noteVersion(note), token: Symbol() });
   };
-  const editLocked = hasDraft(editing);
+  const editLocked = hasDraft(editing) || !!orphan;
   const protectPending = hasDraft(editing, "pending");
   const protectSent = hasDraft(editing, "sent");
   const clear = (group: Group) => {
@@ -86,7 +88,14 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   };
   return (
     <section class="ag-notes" aria-label="Review notes">
-      <div role="status">{summary}</div>
+      {summary && <div role="status">{summary}</div>}
+      {orphan && <div class="ag-notes-file">
+        <p role="status">The saved comment was removed. You can copy your unsent wording here; it cannot be saved to that comment.</p>
+        <textarea class="inp" readOnly aria-label="Unsaved edit to the removed comment" value={orphan.text} />
+        <Button size="sm" kind="ghost" onClick={() => {
+          if (activeEdit.current?.token === orphan.token) setEditing(null);
+        }}>Discard local draft</Button>
+      </div>}
       {paths.map((path) => {
         const pending = unsentNotes(notes, path).length;
         return (
