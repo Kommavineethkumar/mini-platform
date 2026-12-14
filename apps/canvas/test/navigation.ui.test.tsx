@@ -526,9 +526,30 @@ describe("a link to another board", () => {
     return async () => {
       await act(async () => { release(); });
       await tick(60);
-      expect(probes).toBe(1); // No second open of the copy as the active board.
+      expect(probes, "do not open the copy behind a newer interaction").toBe(1);
+      return () => probes;
     };
   };
+
+  it("keeps a copied-board link waiting while a later Mermaid draft is open", async () => {
+    const finish = await holdCopy();
+    await key("j", { ctrlKey: true });
+    await type("Import Mermaid");
+    await key("Enter", {}, need(field(), "the command field"));
+    const draft = need(el.querySelector<HTMLTextAreaElement>('[aria-label="Mermaid text"]'), "Mermaid input");
+    const source = "flowchart LR\n  Plan --> Review";
+    await act(async () => { draft.value = source; draft.dispatchEvent(new Event("input", { bubbles: true })); });
+    const opens = await finish();
+    expect(notice()).toContain(LINK_HELD);
+    expect(el.querySelector<HTMLInputElement>('[aria-label="Mermaid text"]')?.value).toBe(source);
+    await act(async () => { need(button("Cancel"), "cancel the import").click(); });
+    await settled("1 selected");
+    expect(canvasLabel()).toContain("1 selected");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected"); // The copy has one shape, the original has three.
+    expect(opens()).toBe(2); // One check and one board open, no second probe.
+    expect(await ids()).toEqual([F1, F2, R]);
+  });
 
   it.each([false, true])("keeps the newer shared link when an older copy check finishes late (dialog: %s)", async (held) => {
     const finish = await holdCopy();

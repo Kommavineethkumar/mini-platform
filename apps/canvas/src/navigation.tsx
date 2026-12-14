@@ -137,6 +137,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     try { return linkAt(mini.view.params, host.place()); } catch { return null; /* not hosted yet */ }
   });
   /** A link whose board is the one on screen, waiting for it to load. */
+  const [checked, setChecked] = useState<LinkTarget | null>(null);
   const [pending, setPending] = useState<LinkTarget | null>(null);
   /** Each arrival has its own identity, even before the effect runs or a dialog lets it proceed. */
   const latestLink = useRef(arrived);
@@ -318,6 +319,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     const target = linkAt(params, live.current.place());
     if (!target) return;
     latestLink.current = target;
+    setChecked(null);
     setPending(null);
     setArrived(target);
   }, []);
@@ -341,10 +343,22 @@ export function useNavigation(host: NavigationHost): Navigation {
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
       if (!ok) { live.current.toast(LINK_NO_BOARD); return; }
-      live.current.openBoard(arrived.board);
-      setPending(arrived);
+      setChecked(arrived);
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
+  // A slow copy check can finish after a dialog opens. Keep the checked link, not a second device lookup.
+  useEffect(() => {
+    if (!checked) return;
+    if (!currentLink(checked)) { setChecked(null); return; }
+    const h = live.current;
+    if (dialogOpen()) {
+      h.toast(LINK_HELD);
+      return afterDialog(() => setDialogs(n => n + 1));
+    }
+    setChecked(null);
+    if (checked.board !== h.board) h.openBoard(checked.board);
+    setPending(checked);
+  }, [checked, dialogs]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const waitingForLink = !!(pending && host.ready && host.boardOffline && pending.board === host.board &&
     currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
