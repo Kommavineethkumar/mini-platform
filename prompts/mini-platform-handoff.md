@@ -24956,3 +24956,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Projects show pending or unavailable status instead of No projects for cached empty data. Same-workspace Retry should reveal the first project; keep confirmed empty and populated lists normal.
 
 **Verification:** Original renderer showed false empty. 45 focused tests and Portal TypeScript passed on the candidate. Synthetic reads only; no deployed Portal.
+
+## Prompt 2923: Search replacement Playbooks with the exact submitted title
+
+**Status:** Verified on main (ab1d48beac9b742fbd770dbf905b0b9fc7cab0c6). Not deployed.
+
+**Prompt:** During human-reviewed retirement, use the current submitted title rather than stale rendered state. Issue only the existing read; do not retire, publish or run a Playbook.
+
+**Verification:** Original last-keystroke fixture searched the obsolete title; 16 candidate Playbook UI tests and TypeScript passed. Mocked GET only; no provider or native test.
+
+## Prompt 2924: Don’t queue new Canvas Workshop votes while disconnected
+
+**Status:** Verified on main (005c92a21a5cfc58a47212d7be4e0bf8a8ba1637). Not deployed.
+
+**Prompt:** Keep cached ballot results visible during disconnect, but require live voting for a new add or remove. Preserve already-issued online votes through reconnect without duplicate delivery.
+
+**Verification:** Old offline add and remove each sent a shared write on reconnect. 101 focused Workshop tests and TypeScript passed, five opt-ins skipped. Synthetic only.
+
+## Prompt 2925: Keep a teammate’s repurposed Browser tab during Walkthrough
+
+**Status:** Verified on main (1862786280c944eebf9d8f0f195ba6111297e260). Not deployed.
+
+**Prompt:** After delayed activation or navigation preparation, recheck that the exact reusable tab still shows the prior step. Preserve a repurposed tab and let explicit Retry open the new step in a fresh tab.
+
+**Verification:** Original overwrote the personal URL in both deferred cases. 123 candidate tests and Browser TypeScript passed; one opt-in skipped. No native or deployed test.
