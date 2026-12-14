@@ -24716,3 +24716,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An intentionally blank report draft belongs to the original unsent revision. If a replacement arrives, keep the private edit separate and require the usual explicit review before acting on the replacement.
 
 **Verification:** Rendered fixture empties the original report, injects a replacement and checks that the blank draft remains marked as intentional while review is required. All 40 focused tests and TypeScript passed; zero work actions or sends.
+
+## Prompt 2893: Canvas History: require a fresh restore confirmation after disconnect
+
+**Status:** Verified on main (99b90f8f23f3dd3ab1d6235f9c2882720e75d409). Not deployed.
+
+**Prompt:** Keep saved History browsing available offline but disable shared Restore. Invalidate any open review if the board or history disconnects, even when reconnection occurs before repaint. Require a fresh confirmation and recheck scope before attempting a queued backup.
+
+**Verification:** Two-editor rendered tests cover board or history outage and a same-turn reconnect with a stale control. Candidate allows cached browsing and prevents stale writes, then accepts a new review. 108 focused tests and TypeScript passed. No real restore, deployed test or native verification.
+
+## Prompt 2894: Team Board: keep the organisation template draft until its description is confirmed
+
+**Status:** Verified on main (9dfbedca6e612e685ddd4810c124d23cb5931e30). Not deployed.
+
+**Prompt:** Don’t show Saved or close the form when the reply omits the saved description or returns different text. Match the description using Portal’s normalization, keep both input fields on uncertainty, and don’t repeat the write automatically.
+
+**Verification:** Rendered missing and stale description replies reproduce premature success on original code. Candidate keeps both fields editable, while a matching description or deliberate blank still confirms. All 134 focused tests and TypeScript passed. No real Portal writes.
