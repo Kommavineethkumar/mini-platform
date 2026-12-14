@@ -24052,3 +24052,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If multiple local inline edits conflict with a teammate’s changes, retain each copy separately in the current board session. Dismissing a copy must not write to the board or remove another copy; never show drafts in the replacement room.
 
 **Verification:** Old rendered fixture lost the first of two drafts. All 36 focused team-room fixtures and scoped TypeScript passed; exact zero additional writes on conflict or dismissal. No native, package, or deployed verification.
+
+## Prompt 2810: Follow teammate deadline changes in an open Team Board task
+
+**Status:** Verified on main (31b885d62cf604cade4e196b3e50dda7cf5aaf29). Not deployed.
+
+**Prompt:** Keep an untouched Due field in sync with the exact same task without resending it when saving another field. Keep a local Due draft and its reviewed base intact if a newer teammate change conflicts.
+
+**Verification:** Five intended old failures; 119 focused offline tests and scoped TypeScript passed, one opt-in skipped. Tested source and a simulated Portal conflict, not installed or deployed behavior.
+
+## Prompt 2811: Browse narrow Files lists by keyboard without opening a preview
+
+**Status:** Verified on main (c22ce4a02fdbb9fe1daea29547a52b4d8179d3c6). Not deployed.
+
+**Prompt:** Keep narrow Files list focus while arrow keys move among rows. Enter opens the selected file; merely moving the cursor makes no file read or write. Preserve wide split-preview behavior.
+
+**Verification:** Old fixture hid the list after the first arrow. All 159 focused tests and scoped TypeScript passed on exact source; keyboard test observed no pre-Enter file reads or writes. No native verification.
+
+## Prompt 2812: Retire Catalog approval controls when selecting a different submission
+
+**Status:** Verified on main (57b702fcd7dc386caa45bd2aecce7be59e32c57c). Not deployed.
+
+**Prompt:** Immediately retire old Approve and Send back actions when switching the selected listing or queue. A previous button must send nothing even before repaint; the current selection may act only after deliberate review.
+
+**Verification:** Old fixture sent a decision for the previous listing. All 34 focused rendered tests and scoped TypeScript passed against 206 exact inputs. No real decision, native, package, or deployment check.
