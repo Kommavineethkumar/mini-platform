@@ -22728,3 +22728,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a checking status during refresh and the existing recovery if it fails. Keep confirmed pins and permissions unchanged; say nothing is pinned only after confirmation.
 
 **Verification:** Two intended failures; 22 focused offline tests and TypeScript passed. No extra reads, real data or writes.
+
+## Prompt 2645: Team Board viewers can retry a portfolio detail in place
+
+**Status:** Verified on main (ae2336e677be4de142617ecb0b11d5f2f4ad5003). Not deployed.
+
+**Prompt:** Offer a retry for the exact selected portfolio after a temporary detail error; keep one in-flight read and ignore late responses from previous selections.
+
+**Verification:** Two intended failures; 35 focused offline tests and Team Board TypeScript passed. Permissions and writes unchanged.
