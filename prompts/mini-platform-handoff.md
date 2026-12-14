@@ -22984,3 +22984,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the same editor and its marked text when a save receipt arrives during input composition. Advance the acknowledged revision and only write newer text after another explicit save. Clean saves still close normally.
 
 **Verification:** One intended failure, one passing clean control, and a diagnostic confirming both changes were needed. 151 offline Files tests and TypeScript passed. No native IME or real-file claim.
+
+## Prompt 2677: Compact Agent switcher can retry an unreadable chat list
+
+**Status:** Verified on main (bee0c280aa6ef124fc1f522a426b2a23e5398f72). Not deployed.
+
+**Prompt:** Do not present an unreadable saved-chat list as empty. Offer the existing workspace-scoped Retry, maintain keyboard focus, and ignore a late list after switching workspaces.
+
+**Verification:** Three intended failures before the fix; 54 offline panel and avatar tests plus Agent TypeScript passed. No chat creation, send, model, or permission change.
