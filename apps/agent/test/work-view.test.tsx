@@ -499,7 +499,7 @@ describe("Bot Studio's work rules", () => {
   });
 });
 
-it("keeps edited held report text private when a same-text replacement run arrives", async () => {
+it.each(["review button", "outside button"] as const)("keeps edited held report text private after a replacement (focus on %s)", async (focus) => {
   const original = task();
   const { root, workAct, recover } = page(original, "Same report text");
   await act(async () => {
@@ -513,7 +513,16 @@ it("keeps edited held report text private when a same-text replacement run arriv
   expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
   expect(button(root, "Post report")?.disabled).toBe(true);
   expect(workAct).not.toHaveBeenCalled();
-  await act(async () => { button(root, "Review current report")!.click(); });
+  const review = must(button(root, "Review current report"));
+  const current = must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    (focus === "review button" ? review : outside).focus();
+    await act(() => { review.click(); });
+    expect(review.isConnected).toBe(false);
+    expect(current.readOnly).toBe(false);
+    expect(document.activeElement).toBe(focus === "review button" ? current : outside);
+  } finally { outside.remove(); }
   expect(workAct).not.toHaveBeenCalled();
   expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
   await act(async () => { button(root, "Post report")!.click(); });
