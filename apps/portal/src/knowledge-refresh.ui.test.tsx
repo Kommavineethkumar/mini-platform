@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), useEntryCache: false, request: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn(), sync: vi.fn() }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), useEntryCache: false, useSearchCache: false, request: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn(), sync: vi.fn() }));
 vi.mock("./session", () => ({
   useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false }),
 }));
@@ -20,7 +20,8 @@ vi.mock("./portal", async (orig) => {
   knowledgeRepo: async () => normStatus({ available: true, connected: true, repo: { url: "https://example.invalid/fixture" } }),
   syncKnowledge: (...args: unknown[]) => fx.sync(...args),
   disconnectKnowledge: (...args: unknown[]) => fx.disconnect(...args),
-  knowledgeSearch: (...args: unknown[]) => fx.search(...args),
+  knowledgeSearch: (org: string, term: string) => fx.useSearchCache ? actual.knowledgeSearch(org, term) : fx.search(org, term),
+  checkKnowledgeSearch: (account: string, org: string, term: string) => fx.useSearchCache ? actual.checkKnowledgeSearch(account, org, term) : fx.search(org, term),
   knowledgeEntry: (org: string, path: string) => fx.useEntryCache ? actual.knowledgeEntry(org, path) : fx.readEntry(org, path),
   knowledgeTree: async () => {
     fx.treeReads++;
@@ -287,6 +288,44 @@ it("reopens the current Knowledge note instead of reusing a recently cached body
     fx.useEntryCache = false;
     fx.request.mockReset();
     api.clearPortalGetCache("note-refresh-fixture");
+    api.setAccount("");
+  }
+});
+
+it("refreshes current Knowledge search without joining the earlier pending read", async () => {
+  const api = await import("./portal");
+  fx.account = "search-refresh-fixture";
+  api.setAccount(fx.account);
+  fx.useSearchCache = true;
+  fx.trees = [tree([entry("org/folder-note.md", 1)])];
+  const searchPath = "/orgs/org-1/knowledge/search?q=launch";
+  const hits = (snippet: string) => ({ query: "launch", results: [{ ...entry("org/launch.md", 1), snippet }] });
+  let finishOld!: (response: ReturnType<typeof hits>) => void;
+  let finishNew!: (response: ReturnType<typeof hits>) => void;
+  const old = new Promise<ReturnType<typeof hits>>(resolve => { finishOld = resolve; });
+  const latest = new Promise<ReturnType<typeof hits>>(resolve => { finishNew = resolve; });
+  fx.request.mockReturnValueOnce(old).mockReturnValueOnce(latest);
+  try {
+    await act(() => render(h(Knowledge, null), root));
+    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]')!;
+    await act(() => { search.value = "launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(fx.request.mock.calls).toEqual([[fx.account, "GET", searchPath, undefined]]));
+    await act(() => refresh().click());
+    expect(fx.request.mock.calls).toEqual(Array.from({ length: 2 }, () =>
+      [fx.account, "GET", searchPath, undefined]));
+    expect(root.textContent).not.toContain("No results");
+    await act(async () => { finishNew(hits("New launch note from teammate")); await latest; });
+    await vi.waitFor(() => expect(root.textContent).toContain("New launch note from teammate"));
+    await act(async () => { finishOld(hits("Earlier launch note")); await old; });
+    expect(root.textContent).not.toContain("Earlier launch note");
+    expect(root.textContent).toContain("New launch note from teammate");
+  } finally {
+    finishNew(hits("New launch note from teammate"));
+    finishOld(hits("Earlier launch note"));
+    await settle();
+    fx.useSearchCache = false;
+    fx.request.mockReset();
+    api.clearPortalGetCache(fx.account);
     api.setAccount("");
   }
 });

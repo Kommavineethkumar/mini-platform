@@ -2323,6 +2323,9 @@ export const knowledgeEntry = async (org: string, path: string): Promise<{ entry
   return { entry: normEntry(raw), stamp: normStamp((raw as { stamp?: unknown } | null)?.stamp) };
 };
 export const knowledgeSearch = async (org: string, q: string): Promise<{ query: string; results: SearchHit[]; stamp: Stamp }> => normHits(await req("GET", `/orgs/${enc(org)}/knowledge/search${qs({ q })}`));
+/** Refresh the visible query without joining its previous pending search. */
+export const checkKnowledgeSearch = async (targetAccount: string, org: string, q: string) =>
+  normHits(await readForExplicitCheck(targetAccount, `/orgs/${enc(org)}/knowledge/search${qs({ q })}`));
 
 // ---- document reviews (Prompt 32) ---------------------------------------------------------------------------------
 export const documentReviews = async (projectId: string) => asList<import("./docReview").ReviewListing>(await req("GET", `/projects/${enc(projectId)}/document-reviews`), "reviews");
