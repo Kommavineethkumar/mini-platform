@@ -2,6 +2,7 @@
 import type { PtySession, SidebarEntry } from "@mini/sdk";
 import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
+import { fileName } from "./paths";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
@@ -15,7 +16,7 @@ export interface SessionView {
   fg?: string;
 }
 
-export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
+export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
 
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
@@ -37,7 +38,7 @@ export function titleFor(s: PtySession): string {
   const fg = foregroundName(s);
   if (fg) return fg;
   if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
-  const shell = s.shell ? basename(String(s.shell)) : "shell";
+  const shell = s.shell ? basename(String(s.shell)).replace(/\.exe$/i, "") : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 

@@ -3,6 +3,7 @@
 // (WebKitGTK, and Mini's own drags such as a finished download), or `text/plain` made only of `file://` URLs. A File's
 // contents are never read. The paths are quoted for the session's shell and joined by spaces; the caller pastes them through
 // the normal paste path (bracketed paste, the multi-line question), never followed by Enter.
+import { fileName } from "./paths";
 import type { OsKind } from "./settings";
 
 export type ShellKind = "posix" | "fish" | "powershell" | "cmd";
@@ -20,8 +21,6 @@ export interface DropData {
 
 /** Bare words that need no quotes in sh-like shells and fish; a leading - (an option) or = (zsh's =cmd) still gets them. */
 const BARE = (p: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(p) && !/^[-=]/.test(p);
-
-const fileName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
 
 /** The shell a session runs, from the program the host reports (`/bin/zsh`, `C:\…\pwsh.exe`); unknown: the platform's usual one. */
 export function shellKind(shell: string | undefined | null, os: OsKind): ShellKind {
