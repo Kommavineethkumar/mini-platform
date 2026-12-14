@@ -272,7 +272,7 @@ it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Clos
   expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
 });
 
-it.each(["idle", "another PDF", "another workspace"] as const)(
+it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] as const)(
   "refreshes Continue reading after closing and saving only in the original idle view (%s)", async next => {
     let release!: () => void;
     const hold = new Promise<void>(resolve => { release = resolve; });
@@ -285,10 +285,19 @@ it.each(["idle", "another PDF", "another workspace"] as const)(
       fx.documents = [{ ...record, progress: (record.page - 1) / (record.pages - 1), updatedAt: 1 }];
     };
     const reads = () => fx.calls.filter(({ id }) => id === "reader.library.list.v1").length;
+    const outside = document.createElement("button");
+    document.body.append(outside);
     try {
       await open(path, 3);
       const didRead = reads();
-      await press("Close PDF");
+      await more();
+      const close = must(item("Close PDF"));
+      const focus = next === "idle with outside focus" ? outside : close;
+      focus.focus();
+      expect(document.activeElement).toBe(focus);
+      await act(() => close.click());
+      const pathField = must(host.querySelector<HTMLInputElement>('input[aria-label="Workspace PDF path"]'));
+      expect(document.activeElement).toBe(next === "idle with outside focus" ? outside : pathField);
       expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
       expect(host.querySelector(".recent")).toBeNull();
       expect(reads()).toBe(didRead);
@@ -299,18 +308,20 @@ it.each(["idle", "another PDF", "another workspace"] as const)(
         fx.context.workspace = "ws-b";
         must(fx.listeners.get("context"))(undefined as never);
       });
+      if (next === "idle") outside.focus();
       const beforeRelease = reads();
       await act(async () => { release(); await hold; });
       await flush();
-      if (next === "idle") {
+      if (next === "idle" || next === "idle with outside focus") {
         expect(host.querySelector(".recent")?.textContent ?? "").toContain("page 3 of 5");
         expect(reads()).toBe(beforeRelease + 1);
+        expect(document.activeElement).toBe(outside);
       } else {
         expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe(next === "another PDF" ? "ready" : "idle");
         expect(host.querySelector(".recent")).toBeNull();
         expect(reads()).toBe(beforeRelease);
       }
-    } finally { release(); }
+    } finally { release(); outside.remove(); }
   },
 );
 

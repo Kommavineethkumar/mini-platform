@@ -177,6 +177,7 @@ export function App() {
   const commentsContextVisit = useRef(0);
   const typedOpening = useRef<TypedPdfPath>();
   const [returnedPath, setReturnedPath] = useState<TypedPdfPath & { focus: boolean }>();
+  const [focusAfterClose, setFocusAfterClose] = useState<{ generation: number; visit: number }>();
   useEffect(() => {
     const { generation, status } = session.state;
     if (typedOpening.current && (typedOpening.current.generation !== generation || (status !== "loading" && status !== "error"))) {
@@ -1278,7 +1279,8 @@ export function App() {
   const stageBody = () => {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
-      return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus} recent={recent} recentLoading={recentLoading}
+      const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
+      return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     }
@@ -1399,13 +1401,15 @@ export function App() {
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
           }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-          <button type="button" role="menuitem" onClick={() => {
+          <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
+            const ownsFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
             setPopover(""); setReview(null);
             const recentAtClose = recentRequest.current;
             const context = activeContext(), visit = commentsContextVisit.current;
             const progressSettled = session.close();
             const idleGeneration = session.state.generation;
+            if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
             // Close now, but refresh from the stored page only after its queued write has settled.
             if (s.path && recentAtClose) void progressSettled.then(() => {
               if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
