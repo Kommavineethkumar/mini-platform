@@ -22760,3 +22760,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep focus on the labeled File preview if its focused loading panel is being replaced. Leave focus alone if it already moved to search or another control.
 
 **Verification:** One intended keyboard regression; 135 focused offline tests and Files TypeScript passed. No actual files or native keyboard testing.
+
+## Prompt 2649: Browser Downloads shows saved history loading alongside active transfers
+
+**Status:** Verified on main (9a3372bd7125e57d2f473318ef9afe7b9d0cefa9). Not deployed.
+
+**Prompt:** Keep active rows and controls visible while saved history loads on open or Retry. Announce pending history without adding requests or interrupting transfers.
+
+**Verification:** Two intended rendered failures; 74 related tests and Browser TypeScript passed, one installed opt-in skipped. No real downloads tested.
