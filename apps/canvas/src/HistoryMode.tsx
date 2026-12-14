@@ -80,7 +80,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     return found >= 0 ? found : moments.length - 1;
   };
   const index = indexOf(at);
-  const moment = moments[index];
+  // A default-following view can keep showing latest, but never substitute it for an explicit selection.
+  const unavailable = at !== null && moments[index]?.id !== at;
+  const moment = unavailable ? undefined : moments[index];
   const reviewedMoment = !readOnly && !restoreBlocked && confirming?.epoch === restoreEpoch ? moments.find((m) => m.id === confirming.id) : undefined;
   useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
   useLayoutEffect(() => () => { pendingRestore.current = null; }, []);
@@ -225,7 +227,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       <div class="canvas-history-head">
         <strong>Board history</strong>
         <span class="canvas-history-what" role="status" aria-live={playing ? "off" : "polite"}>
-          {moment ? `${position} · ${label} · ${changes}` : ""}
+          {unavailable && state === "ready" ? (offline ? "The selected moment isn’t in the cached history." : "The selected moment is no longer in this history.")
+            : moment ? `${position} · ${label} · ${changes}` : ""}
         </span>
         <span class="grow" />
         {state === "problem" && onRetry && <Button size="sm" onClick={event => {
@@ -233,6 +236,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           if (pane && pane.ownerDocument.activeElement === event.currentTarget) pane.focus({ preventScroll: true });
           onRetry();
         }}>Retry opening history</Button>}
+        {unavailable && moments.length > 0 && <Button size="sm" kind="ghost" onClick={() => { setPlaying(false); go(moments.length - 1); }}>
+          {offline ? "Show latest cached moment" : "Show latest moment"}
+        </Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
           <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || busy || !!copyStatus || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
@@ -260,7 +266,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       <div class="canvas-history-stage" ref={stage}>
         <canvas ref={canvas} aria-label={moment ? `The board at ${label}: ${doc.size} ${doc.size === 1 ? "shape" : "shapes"}${chosen.length ? `, ${chosen.length} picked` : ""}` : "No moment to show"}
           onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { drag.current = null; }} />
-        {!moment && (
+        {!moment && (!unavailable || state !== "ready") && (
           <p class="canvas-history-empty" role="status">
             {state === "loading" ? "Opening this board's history…"
               : state === "problem" ? problem ?? "This board's history could not be opened."

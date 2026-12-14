@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, momentId, readTimeline, recordEntries, validMoment, type Moment, type Timeline } from "../src/history";
+import { HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, momentId, readTimeline, recordEntries, thinStep, validMoment, type Moment, type Timeline } from "../src/history";
 import { HistoryMode } from "../src/HistoryMode";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
@@ -449,6 +449,34 @@ describe("the view by itself", () => {
     expect(status()).toContain("Moment 2 of 3");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute a later board when a teammate thins the selected moment", async () => {
+    const before = timelineOf([ONE, TWO, THREE]), onRestore = vi.fn(), onCopy = vi.fn();
+    await show({ timeline: before, onRestore, onCopy });
+    await scrub(0);
+    const selected = need(before.moments[0], "oldest selected moment").id;
+    expect(status()).toContain("Moment 1 of 3");
+    const thinning = thinStep(before, 1_300_000, { ...HISTORY_LIMITS, moments: 2 }, n => momentId(1_300_000, "trim", n));
+    if (thinning?.kind !== "rewrite" || thinning.value.hidden === undefined) throw new Error("expected the real history retention rule to hide the selected moment");
+    expect(thinning.id).toBe(selected);
+    const thinned = readTimeline([...before.entries.values()].map(e => e.id === thinning.id
+      ? { id: e.id, value: thinning.value, seq: e.seq + 1 } : e));
+    await show({ timeline: thinned, onRestore, onCopy });
+    expect(status()).toContain("The selected moment is no longer in this history.");
+    expect(button("Restore this moment")).toBeNull();
+    expect(button("Copy to board")).toBeNull();
+    expect(pastCanvas().getAttribute("aria-label")).toBe("No moment to show");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+    await click("Show latest moment");
+    expect(status()).toContain("Moment 2 of 2");
+    expect(pastCanvas().getAttribute("aria-label")).toContain("3 shapes");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+    await click("Restore this moment");
+    await click("Restore");
+    expect(onRestore).toHaveBeenCalledExactlyOnceWith(thinned.moments[1]?.id);
   });
 
   it("keeps copy picks on the exact reviewed moment when a teammate records another", async () => {
