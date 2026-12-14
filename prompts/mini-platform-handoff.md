@@ -22504,3 +22504,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Load only the exact selected branch of the saved chat. Keep archive reads read-only, ignore late replies from previous selections, and leave the main view and branch retry independent.
 
 **Verification:** Three intended regressions; 23 offline tests and Agent TypeScript passed. No runs, provider calls, writes or child-job repair. Not a native/production test.
+
+## Prompt 2617: Files search shortcut reveals the filter from a narrow preview
+
+**Status:** Verified on main (707e84e96437360f329378a299d5d1591fee427d). Not deployed.
+
+**Prompt:** Make Ctrl/⌘+P reveal and focus the Files filter without losing the editor draft or interrupting text composition or a name dialog.
+
+**Verification:** Four intent-matching failures before the fix; 137 offline tests and Files TypeScript passed. No native keyboard or file-system interaction tested.
