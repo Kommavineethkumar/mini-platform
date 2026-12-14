@@ -22584,3 +22584,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the existing IME assertions independent of the separate page-change focus behavior. Test that composition does not run a search or close Find on a stable fake document.
 
 **Verification:** Test-only. The old fixture retired Find when its document initialized. A changed guard failed the new test as intended; 79 related offline tests and Browser TypeScript passed. Native IME remains unverified.
+
+## Prompt 2627: Team Board Inbox recovers the exact current message preview
+
+**Status:** Verified on main (e12e4081bde1495bb18569178212745a4c25c59b). Not deployed.
+
+**Prompt:** Hide an older excerpt when the latest message is known but not yet readable. Let the next ordinary refresh try again without opening the thread, marking it read or sending anything.
+
+**Verification:** Two intended failures before the change, 43 Inbox tests and Team Board TypeScript passed. No live Portal or native test.
