@@ -247,7 +247,21 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composeFor, trayOpen, answerFor]);
-  const openAnswers = (shape: ShapeId) => { onComposeClose(); setTrayOpen(false); setAnswerFor(answerFor === shape ? null : shape); };
+  const openAnswers = (shape: ShapeId) => {
+    if (composeFor !== null) {
+      // Do not repaint an active IME editor just to announce a blocked action.
+      if (composing.current) return;
+      const text = field.current?.value ?? draft;
+      if (appendFlight.current || text.trim()) {
+        if (text !== draft) setDraft(text);
+        onError("Finish or close your current annotation before opening an answer.");
+        return;
+      }
+    }
+    onComposeClose();
+    setTrayOpen(false);
+    setAnswerFor(answerFor === shape ? null : shape);
+  };
   const openAgent = () => {
     try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }); } catch (e) { onError(`Could not open the Agent: ${explain(e)}`); }
   };
@@ -384,7 +398,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           const label = newest.items.find((i) => i.shape === shape)?.label ?? "this shape";
           return (
             <button key={`sent:${shape}`} type="button" class="annot-sent" data-shape={shape} data-state={newest.state} aria-expanded={answerFor === shape}
-              aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)} onClick={() => openAnswers(shape)}>
+              aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)}
+              onMouseDown={e => { if (composeFor !== null && composing.current) e.preventDefault(); }}
+              onClick={() => openAnswers(shape)}>
               <Icon name={SENT_ICON[newest.state]} size={14} />
             </button>
           );

@@ -910,6 +910,52 @@ describe("Comments to the Agent, switched on", () => {
     expect(kv.store.get(sentKey(SCOPE.key, SCOPE.self?.id ?? "me"))).toEqual({ v: 1, items: [] });
   });
 
+  it.each(["typed", "first composition"] as const)("keeps an exact unsent annotation when opening a saved Canvas answer (%s)", async mode => {
+    await mount(true);
+    const key = sentKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const saved = storedSent([{
+      id: "old-answer", items: [{ shape: HEADING, label: "Event heading", text: "Earlier annotation" }],
+      prompt: "Earlier annotation", sentAt: Date.now(), state: "answered", runId: "old-run", answer: "Earlier confirmed answer",
+    }]);
+    await kv.set(key, saved);
+    await act(() => { render(null, host); });
+    const call = vi.fn(async () => ({}));
+    mocks.call = call;
+    await mount(true, true);
+    const reads = vi.spyOn(kv, "get"), writes = vi.spyOn(kv, "set");
+    const pin = () => host.querySelector('.annot-sent[data-shape="' + HEADING + '"]');
+    await vi.waitFor(() => expect(pin()).toBeTruthy());
+    await enterComments();
+    await clickAt(450, 150);
+    const input = must(composer());
+    const text = "  Keep my private wording\n完成した文字  ";
+    if (mode === "typed") await type(text);
+    else await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await click(pin());
+    expect(composer(), "reading an old answer must not close the exact active private draft").toBe(input);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    if (mode === "first composition") {
+      await act(() => {
+        input.value = text;
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+      });
+      await click(pin()); // The now-finished text, without a trailing Input, also remains private.
+    }
+    expect(composer()?.value).toBe(text);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    expect(host.textContent).toContain("Finish or close your current annotation before opening an answer.");
+
+    await type("");
+    await click(pin());
+    expect(composer()).toBeNull();
+    expect(host.querySelector(".annot-reply")?.textContent).toBe("Earlier confirmed answer");
+    expect(call).not.toHaveBeenCalled();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(kv.store.get(key)).toEqual(saved);
+  });
+
   it.each(["pending", "failed"] as const)("keeps saved Agent answer receipts during a %s local read", async (state) => {
     await mount(true);
     const key = sentKey(SCOPE.key, SCOPE.self?.id ?? "me");
