@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
-import { boot, dispatch, tabs } from "../state";
+import { boot, dispatch, flushTabs, tabs } from "../state";
 import { closeTab, closedCount, reopenClosedTab, undoCloseTab } from "../tabActions";
 
 import { KV, type TabsState } from "../core/types";
@@ -218,7 +218,7 @@ it.each(["read", "write", "envelope", "partial"] as const)("keeps the last close
   } finally { render(null, root); root.remove(); }
 });
 
-it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu", "unconfirmed refresh"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
+it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu", "unconfirmed refresh", "unconfirmed wake save", "unconfirmed wake readback"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div");
   document.body.append(root);
@@ -299,6 +299,43 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
       await vi.waitFor(() => expect(deadlines()[7]).toBeNull());
       expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
       expect(document.querySelector('[aria-label="More"] [role="alert"]')).toBeNull();
+    } else if (caseName === "unconfirmed wake save" || caseName === "unconfirmed wake readback") {
+      await flushTabs();
+      const get = mini.kv.get.bind(mini.kv), set = mini.kv.set.bind(mini.kv);
+      let writes = 0, savedWake = false;
+      const write = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, ...args) => {
+        const waking = key === KV.tabs && (value as TabsState).tabs.some(row => row.id === fixture[7].id && row.snoozedUntil === null);
+        if (waking) {
+          writes++;
+          if (caseName === "unconfirmed wake save") throw new Error("Fixture could not save the waking tab");
+        }
+        const result = await set(key, value, ...args);
+        if (waking) savedWake = true;
+        return result;
+      });
+      let failedReadback = 0;
+      const read = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+        if (key === KV.tabs && savedWake && caseName === "unconfirmed wake readback") {
+          failedReadback++;
+          throw new Error("Fixture could not confirm the saved wake");
+        }
+        return get(key, ...args);
+      });
+      try {
+        await act(() => eighth.click());
+        await vi.waitFor(() => expect(caseName === "unconfirmed wake save" ? writes > 0 : savedWake).toBe(true));
+        const confirmed = await get<TabsState>(KV.tabs);
+        const persisted = confirmed?.tabs.find(row => row.id === fixture[7].id)?.snoozedUntil;
+        expect(persisted).toBe(caseName === "unconfirmed wake save" ? fixture[7].snoozedUntil : null);
+        await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm this tab was brought back. Check Snoozed tabs before trying again."));
+        expect(failedReadback).toBe(caseName === "unconfirmed wake readback" ? 1 : 0);
+        expect(writes).toBe(1);
+        expect(confirmed?.tabs.filter(row => fixture.slice(0, 7).some(t => t.id === row.id)))
+          .toHaveLength(7);
+        for (const row of fixture.slice(0, 7)) {
+          expect(confirmed?.tabs.find(saved => saved.id === row.id)?.snoozedUntil).toBe(row.snoozedUntil);
+        }
+      } finally { read.mockRestore(); write.mockRestore(); }
     } else if (caseName === "dismissed menu") {
       await act(() => { more().click(); eighth.click(); });
       expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));

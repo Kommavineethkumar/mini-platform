@@ -326,6 +326,12 @@ export function flushTabs(): Promise<void> {
   return tabSaves.flush();
 }
 
+/** Read one public tab's persisted state without replacing the live session or reading private tabs. */
+export async function readSavedPublicTab(id: string): Promise<Tab | undefined> {
+  const { shared } = await readSavedTabs(false, true);
+  return findTab(shared.tabs, id);
+}
+
 /** Re-read tabs written by other views. A failed read leaves the open session intact for retry. */
 export async function refreshTabs() {
   await enqueue(async () => {

@@ -27,7 +27,7 @@ import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
-import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
+import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -209,15 +209,26 @@ function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[];
     if (waking.current || !live() || !sameSnooze(get(), tab)) return;
     waking.current = true;
     setWakeProblem(undefined);
+    let wakeStarted = false;
+    const currentScope = () => scope.current === snoozedMenuScope();
+    const unconfirmed = () => {
+      if (currentScope()) quietToast("Browser couldn’t confirm this tab was brought back. Check Snoozed tabs before trying again.");
+    };
     try {
       await refreshTabs();
       if (!live() || !sameSnooze(get(), tab)) return;
       const { url, profile, openedAt, snoozedUntil } = tab;
+      wakeStarted = true;
       onChoose();
       // The tab store can retry after a concurrent update. Carry the reviewed reminder into that reducer too.
       await dispatch({ type: "unsnooze", id: tab.id, now: Date.now(), expected: { url, profile, openedAt, snoozedUntil } });
+      // Dispatch can preserve optimistic state after a storage error. Check the saved tab without replacing that live state.
+      if (!currentScope()) return;
+      const saved = await readSavedPublicTab(tab.id);
+      if (!saved || saved.url !== url || saved.profile !== profile || saved.openedAt !== openedAt || saved.snoozedUntil) unconfirmed();
     } catch {
-      if (live() && sameSnooze(get(), tab)) setWakeProblem(tab);
+      if (wakeStarted) unconfirmed();
+      else if (live() && sameSnooze(get(), tab)) setWakeProblem(tab);
     } finally { waking.current = false; }
   };
   return <div ref={group} role="group" aria-label="Snoozed tabs">
