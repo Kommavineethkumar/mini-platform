@@ -28686,3 +28686,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a confirmed teammate round retires the exact focused Earlier outcomes control, focus only the surviving disclosure for the same readable room and generation. Never redirect to a same-title replacement or interfere with newer external focus. No I/O or selection changes.
 
 **Verification:** Old focus fell to body; candidate passed 110 offline tests and Canvas TypeScript (five opt-ins skipped). No native or live run.
+
+## Prompt 3388: Release Team Board Timeline drags when their task bar disappears
+
+**Status:** Verified on main (8470bad34234bfc270f7c91436902980b5f2ea4c). Not deployed.
+
+**Prompt:** If a refreshed Board detaches the exact captured Timeline task bar, retire only that pending drag without rescheduling or moving focus. A later ordinary drag must work once, and the old pointer cannot mutate either task. Preserve attached-owner date handling.
+
+**Verification:** The old drag blocked the next task. Candidate passed 84 offline Timeline/planning checks and Team Board TypeScript, using synthetic data only.
+
+## Prompt 3389: Acknowledge confirmed file creation before optional refreshes
+
+**Status:** Verified on main (671b4dd9ad26c598aa3a4a23a26175f132fea067). Not deployed.
+
+**Prompt:** Show exactly one creation confirmation after a validated New file receipt in the same workspace, before optional folder or preview reads finish. Never confirm a malformed receipt or interrupt follow-up on feedback failure. Preserve draft, navigation and request behavior.
+
+**Verification:** Three old-source missing early notices; 201 offline tests and Files TypeScript passed. No real files or native run.
+
+## Prompt 3390: Keep confirmed Portal handoff offers visible if local cleanup fails
+
+**Status:** Verified on main (8d5b72aabb4d61b10f6c2f9da1c96a6c8e77ce78). Not deployed.
+
+**Prompt:** A verified exact Portal handoff-offer receipt remains confirmed when clearing its local pending record fails. Offer local-only retry against the exact original record and current scope, preserve replacements, and never re-read or resend the Portal offer as part of cleanup.
+
+**Verification:** Three old-source confirmed receipts disappeared; all five candidate offline tests and scoped Portal TypeScript passed, no repeated read or send.
