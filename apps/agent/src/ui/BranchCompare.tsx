@@ -47,8 +47,11 @@ export function splitLine(d: Pick<Compare, "split">): string {
 export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Controller; conv: Conversation; choices: CompareChoice[]; initial?: string; onBack: () => void }) {
   const [key, setKey] = useState(initial ?? "");
   const [attempt, setAttempt] = useState(0);
-  const choice = choices.find((x) => x.key === key) ?? choices[0];
+  // Use the first choice only before a comparison is selected, never when that exact thread goes away.
+  const choice = key ? choices.find((x) => x.key === key) : choices[0];
   const selected = choice?.key ?? "";
+  const missing = !!key && !choice;
+  const options = choices.map((x) => ({ value: x.key, label: x.label }));
   const scope = JSON.stringify([conv.id, conv.activeBranchId, selected]);
   const [read, setRead] = useState<{ scope: string; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
@@ -62,7 +65,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     if (heading && event.currentTarget === heading.ownerDocument.activeElement) heading.focus();
     setAttempt((n) => n + 1);
   };
-  useLayoutEffect(() => { if (key !== selected) setKey(selected); }, [key, selected]);
+  useLayoutEffect(() => { if (!key && selected) setKey(selected); }, [key, selected]);
   useLayoutEffect(() => {
     if (!selected) return;
     let live = true;
@@ -82,9 +85,11 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
         <b ref={title} role="heading" aria-level={2} tabIndex={-1}>Compare branches</b>
         <span style={{ flex: 1 }} />
-        {choices.length > 1 && <Select ariaLabel="Compare with" value={selected} options={choices.map((x) => ({ value: x.key, label: x.label }))} onChange={setKey} />}
+        {choices.length > 0 && <Select ariaLabel="Compare with" value={missing ? key : selected}
+          options={missing ? [{ value: key, label: "Selected thread unavailable" }, ...options] : options} onChange={setKey} />}
       </div>
-      {!choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
+      {missing ? <p role="alert">The selected branch or fork is no longer available to compare.</p>
+        : !choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
         : !data ? <p class="muted" role="status">Reading both threads…</p>
         : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={retry}>Try again</Button></>
         : (
