@@ -1690,6 +1690,47 @@ it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narr
   }
 });
 
+it.each(["Contents", "Pages"] as const)("ignores a Reader sidebar page choice from the retired PDF (%s)", async choice => {
+  const reader = session(), original = reader.state;
+  const sidebar = () => host.querySelector<HTMLElement>('aside[aria-label="Document navigation"]');
+  const control = (page: number) => choice === "Contents"
+    ? sidebar()?.querySelector<HTMLButtonElement>(".outline button")
+    : sidebar()?.querySelector<HTMLButtonElement>(`.thumbs [role="option"][aria-label="Page ${page}"]`);
+  try {
+    await act(() => {
+      reader.state = { ...original, pages:5, outline:[{ title:"Previous chapter", page:2, level:1, source:"pdf" }] };
+      reader.goto(1);
+      key("s");
+    });
+    if (choice === "Pages") {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Pages");
+      if (!tab) throw new Error("Missing Pages tab");
+      await act(() => tab.click());
+    }
+    const retired = control(2);
+    if (!retired) throw new Error("Missing original Reader sidebar control");
+    const before = reader.gotoSeq;
+    await act(() => {
+      reader.state = { ...reader.state, generation:original.generation + 1, title:"Replacement PDF",
+        outline:[{ title:"Replacement chapter", page:3, level:1, source:"pdf" }] };
+      reader.observe(4);
+      retired.click();
+    });
+    expect(reader.state.page).toBe(4);
+    expect(reader.gotoSeq).toBe(before);
+    expect(sidebar()).not.toBeNull();
+    const current = control(3);
+    if (!current) throw new Error("Missing current Reader sidebar control");
+    if (choice === "Contents") expect(current.textContent).toContain("Replacement chapter");
+    await act(() => current.click());
+    expect(reader.state.page).toBe(3);
+    expect(reader.gotoSeq).toBe(before + 1);
+    expect(sidebar()).toBeNull();
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
 it("uses PDF page labels in the Pages panel without changing the physical jump target", async () => {
   const model = buildModel([1, 2].map(pageNumber => ({
     pageNumber, label: pageNumber === 1 ? "i" : "ii", width: 612, height: 792, items: [],

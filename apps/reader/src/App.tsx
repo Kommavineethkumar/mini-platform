@@ -1251,7 +1251,11 @@ export function App() {
     if (sidebar?.contains(sidebar.ownerDocument.activeElement)) scroller.current?.focus({ preventScroll: true });
     setSidebar(false);
   };
-  const onSidePage = (n: number) => { go(n); narrowClose(); };
+  const onSidePage = (n: number) => {
+    if (s.generation !== session.state.generation || session.state.status !== "ready") return;
+    go(n);
+    narrowClose();
+  };
   // Both views share the Pages panel; it is mounted only while its tab is open.
   const pagesPanel = session.doc
     ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
