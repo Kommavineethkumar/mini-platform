@@ -20,6 +20,9 @@ export { useFeedbackRoom, type FeedbackRoom };
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+const numberedReceipt = (entry: { id: string; seq: number; pending?: true } | undefined, id: string) =>
+  entry?.id === id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0;
+
 export interface FeedbackProps {
   room: FeedbackRoom | null;
   state: CollabRoomState<Note, never>;
@@ -325,13 +328,15 @@ function SavedFeedbackComposer(p: {
       const entry = p.room.get(id);
       const sameTarget = matches(entry?.value);
       setWaiting(!!(sameTarget && entry?.pending && p.room.status === "offline"));
-      if (sameTarget && entry && !entry.pending) d.acknowledge(id);
+      if (sameTarget && numberedReceipt(entry, id)) d.acknowledge(id);
     };
     // A refusal is evidence only for the exact submission. If the server already has the same note,
     // treat it as acknowledged (a create-only replay can conflict after its first write was stored).
     const unsubscribe = p.room.subscribe("conflict", (event) => {
       if (event.id !== id || !matches(event.mine)) return;
-      if (event.theirs.seq > 0 && !event.theirs.pending && matches(event.theirs.value)) d.acknowledge(id);
+      if (matches(event.theirs.value)) {
+        if (numberedReceipt(event.theirs, id)) d.acknowledge(id);
+      }
       else if (p.room.scope.self?.id === p.me.id) d.reject(id);
     });
     inspect();
@@ -376,8 +381,7 @@ function SavedFeedbackComposer(p: {
             const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : newThread(target.id, p.me, text, now);
             const entry = await p.room.update(id, note, { ifSeq: 0 });
             const saved = entry?.value;
-            if (entry?.id === id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
-                saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author.id &&
+            if (numberedReceipt(entry, id) && saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author.id &&
                 (note.kind === "thread" ? saved.kind === "thread" && saved.frame === note.frame
                   : saved.kind === "reply" && saved.thread === note.thread)) d.acknowledge(id);
           });
