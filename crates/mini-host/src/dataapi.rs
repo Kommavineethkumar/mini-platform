@@ -465,7 +465,25 @@ async fn clear_browsing(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
     }
     let since = b["since"].as_i64();
     let agent_only = b["agentOnly"].as_bool().unwrap_or(false);
-    let r = retention::clear_history(&s, since, agent_only, b["run"].as_str())?;
+    let run = b["run"].as_str();
+    // Agent storage (what agents saved for web sites) is not browsing history, so it goes only when asked for by name, and
+    // only with a clear of everything: a range, the agent's visits or one run would otherwise leave an answer that is half true.
+    let agent_storage = b["agentStorage"].as_bool().unwrap_or(false);
+    if agent_storage && (since.is_some() || agent_only || run.is_some()) {
+        return Err(err(ErrorCode::InvalidInput, "agentStorage can only be deleted together with all browsing data, not with since, agentOnly or run."));
+    }
+    // A Browser that is updating answers first, before anything is deleted, so the person can simply try again.
+    if agent_storage {
+        retention::ensure_browser_data_writable(&s)?;
+    }
+    // History goes first: if it fails nothing else has been deleted. Agent storage goes second and, because of the check above,
+    // can only fail if the Browser began updating in the few moments between the two; the error then says so.
+    let mut r = retention::clear_history(&s, since, agent_only, run)?;
+    if agent_storage {
+        let sites = retention::clear_agent_storage(&s)
+            .map_err(|e| MiniError { message: format!("Your history was deleted, but agent storage was not: {}", e.message), ..e })?;
+        r["agentStorage"] = json!(sites);
+    }
     Ok(Json(r))
 }
 

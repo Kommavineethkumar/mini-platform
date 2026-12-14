@@ -466,6 +466,61 @@ async fn history_records_the_actor_and_never_private_tabs_and_delete_browsing_da
     assert!(r["entries"].as_array().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn delete_browsing_data_takes_agent_storage_only_when_asked_and_only_with_everything() {
+    let t = T::start().await;
+    let env = t.host().env();
+    let browser = "app:dev.mini.browser:local:ws_1";
+    let store = json!({ "site": { "k": { "value": 1, "at": 5 } }, "pages": {} });
+    env.kv_set(browser, "browser.agentStorage.https://shop.example", &store)
+        .unwrap();
+    env.kv_set(browser, "browser.agentStorage.https://news.example", &store)
+        .unwrap();
+    env.kv_set(browser, "browser.settings", &json!({ "a": 1 }))
+        .unwrap();
+    // Not asked for: history goes (there is none here), agent storage stays.
+    let (s, r) = t.post("/api/v1/data/clear-browsing", json!({})).await;
+    assert_eq!(s, 200, "{r}");
+    assert!(r.get("agentStorage").is_none(), "{r}");
+    assert!(env
+        .kv_get(browser, "browser.agentStorage.https://shop.example")
+        .unwrap()
+        .is_some());
+    // Asked for, together with a range, the agent's visits or one run: refused, and nothing is deleted.
+    for body in [
+        json!({ "agentStorage": true, "since": 1 }),
+        json!({ "agentStorage": true, "agentOnly": true }),
+        json!({ "agentStorage": true, "run": "run_1" }),
+    ] {
+        let (s, r) = t.post("/api/v1/data/clear-browsing", body.clone()).await;
+        assert_eq!(s, 400, "{body}: {r}");
+        assert!(
+            env.kv_get(browser, "browser.agentStorage.https://shop.example")
+                .unwrap()
+                .is_some(),
+            "{body}"
+        );
+    }
+    // Asked for with everything: both sites go, the Browser's other keys stay, and the answer says how many sites.
+    let (s, r) = t
+        .post(
+            "/api/v1/data/clear-browsing",
+            json!({ "agentStorage": true }),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["agentStorage"], 2, "{r}");
+    assert!(env
+        .kv_get(browser, "browser.agentStorage.https://shop.example")
+        .unwrap()
+        .is_none());
+    assert!(env
+        .kv_get(browser, "browser.agentStorage.https://news.example")
+        .unwrap()
+        .is_none());
+    assert!(env.kv_get(browser, "browser.settings").unwrap().is_some());
+}
+
 fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
     let out = dir.join("t.minipkg");
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());

@@ -74,6 +74,9 @@ pub fn declared_days(class_eff: &Value, app_days: Option<u32>) -> i64 {
 
 const BROWSER_APP: &str = "dev.mini.browser";
 const BROWSER_HISTORY_KEY: &str = "browser.history";
+/// What the Browser keeps for agents, one key per web site: this prefix and then the site's origin. It must match
+/// `KV.agentStoragePrefix` in apps/browser/src/core/types.ts.
+const BROWSER_AGENT_STORAGE_PREFIX: &str = "browser.agentStorage.";
 
 fn org_number(area: &serde_json::Map<String, Value>, class: &str, which: &str) -> Option<i64> {
     let flat = format!("retention.{class}.{which}");
@@ -273,6 +276,40 @@ fn prune_browser_kv(state: &HostState, drop: impl Fn(i64) -> bool) -> MiniResult
 pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
     // Its callers are async handlers: the deletes and the WAL checkpoint (which waits for every reader) must not hold a worker.
     off_worker(|| clear_history_now(state, since, agent_only, run))
+}
+
+/// Answers with the plain "the Browser is updating, try again" error while the Browser's data is being moved to a new version,
+/// and with nothing otherwise. A delete that must not be skipped asks this first, so it can refuse before anything is deleted.
+pub fn ensure_browser_data_writable(state: &HostState) -> MiniResult<()> {
+    crate::apps::migrate::app_write(state, BROWSER_APP, || Ok(()))
+}
+
+/// Delete everything agents saved for web sites in the Browser ("agent storage"), in every workspace: every site's key and,
+/// inside it, the page-scoped entries. Returns how many site stores were removed (a site kept in two workspaces counts twice).
+/// Unlike the history sweep this does not skip the Browser while its data is being moved to a new version: it answers that it
+/// is updating, so a person who asked to delete is told it has not happened instead of being told it has. The activity row is
+/// written as the person's own action because only the shell and the Browser, acting for the person, may ask for this delete.
+pub fn clear_agent_storage(state: &HostState) -> MiniResult<usize> {
+    off_worker(|| {
+        let n = crate::apps::migrate::app_write(state, BROWSER_APP, || {
+            state
+                .store
+                .kv_delete_older(BROWSER_APP, BROWSER_AGENT_STORAGE_PREFIX, i64::MAX)
+        })?;
+        let _ = state.store.checkpoint();
+        state.log(
+            &Actor::User,
+            None,
+            "agentStorage.cleared",
+            None,
+            "Agent storage cleared",
+            "ok",
+            json!({ "sites": n }),
+            None,
+            None,
+        );
+        Ok(n)
+    })
 }
 
 /// Run `f`, which blocks on the database, without stalling the async runtime: on a multi-thread runtime's worker the runtime
@@ -492,5 +529,99 @@ mod tests {
             let blocking = tokio::task::spawn_blocking(move || super::clear_history(&st, None, false, Some("run_1")).map(|_| ()));
             assert!(blocking.await.unwrap().is_ok(), "blocking thread");
         });
+    }
+
+    /// Deleting agent storage takes every site's key (in every workspace) and nothing else: not the Browser's history list, not
+    /// another key of the Browser, and not another app's key that happens to look alike.
+    #[test]
+    fn clearing_agent_storage_takes_every_site_in_every_workspace_and_nothing_else() {
+        let (_dir, state) = host();
+        let site = json!({ "site": { "k": { "value": 1, "at": 5 } }, "pages": { "/cart": { "p": { "value": 2, "at": 6 } } } });
+        for (ns, key) in [
+            (
+                "app:dev.mini.browser:local:ws_1",
+                "browser.agentStorage.https://shop.example",
+            ),
+            (
+                "app:dev.mini.browser:local:ws_1",
+                "browser.agentStorage.https://other.example:8443",
+            ),
+            (
+                "app:dev.mini.browser:local:ws_2",
+                "browser.agentStorage.https://shop.example",
+            ),
+        ] {
+            state.store.kv_set(ns, key, &site).unwrap();
+        }
+        let keep = [
+            ("app:dev.mini.browser:local:ws_1", "browser.history"),
+            ("app:dev.mini.browser:local:ws_1", "browser.settings"),
+            (
+                "app:dev.mini.agent:local:ws_1",
+                "browser.agentStorage.https://shop.example",
+            ),
+        ];
+        for (ns, key) in keep {
+            state.store.kv_set(ns, key, &json!([1])).unwrap();
+        }
+        assert_eq!(super::clear_agent_storage(&state).unwrap(), 3);
+        for (ns, key) in keep {
+            assert!(
+                state.store.kv_get(ns, key).unwrap().is_some(),
+                "{ns} {key} stays"
+            );
+        }
+        for ns in [
+            "app:dev.mini.browser:local:ws_1",
+            "app:dev.mini.browser:local:ws_2",
+        ] {
+            assert!(
+                state
+                    .store
+                    .kv_list(ns, "browser.agentStorage.")
+                    .unwrap()
+                    .is_empty(),
+                "{ns}"
+            );
+        }
+        assert_eq!(
+            super::clear_agent_storage(&state).unwrap(),
+            0,
+            "nothing left to delete"
+        );
+        assert!(super::ensure_browser_data_writable(&state).is_ok());
+        let q = mini_store::ActivityQuery {
+            limit: 100,
+            ..Default::default()
+        };
+        let rows = state.store.activity_query(&q).unwrap();
+        let logged = rows
+            .iter()
+            .filter(|e| e.kind == "agentStorage.cleared")
+            .collect::<Vec<_>>();
+        assert_eq!(logged.len(), 2);
+        assert!(
+            !rows.iter().any(|e| e.kind == "agentStorage.cleared"
+                && e.detail.to_string().contains("shop.example")),
+            "the log names no site"
+        );
+    }
+
+    /// While the Browser's data is being moved to a new version the delete refuses, says why, and removes nothing, so a person is
+    /// never told agent storage is gone when it is not.
+    #[test]
+    fn clearing_agent_storage_refuses_while_the_browser_is_updating() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let key = "browser.agentStorage.https://shop.example";
+        state.store.kv_set(ns, key, &json!({ "site": { "k": { "value": 1, "at": 5 } }, "pages": {} })).unwrap();
+        {
+            let _hold = crate::apps::migrate::Hold::new(&state, "dev.mini.browser");
+            let refused = super::clear_agent_storage(&state).unwrap_err();
+            assert!(crate::apps::migrate::is_updating(&refused), "{refused:?}");
+            assert!(super::ensure_browser_data_writable(&state).is_err());
+            assert!(state.store.kv_get(ns, key).unwrap().is_some(), "nothing was deleted");
+        }
+        assert_eq!(super::clear_agent_storage(&state).unwrap(), 1, "once the update is over it goes");
     }
 }
