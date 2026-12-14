@@ -22416,3 +22416,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On a disposable loopback Portal, enroll an organizer and invited viewer in separate profiles through the ordinary invite flow. After the viewer quits, use Week → recurring event → Delete → This one. Reopen the viewer’s same profile without enrolling again: Week and Agenda must omit only that local date, while retaining the exact neighboring time, view-only access and a same-title one-off. Verify one numbered series revision and zero event writes from the viewer restart.
 
 **Acceptance:** Proposed, not run. Start with Schedule's shared-timing UI and reviewed-event Portal tests. Record exact Host, Portal, Shell and Schedule builds and actor roles; distinguish source-rendered loopback proof from installed, native and deployed proof. No real calendars or notification sends.
+
+## Prompt 2606: Browser shows when a Live Walkthrough is connecting
+
+**Status:** Verified on main (304584963288f0d8558b2dbced16a22ead145015). Not deployed.
+
+**Prompt:** Show a pending status while Start or Join is in flight. Clear it when the connection is refused, succeeds or the user leaves, without changing requests or cancel behavior.
+
+**Verification:** Two intended rendered failures; 110 offline tests and Browser TypeScript passed; installed-Host opt-in skipped. No live session or native Mini.
