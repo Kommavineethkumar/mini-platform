@@ -111,13 +111,15 @@ function DeletedMailRow({ c, deleted, onDone, onNote }: {
 
 /** Start, ignore or delete one mail that waits for the owner. */
 function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: string; r: BotMailRecord; onDeleted: (d: Deleted) => void }) {
-  const [busy, setBusy] = useState(false);
+  type Decision = "start" | "ignore" | "delete";
+  const [pending, setPending] = useState<Decision>();
+  const busy = pending !== undefined;
   const acting = useRef(false);
   const [note, setNote] = useState("");
-  const act = async (what: "start" | "ignore" | "delete") => {
+  const act = async (what: Decision) => {
     if (acting.current) return;
     acting.current = true;
-    setBusy(true);
+    setPending(what);
     setNote("");
     try {
       if (what === "ignore") await c.declineMail(botId, r.id);
@@ -131,15 +133,16 @@ function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: stri
       }
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
-    } finally { acting.current = false; setBusy(false); }
+    } finally { acting.current = false; setPending(undefined); }
   };
   const what = r.subject ? `“${r.subject}”` : `the mail from ${r.from}`;
+  const progress = pending === "start" ? "Starting…" : pending === "ignore" ? "Ignoring…" : pending === "delete" ? "Deleting…" : "";
   return (
     <span class="ag-mail-acts">
-      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Starting…" : "Start it"}</Button>
-      <Button size="sm" disabled={busy} onClick={() => void act("ignore")}>Ignore</Button>
-      <Button size="sm" kind="ghost" icon="trash" label={`Delete ${what}`} disabled={busy} onClick={() => void act("delete")}>Delete</Button>
-      {note && <span class="muted" role="status">{note}</span>}
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{pending === "start" ? progress : "Start it"}</Button>
+      <Button size="sm" disabled={busy} onClick={() => void act("ignore")}>{pending === "ignore" ? progress : "Ignore"}</Button>
+      <Button size="sm" kind="ghost" icon="trash" label={`${pending === "delete" ? "Deleting" : "Delete"} ${what}`} disabled={busy} onClick={() => void act("delete")}>{pending === "delete" ? progress : "Delete"}</Button>
+      <span class={note ? "muted" : "visually-hidden"} role="status">{progress || note}</span>
     </span>
   );
 }

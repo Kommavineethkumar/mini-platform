@@ -171,6 +171,48 @@ describe("saved mail reads", () => {
     id: `mail:${bot}`, conversation: `mailbox:${bot}`, seq: 1, from: "user:colleague", subject, hops: 0, at: 1, state: "waiting", handledAt: 1,
   }] satisfies BotMailRecord[]);
 
+  it.each(["Ignore", "Delete"] as const)("names the exact held-mail %s while only that row waits", async choice => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "Review the brief");
+    seed(data, sibling, "Check the build");
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const start = vi.spyOn(c, "approveMail").mockResolvedValue("ran");
+    const ignore = vi.spyOn(c, "declineMail").mockImplementation(async () => { await held; return true; });
+    const remove = vi.spyOn(c, "deleteMail").mockImplementation(async () => { await held; return false; });
+    const button = (bot: string, label: string) => [...(section(bot)?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+    try {
+      await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+      await act(() => heldTab()?.click());
+      await vi.waitFor(() => expect(button("Scout", choice)?.disabled).toBe(false));
+      await act(() => {
+        const requested = button("Scout", choice);
+        requested?.click();
+        requested?.click();
+        button("Scout", "Start it")?.click();
+        button("Scout", choice === "Delete" ? "Ignore" : "Delete")?.click();
+      });
+      const action = choice === "Delete" ? "Deleting…" : "Ignoring…";
+      const active = section("Scout")?.querySelector(".ag-mail-acts");
+      expect(active?.textContent).not.toContain("Starting…");
+      expect(active?.querySelector('[role="status"]')?.textContent).toBe(action);
+      expect(button("Scout", action)?.disabled).toBe(true);
+      expect(button("Scout", "Start it")?.disabled).toBe(true);
+      expect(button("Builder", "Start it")?.disabled).toBe(false);
+      expect(choice === "Delete" ? remove : ignore).toHaveBeenCalledExactlyOnceWith(id, `mail:${id}`);
+      expect(choice === "Delete" ? ignore : remove).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      await act(async () => { release(); await held; });
+      expect(button("Scout", choice)?.disabled).toBe(false);
+      expect(active?.textContent).not.toContain(action);
+      expect(model).toEqual([]);
+      expect(log.replies).toEqual([]);
+    } finally { release(); }
+  });
+
   it("identifies a saved-mail outage as unknown without hiding a healthy sibling's Held mail", async () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
