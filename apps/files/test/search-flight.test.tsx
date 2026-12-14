@@ -110,6 +110,34 @@ describe("Files content search", () => {
     } finally { complete(listing); }
   });
 
+  it("retries a failed Files search during a quiet same-folder refresh", async () => {
+    await type("handoff");
+    await wait(300);
+    await act(async () => { must(pending[0]).fail(new Error("Fixture search could not finish")); await vi.advanceTimersByTimeAsync(0); });
+    const retry = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search"));
+    const listing = must(await apiMocks.list.mock.results.at(-1)?.value, "initial folder list");
+    let complete!: (value: typeof listing) => void;
+    const refresh = new Promise<typeof listing>(resolve => { complete = resolve; });
+    apiMocks.list.mockReturnValueOnce(refresh);
+    const listCount = apiMocks.list.mock.calls.length, fileReads = apiMocks.read.mock.calls.length;
+    try {
+      await act(() => { must(sdk.onFolderChange, "watcher")(); });
+      await wait(300);
+      expect(apiMocks.list.mock.calls).toHaveLength(listCount + 1);
+      await act(() => { retry.click(); retry.click(); });
+      expect(host.textContent).toContain("Searching files");
+      await wait(300);
+      expect(apiMocks.search.mock.calls).toEqual([["handoff", ""], ["handoff", ""]]);
+      await act(async () => { must(pending[1]).ok(hit("handoff.md")); await vi.advanceTimersByTimeAsync(0); });
+      expect(names()).toEqual(["handoff.md"]);
+    } finally {
+      await act(async () => { complete(listing); await refresh; });
+    }
+    expect(names()).toEqual(["handoff.md"]);
+    expect(input().value).toBe("handoff");
+    expect(apiMocks.read.mock.calls).toHaveLength(fileReads);
+  });
+
   it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
     for (const q of ["ref", "refa", "refac", "refactor"]) { await type(q); await wait(400); }
     expect(peak).toBe(1);

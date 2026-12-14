@@ -1365,7 +1365,7 @@ export function App() {
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
           <Button size="sm" onClick={(event) => {
-            if (searchWorkspace !== mini.context?.workspace || folderListing.current || composingSearch.current || currentQuery.current !== queryState) return;
+            if (searchWorkspace !== mini.context?.workspace || folderListing.current === "foreground" || composingSearch.current || currentQuery.current !== queryState) return;
             const field = filterRef.current;
             if (field && field.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
             setSearchResult(undefined);
