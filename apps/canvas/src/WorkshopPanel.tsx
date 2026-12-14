@@ -499,7 +499,10 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
     } finally { editing.current = false; setSaving(false); }
   };
   const add = async (currentText: string) => {
-    if (p.readOnly || ideaProblem(currentText)) return;
+    if (!p.isOpen() || p.readOnly || p.room.readOnly || ideaProblem(currentText)) return;
+    // The facilitator can open voting before the collecting form has repainted.
+    const currentSession = readSession(p.room.entries());
+    if (currentSession?.id !== s.id || currentSession.stage !== "collect") return;
     const draft = { id: newId(), text: currentText.trim(), at: Date.now() };
     const revision = textRevision.current;
     if (await save(store => changeDrafts(store, storageKey, workspace, current => {

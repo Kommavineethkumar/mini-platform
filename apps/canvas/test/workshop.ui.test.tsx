@@ -1350,6 +1350,39 @@ describe("a facilitated workshop", () => {
     expect(a.text()).not.toContain("Keep this unfinished idea");
   });
 
+  it("keeps a last-painted Add idea private after the facilitator's vote is confirmed", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const baseline = "Already saved before voting";
+    const unsaved = "  Keep my later idea\n private, with exact spacing  ";
+    await a.addIdea(baseline);
+    await b.type('textarea[name="idea"]', unsaved);
+    const add = must(b.button("Add idea"), "participant's collecting Add idea");
+    expect(add.disabled).toBe(false);
+    const authorKey = draftKey(must(sessionIn(net)).id, b.room.scope.key, ben.id);
+    const exchange = vi.spyOn(b.kv, "compareExchange");
+    const update = vi.spyOn(b.room, "update");
+    let arrivedWhilePainted = false;
+    const off = b.room.subscribe("change", () => {
+      const vote = readSession(b.room.entries().filter(row => !row.pending && row.seq > 0));
+      if (vote?.stage !== "vote" || arrivedWhilePainted || !add.isConnected || b.button("Add idea") !== add || add.disabled) return;
+      // A click already arriving on this still-visible form shares the turn with the facilitator's room event.
+      arrivedWhilePainted = true;
+      add.click();
+    });
+    try {
+      await a.click("Open review and vote");
+      await vi.waitFor(() => expect(numberedIdea(a.room, baseline)).toBe(true));
+      expect(arrivedWhilePainted).toBe(true);
+      expect(b.button("Add idea")).toBeNull();
+      expect(exchange).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(b.host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unsaved idea text"]')?.value).toBe(unsaved);
+      expect(await b.kv.get(authorKey)).toBeUndefined();
+      expect(ideasIn(net)).toEqual([baseline]);
+    } finally { off(); }
+  });
+
   it("keeps exact unfinished idea text private and copyable while the teammate moves the workshop on", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
