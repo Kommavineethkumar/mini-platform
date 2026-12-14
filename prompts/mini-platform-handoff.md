@@ -22664,3 +22664,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Clear an old Retry folder warning only when an existing background refresh confirms the same folder in the same workspace. Keep unrelated errors and incomplete replies unchanged.
 
 **Verification:** Two intended offline failures; 142 focused tests and Files TypeScript passed. No extra reads or actual file-system use.
+
+## Prompt 2637: Portal Home announces access-notice retry progress
+
+**Status:** Verified on main (d5db8a3c59b23b5268ede34b793d284ef1cce6da). Not deployed.
+
+**Prompt:** Show a polite pending status, keep previously confirmed notices during an explicit retry and block duplicate clicks. Clear notices on a confirmed empty result.
+
+**Verification:** Two intended failures; four focused offline tests and TypeScript passed. No new request or authority beyond the existing explicit retry.
+
+## Prompt 2638: Browser History preserves focus when retry starts
+
+**Status:** Verified on main (0e9ebc5aa30a4956a6b7d11fe6cd03e3fedc180a). Not deployed.
+
+**Prompt:** If Retry history had focus when it disappears, move focus to the History heading. Leave Search or other existing focus in place.
+
+**Verification:** One intended failure, 173 offline tests and Browser TypeScript passed after reproof on changed Browser dependencies. No native screen-reader or keyboard test.
