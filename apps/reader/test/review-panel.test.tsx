@@ -386,6 +386,52 @@ describe("review panel", () => {
     } finally { finish(false); }
   });
 
+  it.each(["close button", "Escape"] as const)("keeps the reply when %s arrives before a private reply save is confirmed", async trigger => {
+    const { c, request } = client();
+    const device = draftDevice();
+    const hash = "a".repeat(64);
+    const note: Note = { id: "fixture-reply", revision: 1, contentHash: hash, body: "Review the plan",
+      author: meta.createdBy, createdAt: 1, anchor: { kind: "page", page: 2, quote: null, prefix: null, suffix: null },
+      outdated: false, onLatest: { revision: 2, state: "same_page", pages: [2] },
+      cites: { revision: 1, contentHash: hash, page: 2, quote: null, text: "Revision 1, page 2" },
+      reference: { reviewId: "drv_1", revision: 1, page: 2 }, replies: [] };
+    const keptReview = active({ view: { ...view, comments: [note], revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] } });
+    let finish!: (saved: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    const store = vi.spyOn(device, "compareExchange").mockReturnValueOnce(held);
+    const onClose = vi.fn();
+    function Fixture() {
+      const [open, setOpen] = useState(true);
+      return open ? <ReviewPanel {...base} client={c} active={keptReview} draftWorkspace="fixture"
+        draftKv={device} selection={() => ""} onClose={() => { onClose(); setOpen(false); }} /> : null;
+    }
+    try {
+      await act(() => render(<Fixture />, host));
+      const field = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+      const close = must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
+      const body = "Keep this reply even if storage refuses it";
+      await vi.waitFor(() => expect(field.readOnly).toBe(false));
+      await type(field, body);
+      await vi.waitFor(() => expect(control("Keep reply draft")?.disabled).toBe(false));
+      await press("Keep reply draft");
+      await vi.waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+      await act(() => {
+        if (trigger === "close button") close.click();
+        else field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Keeping draft on this device…");
+      await act(async () => { finish(false); await held; });
+      await vi.waitFor(() => expect(host.textContent).toContain("Saved replies changed in another Reader view."));
+      expect(field.value).toBe(body);
+      expect(host.textContent).not.toContain("Keeping draft on this device…");
+      await act(() => close.click());
+      expect(host.querySelector('[role="alertdialog"]')).not.toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally { finish(false); }
+  });
+
   it("acknowledges an unsaved comment entered just before the close control runs", async () => {
     const { c, request } = client();
     const onClose = vi.fn();

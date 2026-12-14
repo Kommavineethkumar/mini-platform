@@ -348,18 +348,21 @@ function ReviewPane(p: ReviewPanelProps) {
     const body = getReply(note.id);
     if (!savedReplyStorage || !savedReplyReady || !scopeCurrent() || visibleKey.current !== key
         || !body.trim() || savedReply(note) || !mayEditReply(note.id)) return;
-    await savedReplyStorage.keep({ ...replyAnchor(note), body });
-    if (!scopeCurrent() || !visibleKey.current) return;
-    const rows = await savedReplyStorage.list();
-    if (!scopeCurrent() || !visibleKey.current) return;
-    setSavedReplies(rows);
-    setReplies(previous => {
-      const slot = replyKey(reviewId, note.id);
-      if (previous.get(slot) !== body) return previous;
-      const next = new Map(previous);
-      next.delete(slot);
-      return next;
-    });
+    keepingLocalDraft.current = true;
+    try {
+      await savedReplyStorage.keep({ ...replyAnchor(note), body });
+      if (!scopeCurrent() || !visibleKey.current) return;
+      const rows = await savedReplyStorage.list();
+      if (!scopeCurrent() || !visibleKey.current) return;
+      setSavedReplies(rows);
+      setReplies(previous => {
+        const slot = replyKey(reviewId, note.id);
+        if (previous.get(slot) !== body) return previous;
+        const next = new Map(previous);
+        next.delete(slot);
+        return next;
+      });
+    } finally { keepingLocalDraft.current = false; }
   });
   const restoreReply = (note: Note) => run(async () => {
     const saved = savedReply(note);
