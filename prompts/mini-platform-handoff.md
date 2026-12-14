@@ -26638,3 +26638,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On an explicit search for a different normalized query, retire the old search and allow the new read immediately. Typing alone must not issue a query; late success and failure cannot repaint results. Keep Open and Ask rechecks independent.
 
 **Verification:** Two old rendered cases issued only the obsolete query. 11 focused offline tests and independent Portal TypeScript passed. Existing scoped no-store GET only; no live Portal.
+
+## Prompt 3132: Retry a failed kept-file read directly in Agent Replay
+
+**Status:** Verified on main (a04c63380706e7959918c031d2f139831715eeae). Not deployed.
+
+**Prompt:** Offer a read-only retry beside a failed saved-file comparison without closing the step. Keep known rows visible, distinguish confirmed missing copies, and avoid duplicate clicks, writes, or branch switches.
+
+**Verification:** Old rendered comparison had no Retry after a failed saved read. 13 focused tests and independent Agent TypeScript passed. Only scripted saved-copy reads.
+
+## Prompt 3133: Expire Dashboard cards on an open Browser Start page
+
+**Status:** Verified on main (1db58fa85ecafc839381482a81b15dbfbeeb9bb0). Not deployed.
+
+**Prompt:** Remove visible Dashboard cards at their existing age limit, even when an untouched tab gets no other renders. Use a single timer for the next expiry and recheck after the tab becomes visible. No polling, new request, or private-tab widget display.
+
+**Verification:** Two old fake-clock rendered cases kept expired cards. 201 focused tests and independent Browser TypeScript passed. This does not verify installed Browser–Dashboard delivery.
+
+## Prompt 3134: Recover focus when a teammate withdraws a Canvas presentation offer
+
+**Status:** Verified on main (af8444924ded5cba451aee680324bb07b6d4501c). Not deployed.
+
+**Prompt:** If a disappearing unaccepted offer owned focus, move it to a neutral surviving row or to the Canvas. Do not follow another presenter or take focus already placed elsewhere. No board write occurs.
+
+**Verification:** Old synthetic two-relay cases moved focus to the body. 113 focused offline tests and independent Canvas TypeScript passed. No native or installed-client test.
