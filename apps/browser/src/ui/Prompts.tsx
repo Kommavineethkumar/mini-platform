@@ -30,6 +30,16 @@ const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span c
 const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
 
 /**
+ * What to do when the engine refuses a dialog answer. "Not found" means the dialog was already finished: the page moved
+ * on, the engine let go of it, or its own timer answered first. The person has nothing to fix, so nothing is shown (the
+ * card is already gone). Any other failure still says the page did not get the answer.
+ */
+const dialogAnswerFailed = (e: unknown) => {
+  if ((e as { code?: string } | null)?.code === "not_found") return;
+  failed("The page didn't get your answer.")(e);
+};
+
+/**
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
@@ -512,7 +522,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
     if (!prompts.peek().some(p => p.kind === "dialog" && p.requestId === prompt.requestId
         && p.wvId === prompt.wvId && p.tabId === prompt.tabId)) return;
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
-    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(failed("The page didn't get your answer."));
+    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(dialogAnswerFailed);
   };
   const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
   return (

@@ -8,6 +8,8 @@
 //! sharpness. On Remote/Relay/`mini serve` (or if CEF is disabled via `MINI_CEF_NATIVE=0` or unavailable), `Engines`
 //! transparently falls back to the existing CDP headless Chromium stream.
 
+use super::autoplan::{err, request_id, Answer};
+use super::autostate::{PageAuto, Prompt, PromptKind, Untaken};
 use crate::state::HostState;
 use mini_contract::{new_id, ErrorCode, Event, MiniError, MiniResult};
 use serde_json::{json, Value};
@@ -737,7 +739,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "20";
+const HELPER_BUILD_REV: &str = "21";
 
 /// Streams the archive to `output` and returns the lowercase hex SHA-1 of the bytes written.
 #[cfg(any(test, target_os = "macos"))]
@@ -1199,12 +1201,28 @@ struct CefTab {
     agent: bool,
     /// Audible or holding unsent form input (set by the owning app): spared unless RAM is critical.
     keep_alive: bool,
+    /// What the page is waiting on a person for: today the JavaScript dialogs (`alert`, `confirm`, `prompt`) it has
+    /// open. The helper keeps the engine's side of each one; this keeps the request id the app sees, the backstop timer
+    /// and the owner checks. It is made when the first dialog opens (a tab that never shows one costs 8 bytes, which keeps
+    /// thousands of sleeping tabs small) and is shared, not copied, when a tab is cloned. A tab that is asleep, closed or
+    /// removed forgets its requests (see [`CefTab::forget_prompts`]), so a store here only ever holds a live page's.
+    auto: Option<Arc<PageAuto>>,
 }
 
 impl CefTab {
     #[inline]
     fn bounds_f64(&self) -> (f64, f64, f64, f64) {
         (self.bounds[0] as f64, self.bounds[1] as f64, self.bounds[2] as f64, self.bounds[3] as f64)
+    }
+
+    /// Drops every request a person could still answer for this page. Called whenever the engine's side of the dialogs
+    /// is gone (the page was closed, put to sleep, or its helper died). Dropping them ends their backstop timers and makes
+    /// a late answer from the app come back as "not found". The helper cancels the held callbacks itself when it closes
+    /// the browser, so the page's script is released too.
+    fn forget_prompts(&self) {
+        if let Some(auto) = &self.auto {
+            auto.take_all();
+        }
     }
 }
 
@@ -1300,7 +1318,7 @@ fn request_timeout_error(op: &str) -> MiniError {
 }
 
 /// Turns the `error` of an `ack` with `ok: false` into the narrowest error. The statuses are the ones
-/// `cef_helper_mac.m` sends (`OpStatus`): `unknown_op`, `no_tab`, `not_ready` and `bad_args`.
+/// `cef_helper_mac.m` sends (`OpStatus`): `unknown_op`, `no_tab`, `not_ready`, `bad_args` and `gone`.
 fn ack_error(status: &str) -> MiniError {
     match status {
         "no_tab" => MiniError::new(ErrorCode::NotFound, "That page is not open in the browser engine.")
@@ -1311,9 +1329,34 @@ fn ack_error(status: &str) -> MiniError {
             .with_detail(json!({ "reason": "bad_args" })),
         "unknown_op" => MiniError::new(ErrorCode::UnsupportedRole, "This browser engine cannot do that.")
             .with_detail(json!({ "reason": "unknown_op" })),
+        // The dialog an answer named is not held any more: it was answered, cancelled, or its page went away first.
+        "gone" => err::not_found(NO_SUCH_PROMPT),
         // A status this host does not know (a newer helper than the host). Keep a short copy of it for the log.
         other => MiniError::new(ErrorCode::Internal, "The browser engine could not do that.")
             .with_detail(json!({ "reason": "helper_error", "status": other.chars().take(64).collect::<String>() })),
+    }
+}
+
+/// What a person is told when they answer, or ask to keep, a request that is already finished (answered, timed out,
+/// cancelled with its page, or asked on another page).
+const NO_SUCH_PROMPT: &str = "That request is not waiting for an answer (answered, timed out, or from another page).";
+
+/// How long the host waits for the helper to take an answer to a dialog. The helper only looks the callback up, so
+/// this is long for a healthy helper and short enough that a stuck one cannot hold an answer for long.
+const PROMPT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most characters of a dialog's message or default text passed on to the app. The helper cuts the text too; this
+/// is the host not relying on that.
+const MAX_DIALOG_TEXT: usize = 4000;
+
+/// What a request that nobody answered in time gets: the dialog is dismissed. (The Chromium engine keeps the same rule
+/// for every kind of request in `chromium::automation`; this engine only has dialogs so far.)
+fn safe_answer(kind: PromptKind) -> Answer {
+    match kind {
+        PromptKind::Dialog => Answer::Dialog { accept: false, text: None },
+        PromptKind::Permission => Answer::Permission { allow: false, remember: false },
+        PromptKind::Auth => Answer::Auth { creds: None },
+        PromptKind::FileChooser => Answer::FileChooser { pick: false },
     }
 }
 
@@ -1411,6 +1454,9 @@ pub struct CefRuntime {
     /// Mini's theme for pages (`setAppearance`): `Some("light" | "dark")`, or `None` to follow the system appearance.
     /// Sent to every helper when it starts, and used for the colour a new tab shows before its first paint.
     color_scheme: Mutex<Option<&'static str>>,
+    /// The host's async runtime, kept so the thread that reads the helper's events (which has no runtime of its own)
+    /// can start the timer of a dialog. Set the first time the helper starts.
+    runtime: OnceLock<tokio::runtime::Handle>,
 }
 
 /// What a new tab shows before its page paints, as RGB. Dark is the macOS dark window colour, so a dark Mini does not
@@ -1444,6 +1490,7 @@ impl CefRuntime {
             revivals: AtomicU64::new(0),
             crash_recoveries: AtomicU64::new(0),
             color_scheme: Mutex::new(None),
+            runtime: OnceLock::new(),
         })
     }
 
@@ -1773,6 +1820,9 @@ impl CefRuntime {
             let mut out = Vec::with_capacity(live_ids.len());
             for id in live_ids {
                 let app_sym = if let Some(t) = pool.tabs.get_mut(&id) {
+                    // The helper held the engine's side of every open dialog, so none can be answered any more. A late
+                    // answer from the app then gets "not found", which is the truth.
+                    t.forget_prompts();
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
                     t.inspected = false;
@@ -1821,6 +1871,8 @@ impl CefRuntime {
             }
         }
         let _guard = self.starting.lock().await;
+        // The thread that reads the helper's events has no async runtime; it borrows this one to time dialogs.
+        let _ = self.runtime.set(tokio::runtime::Handle::current());
         if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             if h.alive.load(Ordering::Relaxed) {
                 return Ok(h);
@@ -2025,7 +2077,7 @@ impl CefRuntime {
         Err(MiniError::internal("CEF helper Unix IPC is not available on this OS."))
     }
 
-    fn on_helper_event(&self, v: Value) {
+    fn on_helper_event(self: &Arc<Self>, v: Value) {
         let Some(ev_name) = v.get("event").and_then(Value::as_str) else { return };
         if ev_name == "ready" {
             tracing::info!(tier = self.memory_budget().tier.as_str(), "MiniCefHelper runtime ready");
@@ -2038,10 +2090,9 @@ impl CefRuntime {
             return;
         }
         let Some(id) = v.get("id").and_then(Value::as_str) else { return };
-        let app_id = {
+        let found = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-            let app_sym = {
-                let Some(t) = pool.tabs.get_mut(id) else { return };
+            let app_sym = pool.tabs.get_mut(id).map(|t| {
                 match ev_name {
                     "navigated" => {
                         if let Some(u) = v.get("url").and_then(Value::as_str) {
@@ -2055,12 +2106,31 @@ impl CefRuntime {
                     }
                     "loading" => t.loading = true,
                     "loaded" | "loadError" => t.loading = false,
+                    // The browser ended on its own, and the helper let go of its dialogs with it.
+                    "closed" => t.forget_prompts(),
                     _ => {}
                 }
                 t.app_id
-            };
-            pool.resolve_arc(app_sym)
+            });
+            app_sym.map(|sym| pool.resolve_arc(sym))
         };
+        let Some(app_id) = found else {
+            // A dialog from a page this host does not know (closed or removed a moment ago): do not leave its script
+            // waiting. The helper answers "gone" if it let go of the dialog already.
+            if ev_name == "dialog" {
+                if let Some(cb_id) = v.get("cbId").and_then(Value::as_u64) {
+                    self.cancel_held_dialog(id, cb_id);
+                }
+            }
+            return;
+        };
+        // Dialog events are about the engine's side of a dialog (the `cbId`), which the app must never see, so they are
+        // turned into an app event with a request id of the host's own, or consumed.
+        match ev_name {
+            "dialog" => return self.on_dialog(id, &app_id, &v),
+            "dialogReset" => return self.forget_dialogs(id, &v),
+            _ => {}
+        }
         if let Some(state) = self.state.get().and_then(Weak::upgrade) {
             let mut payload = v.as_object().cloned().unwrap_or_default();
             payload.insert("id".into(), Value::String(id.to_owned()));
@@ -2113,6 +2183,8 @@ impl CefRuntime {
                     t.loading = false;
                     let app_sym = t.app_id;
                     let app = pool.resolve_arc(app_sym);
+                    // Closing the browser lets go of its dialogs (the helper cancels them), so drop their requests too.
+                    t.forget_prompts();
                     out.push((id, key, app));
                 }
             }
@@ -2291,6 +2363,7 @@ impl CefRuntime {
                 inspected: false,
                 agent: false,
                 keep_alive: false,
+                auto: None,
             },
         );
         (id, page_key, lifecycle)
@@ -2627,6 +2700,163 @@ impl CefRuntime {
         eval_outcome(self.request("eval", json!({ "id": id, "script": script }), EVAL_REQUEST_TIMEOUT).await?)
     }
 
+    // ---------------------------------------------------------------------------------------- dialogs
+    //
+    // A page's `alert`, `confirm` or `prompt` stops its script until someone answers. The helper keeps the engine's
+    // callback and tells the host (`dialog`, with a `cbId`). The host gives the app a `requestId` of its own, keeps the
+    // timer, and answers the helper with `resolveDialog` (answer or timeout) once. The `cbId` rides in the prompt's
+    // `session` text, because a dialog has no browser session in this engine.
+
+    /// Starts a task on the host's async runtime from any thread. The thread that reads the helper's events has no
+    /// runtime of its own, so it uses the handle `ensure_helper` kept.
+    fn spawn_task(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        match tokio::runtime::Handle::try_current().ok().or_else(|| self.runtime.get().cloned()) {
+            Some(handle) => {
+                handle.spawn(task);
+            }
+            None => tracing::warn!("no async runtime to run a browser prompt task"),
+        }
+    }
+
+    /// Lets a page go on when the host cannot ask a person about its dialog (the page is not one this host knows, or it
+    /// is asleep). The page's script sees "cancel". The helper answers "gone" if it let go of the dialog already.
+    fn cancel_held_dialog(self: &Arc<Self>, id: &str, cb_id: u64) {
+        let (me, id) = (Arc::downgrade(self), id.to_owned());
+        self.spawn_task(async move {
+            if let Some(rt) = me.upgrade() {
+                let _ = rt.request("cancelPrompt", json!({ "id": id, "cbId": cb_id }), PROMPT_REQUEST_TIMEOUT).await;
+            }
+        });
+    }
+
+    /// The prompt store of the page `id`, made on first use. `None` when the page is not open or is asleep: a sleeping
+    /// page has no browser to hold a dialog, so nothing may be added to it.
+    ///
+    /// The caller adds its prompt while still inside [`CefRuntime::with_live_auto`], which holds the pool lock, so a tab
+    /// that is put to sleep or closed at the same moment either forgets the new prompt or never gets it.
+    fn with_live_auto<T>(&self, id: &str, f: impl FnOnce(&Arc<PageAuto>) -> T) -> Option<T> {
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let tab = pool.tabs.get_mut(id).filter(|t| t.lifecycle == TabLifecycle::Live)?;
+        let auto = tab.auto.get_or_insert_with(|| {
+            // The nonce only has to look different from another page's; it ends the request ids (`rq_3_ab12`).
+            Arc::new(PageAuto::new(
+                &new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect::<String>(),
+            ))
+        });
+        Some(f(auto))
+    }
+
+    /// A page opened a dialog: give it a request id, tell the app, and start its backstop timer. A page that is asleep or
+    /// gone cannot show a card, so its script is let go instead.
+    fn on_dialog(self: &Arc<Self>, id: &str, app_id: &str, v: &Value) {
+        let Some(cb_id) = v.get("cbId").and_then(Value::as_u64) else { return };
+        let issued = self.with_live_auto(id, |auto| {
+            (auto.clone(), auto.add_prompt(PromptKind::Dialog, &cb_id.to_string(), json!({})))
+        });
+        let Some((auto, request)) = issued else {
+            self.cancel_held_dialog(id, cb_id);
+            return;
+        };
+        let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").chars().take(MAX_DIALOG_TEXT).collect::<String>();
+        let kind = match v.get("kind").and_then(Value::as_str) {
+            Some("confirm") => "confirm",
+            Some("prompt") => "prompt",
+            _ => "alert",
+        };
+        let mut payload = json!({ "id": id, "event": "dialog", "requestId": request, "kind": kind, "message": text("message") });
+        if kind == "prompt" {
+            payload["defaultText"] = json!(text("defaultText"));
+        }
+        if let Some(state) = self.state.get().and_then(Weak::upgrade) {
+            state.emit(Event::new("webview.event", payload).for_app(app_id));
+        }
+        auto.signal.notify_waiters();
+        self.arm_prompt_expiry(id, &auto, request);
+    }
+
+    /// The engine let go of these dialogs itself (the page navigated or crashed), so nobody can answer them: forget
+    /// their requests. The helper has already dropped its callbacks. A late answer from the app gets "not found".
+    fn forget_dialogs(&self, id: &str, v: &Value) {
+        let auto = self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.get(id).and_then(|t| t.auto.clone());
+        let Some(auto) = auto else { return };
+        for cb_id in v.get("cbIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64) {
+            auto.take_dialog_of(&cb_id.to_string());
+        }
+    }
+
+    /// Answers a dialog nobody answered: waits for its backstop time, looking again each time it passes because
+    /// `holdPrompt` moves it later, then gives the safe answer once. Ends quietly when the prompt is gone first.
+    fn arm_prompt_expiry(self: &Arc<Self>, id: &str, auto: &Arc<PageAuto>, request: String) {
+        let (me, id, auto) = (Arc::downgrade(self), id.to_owned(), auto.clone());
+        self.spawn_task(async move {
+            loop {
+                let Some(due) = auto.prompt_deadline(&request) else { return };
+                let now = Instant::now();
+                if due > now {
+                    tokio::time::sleep(due - now).await;
+                    continue;
+                }
+                if let Some(prompt) = auto.take_if_due(&request, now) {
+                    tracing::debug!(page = %id, "dialog timed out");
+                    if let Some(rt) = me.upgrade() {
+                        let _ = rt.finish_dialog(&id, prompt, safe_answer(PromptKind::Dialog)).await;
+                    }
+                }
+                return;
+            }
+        });
+    }
+
+    /// Hands one answer for a prompt that was already taken from the page's store to the helper.
+    async fn finish_dialog(&self, id: &str, prompt: Prompt, answer: Answer) -> MiniResult<Value> {
+        let Answer::Dialog { accept, text } = answer else {
+            return Err(err::bad_args("That answer does not fit the request."));
+        };
+        let Ok(cb_id) = prompt.session.parse::<u64>() else {
+            return Err(MiniError::internal("A dialog request lost the engine's number for it."));
+        };
+        let cmd = json!({ "id": id, "cbId": cb_id, "accept": accept, "text": text.unwrap_or_default() });
+        self.request("resolveDialog", cmd, PROMPT_REQUEST_TIMEOUT).await?;
+        Ok(json!({}))
+    }
+
+    /// The prompts of a page this app opened. `NotFound` for a page that is not open, `Forbidden` for another app's. A
+    /// page that never showed a dialog has no store, which is `Ok(None)`: nothing there can be answered.
+    fn auto_of(&self, id: &str, app: &str) -> MiniResult<Option<Arc<PageAuto>>> {
+        let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        match pool.tabs.get(id) {
+            None => Err(MiniError::not_found("That page is not open.")),
+            Some(t) if pool.resolve(t.app_id) != app => Err(MiniError::forbidden("That page belongs to another app.")),
+            Some(t) => Ok(t.auto.clone()),
+        }
+    }
+
+    /// `answerDialog {id, requestId, accept, text?}`. The request is taken before the helper is asked, so a second answer
+    /// (or the timer) finds nothing and gets `not_found`.
+    pub(crate) async fn answer_dialog(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let auto = self.auto_of(id, app)?;
+        let answer = Answer::parse("answerDialog", args)?;
+        let request = request_id(args)?;
+        let taken = match auto {
+            Some(auto) => auto.take_prompt(&request, PromptKind::Dialog),
+            None => Err(Untaken::NotFound),
+        };
+        let prompt = taken.map_err(|e| match e {
+            Untaken::NotFound => err::not_found(NO_SUCH_PROMPT),
+            Untaken::WrongKind(kind) => err::bad_args(format!("That request is a {}, not a dialog.", kind.event())),
+        })?;
+        self.finish_dialog(id, prompt, answer).await
+    }
+
+    /// `holdPrompt {id, requestId}`: keeps a request alive past its backstop (up to 30 minutes after it was raised),
+    /// for a person who is still deciding. `not_found` when the request is gone.
+    pub(crate) fn hold_prompt(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let auto = self.auto_of(id, app)?;
+        let request = request_id(args)?;
+        auto.and_then(|auto| auto.hold_prompt(&request, Instant::now())).ok_or_else(|| err::not_found(NO_SUCH_PROMPT))?;
+        Ok(json!({}))
+    }
+
     pub fn close(&self, id: &str) -> MiniResult<()> {
         let removed = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -2642,6 +2872,9 @@ impl CefRuntime {
         let Some(tab) = removed else {
             return Ok(());
         };
+        // The helper cancels the page's open dialogs when it closes the browser; forget their requests here, which also
+        // ends their timers and makes a late answer "not found".
+        tab.forget_prompts();
         if tab.lifecycle == TabLifecycle::Live {
             if let Some(p) = self.presenter() {
                 p.close_surface(id);
@@ -2663,6 +2896,8 @@ impl CefRuntime {
             let before = pool.tabs.len();
             pool.tabs.retain(|id, t| {
                 if t.app_id == app_sym {
+                    // The tab is dropped, so its dialogs go with it (the helper cancels them when it closes the browser).
+                    t.forget_prompts();
                     if t.lifecycle == TabLifecycle::Live {
                         live_out.push((id.clone(), t.page_key));
                     }
@@ -2842,6 +3077,7 @@ mod tests {
             ("not_ready", ErrorCode::Conflict),
             ("bad_args", ErrorCode::InvalidInput),
             ("unknown_op", ErrorCode::UnsupportedRole),
+            ("gone", ErrorCode::NotFound),
             ("something_new", ErrorCode::Internal),
         ] {
             let (rt, _helper, rx) = runtime_with_fake_helper();
@@ -2935,6 +3171,7 @@ mod tests {
                 inspected: false,
                 agent: false,
                 keep_alive: false,
+                auto: None,
             },
         );
     }
@@ -3823,6 +4060,310 @@ mod tests {
             tokio::task::spawn_blocking(move || rt2.shutdown_within(Duration::from_millis(50))).await.unwrap();
             assert_eq!(next_cmd(&rx).await["op"], "quit");
             assert!(waiter.await.unwrap().is_err(), "a request in flight at shutdown gets an error, not a hang");
+        }
+    }
+
+    /// A page's JavaScript dialogs (`alert`, `confirm`, `prompt`): the helper holds the engine's callback and the host
+    /// owns the request id, the timer and the single answer.
+    mod dialogs {
+        use super::*;
+        use mini_contract::Event as WireEvent;
+
+        /// A runtime with a fake helper and a host state, so the events it sends to the app can be read.
+        struct Rig {
+            rt: Arc<CefRuntime>,
+            helper: Arc<HelperProc>,
+            rx: std::sync::mpsc::Receiver<CefTxMsg>,
+            events: tokio::sync::broadcast::Receiver<Arc<WireEvent>>,
+            _dir: tempfile::TempDir,
+            _host: crate::Host,
+        }
+
+        fn rig() -> Rig {
+            let (rt, helper, rx) = runtime_with_fake_helper();
+            let dir = tempfile::tempdir().unwrap();
+            let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+            let events = host.state.events.subscribe();
+            rt.bind_state(Arc::downgrade(&host.state));
+            put_tab(&rt, "cef_1", TabLifecycle::Live);
+            Rig { rt, helper, rx, events, _dir: dir, _host: host }
+        }
+
+        /// The tab's request store. A tab only has one once a dialog was raised on it.
+        fn auto_of_tab(rt: &CefRuntime, id: &str) -> Arc<PageAuto> {
+            rt.pool.lock().unwrap().tabs[id].auto.clone().expect("a dialog was raised on this tab")
+        }
+
+        /// How many dialog requests the tab holds; none when it never had a store.
+        fn pending_dialogs(rt: &CefRuntime, id: &str) -> usize {
+            let auto = rt.pool.lock().unwrap().tabs.get(id).and_then(|t| t.auto.clone());
+            auto.map_or(0, |auto| auto.pending_of(PromptKind::Dialog))
+        }
+
+        fn dialog_event(cb_id: u64, kind: &str) -> Value {
+            json!({ "event": "dialog", "id": "cef_1", "cbId": cb_id, "kind": kind, "message": "Sure?", "defaultText": "yes" })
+        }
+
+        /// The next `webview.event` the app would get, or `None` when there is none.
+        fn app_event(rig: &mut Rig) -> Option<WireEvent> {
+            rig.events.try_recv().ok().map(|e| (*e).clone())
+        }
+
+        /// Raises a dialog and returns the `requestId` the app was given.
+        fn raise(rig: &mut Rig, cb_id: u64, kind: &str) -> String {
+            rig.rt.on_helper_event(dialog_event(cb_id, kind));
+            // Skip whatever else the app was told earlier, such as a page that closed.
+            while let Some(ev) = app_event(rig) {
+                if ev.payload.get("event").and_then(Value::as_str) == Some("dialog") {
+                    return ev.payload["requestId"].as_str().expect("a request id").to_owned();
+                }
+            }
+            panic!("the app is told about the dialog");
+        }
+
+        fn answer(rig: &Rig, request: &str, accept: bool, text: Option<&str>) -> tokio::task::JoinHandle<MiniResult<Value>> {
+            let rt = rig.rt.clone();
+            let mut args = json!({ "requestId": request, "accept": accept });
+            if let Some(t) = text {
+                args["text"] = json!(t);
+            }
+            tokio::spawn(async move { rt.answer_dialog("cef_1", "app", &args).await })
+        }
+
+        fn nothing_sent(rig: &Rig) -> bool {
+            rig.rx.try_recv().is_err()
+        }
+
+        #[tokio::test]
+        async fn a_dialog_reaches_its_app_with_a_request_id_and_without_the_engines_number() {
+            let mut rig = rig();
+            rig.rt.on_helper_event(dialog_event(7, "prompt"));
+            let ev = app_event(&mut rig).expect("the app is told");
+            assert_eq!((ev.kind.as_str(), ev.app_id.as_deref()), ("webview.event", Some("app")));
+            assert_eq!(ev.payload["id"], "cef_1");
+            assert_eq!(ev.payload["event"], "dialog");
+            assert_eq!(ev.payload["kind"], "prompt");
+            assert_eq!(ev.payload["message"], "Sure?");
+            assert_eq!(ev.payload["defaultText"], "yes");
+            assert!(ev.payload["requestId"].as_str().unwrap().starts_with("rq_"));
+            assert!(!ev.payload.contains_key("cbId"), "the engine's number never leaves the host");
+            assert!(app_event(&mut rig).is_none(), "one dialog is one event");
+        }
+
+        #[tokio::test]
+        async fn only_a_prompt_carries_default_text_and_a_long_message_is_cut() {
+            let mut rig = rig();
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "cbId": 1, "kind": "confirm", "message": "x".repeat(9000), "defaultText": "no" }));
+            let ev = app_event(&mut rig).unwrap();
+            assert_eq!(ev.payload["kind"], "confirm");
+            assert!(!ev.payload.contains_key("defaultText"));
+            assert_eq!(ev.payload["message"].as_str().unwrap().chars().count(), MAX_DIALOG_TEXT);
+            // A kind the host does not know is shown as the plainest dialog.
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "cbId": 2, "kind": "beforeunload", "message": "m" }));
+            assert_eq!(app_event(&mut rig).unwrap().payload["kind"], "alert");
+        }
+
+        #[tokio::test]
+        async fn a_dialog_without_a_tab_id_or_an_engine_number_is_dropped() {
+            let mut rig = rig();
+            rig.rt.on_helper_event(json!({ "event": "dialog", "cbId": 7, "kind": "alert", "message": "m" }));
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "kind": "alert", "message": "m" }));
+            assert!(app_event(&mut rig).is_none());
+            assert!(nothing_sent(&rig));
+            assert_eq!(pending_dialogs(&rig.rt, "cef_1"), 0);
+        }
+
+        #[tokio::test]
+        async fn a_dialog_of_an_unknown_or_sleeping_page_is_cancelled_so_the_script_is_not_left_waiting() {
+            let mut rig = rig();
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "ghost", "cbId": 4, "kind": "alert", "message": "m" }));
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["id"].as_str(), cmd["cbId"].as_u64()), (Some("cancelPrompt"), Some("ghost"), Some(4)));
+            put_tab(&rig.rt, "cef_2", TabLifecycle::Hibernated);
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_2", "cbId": 5, "kind": "alert", "message": "m" }));
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["cbId"].as_u64()), (Some("cancelPrompt"), Some(5)));
+            assert!(app_event(&mut rig).is_none(), "no card for a page nobody can see");
+        }
+
+        #[tokio::test]
+        async fn an_answer_reaches_the_helper_once_and_a_repeat_is_not_found() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 7, "prompt");
+            let first = answer(&rig, &request, true, Some("Bo"));
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!(cmd["op"], "resolveDialog");
+            assert_eq!((cmd["id"].as_str(), cmd["cbId"].as_u64(), cmd["accept"].as_bool(), cmd["text"].as_str()), (Some("cef_1"), Some(7), Some(true), Some("Bo")));
+            rig.rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true }));
+            assert_eq!(first.await.unwrap().expect("the answer is accepted"), json!({}));
+            let again = answer(&rig, &request, false, None).await.unwrap().expect_err("already answered");
+            assert_eq!(again.code, ErrorCode::NotFound);
+            assert_eq!(again.detail.as_ref().and_then(|d| d["code"].as_str()), Some("not_found"));
+            assert!(nothing_sent(&rig), "the engine is asked once");
+        }
+
+        #[tokio::test]
+        async fn a_dialog_the_engine_no_longer_holds_answers_not_found() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 7, "confirm");
+            let waiter = answer(&rig, &request, true, None);
+            let cmd = next_cmd(&rig.rx).await;
+            rig.rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": false, "error": "gone" }));
+            let err = waiter.await.unwrap().expect_err("the helper let go of it");
+            assert_eq!(err.code, ErrorCode::NotFound);
+            assert_eq!(err.detail.as_ref().and_then(|d| d["code"].as_str()), Some("not_found"));
+        }
+
+        #[tokio::test]
+        async fn another_apps_page_and_a_wrong_kind_of_request_are_refused_before_the_helper_is_asked() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 7, "alert");
+            let rt = rig.rt.clone();
+            let other = rt.answer_dialog("cef_1", "someone-else", &json!({ "requestId": request, "accept": true })).await;
+            assert_eq!(other.unwrap_err().code, ErrorCode::Forbidden);
+            let missing = rt.answer_dialog("nope", "app", &json!({ "requestId": request, "accept": true })).await;
+            assert_eq!(missing.unwrap_err().code, ErrorCode::NotFound);
+            let bad = rt.answer_dialog("cef_1", "app", &json!({ "requestId": request })).await;
+            assert_eq!(bad.unwrap_err().code, ErrorCode::InvalidInput);
+            let auto = auto_of_tab(&rt, "cef_1");
+            let other_kind = auto.add_prompt(PromptKind::Permission, "", json!({}));
+            let wrong = rt.answer_dialog("cef_1", "app", &json!({ "requestId": other_kind, "accept": true })).await;
+            assert_eq!(wrong.unwrap_err().code, ErrorCode::InvalidInput);
+            assert!(nothing_sent(&rig));
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 1, "the dialog is still waiting for its real answer");
+        }
+
+        #[tokio::test]
+        async fn hold_prompt_moves_the_backstop_and_refuses_a_gone_request_or_another_app() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 7, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            let before = auto.prompt_deadline(&request).unwrap();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            rig.rt.hold_prompt("cef_1", "app", &json!({ "requestId": request })).expect("a live request can be held");
+            assert!(auto.prompt_deadline(&request).unwrap() > before);
+            let foreign = rig.rt.hold_prompt("cef_1", "someone-else", &json!({ "requestId": request }));
+            assert_eq!(foreign.unwrap_err().code, ErrorCode::Forbidden);
+            let gone = rig.rt.hold_prompt("cef_1", "app", &json!({ "requestId": "rq_99_zzzz" }));
+            let gone = gone.unwrap_err();
+            assert_eq!((gone.code, gone.detail.as_ref().and_then(|d| d["code"].as_str())), (ErrorCode::NotFound, Some("not_found")));
+        }
+
+        #[tokio::test]
+        async fn the_engine_cancelling_a_dialog_by_itself_drops_its_request() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 7, "alert");
+            let other = raise(&mut rig, 8, "alert");
+            rig.rt.on_helper_event(json!({ "event": "dialogReset", "id": "cef_1", "cbIds": [7] }));
+            assert!(app_event(&mut rig).is_none(), "an engine-only notice is never shown to the app");
+            let gone = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
+            assert_eq!(gone.code, ErrorCode::NotFound);
+            assert!(nothing_sent(&rig));
+            // The other dialog is not touched.
+            let waiter = answer(&rig, &other, false, None);
+            assert_eq!(next_cmd(&rig.rx).await["cbId"], 8);
+            waiter.abort();
+        }
+
+        #[tokio::test]
+        async fn closing_a_page_the_browser_ending_by_itself_and_the_helper_dying_all_drop_its_requests() {
+            let mut rig = rig();
+            raise(&mut rig, 1, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.close("cef_1").unwrap();
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "close forgets the requests");
+
+            put_tab(&rig.rt, "cef_1", TabLifecycle::Live);
+            raise(&mut rig, 2, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.on_helper_event(json!({ "event": "closed", "id": "cef_1" }));
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "a browser that ended by itself has none either");
+
+            raise(&mut rig, 3, "alert");
+            let helper = rig.helper.clone();
+            rig.rt.on_helper_disconnected(&helper);
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "a dead helper holds nothing");
+        }
+
+        #[tokio::test]
+        async fn hibernating_a_page_to_save_memory_drops_its_requests() {
+            let mut rig = rig();
+            raise(&mut rig, 1, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
+            rig.rt.live_count.store(1, Ordering::Relaxed);
+            assert_eq!(rig.rt.enforce_live_budget(0, None), 1);
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0);
+        }
+
+        #[tokio::test]
+        async fn a_dialog_that_arrives_after_the_page_went_to_sleep_is_cancelled_and_forgotten() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 1, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
+            rig.rt.live_count.store(1, Ordering::Relaxed);
+            assert_eq!(rig.rt.enforce_live_budget(0, None), 1);
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "the sleeping page holds nothing");
+            // The late answer finds nothing and is refused, and nothing reaches the helper.
+            let late = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
+            assert_eq!(late.code, ErrorCode::NotFound);
+            // A dialog the helper still raises for the sleeping page is cancelled once and not kept.
+            rig.rt.on_helper_event(dialog_event(2, "confirm"));
+            assert_eq!(pending_dialogs(&rig.rt, "cef_1"), 0);
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["cbId"].as_u64()), (Some("cancelPrompt"), Some(2)));
+        }
+
+        #[tokio::test]
+        async fn closing_an_app_drops_the_requests_of_all_its_pages() {
+            let mut rig = rig();
+            raise(&mut rig, 1, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.close_owner("app");
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0);
+        }
+
+        #[tokio::test]
+        async fn what_nobody_answered_gets_a_no_when_its_backstop_passes() {
+            // `MINI_PROMPT_BACKSTOP_MS` is read once per process, so this runs the check in its own process with a short
+            // backstop. The child below is the real test.
+            let exe = std::env::current_exe().unwrap();
+            // The test program lists tests without the crate's own name, which `module_path!` starts with.
+            let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+            let name = format!("{module}::an_unanswered_dialog_is_answered_no_by_its_backstop");
+            let out = tokio::task::spawn_blocking(move || {
+                std::process::Command::new(exe)
+                    .env("MINI_PROMPT_BACKSTOP_MS", "300")
+                    .args(["--exact", name.as_str(), "--ignored", "--test-threads=1"])
+                    .output()
+            })
+            .await
+            .unwrap()
+            .expect("the test program can be started again");
+            assert!(out.status.success(), "child failed:\n{}", String::from_utf8_lossy(&out.stdout));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "the child test must really have run");
+        }
+
+        #[ignore = "started by what_nobody_answered_gets_a_no_when_its_backstop_passes, with a short backstop"]
+        #[tokio::test]
+        async fn an_unanswered_dialog_is_answered_no_by_its_backstop() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 9, "confirm");
+            // Held once, the backstop moves later, so the "no" must not come at the first deadline.
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            let first = auto.prompt_deadline(&request).unwrap();
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            rig.rt.hold_prompt("cef_1", "app", &json!({ "requestId": request })).unwrap();
+            tokio::time::sleep(first.saturating_duration_since(Instant::now()) + Duration::from_millis(60)).await;
+            assert!(nothing_sent(&rig), "a held request is not answered at its first deadline");
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!(cmd["op"], "resolveDialog");
+            assert_eq!((cmd["cbId"].as_u64(), cmd["accept"].as_bool(), cmd["text"].as_str()), (Some(9), Some(false), Some("")));
+            rig.rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true }));
+            let late = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
+            assert_eq!(late.code, ErrorCode::NotFound, "after the backstop the request is finished");
+            assert!(nothing_sent(&rig), "exactly one answer reaches the engine");
         }
     }
 }

@@ -243,7 +243,7 @@ const CEF_AUTOMATION: &[(&str, bool)] = &[
     ("frames", false),
     ("console", false),
     ("network", false),
-    ("dialogs", false),
+    ("dialogs", true),
     ("permissions", false),
     ("auth", false),
     ("fileChooser", false),
@@ -374,6 +374,11 @@ async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value)
             // The page's answer, or the error that says why there is none (see `CefRuntime::eval`).
             json!({ "result": eng.cef.eval(id, app, eval_script(args)?).await? })
         }
+        // A page's alert, confirm or prompt: the answer, and keeping the request alive while a person decides. Other
+        // kinds of request (permission, sign-in, file chooser) are not raised by this engine yet, so their answers stay
+        // unsupported below.
+        "answerDialog" => eng.cef.answer_dialog(id, app, args).await?,
+        "holdPrompt" => eng.cef.hold_prompt(id, app, args)?,
         _ => return Err(autoplan::err::unsupported(format!("This page's engine does not support {op} yet."))),
     })
 }
@@ -2766,6 +2771,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cef_page_answers_dialogs_and_still_refuses_the_other_kinds_of_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        // Only dialogs are raised by this engine so far, so only their answer and `holdPrompt` are served.
+        for op in ["answerPermission", "answerAuth", "answerFileChooser"] {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "requestId": "rq_1_abcd" })).await.expect_err(op);
+            assert_eq!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+        // No page `cef_1` is open, so these fail, but as "not open" and not as "unsupported".
+        for op in ["answerDialog", "holdPrompt"] {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "requestId": "rq_1_abcd", "accept": true })).await.expect_err(op);
+            assert_eq!(e.code, ErrorCode::NotFound, "{op}");
+            assert_ne!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_ops_cef_still_serves_are_not_refused_as_unsupported() {
         let dir = tempfile::tempdir().unwrap();
         let eng = Engines::new(dir.path(), None);
@@ -2792,7 +2814,7 @@ mod tests {
             f["automation"],
             json!({
                 "snapshot": false, "trustedInput": true, "frames": false, "console": false, "network": false,
-                "dialogs": false, "permissions": false, "auth": false, "fileChooser": false, "inspect": true,
+                "dialogs": true, "permissions": false, "auth": false, "fileChooser": false, "inspect": true,
                 "isolatedWorld": false,
             })
         );

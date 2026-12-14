@@ -381,3 +381,33 @@ describe("a page that keeps raising dialogs", () => {
     expect(note()).toBeNull();
   });
 });
+
+describe("an answer the page no longer waits for", () => {
+  const toastError = mini.ui.toastError as ReturnType<typeof vi.fn>;
+  const clickContinue = async () => {
+    const cont = [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue");
+    await act(async () => { cont?.click(); });
+  };
+  beforeEach(() => { toastError.mockClear(); wv.answerDialog.mockReset(); wv.answerDialog.mockImplementation(async () => ({})); });
+
+  it("is not reported when the request had already ended by itself (a timeout, a close or a reload)", async () => {
+    // The engine answers "not found" when it no longer holds the request. The person did nothing wrong and the card is already gone.
+    wv.answerDialog.mockRejectedValue(Object.assign(new Error("That request is no longer waiting."), { code: "not_found" }));
+    const p = dialog({ dialog: "confirm", agent: false });
+    Live.queuePrompt(p);
+    await show(p);
+    await clickContinue();
+    expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, true, undefined);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toEqual([]);
+  });
+
+  it("is still reported when the answer failed for any other reason", async () => {
+    wv.answerDialog.mockRejectedValue(Object.assign(new Error("The engine stopped."), { code: "unavailable" }));
+    const p = dialog({ dialog: "confirm", agent: false });
+    Live.queuePrompt(p);
+    await show(p);
+    await clickContinue();
+    expect(toastError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("The page didn't get your answer."));
+  });
+});

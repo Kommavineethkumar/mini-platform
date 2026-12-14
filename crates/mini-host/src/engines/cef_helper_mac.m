@@ -221,8 +221,9 @@ static void stats_record_send(MiniTabStats *s, kern_return_t kr, uint64_t starte
 
 // ---- Fast control-socket JSON writer ----
 
-static void write_ctl_bytes(const uint8_t *p, size_t left) {
-  if (g_ctl_fd < 0 || !p || left == 0) return;
+// Returns whether every byte was written. Most callers do not care; a held script dialog does (see jd_on_jsdialog).
+static BOOL write_ctl_bytes(const uint8_t *p, size_t left) {
+  if (g_ctl_fd < 0 || !p || left == 0) return NO;
   pthread_mutex_lock(&g_ctl_write_mu);
   while (left > 0) {
     ssize_t n = write(g_ctl_fd, p, left);
@@ -231,26 +232,27 @@ static void write_ctl_bytes(const uint8_t *p, size_t left) {
     left -= (size_t)n;
   }
   pthread_mutex_unlock(&g_ctl_write_mu);
+  return left == 0;
 }
 
-static void send_event_json(NSDictionary *dict) {
-  if (g_ctl_fd < 0 || !dict) return;
+// Returns NO when the event could not be sent: no control socket, text that is not valid JSON, or a failed write.
+static BOOL send_event_json(NSDictionary *dict) {
+  if (g_ctl_fd < 0 || !dict) return NO;
   NSError *err = nil;
   NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:0 error:&err];
-  if (!data || err) return;
+  if (!data || err) return NO;
   size_t len = data.length;
   // Stack fast-path avoids NSMutableData heap allocation for typical <2KB events.
   if (len < 2047) {
     uint8_t stack_buf[2048];
     memcpy(stack_buf, data.bytes, len);
     stack_buf[len] = '\n';
-    write_ctl_bytes(stack_buf, len + 1);
-    return;
+    return write_ctl_bytes(stack_buf, len + 1);
   }
   NSMutableData *line = [data mutableCopy];
   const char nl = '\n';
   [line appendBytes:&nl length:1];
-  write_ctl_bytes((const uint8_t *)line.bytes, line.length);
+  return write_ctl_bytes((const uint8_t *)line.bytes, line.length);
 }
 
 // Zero-ObjC fast-path for simple fixed-shape events (progress, loading, loaded, closed).
@@ -339,6 +341,13 @@ typedef struct {
   char page_id[64];
 } MiniRequestHandler;
 
+// C8: answers the page's alert, confirm and prompt boxes by handing them to the host (see "Held dialogs" below).
+typedef struct {
+  cef_jsdialog_handler_t handler;
+  _Atomic int ref_count;
+  char page_id[64];
+} MiniJsDialogHandler;
+
 typedef struct {
   cef_life_span_handler_t handler;
   _Atomic int ref_count;
@@ -357,6 +366,7 @@ struct MiniClient_s {
   MiniDisplayHandler *display;
   MiniLoadHandler *load;
   MiniRequestHandler *request;
+  MiniJsDialogHandler *jsdialog;
   MiniLifeSpanHandler *life;
   char page_id[64];
   uint64_t page_key;
@@ -468,6 +478,17 @@ static int CEF_CALLBACK rq_release(cef_base_ref_counted_t *base) {
   return 0;
 }
 
+DEFINE_REFCOUNT(jd, MiniJsDialogHandler)
+static int CEF_CALLBACK jd_release(cef_base_ref_counted_t *base) {
+  MiniJsDialogHandler *self = (MiniJsDialogHandler *)base;
+  if (__c11_atomic_fetch_sub(&self->ref_count, 1, __ATOMIC_RELEASE) == 1) {
+    __c11_atomic_thread_fence(__ATOMIC_ACQUIRE);
+    free(self);
+    return 1;
+  }
+  return 0;
+}
+
 DEFINE_REFCOUNT(ls, MiniLifeSpanHandler)
 static int CEF_CALLBACK ls_release(cef_base_ref_counted_t *base) {
   MiniLifeSpanHandler *self = (MiniLifeSpanHandler *)base;
@@ -493,6 +514,7 @@ static int CEF_CALLBACK cl_release(cef_base_ref_counted_t *base) {
     if (self->display) dh_release(&self->display->handler.base);
     if (self->load) lh_release(&self->load->handler.base);
     if (self->request) rq_release(&self->request->handler.base);
+    if (self->jsdialog) jd_release(&self->jsdialog->handler.base);
     free(self);
     return 1;
   }
@@ -1206,6 +1228,185 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
   if (host) host->base.release(&host->base);
 }
 
+// What an op answers with (see "Request and acknowledge channel" below). Declared here because the held-dialog code
+// uses it too.
+typedef enum {
+  OP_OK,         // The op ran, or its effect was queued for a browser that is still being created.
+  OP_PENDING,    // The op answers later with its own event (only ops listed in op_is_async). No ack is sent.
+  OP_UNKNOWN,    // The op name is not one this helper knows.
+  OP_NO_TAB,     // The tab id is not in g_tabs.
+  OP_NOT_READY,  // The tab exists but its browser (or the browser's host) does not exist yet.
+  OP_BAD_ARGS,   // A required field is missing or has the wrong type.
+  OP_GONE,       // The thing the op names (a held dialog) is not there any more: answered, cancelled or its tab closed.
+} OpStatus;
+
+// ---- Held dialogs (C8) ----
+// When a page calls alert, confirm or prompt, its script stops until the dialog is answered. CEF gives this helper a
+// callback to answer with and waits. The helper has no person to ask, so it keeps the callback in the table below,
+// tells the host (a `dialog` event) and waits for the host's `resolveDialog` or `cancelPrompt`. The host owns the
+// timer and the app-facing request id; this table only knows the callback, its tab and a number of its own (cbId).
+//
+// Rules that keep the page from being stuck and the callback from being used twice:
+//  * Every entry is removed from g_held before its callback is used, so exactly one thing ever answers it.
+//  * cbId comes from one counter for the whole helper and is never reused, so a late answer for an old dialog can
+//    never reach a newer dialog, not even one on a revived tab with the same page id.
+//  * A resolve must name the tab that owns the entry; another tab's answer is refused.
+//  * When the tab closes (asked for, or by itself) or the helper quits, every held callback of it is cancelled
+//    (cont with "no") so the page's script is released.
+//  * When CEF says the dialog state was reset (a navigation, a crash) the callback is dropped without answering,
+//    because CEF has already cancelled it. The host is told, so it forgets the request. CEF's "dialog closed" call is
+//    ignored: every answer has already removed its own entry.
+//  * If the host cannot be told about a new dialog, the dialog is refused at once, so the page never waits unseen.
+// Everything here runs on the CEF UI thread, so there is no lock.
+static const NSUInteger MAX_HELD_DIALOGS = 32;    // a page that opens more than this at once is suppressed
+static const NSUInteger MAX_DIALOG_TEXT = 4000;   // characters of message or default text sent to the host
+static NSMutableDictionary<NSNumber *, NSDictionary *> *g_held = nil;
+static long long g_held_next_id = 0;
+
+// A page's script can build a string with half an emoji in it (alert("\ud800"), or a slice that cuts an emoji). JSON
+// cannot carry a lone surrogate, so every one becomes U+FFFD. Without this the event would fail to encode and the
+// host would never hear about a dialog the page is waiting on.
+static NSString *replace_lone_surrogates(NSString *text) {
+  NSUInteger n = text.length;
+  unichar *buf = malloc((n ? n : 1) * sizeof(unichar));
+  if (!buf) return @"";
+  [text getCharacters:buf range:NSMakeRange(0, n)];
+  BOOL changed = NO;
+  for (NSUInteger i = 0; i < n; i++) {
+    unichar c = buf[i];
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n && buf[i + 1] >= 0xDC00 && buf[i + 1] <= 0xDFFF) {
+      i++;  // a proper pair
+    } else if (c >= 0xD800 && c <= 0xDFFF) {
+      buf[i] = 0xFFFD;
+      changed = YES;
+    }
+  }
+  NSString *out = changed ? [NSString stringWithCharacters:buf length:n] : text;
+  free(buf);
+  return out;
+}
+
+static NSString *clip_dialog_text(NSString *text) {
+  if (!text) return @"";
+  text = replace_lone_surrogates(text);
+  if (text.length <= MAX_DIALOG_TEXT) return text;
+  // Cut on a whole character, so an emoji is never split in half.
+  NSRange keep = [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, MAX_DIALOG_TEXT)];
+  return [text substringWithRange:keep];
+}
+
+// Ends one removed entry. With `answer` the page's script gets the given answer ("no" for a cancel); without it the
+// callback is only let go.
+static void held_finish(NSDictionary *entry, BOOL answer, BOOL accept, NSString *text) {
+  cef_jsdialog_callback_t *cb = (cef_jsdialog_callback_t *)[entry[@"cb"] pointerValue];
+  if (!cb) return;
+  if (answer) {
+    cef_string_t input;
+    cef_str_set_ns(&input, text ?: @"");
+    cb->cont(cb, accept ? 1 : 0, &input);
+    p_cef_string_utf16_clear(&input);
+  }
+  cb->base.release(&cb->base);
+}
+
+// Answers one held dialog for the host. OP_GONE when it is no longer held (cancelled, answered, or the tab closed
+// first), OP_BAD_ARGS when it belongs to another tab.
+static OpStatus held_resolve(NSNumber *cb_id, NSString *tab, BOOL accept, NSString *text) {
+  NSNumber *key = @(cb_id.longLongValue);
+  NSDictionary *entry = g_held[key];
+  if (!entry) return OP_GONE;
+  if (![entry[@"id"] isEqualToString:tab]) return OP_BAD_ARGS;
+  [g_held removeObjectForKey:key];
+  held_finish(entry, YES, accept, text);
+  return OP_OK;
+}
+
+// Removes every callback a tab holds. Returns the cbIds so a caller can tell the host. `answer` says whether the
+// page is cancelled (the tab is going away) or the callback is only dropped (CEF already cancelled it).
+static NSArray<NSNumber *> *held_remove_tab(NSString *tab, BOOL answer) {
+  NSMutableArray<NSNumber *> *removed = [NSMutableArray new];
+  if (!g_held || g_held.count == 0) return removed;
+  for (NSNumber *key in [g_held allKeys]) {
+    NSDictionary *entry = g_held[key];
+    if (![entry[@"id"] isEqualToString:tab]) continue;
+    [g_held removeObjectForKey:key];
+    [removed addObject:key];
+    held_finish(entry, answer, NO, nil);
+  }
+  return removed;
+}
+
+static void held_cancel_all(void) {
+  if (!g_held || g_held.count == 0) return;
+  for (NSNumber *key in [g_held allKeys]) {
+    NSDictionary *entry = g_held[key];
+    [g_held removeObjectForKey:key];
+    held_finish(entry, YES, NO, nil);
+  }
+}
+
+static int CEF_CALLBACK jd_on_jsdialog(cef_jsdialog_handler_t *self_base, cef_browser_t *browser,
+                                       const cef_string_t *origin_url, cef_jsdialog_type_t dialog_type,
+                                       const cef_string_t *message_text, const cef_string_t *default_prompt_text,
+                                       cef_jsdialog_callback_t *callback, int *suppress_message) {
+  (void)browser; (void)origin_url;
+  MiniJsDialogHandler *self = (MiniJsDialogHandler *)self_base;
+  // Never fall back to CEF's own dialog: it would open a native window nobody asked for. Refusing a dialog is done by
+  // suppressing it (the page's script then sees "cancel"). Only a dialog that is really held clears this again below.
+  if (suppress_message) *suppress_message = 1;
+  if (!callback || g_quitting) return 0;
+  if (!g_held) g_held = [NSMutableDictionary new];
+  if (g_held.count >= MAX_HELD_DIALOGS) return 0;
+  const char *kind = "alert";
+  if (dialog_type == JSDIALOGTYPE_CONFIRM) kind = "confirm";
+  else if (dialog_type == JSDIALOGTYPE_PROMPT) kind = "prompt";
+  NSString *tab = [NSString stringWithUTF8String:self->page_id];
+  if (!tab) return 0;
+  long long cb_id = ++g_held_next_id;
+  callback->base.add_ref(&callback->base);  // the callback is only borrowed for this call; keep it until answered
+  NSNumber *key = @(cb_id);
+  g_held[key] = @{@"id": tab, @"cb": [NSValue valueWithPointer:callback]};
+  if (suppress_message) *suppress_message = 0;
+  BOOL told_host = send_event_json(@{
+    @"event": @"dialog",
+    @"id": tab,
+    @"cbId": @(cb_id),
+    @"kind": @(kind),
+    @"message": clip_dialog_text(ns_from_cef(message_text)),
+    @"defaultText": dialog_type == JSDIALOGTYPE_PROMPT ? clip_dialog_text(ns_from_cef(default_prompt_text)) : @"",
+  });
+  if (!told_host) {
+    // The host will never know about this dialog, so nobody could answer it and the page would wait for ever. Let the
+    // callback go and refuse the dialog instead; the page's script then sees "cancel".
+    [g_held removeObjectForKey:key];
+    callback->base.release(&callback->base);
+    if (suppress_message) *suppress_message = 1;
+    return 0;
+  }
+  return 1;
+}
+
+// CEF cancels the dialog itself (navigation, crash) and says so. The callback is dropped without an answer, and the
+// host is told which requests are gone so it stops waiting for the person.
+static void jd_forget_tab_dialogs(MiniJsDialogHandler *self) {
+  NSString *tab = [NSString stringWithUTF8String:self->page_id];
+  if (!tab) return;
+  NSArray<NSNumber *> *gone = held_remove_tab(tab, NO);
+  if (gone.count > 0) send_event_json(@{@"event": @"dialogReset", @"id": tab, @"cbIds": gone});
+}
+
+static void CEF_CALLBACK jd_on_reset_dialog_state(cef_jsdialog_handler_t *self_base, cef_browser_t *browser) {
+  (void)browser;
+  jd_forget_tab_dialogs((MiniJsDialogHandler *)self_base);
+}
+
+// Deliberately does nothing. CEF calls this after a dialog is answered, and every answer here already removed its own
+// entry first. Dropping the tab's entries now could throw away a second dialog that is still open (two frames, or the
+// page's next dialog registered before this call arrived) without the person ever seeing it.
+static void CEF_CALLBACK jd_on_dialog_closed(cef_jsdialog_handler_t *self_base, cef_browser_t *browser) {
+  (void)self_base; (void)browser;
+}
+
 static void CEF_CALLBACK ls_on_before_close(cef_life_span_handler_t *self_base, cef_browser_t *browser) {
   (void)browser;
   MiniLifeSpanHandler *self = (MiniLifeSpanHandler *)self_base;
@@ -1225,7 +1426,13 @@ static void CEF_CALLBACK ls_on_before_close(cef_life_span_handler_t *self_base, 
   if (!requested) {
     // The browser ended on its own, so nothing will answer what is still waiting. (A requested close answered those in
     // close_client_on_ui; doing it here too could fail the requests of a revived tab that reuses this page id.)
-    @autoreleasepool { dt_fail_tab([NSString stringWithUTF8String:self->page_id], @"tab_closed"); }
+    @autoreleasepool {
+      NSString *tab = [NSString stringWithUTF8String:self->page_id];
+      dt_fail_tab(tab, @"tab_closed");
+      // A page waiting on a dialog must not stay stuck: let its script go. (The host forgets the request when it sees
+      // `closed`.)
+      if (tab) held_remove_tab(tab, YES);
+    }
     send_simple_closed_event(self->page_id);
   }
   if (g_open_browsers > 0) g_open_browsers--;
@@ -1316,6 +1523,12 @@ static cef_keyboard_handler_t *CEF_CALLBACK cl_get_keyboard_handler(cef_client_t
   return &g_keyboard_handler;
 }
 
+static cef_jsdialog_handler_t *CEF_CALLBACK cl_get_jsdialog_handler(cef_client_t *base) {
+  MiniClient *self = (MiniClient *)base;
+  jd_add_ref(&self->jsdialog->handler.base);
+  return &self->jsdialog->handler;
+}
+
 static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, int w, int h, float scale, int visible, int target_fps) {
   MiniRenderHandler *rh = calloc(1, sizeof(MiniRenderHandler));
   rh->handler.base.size = sizeof(cef_render_handler_t);
@@ -1369,6 +1582,19 @@ static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, in
   rq->ref_count = 1;
   strlcpy(rq->page_id, page_id, sizeof(rq->page_id));
 
+  MiniJsDialogHandler *jd = calloc(1, sizeof(MiniJsDialogHandler));
+  jd->handler.base.size = sizeof(cef_jsdialog_handler_t);
+  jd->handler.base.add_ref = jd_add_ref;
+  jd->handler.base.release = jd_release;
+  jd->handler.base.has_one_ref = jd_has_one_ref;
+  jd->handler.base.has_at_least_one_ref = jd_has_at_least_one_ref;
+  jd->handler.on_jsdialog = jd_on_jsdialog;
+  jd->handler.on_reset_dialog_state = jd_on_reset_dialog_state;
+  jd->handler.on_dialog_closed = jd_on_dialog_closed;
+  // on_before_unload_dialog stays unset on purpose: leaving a page with a "leave site?" box is a later phase.
+  jd->ref_count = 1;
+  strlcpy(jd->page_id, page_id, sizeof(jd->page_id));
+
   MiniLifeSpanHandler *ls = calloc(1, sizeof(MiniLifeSpanHandler));
   ls->handler.base.size = sizeof(cef_life_span_handler_t);
   ls->handler.base.add_ref = ls_add_ref;
@@ -1393,11 +1619,13 @@ static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, in
   cl->client.get_request_handler = cl_get_request_handler;
   cl->client.get_life_span_handler = cl_get_life_span_handler;
   cl->client.get_keyboard_handler = cl_get_keyboard_handler;
+  cl->client.get_jsdialog_handler = cl_get_jsdialog_handler;
   cl->ref_count = 1;
   cl->render = rh;
   cl->display = dh;
   cl->load = lh;
   cl->request = rq;
+  cl->jsdialog = jd;
   cl->life = ls;
   ls->owner = cl;
   strlcpy(cl->page_id, page_id, sizeof(cl->page_id));
@@ -1424,6 +1652,9 @@ static void close_client_on_ui(MiniClient *client, NSString *pageIdOpt) {
   NSString *key = pageIdOpt ?: [NSString stringWithUTF8String:client->page_id];
   // The tab leaves the host's list now, so a script still waiting on it gets its answer now (not after the deadline).
   dt_fail_tab(key, @"tab_closed");
+  // Same for a dialog the page is waiting on: its script is released now. The host drops the requests when it removes
+  // or hibernates the tab.
+  held_remove_tab(key, YES);
   if (g_tabs) [g_tabs removeObjectForKey:key];
   cl_release(&client->client.base);
 }
@@ -1519,22 +1750,13 @@ static int CEF_CALLBACK tk_release(cef_base_ref_counted_t *base) {
 // the host can tell "it ran" from "it failed" from "the helper never saw it":
 //   {"event":"ack","reqId":N,"ok":true}
 //   {"event":"ack","reqId":N,"ok":false,"error":"<status>"}
-// where <status> is one of: unknown_op, no_tab, not_ready, bad_args.
+// where <status> is one of: unknown_op, no_tab, not_ready, bad_args, gone.
 // A command without a "reqId" behaves exactly as it did before this channel existed and is never answered. The
 // exceptions are `eval` and `cdp`, which exist only to be answered: without a "reqId" they are refused (bad_args).
 // They answer with an `evalResult` event instead of the ack (see "Script results from the page").
 //
 // "reqId" belongs to the host-to-helper pair only. It is not the "requestId" the app sees on a dialog or permission
-// event, and not the "cbId" this helper will use for a held CEF callback.
-
-typedef enum {
-  OP_OK,         // The op ran, or its effect was queued for a browser that is still being created.
-  OP_PENDING,    // The op answers later with its own event (only ops listed in op_is_async). No ack is sent.
-  OP_UNKNOWN,    // The op name is not one this helper knows.
-  OP_NO_TAB,     // The tab id is not in g_tabs.
-  OP_NOT_READY,  // The tab exists but its browser (or the browser's host) does not exist yet.
-  OP_BAD_ARGS,   // A required field is missing or has the wrong type.
-} OpStatus;
+// event, and not the "cbId" this helper gives a held CEF callback (see "Held dialogs").
 
 static const char *op_status_name(OpStatus status) {
   switch (status) {
@@ -1544,6 +1766,7 @@ static const char *op_status_name(OpStatus status) {
     case OP_NO_TAB: return "no_tab";
     case OP_NOT_READY: return "not_ready";
     case OP_BAD_ARGS: return "bad_args";
+    case OP_GONE: return "gone";
   }
   return "bad_args";
 }
@@ -1762,6 +1985,7 @@ static OpStatus run_op(NSDictionary *cmd) {
           NSValue *tab = g_tabs[key];
           if (tab) close_client_on_ui((MiniClient *)tab.pointerValue, key);
         }
+        held_cancel_all();  // normally empty by now; this also covers an entry whose tab was already gone
         p_cef_post_delayed_task(TID_UI, &g_shutdown_deadline_task, 1000);
         shutdown_advance();
       }
@@ -1913,6 +2137,16 @@ static OpStatus run_op(NSDictionary *cmd) {
         client->pending_inspect = pick ? 2 : 1;
         client->pending_inspect_x = ix;
         client->pending_inspect_y = iy;
+      }
+    } else if ([op isEqualToString:@"resolveDialog"] || [op isEqualToString:@"cancelPrompt"]) {
+      // The host answers (or gives up on) a dialog this helper holds. `cancelPrompt` is the same as answering "no".
+      NSNumber *cb_id = [cmd[@"cbId"] isKindOfClass:[NSNumber class]] ? cmd[@"cbId"] : nil;
+      BOOL answers = [op isEqualToString:@"resolveDialog"];
+      if (!cb_id) {
+        status = OP_BAD_ARGS;
+      } else {
+        NSString *text = [cmd[@"text"] isKindOfClass:[NSString class]] ? cmd[@"text"] : @"";
+        status = held_resolve(cb_id, pageId, answers && [cmd[@"accept"] boolValue], answers ? text : @"");
       }
     } else if ([op isEqualToString:@"find"]) {
       if (!host) {
