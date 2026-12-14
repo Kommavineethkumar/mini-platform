@@ -639,6 +639,7 @@ pub fn get_request(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
         if !state.store.request_finish(&r)? {
             return state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."));
         }
+        close_agent_connect(state, &r);
         state.emit(Event::new("request.decided", json!({ "request": r })));
         let _ = state.decided.send(r.id.clone());
     }
@@ -654,6 +655,7 @@ pub fn withdraw_request(state: &HostState, id: &str) {
     }
     r.status = RequestStatus::Expired;
     if matches!(state.store.request_finish(&r), Ok(true)) {
+        close_agent_connect(state, &r);
         state.emit(Event::new("request.decided", json!({ "request": r })));
         let _ = state.decided.send(r.id.clone());
     }
@@ -1529,10 +1531,22 @@ pub fn expire_questions(state: &HostState, task: Option<&str>, app_id: Option<&s
     }
 }
 
+/// An agent connection request that lapsed or was withdrawn can never be answered, so the agent row it
+/// opened goes too. Left behind it would stay "pending" for good and count toward the cap on waiting agents.
+pub(crate) fn close_agent_connect(state: &HostState, r: &ApprovalRequest) {
+    if r.kind != RequestKind::AgentConnect || r.status != RequestStatus::Expired {
+        return;
+    }
+    if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
+        let _ = state.store.agent_delete(agent_id);
+    }
+}
+
 /// Emit `request.decided` for requests the store just closed and wake their waiters.
-fn announce_decided(state: &HostState, ids: Vec<String>) {
+pub(crate) fn announce_decided(state: &HostState, ids: Vec<String>) {
     for id in ids {
         if let Ok(Some(r)) = state.store.request_get(&id) {
+            close_agent_connect(state, &r);
             state.emit(Event::new("request.decided", json!({ "request": r })));
         }
         let _ = state.decided.send(id);
@@ -3113,5 +3127,46 @@ mod tests {
         let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
         let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
         assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
+
+    use mini_store::ExternalAgent;
+
+    fn connect_request(state: &HostState, name: &str) -> (ApprovalRequest, String) {
+        let agent = ExternalAgent { id: new_id("ag"), name: name.into(), kind: "mcp".into(), status: "pending".into(), created_at: now_ms(), last_seen_at: None };
+        state.store.agent_insert(&agent).unwrap();
+        let actor = Actor::External { agent_id: agent.id.clone(), name: name.into() };
+        let mut req = new_request(
+            RequestKind::AgentConnect,
+            &actor,
+            None,
+            None,
+            None,
+            format!("{name} wants to connect to Mini"),
+            json!({ "agentId": agent.id, "name": name, "kind": "mcp", "tokenIssued": false }),
+            Risk::Medium,
+            None,
+        );
+        req.expires_at = 1;
+        (create_request(state, req).unwrap(), agent.id)
+    }
+
+    #[test]
+    fn a_lapsed_or_withdrawn_agent_connect_request_takes_its_pending_agent_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+
+        let (lapsed, lapsed_agent) = connect_request(state, "Lapsed");
+        assert_eq!(get_request(state, &lapsed.id).unwrap().status, RequestStatus::Expired);
+        assert!(state.store.agent_get(&lapsed_agent).unwrap().is_none());
+
+        let (swept, swept_agent) = connect_request(state, "Swept");
+        announce_decided(state, state.store.requests_expire(now_ms()).unwrap());
+        assert_eq!(state.store.request_get(&swept.id).unwrap().unwrap().status, RequestStatus::Expired);
+        assert!(state.store.agent_get(&swept_agent).unwrap().is_none());
+
+        let (withdrawn, withdrawn_agent) = connect_request(state, "Withdrawn");
+        withdraw_request(state, &withdrawn.id);
+        assert!(state.store.agent_get(&withdrawn_agent).unwrap().is_none());
     }
 }

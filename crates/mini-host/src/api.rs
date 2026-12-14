@@ -2335,7 +2335,7 @@ fn list_requests_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Listing requests needs activity.read."))?;
         let app = apps::find_app(s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
         dispatch::grant_constraints(s, &app, "activity.read")?;
-        s.store.requests_expire(now_ms())?;
+        dispatch::announce_decided(s, s.store.requests_expire(now_ms())?);
         let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(50).min(200);
         let pending = s.store.request_list(Some(RequestStatus::Pending), limit)?;
         let rows: Vec<Value> = to_value(&pending)
@@ -2366,7 +2366,7 @@ fn list_requests_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<
 
 /// The shell's `GET /api/v1/requests` document: lapsed requests are expired first so none shows as waiting.
 fn requests_json(s: &S, status: Option<RequestStatus>, limit: usize) -> Result<Value, ApiError> {
-    s.store.requests_expire(now_ms())?;
+    dispatch::announce_decided(s, s.store.requests_expire(now_ms())?);
     Ok(to_value(&s.store.request_list(status, limit)?))
 }
 
@@ -3374,8 +3374,17 @@ async fn preauthorize_agent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody
 
 async fn agent_connect(State(s): State<S>, _l: SameOrigin, JsonBody(b): JsonBody<Value>) -> ApiResult<Response> {
     let (name, kind) = agent_fields(&b)?;
-    // Bound the number of pending connection requests.
-    let pending = s.store.agent_list()?.iter().filter(|a| a.status == "pending").count();
+    // Bound the number of pending connection requests. A row older than its request's lifetime can no
+    // longer be answered (older builds left them behind), so clear those before counting.
+    let stale_before = now_ms() - dispatch::REQUEST_TTL_MS;
+    let mut pending = 0;
+    for a in s.store.agent_list()?.iter().filter(|a| a.status == "pending") {
+        if a.created_at <= stale_before {
+            s.store.agent_delete(&a.id)?;
+        } else {
+            pending += 1;
+        }
+    }
     if pending >= 20 {
         return Err(err(ErrorCode::Conflict, "Too many agents are waiting for approval."));
     }

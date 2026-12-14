@@ -1019,6 +1019,26 @@ async fn ui_actions_connect_flow_and_misc() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agents_left_pending_by_lapsed_connect_requests_do_not_block_a_new_connection() {
+    let t = start(false).await;
+    let store = mini_store::Store::open(&t._dir.path().join("profile").join("mini.db")).unwrap();
+    let long_ago = mini_contract::now_ms() - 60 * 60 * 1000;
+    for i in 0..20 {
+        let stale = mini_store::ExternalAgent { id: format!("ag_stale{i}"), name: "Old".into(), kind: "mcp".into(), status: "pending".into(), created_at: long_ago, last_seen_at: None };
+        store.agent_insert(&stale).unwrap();
+    }
+
+    let (st, r) = call("POST", t.url("/api/v1/agents/connect"), None, Some(json!({ "name": "Cursor", "kind": "mcp" }))).await;
+    assert_eq!(st, 202, "{r}");
+    let (_, agents) = t.get("/api/v1/agents", &t.shell).await;
+    let pending: Vec<&Value> = agents.as_array().unwrap().iter().filter(|a| a["status"] == "pending").collect();
+    assert_eq!(pending.len(), 1, "{agents}");
+    assert_eq!(pending[0]["name"], "Cursor");
+
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dev_mode_shell_token_and_port_fallback() {
     let dir = tempfile::tempdir().unwrap();
     let ui = dir.path().join("ui");
