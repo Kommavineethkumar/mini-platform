@@ -28150,3 +28150,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Announce the completed highlight recolor only if the same Reader or Typeset rail still owns that action. Do not surface delayed success or error after article, tab or workspace changes, including another tab at the same URL. Preserve the original authorized write and current-rail behavior.
 
 **Verification:** Two old-source cases showed obsolete feedback. Candidate passed 136 focused offline Browser tests and Browser TypeScript. No change to write dispatch, no native or deployment check.
+
+## Prompt 3321: Canvas keeps focus in History when the selected moment disappears
+
+**Status:** Verified on main (aa3580ed69c98f1ef1f487178f62f03055b916dc). Not deployed.
+
+**Prompt:** When retention removes the exact selected Canvas History moment, a detached focused slider may hand focus to the still-open inert History pane. Keep outside focus where it is, do not choose a different moment automatically, and leave board actions and explicit Show latest untouched.
+
+**Verification:** Old rendered keyboard regression reproduced; focus elsewhere control passed. Candidate passed all 70 offline History tests and Canvas TypeScript. No native/live test or deployment.
+
+## Prompt 3322: Team Board receipts name the exact reviewed decision
+
+**Status:** Verified on main (0549bb227c55957533f3def3b2465cf3571f4241). Not deployed.
+
+**Prompt:** Show the exact decision title captured at the deliberate Record action together with the acknowledged version in the immediate work-card receipt. When decisions share a version, the receipt still identifies the reviewed one even through a stale history read or later rename. Do not claim it is still current or change requests or authorization.
+
+**Verification:** Old UI omitted the title during both held and failed history readback. All 58 focused offline tests and Team Board TypeScript passed. One fake write only, no native or deployment check.
