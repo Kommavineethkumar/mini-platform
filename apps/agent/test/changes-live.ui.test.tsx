@@ -250,9 +250,14 @@ it("reopens a failed file patch without caching its rejection or showing it over
   }
 });
 
-it("retries only the failed file patch once and leaves the neighbor open", async () => {
+it.each([true, false])("retries only the failed file patch once and keeps keyboard context (Retry owns focus: %s)", async (focusRetry) => {
   const { c, gitChanges, gitPatch, gitStage, gitDiscard } = patchFixture();
-  gitPatch.mockRejectedValueOnce(new Error("Temporary diff failure"));
+  let completeRetry!: () => void;
+  const pending = new Promise<{ patch: null }>((resolve) => { completeRetry = () => resolve({ patch: null }); });
+  gitPatch
+    .mockRejectedValueOnce(new Error("Temporary diff failure"))
+    .mockResolvedValueOnce({ patch: null })
+    .mockReturnValueOnce(pending);
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
@@ -266,13 +271,22 @@ it("retries only the failed file patch once and leaves the neighbor open", async
     const b = row("b.txt").closest("li")!;
     const retry = [...a.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Retry diff");
     expect(retry === undefined).toBe(false);
+    const before = focusRetry ? retry! : row("b.txt");
+    const after = focusRetry ? row("a.txt") : row("b.txt");
+    before.focus();
+    expect(document.activeElement).toBe(before);
     await act(async () => { retry!.click(); retry!.click(); });
     expect(gitPatch.mock.calls).toEqual([
       ["unstaged", "a.txt", { repo, base: undefined }],
       ["unstaged", "b.txt", { repo, base: undefined }],
       ["unstaged", "a.txt", { repo, base: undefined }],
     ]);
+    expect(a.textContent).toContain("Loading patch…");
+    expect(retry!.isConnected).toBe(false);
+    expect(document.activeElement).toBe(after);
+    await act(async () => completeRetry());
     await vi.waitFor(() => expect(a.textContent).toContain("No text diff."));
+    expect(document.activeElement).toBe(after);
     expect(a.textContent).not.toContain("Temporary diff failure");
     expect(b.textContent).toContain("No text diff.");
     expect(row("b.txt").getAttribute("aria-expanded")).toBe("true");
