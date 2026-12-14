@@ -147,6 +147,8 @@ describe("recording", () => {
     expect(checkChord("Mod+Q", "closeView", "key", {}, mac)).toMatchObject({ kind: "reserved", owner: "macOS" });
     expect(checkChord("Mod+C", "closeView", "key", {}, win)).toMatchObject({ kind: "reserved", owner: "Copy, paste and undo" });
     expect(checkChord("Mod+T", "closeView", "key", {}, mac)).toMatchObject({ kind: "reserved", owner: expect.stringContaining("Browser") });
+    // Agent storage in the Browser (⌥⌘K, Ctrl+Alt+K) is the Browser's while a Browser pane has focus.
+    for (const os of [mac, win]) expect(checkChord("Mod+Alt+K", "closeView", "key", {}, os)).toMatchObject({ kind: "reserved", owner: expect.stringContaining("Browser") });
     expect(checkChord("Hyper+W", "toggleSidebar", "hyper", {}, win)).toMatchObject({ kind: "reserved", owner: "Windows" });
     expect(checkChord("Hyper+W", "toggleSidebar", "hyper", {}, macH).kind).toBe("ok");
     expect(checkChord("Super+K", "closeView", "key", {}, win)).toMatchObject({ kind: "reserved" });

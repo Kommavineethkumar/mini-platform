@@ -115,7 +115,7 @@ import { PeekBar, dismissPeek, startPeek } from "./Peek";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
-import { inspectShortcut } from "../engines/input";
+import { agentStorageShortcut, inspectShortcut } from "../engines/input";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
@@ -690,7 +690,7 @@ export function Main() {
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.inspect": void inspect(); break;
       case "browser.inspectPick": void inspect("pick"); break;
-      // Agent storage: what agents saved for this site. The page menu, the toolbar menu and this menu offer it only on a site; the command itself opens on any tab, and the view says so in words on a private tab or a page that is not on the web.
+      // Agent storage: what agents saved for this site. The page menu, the toolbar menu and the More menu offer it only on a site; the command (command bar, app menu, ⌥⌘K) opens it on any tab, and the view says in words why a private tab or a page that is not on the web has nothing.
       case "browser.agentStorage": setMenu(null); setPageMenu(null); setAgentStorageOpen(true); break;
       case "browser.back": if (tab) void control(tab.id, "back").catch(toastErr); break;
       case "browser.forward": if (tab) void control(tab.id, "forward").catch(toastErr); break;
@@ -758,6 +758,7 @@ export function Main() {
     if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
       e.preventDefault(); runCommand(e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab"); return;
     }
+    if (agentStorageShortcut(e)) { e.preventDefault(); runCommand("browser.agentStorage"); return; }
     const inspection = inspectShortcut(e);
     if (inspection) { e.preventDefault(); runCommand(inspection === "pick" ? "browser.inspectPick" : "browser.inspect"); return; }
     if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) {

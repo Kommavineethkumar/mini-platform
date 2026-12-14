@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -238,6 +238,17 @@ describe("native editing and Browser shortcuts", () => {
     expect(isAppShortcut({ ...mods({ metaKey: true }), key: "p", code: "KeyP" })).toBe(false);
     expect(isAppShortcut({ ...mods({ shiftKey: true }), key: "P", code: "KeyP" })).toBe(false);
     expect(isAppShortcut({ ...mods({ metaKey: true, altKey: true, shiftKey: true }), key: "P", code: "KeyP" })).toBe(false);
+  });
+  it("keeps ⌥⌘K and Ctrl+Alt+K for Agent storage, and nothing near them", () => {
+    const k = { key: "˚", code: "KeyK" };
+    expect(agentStorageShortcut({ ...mods({ metaKey: true, altKey: true }), ...k })).toBe(true);
+    expect(agentStorageShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...k })).toBe(true);
+    expect(isAppShortcut({ ...mods({ metaKey: true, altKey: true }), ...k })).toBe(true);
+    expect(agentStorageShortcut({ ...mods({ metaKey: true }), ...k })).toBe(false);
+    expect(agentStorageShortcut({ ...mods({ metaKey: true, altKey: true, shiftKey: true }), ...k })).toBe(false);
+    expect(agentStorageShortcut({ ...mods({ altKey: true }), ...k })).toBe(false);
+    expect(agentStorageShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...k, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
+    expect(agentStorageShortcut({ ...mods({ metaKey: true, altKey: true }), key: "j", code: "KeyJ" })).toBe(false);
   });
   it("chunks a large burst into requests no larger than 128 events", async () => {
     const send = vi.fn(async (_events: InputEvent[]) => {});
