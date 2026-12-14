@@ -23040,3 +23040,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer read-only Retry for the selected bot when the local read fails. Show missing only after confirmation, and ignore late responses after another bot opens.
 
 **Verification:** Four intended failures before the fix; 27 offline Profile and Studio tests plus Agent TypeScript passed. No settings changes, action or provider calls.
+
+## Prompt 2684: Browser Design Pick keeps notes open during composition
+
+**Status:** Verified on main (4d49e90a5410b7bbd4a95ec29e57eb04b5db5045). Not deployed.
+
+**Prompt:** Keep Add another part from replacing the note editor while characters are being composed. After composition finishes, a fresh click opens the picker with the finished note intact and unsent.
+
+**Verification:** Two intended failures before the fix; 118 offline Browser tests and TypeScript passed. Synthetic composition only, no real send or native IME claim.
