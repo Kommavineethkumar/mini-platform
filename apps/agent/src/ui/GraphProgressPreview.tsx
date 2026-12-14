@@ -67,10 +67,10 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
   return <div>
     <Button size="sm" disabled={busy} onClick={() => void refresh()}>{snapshot ? "Refresh preview" : "Preview progress"}</Button>
     {busy && <p role="status">Reading the plan status…</p>}
-    {failed && <p role="alert">Mini could not read the current plan status. Nothing was shared.</p>}
+    {failed && <p role="alert">Mini could not read the current plan status.</p>}
     {snapshot && at && <section aria-label="Private progress preview">
       <p role="status">{progressStatusLabel[snapshot.status]} · Observed <time dateTime={at.toISOString()}>{at.toLocaleString()}</time></p>
-      <p>This is a point-in-time status, not live progress or proof of a change. Nothing was shared.</p>
+      <p>This is a point-in-time status, not live progress or proof of a change. Previewing does not send a checkpoint.</p>
       {!busy && receipt?.snapshot !== snapshot && <GraphProgressSenderReview c={c} snapshot={snapshot} onReceipt={confirm} />}
       <Button size="sm" onClick={resetPreview}>Close preview</Button>
     </section>}
