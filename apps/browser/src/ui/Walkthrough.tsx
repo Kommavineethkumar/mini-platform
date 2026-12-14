@@ -172,9 +172,17 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
     if (tabId) {
       await activate(tabId);
       if (!current()) return;
-      since = await logEnd(tabId);
-      if (!current()) return;
-      await navigate(tabId, step.url);
+      const visit = followerVisit(tabId);
+      const page = pages.value[tabId];
+      const prior = nav.pages.get(withoutHash(step.url));
+      // Another highlight on a confirmed page must not reload the teammate's local work.
+      const reuseLoaded = prior?.id === tabId && visit && sameAddress(visit.url, step.url) &&
+        page?.wvId && !page.loading && !page.failed && !page.elsewhere;
+      if (!reuseLoaded) {
+        since = await logEnd(tabId);
+        if (!current()) return;
+        await navigate(tabId, step.url);
+      }
     } else tabId = await openTab(step.url, { private: identityFor(room.scope).private });
     nav.tab = tabId;
     if (!current()) return;

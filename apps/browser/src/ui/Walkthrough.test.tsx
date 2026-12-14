@@ -2061,6 +2061,32 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["already loaded", "needs recovery"] as const)("follows a new highlight on the same address when the original page is %s", async state => {
+    await join();
+    const url = "https://docs.example/guide";
+    await act(() => {
+      follower.apply({ type: "access", guests: [guest], self: guest.id });
+      follower.apply({ type: "step", step: step(1, url) });
+    });
+    await flush();
+    expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+    expect(openTab).toHaveBeenCalledTimes(1);
+
+    pages.value = { w: { wvId: "wv-w", loadStart: 10, loadCompletion: 11,
+      ...(state === "needs recovery" ? { failed: "Page did not load" } : {}) } };
+    if (state === "needs recovery") navigate.mockImplementationOnce(async () => {
+      pages.value = { w: { wvId: "wv-w", loadStart: 12, loadCompletion: 13 } };
+    });
+    await act(() => follower.apply({ type: "step", step: step(2, url, "New selection on this page") }));
+    await flush();
+
+    if (state === "already loaded") expect(navigate).not.toHaveBeenCalled();
+    else expect(navigate).toHaveBeenCalledExactlyOnceWith("w", url);
+    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(follower.opened).toHaveBeenLastCalledWith(2);
+    expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "New selection on this page");
+  });
+
   it.each([
     ["Explore on my own", "Rejoin presenter", "exploring"],
     ["Rejoin presenter", "Explore on my own", "following"],
