@@ -15,7 +15,7 @@ import { KEY } from "./keys";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
-import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
+import { DEFAULT_MEMORY_CONFIG, DAY, webHostsSeen, hostIsNever, type MemoryConfig } from "./config";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
@@ -827,6 +827,10 @@ export class MemoryEngine {
       const nt = normalize(text);
       if (!typed && shard.declined?.some(([t, until]) => t === nt && until > now)) return { status: "refused", code: "declined", reason: "You declined that earlier, so it was not suggested again." };
 
+      // A site the person listed as never to be remembered: nothing from a run that read it is saved, quietly or as a proposal.
+      const never = !typed ? who.web?.find((h) => hostIsNever(h, cfg.neverRememberHosts)) : undefined;
+      if (never) return { status: "refused", code: "declined", reason: `You asked Mini never to remember anything from ${never}, so nothing was saved.` };
+
       // Status: who may save quietly (D17).
       let status: MemoryItem["status"] = "active";
       let why = place.why;
@@ -1326,6 +1330,11 @@ export class MemoryEngine {
           res.dropped.push({ op, why: "the note is no longer there" });
           continue;
         }
+        // Notes saved before a site was listed are not merged or reworded into new ones.
+        if ((op.op === "merge" || op.op === "rewrite") && notes.some((i) => i.source.web?.some((w) => hostIsNever(w, this.cfg.neverRememberHosts)))) {
+          res.dropped.push({ op, why: "you asked Mini never to remember anything from a site these notes came from" });
+          continue;
+        }
         switch (op.op) {
           case "merge": {
             const src = notes;
@@ -1447,7 +1456,7 @@ export class MemoryEngine {
     for (const op of later) {
       const src = op.from.map((id) => pool.get(id)).filter((i): i is MemoryItem => !!i);
       const one = src.every((i) => i.scope === src[0].scope && (i.scopeId ?? "") === (src[0].scopeId ?? ""));
-      const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
+      const web = webHostsSeen(src.flatMap((i) => i.source.web ?? []));
       const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
       const r = await this.save(
         { text: op.text, type: op.type, ...(one && src[0].scope !== "chat" ? { scope: src[0].scope } : {}), ...(op.aliases ? { aliases: op.aliases } : {}), importance: Math.max(...src.map((i) => i.importance)) },

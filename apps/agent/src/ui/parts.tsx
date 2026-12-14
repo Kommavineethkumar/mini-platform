@@ -18,6 +18,7 @@ import { ChatAnswerShare } from "./ChatAnswerShare";
 import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
+import { isAttachmentRejection } from "../core/resilience";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -1006,6 +1007,14 @@ function runActions(run: Run, c: Controller) {
   return { can, latest: can && chat?.lastRunId === run.id };
 }
 
+/** Whether this run is the chat's last item and the message just before it carried an image, page, file or terminal (not only a skill). */
+function carriedAttachments(run: Run, c: Controller): boolean {
+  const items = (c.state as Controller["state"] | undefined)?.conv?.items;
+  const last = items?.[items.length - 1];
+  const user = items?.[items.length - 2];
+  return last?.kind === "run" && last.runId === run.id && user?.kind === "user" && !!user.attachments?.some((a) => a.kind !== "skill");
+}
+
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
   shareAnswer?: boolean;
@@ -1152,6 +1161,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const reply = live ? "" : replyText(run);
   const acts = live ? { can: false, latest: false } : runActions(run, c);
   const retry = () => void c.retryRun(run.id);
+  const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
+  const offerPlain = run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   const maxSteps = run.reason === "max_steps";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
@@ -1200,7 +1211,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
-          {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
+          {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
+          {acts.can && <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}
       {run.status === "stopped" && (

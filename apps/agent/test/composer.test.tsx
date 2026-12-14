@@ -515,6 +515,20 @@ describe("hero starters go through the composer's own submission", () => {
     expect(t.c.send).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("/skill hands its sentence to the skill draft, not to a run, and empties the box only when the card opened (%s)", async (started) => {
+    const t = setup();
+    const draftSkillFromSentence = vi.fn(async () => started);
+    const c = { ...t.c, setInteractionMode: vi.fn(), draftRevision: () => 0, saveDraft: (id: string | undefined, text: string) => { t.drafts.set(id, text); }, draftSkillFromSentence };
+    await act(async () => { render(<Composer c={c as never} s={{ ...t.s, conv: { id: "a" } } as never} />, root); });
+    await type("/skill  summarize my open tabs every morning ");
+    const box = root.querySelector("textarea");
+    assert(box, "Missing textarea after typing the /skill sentence");
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(draftSkillFromSentence).toHaveBeenCalledExactlyOnceWith("summarize my open tabs every morning");
+    expect(box.value).toBe(started ? "" : "/skill  summarize my open tabs every morning ");
+    expect(t.c.send).not.toHaveBeenCalled();
+  });
+
   it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
     const t = setup({ ensemble: true, session: { running: true, queue: [] } });
     await show(t);
@@ -658,4 +672,121 @@ it("leaves composing shortcut keys to the input method and sends only on a separ
   expect(input.value).toBe("候補を確認");
   await press("Enter");
   expect(send).toHaveBeenCalledExactlyOnceWith("候補を確認", expect.any(Object));
+});
+
+describe("a message that is only a skill's name", () => {
+  const skill = (name: string) => ({ id: `profile:${name}`, name, description: "", source: "profile" });
+  const setup = (over: Record<string, unknown> = {}, names = ["triage"]) => {
+    const drafts = new Map<string | undefined, string>();
+    const sent: { text: string; opts: unknown }[] = [];
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async (id: string | undefined) => drafts.get(id) ?? "",
+      saveDraft: (id: string | undefined, text: string) => drafts.set(id, text), draftRevision: () => 0,
+      send: vi.fn(async (text: string, opts: unknown) => { sent.push({ text, opts }); return true; }),
+      setEnsemble: vi.fn(), setResearch: () => {},
+      setInteractionMode: vi.fn(), applyCommandOptions: vi.fn(), draftSkillFromSentence: vi.fn(),
+    };
+    const s = {
+      conv: undefined, session: { running: false, queue: [] }, skills: names.map(skill), models: [{ id: "m1", name: "M1" }], modelsLoaded: true,
+      attachments: [], mode: "ask", thinking: "off", ...over,
+    };
+    return { c, s, drafts, sent };
+  };
+  const show = async ({ c, s }: { c: unknown; s: unknown }) => { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); };
+  const box = () => {
+    const input = root.querySelector("textarea");
+    assert(input, "Missing composer box");
+    return input;
+  };
+  const type = async (value: string) => {
+    const input = box();
+    await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const row = () => root.querySelector(".ag-skill-run");
+  const runButton = () => [...root.querySelectorAll<HTMLButtonElement>(".ag-skill-run button")].find((b) => b.textContent === "Run skill");
+
+  it("offers to run the skill when the box holds only its name, and for no other word or sentence", async () => {
+    const t = setup();
+    await show(t);
+    await type("triage");
+    expect(row()?.textContent).toBe("triage is a skill you can run.Run skill");
+    await type("  Triage ");
+    expect(row()).not.toBeNull();
+    for (const other of ["weekly", "tri", "triage the inbox", "/triage", ""]) { await type(other); expect(row(), other).toBeNull(); }
+  });
+
+  it("goes away as soon as the box no longer holds exactly the name", async () => {
+    const t = setup();
+    await show(t);
+    await type("triage");
+    expect(row()).not.toBeNull();
+    await type("triage ");
+    expect(row()).not.toBeNull();
+    await type("triage the");
+    expect(row()).toBeNull();
+  });
+
+  it("sends the plain word on Enter: nothing runs by itself", async () => {
+    const t = setup();
+    await show(t);
+    await type("triage");
+    await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    expect(t.c.send).toHaveBeenCalledExactlyOnceWith("triage", expect.objectContaining({ fromDraft: true }));
+  });
+
+  it("runs the skill the way /triage does when the button is pressed, then clears the box and the draft", async () => {
+    const t = setup();
+    await show(t);
+    await type("triage");
+    const button = runButton();
+    assert(button, "Missing Run skill button");
+    await act(async () => { button.click(); await Promise.resolve(); });
+    expect(t.c.send).toHaveBeenCalledExactlyOnceWith("/triage", { fromDraft: true });
+    expect(box().value).toBe("");
+    expect(t.drafts.get(undefined)).toBe("");
+    expect(row()).toBeNull();
+  });
+
+  it("sends a skill that shares a name with a composer command as the skill, not the command", async () => {
+    const t = setup({}, ["plan"]);
+    await show(t);
+    await type("plan");
+    const button = runButton();
+    assert(button, "Missing Run skill button");
+    await act(async () => { button.click(); await Promise.resolve(); });
+    expect(t.c.send).toHaveBeenCalledExactlyOnceWith("/plan", { fromDraft: true });
+    expect(t.c.setInteractionMode).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing for words the composer handles first, even when a skill has that name", async () => {
+    const t = setup({}, ["schedule", "compact", "goal", "resume", "triage"]);
+    await show(t);
+    for (const word of ["schedule", "compact", "goal", "resume"]) { await type(word); expect(row(), word).toBeNull(); }
+    await type("triage");
+    expect(row()).not.toBeNull();
+  });
+
+  it("shows nothing for a word that is also a prompt template", async () => {
+    const t = setup({ templates: [{ id: "t1", name: "triage", description: "", body: "Sort the inbox" }] });
+    await show(t);
+    await type("triage");
+    expect(row()).toBeNull();
+  });
+
+  const hidden: [string, Record<string, unknown>][] = [
+    ["a run is going", { session: { running: true, queue: [] } }],
+    ["a failed send is held", { failedSend: { text: "earlier", attachments: [] } }],
+    ["no models are available", { models: [], modelsLoaded: true }],
+    ["a recovered draft's model is under review", { recoveredDraftModel: { original: "m1" } }],
+  ];
+  for (const [when, over] of hidden) {
+    it(`is hidden while ${when}`, async () => {
+      const t = setup(over);
+      await show(t);
+      await type("triage");
+      expect(box().value).toBe("triage");
+      expect(row()).toBeNull();
+    });
+  }
 });

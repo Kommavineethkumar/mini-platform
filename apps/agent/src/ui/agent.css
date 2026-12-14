@@ -1221,6 +1221,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
 .ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--warn-ink); }
+.ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
 .ag-queue-chip.ag-queue-edit { height: auto; max-width: 100%; width: 100%; padding: var(--sp-1) var(--sp-15) var(--sp-1) 9px; border-radius: var(--r-lg); }
 .ag-queue-edit .inp { height: 24px; font-size: var(--fs-sm); }
 

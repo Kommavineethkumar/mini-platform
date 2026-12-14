@@ -92,6 +92,21 @@ export function parseSlash(text: string, skills: SkillInfo[]): Slash {
   return /^\S+$/.test(text.trim()) ? { kind: "unknown", name } : { kind: "none" };
 }
 
+/** Words the composer or Controller.send handles before it looks for a skill: its `/schedule`, `/resume`, `/goal` and `/compact`
+ *  intercepts. When send() grows another one, add it here. (Prompt templates are checked separately, see `skillByPlainName`.) */
+const HANDLED_BEFORE_SKILLS = new Set<string>([...BUILTIN_COMMANDS, "schedule"]);
+
+/**
+ * The skill a message names and nothing else: the whole text is `triage`, not `/triage` or `triage the inbox`.
+ * Only for a "Run skill" chip the person presses; it never runs anything. Nothing here when the `/name` form would not
+ * reach the skill, because the chip sends that form.
+ */
+export function skillByPlainName(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = []): SkillInfo | undefined {
+  const name = text.trim().toLowerCase();
+  if (!SKILL_NAME.test(name) || HANDLED_BEFORE_SKILLS.has(name) || findTemplate(name, templates)) return undefined;
+  return usable(skills).find((s) => s.name === name);
+}
+
 /** Composer suggestions for `/par`: built-in commands and skills whose name starts with what was typed. */
 export function slashMatches(text: string, skills: SkillInfo[]): { name: string; description: string; kind: "command" | "skill" }[] {
   const m = /^\/([a-z0-9_-]*)$/.exec(text);

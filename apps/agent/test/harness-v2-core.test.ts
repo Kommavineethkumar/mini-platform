@@ -5,7 +5,7 @@ import { RunGuard, minMode } from "../src/core/guard";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { classifyActionRisk, derivePermissionRule, evaluatePermissionRules, matchActionPattern, simulateDryRunTool } from "../src/core/permissions";
 import { interactionPrompt, personaPrompt, pinnedContextBlock } from "../src/core/prompt";
-import { NoProgressDetector, classifyError, shouldRetryError } from "../src/core/resilience";
+import { NoProgressDetector, classifyError, isAttachmentRejection, shouldRetryError } from "../src/core/resilience";
 import { BUILTIN_ROLES, listRoles, resolveRole, roleFromBot } from "../src/core/roles";
 import { BUILTIN_COMMANDS, expandSlashTemplate, parseSlash, slashSuggestions } from "../src/core/skills";
 import { AgentStore } from "../src/core/store";
@@ -245,6 +245,24 @@ describe("resilience", () => {
     expect(classifyError({ code: "upstream_error", message: "boom" })).toBe("transient");
     expect(classifyError(new Error("model down"))).toBe("unknown");
     expect(classifyError(undefined)).toBe("unknown");
+  });
+
+  it("recognises a provider turning down an image or file, and nothing else", () => {
+    const yes = [
+      "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum",
+      "Image does not match the provided media type",
+      "You uploaded an unsupported image",
+      "Invalid MIME type. Only image types are supported",
+      "Unsupported MIME type: application/pdf",
+      "This model does not support image input",
+    ];
+    for (const m of yes) expect(isAttachmentRejection(m), m).toBe(true);
+    const no = ["rate limit exceeded", "invalid api key", "prompt is too long: 210000 tokens", "fetch failed", "file not found", "", "The model returned an error."];
+    for (const m of no) expect(isAttachmentRejection(m), m).toBe(false);
+    // The class gate: a rate limit that names an image is still only a rate limit.
+    expect(isAttachmentRejection({ status: 429, message: "image rate limit exceeded" })).toBe(false);
+    // Known miss: a bare 413 "Request Entity Too Large" names no attachment, so the retry is simply not offered.
+    expect(isAttachmentRejection("Request Entity Too Large")).toBe(false);
   });
 
   it("decides retries narrowly", () => {

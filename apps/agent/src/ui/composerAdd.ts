@@ -67,3 +67,50 @@ export function saveRunMessage(r: SavedRecipe): string {
   if (r.where === "unconfirmed") return "Recipes didn’t confirm the save. Check Recipes before trying again.";
   return r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`;
 }
+
+// ---------------------------------------------------------------- @tab
+
+/** An open tab the "@" list can offer: its title and its site, never its address or its id as a label. */
+export interface OpenTab { id: string; title: string; host: string }
+
+/** One line of plain text: control, direction and zero-width characters dropped, spaces folded, cut to `max` with an ellipsis. */
+export function tabText(s: unknown, max: number): string {
+  const t = (typeof s === "string" ? s : "").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
+/** Most tabs the "@" list reads in; the menu itself shows far fewer. */
+const MAX_OPEN_TABS = 50;
+
+/**
+ * The person's tabs the "@" list may offer, from what `browser.tabs.list.v1` answered: web pages only, newest first.
+ * Agent tabs and private tabs are never offered. A snoozed or sleeping tab is left out too, because reading it would end
+ * the snooze or wake it. The address stays here: a row carries its site only.
+ */
+export function openTabsFrom(raw: unknown): OpenTab[] {
+  const rows = typeof raw === "object" && raw ? (raw as { tabs?: unknown }).tabs : undefined;
+  if (!Array.isArray(rows)) return [];
+  const found: (OpenTab & { last: number })[] = [];
+  for (const r of rows) {
+    if (typeof r !== "object" || !r) continue;
+    const t = r as Record<string, unknown>;
+    if (typeof t.id !== "string" || !t.id || t.agent === true || t.private === true || t.snoozedUntil || t.sleeping === true) continue;
+    let host: string;
+    try {
+      const u = new URL(String(t.url));
+      if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+      host = u.hostname.replace(/^www\./, "");
+    } catch { continue; }
+    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
+  }
+  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host }) => ({ id, title, host }));
+}
+
+/** What a tab that could not be read says, in words that never claim who decided (a Stop also reads as a denial). */
+export function tabReadError(status: string, code?: string): string {
+  if (status === "pending") return "Waiting for an answer in the Browser.";
+  if (code === "not_found") return "That tab was closed.";
+  if (code === "request_expired") return "There was no answer in time. Try again.";
+  if (code === "request_denied" || code === "forbidden") return "That tab was not shared.";
+  return "Could not read that tab.";
+}

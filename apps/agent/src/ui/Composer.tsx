@@ -9,13 +9,13 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
+import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { foreignRunWords } from "./uiState";
@@ -410,8 +410,12 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 
 export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string }
 
-/** What an `@` mention can become: a bot to hand the message to, a skill, a memory note, or a file to attach. */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = []): MentionItem[] {
+/**
+ * What an `@` mention can become: a bot to hand the message to, a skill, a memory note, a file to attach, or one of the
+ * person's open tabs (`tabs`, already safe to show) to attach as a page. Tabs take the room the other rows leave in the
+ * eight, and at least three; a tab already attached is not offered again.
+ */
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -428,7 +432,12 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
     for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
   }
   if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
-  return out.slice(0, 8);
+  const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
+  const open: MentionItem[] = want("tab")
+    ? tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" }))
+    : [];
+  const shown = open.slice(0, Math.max(3, 8 - out.length));
+  return [...out.slice(0, 8 - shown.length), ...shown];
 }
 
 export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
@@ -817,6 +826,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [sel, setSel] = useState(0);
   const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
+  /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+  /** A picked tab is being read (the Browser may ask the person first), and for how long it has been. */
+  const [tabRead, setTabRead] = useState(false);
+  const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
@@ -980,7 +994,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
-    if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
+    // `/skill <sentence>` is a command of the composer's own, not a message: there is nothing to steer or queue.
+    const skillCmd = !skillNamed("skill") && /^\/skill(?:\s|$)/i.test(value.trim());
+    if (pending === "ask" && fromBox && !skillCmd && needsHow(value, UI_COMMANDS, skillNamed)) {
       if (dict.listening) dict.abort();
       setAsking({ edit: edits.current, runId: s.session.runId });
       return;
@@ -1003,6 +1019,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         if (ta.current) { edits.current++; setText(keep); }
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
+      // Write a skill from one sentence. The card opens at once; the text stays in the box when it could not be started.
+      if (name === "skill" && !taken) { void c.draftSkillFromSentence(arg).then((started) => { if (started) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
@@ -1141,9 +1159,26 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const slashOpen = slashAll.length > 0 || !!lastRun;
   const saveAt = lastRun ? slash.length : -1;
   const at = slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
+  const mentionOpen = at && at.start !== mentionOff ? at.start : -1;
+  // The tab list is read once when the "@" list opens, never per key and never a page: only a pick reads a page.
+  useEffect(() => {
+    if (mentionOpen < 0 || typeof c.openTabs !== "function") { setOpenTabs((t) => (t.length ? [] : t)); return; }
+    let stale = false;
+    c.openTabs().then((t) => { if (!stale) setOpenTabs(t); }, () => { if (!stale) setOpenTabs([]); });
+    return () => { stale = true; };
+  }, [mentionOpen, c, convId]);
+  const tabReading = tabRead && s.attaching === "page";
+  useEffect(() => {
+    setTabSlow(false);
+    if (!tabReading) return;
+    const t = setTimeout(() => setTabSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, [tabReading]);
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs) : [];
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
+  const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
   const active = Math.min(sel, Math.max(0, menuLen - 1));
   useEffect(() => setSel(0), [text, slashFilter]);
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
@@ -1154,6 +1189,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (it.kind === "bot") c.attachBotMention(it.id);
     else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
     else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    // A tab is read only now, by its id, as a page.
+    else if (it.kind === "tab") {
+      const src = sources.find((x) => x.kind === "page");
+      if (src) { setTabRead(true); void Promise.resolve(c.attach(src, undefined, { id: it.id, title: it.label })).finally(() => setTabRead(false)); }
+    }
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
@@ -1400,6 +1440,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
             </div>
           )}
+          {plainSkill && (
+            <div class="ag-skill-run" role="status">
+              <span><b>{plainSkill.name}</b> is a skill you can run.</span>
+              <Button size="sm" kind="ghost" onClick={() => { sendText(`/${plainSkill.name}`, { fromBox: true }); ta.current?.focus(); }}>Run skill</Button>
+            </div>
+          )}
           {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
           {modelCheckFailed && <div class="ag-slash-unknown" role="status">
             <span>Could not check available models. You can still write a draft.</span>
@@ -1529,6 +1575,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           </div>
         </div>
         {pasteCheck.line}
+        {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}</p>}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
