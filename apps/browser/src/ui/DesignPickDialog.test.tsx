@@ -324,6 +324,34 @@ it.each(["Escape again", "header Close", "backdrop", "the original Cancel button
   },
 );
 
+it.each(["Cancel", "header Close", "backdrop", "reviewed Discard"] as const)(
+  "does not drop an unfinished Design Pick note when %s is used during composition", async gesture => {
+    const original = draftOf(part(1, gesture === "reviewed Discard" ? "Earlier note" : ""));
+    await show(original);
+    if (gesture === "reviewed Discard") await click("Cancel");
+    const note = notes()[0];
+    const control = gesture === "backdrop" ? body().querySelector<HTMLElement>(".mini-scrim") :
+      button(gesture === "header Close" ? "Close" : gesture === "reviewed Discard" ? "Discard notes" : "Cancel");
+    if (!note || !control) throw new Error("Missing the dialog control or note");
+    await act(() => {
+      note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      // The input method hasn't delivered its first input event yet.
+      control.click();
+    });
+    expect(designDraft.peek()).toBe(original);
+    expect(notes()[0]).toBe(note);
+    expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+
+    await act(() => { note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await type(note, "中央に配置");
+    expect(designDraft.peek()?.parts[0]?.note).toBe("中央に配置");
+    await click("Cancel");
+    expect(button("Discard notes")).toBeDefined();
+    await click("Discard notes");
+    expect(designDraft.peek()).toBeNull();
+  },
+);
+
 it("Escape closes the same way as Cancel", async () => {
   await show(draftOf(part(1)));
   await key(notes()[0] as HTMLTextAreaElement, { key: "Escape" });
