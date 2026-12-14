@@ -23372,3 +23372,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before saving any tab edit, require complete advertised overflow data. Preserve the last saved order and active tab on failed, missing, or malformed reads, and allow a later deliberate save after recovery.
 
 **Verification:** Three old-source regressions attempted incomplete writes. All 123 offline tests and Browser TypeScript passed. A synthetic 1,503-tab save resumed normally after recovery; no native startup, timing across independent writers, or production state tested.
+
+## Prompt 2725: Schedule: preserve multi-day events when date and clocks change together
+
+**Status:** Verified on main (c8c38dcbc42e9b8cf8c5506a00004805dff18406). Not deployed.
+
+**Prompt:** For existing shared multi-day project events, shift both saved local endpoint dates when the date changes, apply edited clocks separately, retain untouched precision, and block nonexistent daylight-saving times without writing.
+
+**Verification:** Six old-source failures reproduced. All 99 focused synthetic tests in America/New_York and Schedule TypeScript passed. An exact peer saw one legitimate change, the same-title event stayed unchanged, and a rejected stale change kept its draft. No deployed or native checks.
