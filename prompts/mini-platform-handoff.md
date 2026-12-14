@@ -26380,3 +26380,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an ordinary watch refresh reorders the same folder, keep the keyboard target on its exact path. If that path disappeared, do not fall back to the file open in Preview or silently choose a replacement. Existing folder, account and search changes still retire the cursor.
 
 **Verification:** Old two rendered cases selected the earlier preview instead. 185 tests across three suites and independent Files TypeScript passed. No native or live session.
+
+## Prompt 3100: Let Portal members recheck a disconnected Knowledge library
+
+**Status:** Verified on main (016dcc1a95ab024a28c9cf3f7226b0dd794da706). Not deployed.
+
+**Prompt:** When Knowledge was confirmed disconnected, give members a read-only check without leaving the page. Coalesce rapid clicks, show the current loading state, and restore usual browsing only after the same tree confirms a connection. Leave manager controls and writes unchanged.
+
+**Verification:** Old member fixture lacked a recovery control. All 16 focused offline tests and independent Portal TypeScript passed. No live Portal.
+
+## Prompt 3101: Show progress while Agent rebuilds the exact stale context review
+
+**Status:** Verified on main (233d99c94bf2e9798534ce95ff6510a7f302609d). Not deployed.
+
+**Prompt:** Mark Review again pending for its exact review, guard repeat clicks, and never let an older rebuild clear the status for a replacement. Cancel and deliberate edits remain available; the stale review still cannot launch.
+
+**Verification:** Old rendered fixture lacked exact rebuild status. 35 focused offline tests and independent Agent TypeScript passed; synthetic controller, no launch or live provider.
+
+## Prompt 3102: Keep keyboard focus in Browser Downloads during Retry
+
+**Status:** Verified on main (13c2a7bd3777bdaa4a9e7b3eb41f0db04c561225). Not deployed.
+
+**Prompt:** Following a keyboard retry, keep focus in the Downloads popup while history loads. If it fails, return focus to Retry only if the user has not moved. On success leave it at the heading. Do not duplicate reads or move focus the user placed elsewhere.
+
+**Verification:** Three old rendered focus losses reproduced. 89 focused tests and independent Browser TypeScript passed; one opt-in skipped. Not the native address-bar test.
