@@ -22464,3 +22464,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the source-rendered synthetic #2609 test for exact-thread readback, refusal, and zero new receiver sends or runs. Treat installed and deployed coverage separately.
 
 **Verification:** Test only. A mutation that hid the confirmed reply failed the intended assertion. All 35 board bot UI tests and Canvas TypeScript passed. No provider or installed Mini used.
+
+## Prompt 2612: Library screenshot thumbnails remain named buttons inside the list
+
+**Status:** Verified on main (3e76318722edf459aecb153723f763f5e1456b72). Not deployed.
+
+**Prompt:** Keep thumbnails as native named buttons and preserve preview choice and Escape focus return. Preserve the existing horizontal layout and scroll snap.
+
+**Verification:** One intended old-DOM failure; 24 focused tests and full Shell TypeScript passed. Native screen reader and visual layout not verified.
