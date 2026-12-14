@@ -23248,3 +23248,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On an already-open verified PDF, let Return to draft page keep the same unsent text and move locally without Portal access. Ignore stale controls after navigation and leave cross-revision opens unchanged.
 
 **Verification:** Closes only the local return-to-active-draft part of #105. Two old-source regressions made unnecessary reads. 279 offline tests and Reader TypeScript passed; two live opt-ins skipped. No actual sends, native runs, or permission changes.
+
+## Prompt 2710: Team Board: retain unsent conflict choices when Compare times out
+
+**Status:** Verified on main (bbc062e398a50e5aa0ab6ecd616f8c3088674425). Not deployed.
+
+**Prompt:** After a transient comparison failure, keep unsent proposal conflict choices privately and restore them only on deliberate comparison of the same ordered pair, revision and evidence; do not auto-apply.
+
+**Verification:** One intended old-source regression lost choices on the exact retry. 84 focused offline tests and Team Board TypeScript passed; one existing opt-in skipped. Refused, incomplete or materially changed comparisons do not restore choices.
