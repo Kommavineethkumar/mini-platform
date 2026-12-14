@@ -149,9 +149,9 @@ describe("Past chats in words", () => {
     expect(pastChatDays({ startedAt: p.startedAt, endedAt: p.startedAt + 60_000 })).not.toContain(" to ");
   });
 
-  it("counts messages and replies in the singular and the plural", () => {
-    expect(pastChatLine(p)).toBe(`1 message · 2 replies · ${pastChatDays(p)}`);
-    expect(pastChatLine({ ...p, messages: 3, runs: 1 })).toBe(`3 messages · 1 reply · ${pastChatDays(p)}`);
+  it("counts messages and runs in the singular and the plural", () => {
+    expect(pastChatLine(p)).toBe(`1 message · 2 runs · ${pastChatDays(p)}`);
+    expect(pastChatLine({ ...p, messages: 3, runs: 1 })).toBe(`3 messages · 1 run · ${pastChatDays(p)}`);
   });
 });
 
@@ -291,7 +291,7 @@ describe("Past chats on the bot's profile", () => {
     await c.startBotFresh(id);
     await profile(c, id);
     expect([...(past()?.querySelectorAll(".bot-past-title") ?? [])].map((x) => x.textContent)).toEqual(["And today?", QUESTION]);
-    expect(past()?.querySelector(".bot-past-line")?.textContent).toMatch(/^1 message · 1 reply · /);
+    expect(past()?.querySelector(".bot-past-line")?.textContent).toMatch(/^1 message · 1 run · /);
   });
 
   it("opens one to read: what was asked and what the bot answered, with nothing to send or change", async () => {
@@ -368,6 +368,38 @@ describe("Past chats on the bot's profile", () => {
     expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
     expect(reader()?.textContent).not.toContain(branchAnswer);
     expect(await c.store.getBotPastChat(id, archived.id)).toBeDefined();
+  });
+
+  it.each([
+    ["done", "The run finished without a written reply."],
+    ["error", "Scout's run failed: Fixture could not finish."],
+  ] as const)("counts archived %s runs without promising a written reply", async (status, outcome) => {
+    const { c, id, mini } = await setup();
+    await chatted(c, id);
+    const saved = await c.store.getRun("r1", { readOnly: true });
+    if (!saved) throw new Error("Missing the fixture run");
+    await c.store.saveRun({ ...saved, status, segments: [], error: status === "error" ? "Fixture could not finish." : undefined });
+    await c.store.modifyConversation(id, (cur) => { cur.lastStatus = status; cur.history = [{ role: "user", content: QUESTION }]; });
+    const archived = await c.startBotFresh(id);
+    expect(archived).toMatchObject({ messages: 1, runs: 1 });
+    await profile(c, id);
+    const open = vi.spyOn(c, "readBotPastChat");
+    const read = vi.spyOn(c.store, "getRun");
+    const invoke = vi.spyOn(mini, "invoke");
+    const model = vi.spyOn(mini, "capStream");
+    const write = vi.spyOn(mini.kv, "set");
+    await click(labelled("Read " + QUESTION));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await vi.waitFor(() => expect(dialog?.querySelector(".bot-past-ended")?.textContent).toBe(outcome));
+    expect(dialog?.querySelector(".msg-agent")).toBeNull();
+    expect(open.mock.calls).toEqual([[id, archived.id]]);
+    expect(read.mock.calls).toEqual([["r1", { readOnly: true }]]);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(past()?.querySelector(".bot-past-line")?.textContent).toMatch(/^1 message · 1 run · /);
+    expect(dialog?.textContent).toContain("1 message · 1 run · ");
+    expect(dialog?.textContent).not.toContain("1 reply");
   });
 
   it("says how a turn ended when it left no words or its record is gone", async () => {

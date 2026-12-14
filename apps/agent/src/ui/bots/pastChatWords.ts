@@ -29,6 +29,6 @@ export function pastChatDays(p: Pick<BotPastChatSummary, "startedAt" | "endedAt"
 /** What a filed chat is called: the first thing the person wrote in it, or its days when they wrote nothing. */
 export const pastChatTitle = (p: BotPastChatSummary): string => p.title.trim() || `Chat from ${pastChatDays(p)}`;
 
-/** A filed chat in one line: how much was said, and when. */
+/** A filed transcript counts run entries, including those without a written reply. */
 export const pastChatLine = (p: BotPastChatSummary): string =>
-  [count(p.messages, "message", "messages"), count(p.runs, "reply", "replies"), pastChatDays(p)].join(" · ");
+  [count(p.messages, "message", "messages"), count(p.runs, "run", "runs"), pastChatDays(p)].join(" · ");
