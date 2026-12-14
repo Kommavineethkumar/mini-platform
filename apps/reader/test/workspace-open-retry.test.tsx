@@ -119,6 +119,39 @@ it.each(["same visit", "leave and return", "unavailable permission"] as const)(
   },
 );
 
+it.each(["one retry", "two retries", "workspace round trip"] as const)(
+  "keeps the editable typed path after a missing file retry only for the same visit: %s", async route => {
+    fx.params.path = "";
+    fx.stat.mockReset().mockRejectedValue(Object.assign(new Error("Fixture file is missing"), { code: "not_found" }));
+    await act(() => render(<App />, root));
+    const field = pathInput(), form = field?.form;
+    if (!field || !form) throw new Error("Missing Reader path form");
+    await act(() => {
+      field.value = typedPath;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    const retries = route === "two retries" ? 2 : 1;
+    for (let attempt = 0; attempt < retries; attempt++) {
+      await vi.waitFor(() => expect(root.textContent).toContain(missing));
+      const button = retry();
+      if (!button) throw new Error("Missing Retry opening PDF");
+      await act(() => { button.click(); button.click(); });
+    }
+    await vi.waitFor(() => expect(root.textContent).toContain(missing));
+    if (route === "workspace round trip") {
+      await act(() => changeWorkspace("local:two"));
+      await act(() => changeWorkspace("local:one"));
+    }
+    const back = backFromError();
+    if (!back) throw new Error("Missing Back from failed retry");
+    await act(() => back.click());
+    expect(pathInput()?.value).toBe(route === "workspace round trip" ? "" : typedPath);
+    expect(fx.stat.mock.calls).toEqual(Array.from({ length: retries + 1 }, () => [hostPath(typedPath)]));
+    expect(fx.read).not.toHaveBeenCalled();
+  },
+);
+
 it("does not copy an incoming Reader PDF path into the form when its open fails", async () => {
   fx.params.path = "notes/handoff/received.pdf";
   fx.stat.mockReset().mockRejectedValueOnce(Object.assign(new Error("Fixture open failed"), { code: "not_found" }));

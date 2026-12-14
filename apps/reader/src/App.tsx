@@ -982,6 +982,16 @@ export function App() {
   };
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
   const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
+  const retryOpening = (generation: number) => {
+    const typed = typedOpening.current;
+    const opening = session.retryWorkspaceRead(generation);
+    if (opening && typed?.generation === generation && pathVisitCurrent(typed) &&
+        session.state.generation !== generation && session.state.status === "loading") {
+      // A retry starts a new open, but the path still came from the same form and workspace visit.
+      typedOpening.current = { ...typed, generation: session.state.generation };
+    }
+    void opening;
+  };
   const backFromOpenError = (generation: number) => {
     if (session.state.status !== "error" || session.state.generation !== generation) return;
     const typed = typedOpening.current;
@@ -1187,7 +1197,7 @@ export function App() {
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
-      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => void session.retryWorkspaceRead(s.generation)}>Retry opening PDF</Button>}
+      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
       <Button onClick={() => backFromOpenError(s.generation)}>Back</Button>
     </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
