@@ -142,7 +142,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     } finally { await act(async () => { finish?.(false); }); }
   });
 
-  it("saves one existing Memory edit and keeps newer text in that editor", async () => {
+  it("saves the latest visible Memory edit once and keeps newer text in that editor", async () => {
     const item = { id: "fixture", text: "Original synthetic note", type: "fact", scope: "workspace", status: "active",
       author: "person", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
     const { c, ui } = make({}, { items: [item] } as unknown as Partial<UiState["memory"]>);
@@ -152,16 +152,17 @@ describe("the Memory sheet's Files and History tabs", () => {
     await show(ui);
     await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
     const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
-    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
-    await type("Reviewed replacement");
+    const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Earlier replacement"));
     try {
       await act(() => {
+        type("Reviewed replacement");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         button("Save")!.click();
       });
       expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
       expect(button("Cancel")?.disabled).toBe(true);
-      await type("Newer revision still private");
+      await act(() => type("Newer revision still private"));
       await act(async () => { finish(true); });
       expect(root.querySelector(".mem-item input")).toBe(field);
       expect(field.value).toBe("Newer revision still private");

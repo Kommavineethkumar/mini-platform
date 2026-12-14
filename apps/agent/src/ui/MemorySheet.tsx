@@ -69,20 +69,23 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string>();
   const savingEdit = useRef(false);
+  const currentEdit = useRef<string>();
   const revision = useRef(0);
   const changeEdit = (text: string | undefined) => {
     revision.current++;
+    currentEdit.current = text;
     setEdit(text);
     setEditError(undefined);
   };
   const saveEdit = async () => {
-    if (edit === undefined || savingEdit.current) return;
+    const text = currentEdit.current;
+    if (text === undefined || savingEdit.current) return;
     const reviewed = revision.current;
     savingEdit.current = true;
     setSaving(true);
     setEditError(undefined);
     try {
-      if (await c.editMemory(it.id, edit) && revision.current === reviewed) changeEdit(undefined);
+      if (await c.editMemory(it.id, text) && revision.current === reviewed) changeEdit(undefined);
     } catch {
       setEditError("Could not save this note. Your edit is still here.");
     } finally {
