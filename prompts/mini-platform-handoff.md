@@ -23120,3 +23120,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When disconnected, describe zero cached notes without claiming the shared library is empty. Once connected, show confirmed empty or new teammate notes normally.
 
 **Verification:** One intended failure before the fix; 75 offline Notes tests and TypeScript passed. Synthetic viewer/teammate reconnect, no viewer writes or live/native check.
+
+## Prompt 2694: Reader Review offers recovery when its panel cannot open
+
+**Status:** Verified on main (a926e204285c905363c8d5697550ced20f153502). Not deployed.
+
+**Prompt:** Show loading progress and a nonmodal Retry or Close when the Review panel cannot open. Leave the PDF and reading controls available, and ignore late loads after Close or a workspace or document change.
+
+**Verification:** Four intended failures before the fix; 210 offline Reader tests and TypeScript passed, two live opt-ins skipped. Synthetic module loading; no Portal writes or native test.
