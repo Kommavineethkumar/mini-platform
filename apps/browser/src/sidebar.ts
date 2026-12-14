@@ -8,7 +8,8 @@ import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
-import { OWNER_TTL, type Owners } from "./core/ownership";
+import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
+import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { markdownLink } from "./core/tabsMarkdown";
@@ -20,8 +21,8 @@ import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
-import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { activeTab, dispatch, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -29,6 +30,7 @@ import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
+import { prompts } from "./live";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -115,6 +117,25 @@ const sessionClosed = (now: number) => closedToday(closedList.value, now).filter
 /** How many closed tabs "Reopen closed tabs" would bring back: 0 while the closed-tabs lab is off, so both tab menus agree. */
 export const closedReopenCount = (now = Date.now()) => (closedTabsOn.value ? sessionClosed(now).length : 0);
 
+/**
+ * Tabs the tidy must leave open though they are idle: the one in front, any tab another pane shows (it is not this view's to
+ * close), and a tab playing sound or with a card waiting for the person (any card, whether or not a Labs switch shows it).
+ */
+const tidyKeep = (now: number): ReadonlySet<string> => {
+  const keep = new Set<string>();
+  const front = activeTab.value?.id;
+  if (front) keep.add(front);
+  const held = owners.value, me = viewInstance();
+  const waiting = new Set(prompts.value.map((p) => p.tabId));
+  for (const t of tabs.value.tabs) {
+    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
+  }
+  return keep;
+};
+/** The tabs Tidy inactive tabs would close now, and how many more are idle: the menu row and the press both ask this one place. */
+const tidyCandidates = (now = Date.now()) =>
+  settings.value.tidyAfterDays < 1 ? { ids: [] as string[], left: 0 } : tidyList(tabs.value, settings.value, now, tidyKeep(now));
+
 export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   const live = liveEntries(now);
   if (!closedTabsOn.value) return live;
@@ -143,6 +164,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     mute: tabMuteStatus.value,
     asking: askingLines.value,
     closedCount: closedReopenCount(now),
+    tidyReady: tidyCandidates(now).ids.length > 0,
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
 };
@@ -200,7 +222,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -227,6 +249,13 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- commands
+
+/** The label of the toast button after a tidy. Never "Undo": the page-place toast listens for that one (pagePlaceRun.ts). */
+const TIDY_UNDO = "Bring back";
+/** The closed-tab ids of the last tidy that "Bring back" can still reopen; cleared by the first press. */
+let lastTidy: string[] = [];
+/** True while a tidy is running: a second press (double click) is ignored rather than answered with a false "nothing closed". */
+let tidying = false;
 
 /** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
 async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
@@ -265,6 +294,23 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       } catch {
         mini.ui.toastError("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
       }
+      break;
+    }
+    case "tidyInactive": {
+      // The idle tabs are worked out now, not when the menu was drawn, so a stale menu never closes a tab that was used since.
+      if (tidying) break;
+      const { ids, left } = tidyCandidates(Date.now());
+      if (!ids.length) { mini.ui.toast("Nothing to tidy."); break; }
+      tidying = true;
+      let result: Awaited<ReturnType<typeof tidyTabs>>;
+      try { result = await tidyTabs(ids); } finally { tidying = false; }
+      const { closed, evicted } = result;
+      if (!closed.length) { mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed."); break; }
+      lastTidy = closed;
+      let words = `Tidied ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
+      if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
+      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+      mini.ui.toast(words, TIDY_UNDO);
       break;
     }
     case "sleep": await sleepNow(e.id); break;
@@ -376,6 +422,27 @@ async function closedCommand(name: string, a: Record<string, unknown>): Promise<
   return { ok: true, ids: back.map((b) => b.id) };
 }
 
+async function bringBackTidied(ids: string[]): Promise<void> {
+  const back = await reopenClosed(ids).catch(() => []);
+  schedulePublish(0);
+  mini.ui.toast(back.length ? `Brought back ${back.length} ${back.length === 1 ? "tab" : "tabs"}.` : "Those tabs can't be brought back.");
+}
+
+/** Listens for the tidy toast's "Bring back" (`command toast.action`); one listener at a time, whatever the number of registrations. */
+let stopTidyUndo: (() => void) | undefined;
+function stopSidebarCommands() {
+  stopTidyUndo?.();
+  stopTidyUndo = undefined;
+}
+
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
+  stopSidebarCommands();
+  stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
+    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== TIDY_UNDO) return;
+    // Taken before any await: a second press finds nothing to bring back.
+    const ids = lastTidy;
+    lastTidy = [];
+    if (ids.length) void bringBackTidied(ids);
+  });
 }

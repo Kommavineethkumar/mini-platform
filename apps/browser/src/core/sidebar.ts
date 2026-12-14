@@ -32,7 +32,7 @@ export const ADD_PLACE = "addPlace";
 
 /**
  * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the moves to other groups go first (from the
- * last), then the engine choices, then the end of the list.
+ * last), then the engine choices and the tidy row, then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
   if (out.length <= max) return out;
@@ -42,7 +42,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     return next;
   };
   let next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", out);
-  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:"), next);
+  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION, next);
   return next.slice(0, max);
 }
 export interface SidebarEntry {
@@ -112,18 +112,23 @@ export interface EntryEnv {
   closedCount?: number;
   /** Whether a tab's site is muted (siteMute.ts): undefined for a tab with no site to mute, so its menu has no such row. */
   siteMuted?: (t: Tab) => boolean | undefined;
+  /** True only while the "inactive tabs" setting is on and at least one tab could be tidied: then a normal tab's menu offers it. */
+  tidyReady?: boolean;
 }
 
 /** The tab-menu row that is Shift+Cmd+T applied to everything this Browser view closed today; offered from two tabs. */
 export const REOPEN_ALL_ACTION = "reopenClosedAll";
 export const REOPEN_ALL_MIN = 2;
 
+/** The tab-menu row that closes the inactive tabs in one step (core/tidy.ts), with one "Bring back" for all of them. */
+export const TIDY_ACTION = "tidyInactive";
+
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -164,6 +169,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   if (closedCount >= REOPEN_ALL_MIN && !t.private) out.push({ id: REOPEN_ALL_ACTION, label: "Reopen closed tabs" });
+  if (tidyReady && !t.private && !t.agent) out.push({ id: TIDY_ACTION, label: "Tidy inactive tabs" });
   out.push({ id: "close", label: "Close tab", destructive: true });
   return fitActions(out);
 }
@@ -210,7 +216,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t)),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -294,6 +300,7 @@ interface CachedTabEntry {
   effectiveEngine: string | undefined;
   inspect: boolean;
   reopenAll: boolean;
+  tidyReady: boolean;
   siteMute: boolean | undefined;
   entry: SidebarEntry;
   thumb: string | undefined;
@@ -321,6 +328,7 @@ interface HoistedEnv {
   readonly enginesCurrent: string | undefined;
   readonly enginesRules: EngineMenuCtx["rules"] | undefined;
   readonly closedCount: number;
+  readonly tidyReady: boolean;
   readonly siteMuted: EntryEnv["siteMuted"];
 }
 
@@ -344,6 +352,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     enginesCurrent: eng?.current,
     enginesRules: eng?.rules,
     closedCount: env.closedCount ?? 0,
+    tidyReady: env.tidyReady === true,
     siteMuted: env.siteMuted,
   };
 }
@@ -370,6 +379,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const inspect = h.inspect ? !!h.inspect(tid) : false;
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
   const reopenAll = h.closedCount >= REOPEN_ALL_MIN && !t.private;
+  const tidyReady = h.tidyReady && !t.private && !t.agent;
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
 
   let icon: string | undefined;
@@ -410,6 +420,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.effectiveEngine === effectiveEngine &&
     prev.inspect === inspect &&
     prev.reopenAll === reopenAll &&
+    prev.tidyReady === tidyReady &&
     prev.siteMute === siteMute
   ) {
     prev.iconsRef = h.icons;
@@ -422,7 +433,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, siteMute, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, siteMute, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -895,6 +906,8 @@ export type Effect =
   | { kind: "copyLink"; id: string; markdown?: boolean }
   /** Bring back every tab this Browser view closed today (`reopenClosed`); the view reads the ring when it performs. */
   | { kind: "reopenClosedAll"; id: string }
+  /** Close the inactive tabs in one step (`tidyTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
+  | { kind: "tidyInactive"; id: string }
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
   | { kind: "takeover"; id: string }
@@ -1174,6 +1187,10 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
     case REOPEN_ALL_ACTION:
       if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");
       return { actions: [], effects: [{ kind: "reopenClosedAll", id: t.id }] };
+    case TIDY_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't tidy other tabs.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't tidy other tabs.");
+      return { actions: [], effects: [{ kind: "tidyInactive", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };
     case "takeover": return { actions: [], effects: [{ kind: "takeover", id: t.id }] };
     case "pause": if (!t.agent) throw new CommandError("conflict", "Only the agent's tabs can be paused."); return { actions: [], effects: [{ kind: "pause", id: t.id }] };

@@ -2,7 +2,7 @@
 // Pure. It only says which tabs are idle; whether each one is remembered is decided when the batch is written to the closed
 // ring (`pushClosedBatch`, core/closed.ts), and one Undo brings them all back with `takeClosedById`.
 import { closedEntry } from "./closed";
-import type { TabsState } from "./types";
+import type { Settings, TabsState } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -29,4 +29,9 @@ export function tabsToTidy(s: TabsState, now: number, days: number, keep: Readon
   }
   idle.sort((a, b) => a.at - b.at);
   return { ids: idle.slice(0, TIDY_MAX_PER_RUN).map((x) => x.id), left: Math.max(0, idle.length - TIDY_MAX_PER_RUN) };
+}
+
+/** The tabs to tidy under the person's setting: nothing while `tidyAfterDays` is 0 (off). Pure; `now` and `keep` come from the caller. */
+export function tidyList(s: TabsState, settings: Pick<Settings, "tidyAfterDays">, now: number, keep: ReadonlySet<string> = new Set()): { ids: string[]; left: number } {
+  return tabsToTidy(s, now, settings.tidyAfterDays, keep);
 }

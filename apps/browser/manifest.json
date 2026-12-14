@@ -2353,6 +2353,13 @@
       "default": 8
     },
     {
+      "key": "tidyAfterDays",
+      "type": "number",
+      "title": "Count tabs as inactive after (days)",
+      "description": "Tabs you have not used for this many days (1 to 365) count as inactive. Pinned, grouped and private tabs never do. 0 turns this off.",
+      "default": 0
+    },
+    {
       "key": "blockThirdPartyCookies",
       "type": "boolean",
       "title": "Block third-party cookies",

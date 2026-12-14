@@ -104,6 +104,8 @@ export interface Settings {
   sleepAfterMinutes: number;
   /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
   maxLiveTabs: number;
+  /** Tidy inactive tabs (core/tidy.ts): a tab unused for this many whole days counts as inactive. 0 = off (default), at most 365. */
+  tidyAfterDays: number;
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
@@ -148,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startWidgets: true,
   sleepAfterMinutes: 3,
   maxLiveTabs: 8,
+  tidyAfterDays: 0,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   newTabsOnTop: false,

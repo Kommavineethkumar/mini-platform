@@ -24,7 +24,7 @@ import { automationOf, engineById, engines as engineList, engineBusy } from "../
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
-import { closeTabWithUndo } from "../closeUndo";
+import { canCloseUnpinned, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -1016,6 +1016,7 @@ export function Main() {
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: summary.hasPrivate,
+    canCloseUnpinned: canCloseUnpinned(),
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
@@ -1121,6 +1122,7 @@ export function Main() {
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
         case "menu:closePrivate": await dispatch({ type: "closePrivate" }); break;
+        case "menu:closeUnpinned": await closeUnpinnedWithUndo(); break;
         default:
           if (id.startsWith("page:") && tab) void sharePageAction(tab.id, id.slice(5) as PageAction, undefined);
           else if (id.startsWith("snooze:") && tab) await handleSidebarCommand("sidebar.action", { id: tab.id, action: id }).catch((e) => setNote((e as Error).message));
@@ -1482,6 +1484,7 @@ export function Main() {
             </>
           )}
           {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
+          {canCloseUnpinned() && <><MenuSep /><MenuItem icon="x" danger onClick={() => { setMenu(null); void closeUnpinnedWithUndo(); }}>Close unpinned tabs</MenuItem></>}
           {summary.hasPrivate && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
         </Popup>
       )}

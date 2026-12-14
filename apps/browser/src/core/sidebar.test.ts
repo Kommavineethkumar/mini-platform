@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
 import { markdownLink } from "./tabsMarkdown";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
@@ -526,5 +526,76 @@ describe("Reopen closed tabs (tab menu)", () => {
     expect(all.length).toBeLessThanOrEqual(MAX_ACTIONS);
     expect(all.map((a) => a.id)).toContain("reopenClosedAll");
     expect(all[all.length - 1]?.id).toBe("close");
+  });
+});
+
+describe("Tidy inactive tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "g", { agent: true });
+  const acts = (s: TabsState, id: string, tidyReady?: boolean) => tabActions(tab(s, id), s, undefined, false, undefined, 0, undefined, tidyReady);
+
+  it("offers Tidy inactive tabs only when tidyReady is true", () => {
+    const s = menu();
+    expect(acts(s, "a").map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(acts(s, "a", false).map((a) => a.id)).not.toContain(TIDY_ACTION);
+    const all = acts(s, "a", true);
+    const at = all.findIndex((a) => a.id === TIDY_ACTION);
+    expect(all[at]).toEqual({ id: "tidyInactive", label: "Tidy inactive tabs" });
+    expect(all[at + 1]?.id).toBe("close");
+  });
+
+  it("has no Tidy inactive tabs row on a private or an agent tab even when tidyReady", () => {
+    const s = menu();
+    expect(acts(s, "p", true).map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(acts(s, "g", true).map((a) => a.id)).not.toContain(TIDY_ACTION);
+  });
+
+  it("fitActions drops the tidy row first, never the Close row", () => {
+    const rows = [
+      ...Array.from({ length: MAX_ACTIONS - 1 }, (_, i) => ({ id: `row${i}`, label: `Row ${i}` })), // one over the limit with tidy and Close
+      { id: TIDY_ACTION, label: "Tidy inactive tabs" },
+      { id: "close", label: "Close tab", destructive: true },
+    ];
+    const fit = fitActions(rows);
+    expect(fit).toHaveLength(MAX_ACTIONS);
+    expect(fit.map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(fit[fit.length - 1]?.id).toBe("close");
+  });
+
+  it("refreshes a tab menu when tidyReady flips (the entry cache)", () => {
+    const s = menu();
+    const entry = (tidyReady: boolean) => {
+      const found = buildEntries(s, { now: 5000, tidyReady }).find((e) => e.id === "a");
+      if (!found) throw new Error("No entry for the test tab.");
+      return found;
+    };
+    const has = (e: ReturnType<typeof entry>) => (e.actions ?? []).some((a) => a.id === TIDY_ACTION);
+    const off = entry(false);
+    const on = entry(true);
+    const onAgain = entry(true);
+    const back = entry(false);
+    expect(has(off)).toBe(false);
+    expect(has(on)).toBe(true);
+    expect(onAgain).toBe(on);
+    expect(has(back)).toBe(false);
+  });
+
+  it("plans one tidyInactive effect and no tab actions", () => {
+    const plan = planCommand(menu(), "sidebar.action", { id: "a", action: "tidyInactive" }, env);
+    expect(plan.effects).toEqual([{ kind: "tidyInactive", id: "a" }]);
+    expect(plan.actions).toEqual([]);
+  });
+
+  it("refuses a private tab and an agent tab in plain words", () => {
+    expect(() => planCommand(menu(), "sidebar.action", { id: "p", action: "tidyInactive" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't tidy other tabs." }),
+    );
+    expect(() => planCommand(menu(), "sidebar.action", { id: "g", action: "tidyInactive" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Agent tabs can't tidy other tabs." }),
+    );
   });
 });
