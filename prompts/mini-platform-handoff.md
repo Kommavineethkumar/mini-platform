@@ -23916,3 +23916,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Extend the existing reviewed-answer share rehearsal with a second, disposable recipient Host. Use a prebuilt Host with verified build provenance, providers and agent discovery disabled, a pinned separate Portal, and a matching signed first-party Portal package/catalog and Shell. Reuse the same isolated recipient profile across one clean restart. Through ordinary Portal Shared, open the exact reviewed answer by its confirmed identifier with a different same-title answer as a decoy. Test the already-reviewed synthetic result only; do not run an agent or model, resend a share, or change any grants.
 
 **Acceptance:** Record the verified Host, Portal, Shell and installed package fingerprints and the empty provider list. The exact approved snapshot opens read-only after restart with the same recipient, account and workspace; the decoy is never opened and there are no additional share writes. Distinguish this from an ordinary source-rendered remount, and make no live or deployed claim.
+
+## Prompt 2793: Reader: distinguish a declined Agent handoff from an unknown outcome
+
+**Status:** Verified on main (6ee93f6ccc27361cab14a26264f256bc770025e4). Not deployed.
+
+**Prompt:** Say the handoff was declined when the exact response says so. Keep the existing check-first advice for unknown outcomes, do not claim success or retry, and retire feedback after opening a different PDF.
+
+**Verification:** Old rendered test mislabeled a clear decline. 101 focused offline tests and Reader TypeScript were rerun against the changed UI kit before push. Synthetic handoffs only; no Agent provider, native or deployed testing.
+
+## Prompt 2794: Portal: refresh Knowledge search without reusing a pending read
+
+**Status:** Verified on main (46896f0181223a94fdb78a14a2c64558a51c02d9). Not deployed.
+
+**Prompt:** A deliberate Refresh starts a new exact account-scoped search. A late older result must not replace the refreshed snippets, and waiting for the new read should not claim no results.
+
+**Verification:** Old fixture made only one wire read and waited on the stale result. 13 focused synthetic tests and Portal TypeScript passed against the post-merge UI kit. No live or installed check.
+
+## Prompt 2795: Canvas: keep the user’s presentation when a stale Follow arrives
+
+**Status:** Verified on main (d196fb0ab0a7e2cc30a9fdb89d5104b2374a3265). Not deployed.
+
+**Prompt:** When its own presentation has already started, ignore a queued teammate Follow from the still-painted notice. Start Follow only if the peer is still presenting. Do not make board edits.
+
+**Verification:** The old same-turn fixture replaced a live local show while the Follow button was still connected. All 106 focused tests and Canvas TypeScript passed with teammate presence preserved. Not native or deployed.
