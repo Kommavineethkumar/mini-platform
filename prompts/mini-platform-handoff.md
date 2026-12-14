@@ -22456,3 +22456,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not infer a saved branch reply was removed when this archive view did not load it. Show an unavailable-in-this-view status without changing archive reads or retention.
 
 **Verification:** One old incorrect retention claim reproduced against a still-saved branch reply; four focused offline tests and Agent TypeScript passed. Not branch-reply recovery.
+
+## Prompt 2611: Canvas regression verifies confirmed tagged reply after teammate reopens Comments
+
+**Status:** Verified on main (3944744a67345defc218dbc636ca5b2314b700a5). Not deployed.
+
+**Prompt:** Keep the source-rendered synthetic #2609 test for exact-thread readback, refusal, and zero new receiver sends or runs. Treat installed and deployed coverage separately.
+
+**Verification:** Test only. A mutation that hid the confirmed reply failed the intended assertion. All 35 board bot UI tests and Canvas TypeScript passed. No provider or installed Mini used.
