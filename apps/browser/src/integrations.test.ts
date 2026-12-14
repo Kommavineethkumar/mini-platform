@@ -95,6 +95,45 @@ it("uses the changed-page notice when a rejected Notes extract belongs to an ear
   expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or workspace changed. Select the content again.");
 });
 
+it.each([
+  ["noteSelection", "rejected"],
+  ["askSelection", "malformed"],
+  ["editor", "malformed"],
+  ["speak", "malformed"],
+] as const)("reports unreadable selection from %s (%s) without handing it off", async (action, mode) => {
+  if (mode === "rejected") evalIn.mockRejectedValueOnce(new Error("Fixture selection read unavailable"));
+  else evalIn.mockResolvedValueOnce({ text: "not a selection result" });
+
+  await sharePageAction("a", action);
+
+  expect(evalIn).toHaveBeenCalledOnce();
+  expect(openView).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t read this selection. Try again, or select the text again.");
+
+  evalIn.mockResolvedValueOnce("Fresh selection");
+  await sharePageAction("a", "noteSelection");
+  expect(sheet().capture.selection).toBe("Fresh selection");
+  expect(evalIn).toHaveBeenCalledTimes(2);
+  expect(quietToast).toHaveBeenCalledOnce();
+});
+
+it("retains the page-change notice when the selection read fails after a same-address reload", async () => {
+  let fail!: (reason: Error) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>((_, reject) => { fail = reject; }));
+  const opening = sharePageAction("a", "noteSelection");
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  fail(new Error("Fixture selection read unavailable"));
+
+  await opening;
+
+  expect(openView).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or workspace changed. Select the content again.");
+});
+
 it("asks for a selection before opening the sheet for Save selection to Notes", async () => {
   evalIn.mockResolvedValue("");
   await sharePageAction("a", "noteSelection");
