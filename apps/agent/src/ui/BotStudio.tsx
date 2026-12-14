@@ -1123,7 +1123,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
 /** The master-detail Studio: every bot and the templates on the left, the picked bot (or a new one) on the right. */
 function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
   const bots = s.convs.filter((x) => x.bot);
-  const { conv, missing, reload } = useBot(c, s, botId, given);
+  const { conv, missing, unavailable, reload, retry } = useBot(c, s, botId, given);
   const [bp, setBp] = useState(BLANK_TEMPLATE);
   // Without a bot picked the Studio opens on the fleet; a template, a ready-made bot or "New bot" swaps it for the create flow.
   const [home, setHome] = useState(true);
@@ -1163,6 +1163,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
       <div class="bs-main">
         {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} onStart={startNew} /> : <div class="bs-panel"><BotCreate c={c} s={s} template={bp} onTemplate={setBp} onCreated={onSelect} onCancel={goHome} /></div>)
           : conv ? <StudioPanels key={conv.id} c={c} s={s} conv={conv} tab={tab} onTab={onTab} reload={reload} />
+            : unavailable ? <div class="bs-panel"><LoadFailed what="this bot" reason="" onRetry={retry} /></div>
             : missing ? <div class="muted bs-panel" role="status">This bot no longer exists. Pick another, or start a new one.</div>
               : <div class="muted bs-panel" role="status"><Spinner size={12} /> Loading…</div>}
       </div>

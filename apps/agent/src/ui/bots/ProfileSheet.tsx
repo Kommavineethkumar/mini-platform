@@ -7,6 +7,7 @@ import { BotFace } from "../BotFace";
 import { toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { PastChats } from "./PastChats";
+import { LoadFailed } from "./LoadFailed";
 import { errText } from "./actions";
 import { botProfile } from "./profile";
 import { useBot } from "./useBot";
@@ -45,7 +46,7 @@ function Profile({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation
  */
 export function BotProfileModal({ c, s, onEdit }: { c: Controller; s: UiState; onEdit: (botId: string) => void }) {
   const id = s.profileBotId;
-  const { conv, missing } = useBot(c, s, id);
+  const { conv, missing, unavailable, retry } = useBot(c, s, id);
   if (!id) return null;
   const name = conv ? botProfile(s, conv).name : undefined;
   /** Every way on closes the profile first: it is a place to look from, not to stay in. */
@@ -66,6 +67,7 @@ export function BotProfileModal({ c, s, onEdit }: { c: Controller; s: UiState; o
         </>
       )}>
       {conv ? <Profile c={c} s={s} conv={conv} />
+        : unavailable ? <LoadFailed what="this bot" reason="" onRetry={retry} />
         : missing ? <div class="muted" role="status">This bot no longer exists.</div>
         : <div class="muted" role="status"><Spinner size={12} /> Loading…</div>}
     </Sheet>
