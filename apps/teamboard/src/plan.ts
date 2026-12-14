@@ -207,6 +207,7 @@ export interface Timeline {
   end: string;
   days: number;
   weeks: TimelineWeek[];
+  /** Today’s exact offset, or -1 when it is outside the drawn range. */
   todayOffset: number;
   rows: TimelineRow[];
   /** Every milestone target in range, for the status grouping's own row. */
@@ -235,6 +236,7 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
   if (days > MAX_TIMELINE_DAYS) { days = MAX_TIMELINE_DAYS; end = addDays(start, days - 1); }
 
   const at = (day: string): number => Math.max(0, Math.min(days - 1, daysUntil(day, start) ?? 0));
+  const todayOffset = daysUntil(o.today, start) ?? -1;
   const weeks: TimelineWeek[] = [];
   for (let off = 0; off < days; off += 7) { const date = addDays(start, off); weeks.push({ date, offset: off, label: shortDay(date) }); }
 
@@ -269,7 +271,7 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
     }
   }
   return {
-    start, end, days, weeks, todayOffset: at(o.today), rows,
+    start, end, days, weeks, todayOffset: todayOffset >= 0 && todayOffset < days ? todayOffset : -1, rows,
     markers: targets.map((m) => ({ milestone: m, offset: at(m.dueDate!) })).sort((a, b) => a.offset - b.offset),
     unscheduled,
   };
