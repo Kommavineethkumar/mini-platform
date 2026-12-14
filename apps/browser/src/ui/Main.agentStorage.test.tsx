@@ -96,6 +96,25 @@ it("the browser.agentStorage command opens it too, and Close puts it away", asyn
   expect(dialogOpen()).toBe(false);
 });
 
+it("⌥⌘K and Ctrl+Alt+K inside the Browser open it, and the same keys with Shift or without Alt do not", async () => {
+  await open("https://shop.example/cart");
+  // (jsdom answers "is AltGraph down" with "is Alt down"; a real Alt+K is not AltGr+K, so the stand-in says no.)
+  const press = async (init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { key: "k", code: "KeyK", bubbles: true, cancelable: true, ...init });
+    e.getModifierState = () => false;
+    await act(async () => { dispatchEvent(e); await settle(); });
+  };
+  await press({ metaKey: true });
+  await press({ metaKey: true, altKey: true, shiftKey: true });
+  expect(dialogOpen()).toBe(false);
+  await press({ metaKey: true, altKey: true });
+  expect(text()).toContain("Notes agents saved for shop.example");
+  await act(async () => { document.querySelector<HTMLButtonElement>("button[aria-label='Close']")?.click(); await settle(); });
+  expect(dialogOpen()).toBe(false);
+  await press({ ctrlKey: true, altKey: true });
+  expect(dialogOpen()).toBe(true);
+});
+
 it("on a private tab or a page that is not on the web, the toolbar menu leaves it out, and the command says why in plain words", async () => {
   await frameWithBand();
   await open("https://shop.example/cart", { private: true });

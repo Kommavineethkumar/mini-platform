@@ -1,6 +1,6 @@
 // "Agent storage": the view of what agents have saved for the site the current tab is on (agentStorage.ts). It is opened from the
-// page menu, the toolbar menu and the Browser's More menu (all directly below Inspect), through the `browser.agentStorage`
-// command, and from Site information. Each entry shows its key, whether
+// page menu, the toolbar menu and the Browser's More menu, from the shell's command bar and the Browser's app menu, with ⌥⌘K
+// (Ctrl+Alt+K), and from Site information; all of them send `browser.agentStorage`. Each entry shows its key, whether
 // it is for the whole site or one page, its size, when it was saved and the start of its value; the figure says how much of the
 // site's room is used. One entry can be removed, and everything for the site can be cleared after a confirmation. It reads again
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
