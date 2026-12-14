@@ -58,6 +58,39 @@ it("says how many entries changed after Refresh, and where read access comes fro
   expect(root.textContent).toContain("Refreshed just now: 3 entries changed in this folder.");
 });
 
+it("lets a disconnected Knowledge member check for a repository a teammate connects", async () => {
+  const disconnected = normTree({ connected: false, path: "", folders: [], entries: [] });
+  let ready!: (result: ReturnType<typeof tree>) => void;
+  const response = new Promise<ReturnType<typeof tree>>(resolve => { ready = resolve; });
+  fx.trees = [disconnected, response];
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const search = () => root.querySelector('input[placeholder="Search knowledge"]');
+  const check = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Check for Knowledge");
+  expect(root.textContent).toContain("has not connected a knowledge repository yet");
+  expect(search()).toBeNull();
+  expect(check(), "A disconnected member needs an explicit Knowledge check").toBeDefined();
+  expect(fx.treeReads).toBe(1);
+
+  const action = check()!;
+  await act(() => { action.click(); action.click(); });
+  expect(fx.treeReads).toBe(2);
+  expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+  expect(root.textContent).not.toContain("has not connected a knowledge repository yet");
+  expect(search()).toBeNull();
+
+  await act(() => ready(tree([entry("org/team-checklist.md", 1)])));
+  await settle();
+  expect(root.textContent).toContain("org/team-checklist.md");
+  expect(root.textContent).not.toContain("Refreshed just now");
+  expect(search()).not.toBeNull();
+  expect(check()).toBeUndefined();
+  expect(refresh()).toBeDefined();
+  expect(fx.sync).not.toHaveBeenCalled();
+  expect(fx.disconnect).not.toHaveBeenCalled();
+  expect(fx.request).not.toHaveBeenCalled();
+});
+
 it("says nothing about changes when the refresh fails", async () => {
   fx.trees = [tree([entry("org/a.md", 1)])];
   await act(async () => { render(h(Knowledge, null), root); });

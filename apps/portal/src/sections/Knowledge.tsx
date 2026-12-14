@@ -116,6 +116,12 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const reset = () => { setLabels({}); openFolder(""); };
   const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); setRefreshed(null); baseline.current = null; };
   const connected = tree.data ? tree.data.connected : true;
+  const checkingConnection = useRef(false);
+  const checkConnection = async () => {
+    if (checkingConnection.current) return;
+    checkingConnection.current = true;
+    try { await tree.reload(); } finally { checkingConnection.current = false; }
+  };
 
   const body = () => {
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
@@ -123,7 +129,8 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     return (
       <Async res={currentRead(tree)}>
         {(t) => {
-          if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED} />;
+          if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED}
+            action={<Button size="sm" onClick={() => void checkConnection()}>Check for Knowledge</Button>} />;
           if (t.path !== path) return <LoadingRows />;
           const note = staleNote(t.stamp, now);
           return (
