@@ -26228,3 +26228,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an exact same-board refresh confirms removal, keep genuine unsaved Notes separately copyable from unsent comments. Do not expose untouched notes or a save still in flight. Never attach text to a same-title replacement or add local storage.
 
 **Verification:** Notes-only and combined draft recovery failed on old code. 189 focused offline tests and independent Team Board TypeScript passed (4 opted out). No live tasks or writes.
+
+## Prompt 3081: Files opens a confirmed search result during background refresh
+
+**Status:** Verified on main (5c600f31970f93519b9d8fa689a343d6133fda8b). Not deployed.
+
+**Prompt:** Allow a deliberate click or Enter on the current exact search result during a quiet same-folder refresh. Keep foreground navigation, current query, composition and workspace guards. Later folder data must not displace the chosen preview.
+
+**Verification:** Both old pointer and keyboard paths skipped the file read. 183 focused offline tests and independent Files TypeScript passed. No actual file access.
