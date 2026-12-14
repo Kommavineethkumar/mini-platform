@@ -24756,3 +24756,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the private saved-attempt read fails, offer a single-flight local Retry without reopening the page. Keep promotion disabled while reading or when a pending attempt remains, then restore the explicit Check option.
 
 **Verification:** Rendered synthetic v2 storage failure retries only the existing key, without contacting Portal or writing anything; pending marker still blocks promotion. 37 focused tests and TypeScript passed, one opt-in skipped.
+
+## Prompt 2898: Agent Inspector: pick up completed composed text in plan feedback
+
+**Status:** Verified on main (ed87c1fbcbee56bfbce4522334a71b92a6c3011a). Not deployed.
+
+**Prompt:** Read the exact finished text at composition end if the plan feedback editor is still open, even without an input event afterward. Don’t submit unfinished text or auto-submit after composition.
+
+**Verification:** Rendered plain and Japanese input cases verify exact replacement-plan scope, no callback mid-composition and one mocked callback only after explicit action. Two focused tests and TypeScript passed. No provider or live send.
