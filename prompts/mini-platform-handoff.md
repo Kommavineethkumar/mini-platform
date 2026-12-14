@@ -26886,3 +26886,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a report comparison response cannot confirm both selected revisions, Retry comparison must bypass that cached result and issue one fresh read for the same pair.
 
 **Verification:** Four focused tests and Portal TypeScript passed. Broader suite had the same 13 pre-existing failures before and after. Double click issued one fresh GET for the exact pair, with no writes or live Portal.
+
+## Prompt 3163: Agent Compare branches updates when the current chat advances
+
+**Status:** Verified on main (c3e1a925f446a926e145c614934d4f2514fe651c). Not deployed.
+
+**Prompt:** Refresh the same explicitly selected fork when the current transcript changes. Drop the older comparison even if its read finishes last; do not switch branches or run the Agent.
+
+**Verification:** Nine focused tests and Agent TypeScript passed. Held fixture verified exactly two reads of the same fork and ignored the older completion. No native or live Agent operation.
+
+## Prompt 3164: Browser ignores delayed Paste and go after focus moves
+
+**Status:** Verified on main (da14244c18a41380b4f9507fa18dcc9e0ecde6a9). Not deployed.
+
+**Prompt:** If a user moves focus to another Browser control while Paste and go waits for the clipboard, neither a success nor a refusal should navigate or pull focus back.
+
+**Verification:** 81 focused Browser tests and TypeScript passed. Both outcomes reproduced with a fake delayed clipboard and an actual rendered focus target. Native address-bar click-away is separate and unverified.
+
+## Prompt 3165: Canvas Review Queue keeps focus when a teammate removes a row
+
+**Status:** Verified on main (cef24eae28e6624f305a4cd35fc9d6f7f4e1cdc7). Not deployed.
+
+**Prompt:** If a teammate resolves the last thread or removes the focused frame, return focus to the Review Queue toggle without opening anything. Leave outside focus unchanged.
+
+**Verification:** Eight focused shared-review tests and Canvas TypeScript passed. Two old focus-to-body regressions reproduced and the outside focus control passed. No live board or native check.
