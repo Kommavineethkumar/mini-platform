@@ -26,14 +26,14 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   const [view, setView] = useState<AgentServiceListing>();
   const [draft, showDraft] = useState(emptyDraft);
   const latestDraft = useRef(draft);
-  const [refreshReview, paintRefreshReview] = useState<{ draft: typeof draft }>();
-  const activeRefreshReview = useRef<typeof refreshReview>();
-  const setRefreshReview = (review?: typeof refreshReview) => {
-    activeRefreshReview.current = review;
-    paintRefreshReview(review);
+  const [draftReview, paintDraftReview] = useState<{ draft: typeof draft; action: "refresh" | "close" }>();
+  const activeDraftReview = useRef<typeof draftReview>();
+  const setDraftReview = (review?: typeof draftReview) => {
+    activeDraftReview.current = review;
+    paintDraftReview(review);
   };
   const setDraft = (value: typeof draft) => {
-    setRefreshReview();
+    setDraftReview();
     latestDraft.current = value;
     showDraft(value);
   };
@@ -198,28 +198,41 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     if (!current() || lock.current || pending) return;
     const text = latestDraft.current;
     if (view && (text.objective !== "" || text.acceptance !== "")) {
-      if (!activeRefreshReview.current) setRefreshReview({ draft: text });
+      if (activeDraftReview.current?.action !== "refresh") setDraftReview({ draft: text, action: "refresh" });
       return;
     }
     void reload(true);
   };
-  const discardAndRefresh = (review: NonNullable<typeof refreshReview>) => {
-    if (!current() || lock.current || pending || activeRefreshReview.current !== review || latestDraft.current !== review.draft) return;
-    setRefreshReview();
-    void reload(true);
-  };
-  const close = () => {
-    if (!live.current || lock.current || managementBusy) return;
+  const finishClose = () => {
     live.current = false;
     onClose();
   };
+  const discardDraft = (review: NonNullable<typeof draftReview>) => {
+    if (!current() || lock.current || managementBusy || pending ||
+        activeDraftReview.current !== review || latestDraft.current !== review.draft) return;
+    setDraftReview();
+    if (review.action === "close") finishClose();
+    else void reload(true);
+  };
+  const close = () => {
+    if (!live.current || lock.current || managementBusy) return;
+    const text = latestDraft.current;
+    if (!pending && !order && view && (text.objective !== "" || text.acceptance !== "")) {
+      if (current() && activeDraftReview.current?.action !== "close") setDraftReview({ draft: text, action: "close" });
+      return;
+    }
+    finishClose();
+  };
+  // Dialog's Escape listener retains its initial callback; read today's form and scope.
+  const closeAction = useRef(close);
+  closeAction.current = close;
   return <Dialog title="Agent service directory" sub={`Services offered to ${workspaceName}. The receiving team decides whether to accept each request.`}
-    width={760} onClose={close} footer={<>
+    width={760} onClose={() => closeAction.current()} footer={<>
       <Button disabled={busy || managementBusy} onClick={close}>Close</Button>
       {directory?.canManage && !view && !order && !pending &&
         <Button disabled={busy || managementBusy} onClick={() => setManage(value => !value)}>{manage ? "Browse services" : "Manage services"}</Button>}
       {!manage && !order && !pending && <Button disabled={busy} onClick={refresh}>Refresh directory</Button>}
-      {view && !order && <Button kind="primary" disabled={busy || !checked || !valid || !!pending && !canRetry} onClick={() => void submit()}>
+      {view && !order && <Button kind="primary" disabled={busy || draftReview?.action === "close" || !checked || !valid || !!pending && !canRetry} onClick={() => { if (activeDraftReview.current?.action !== "close") void submit(); }}>
         {pending ? "Retry exact request" : "Send work order"}
       </Button>}
     </>}>
@@ -256,10 +269,10 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
             onInput={value => editDraft("objective", value)} />
           <TextArea label="Acceptance criteria" rows={3} value={draft.acceptance} disabled={busy || !!pending && !canRetry}
             onInput={value => editDraft("acceptance", value)} />
-          {refreshReview && <div>
-            <p role="status">Refreshing the directory would discard your unsent work order.</p>
-            <Button disabled={busy} onClick={() => { if (activeRefreshReview.current === refreshReview) setRefreshReview(); }}>Keep editing</Button>
-            <Button disabled={busy} onClick={() => discardAndRefresh(refreshReview)}>Discard draft and refresh</Button>
+          {draftReview && <div>
+            <p role="status">{draftReview.action === "close" ? "Closing the directory would discard your unsent work order." : "Refreshing the directory would discard your unsent work order."}</p>
+            <Button disabled={busy} onClick={() => { if (activeDraftReview.current === draftReview) setDraftReview(); }}>Keep editing</Button>
+            <Button disabled={busy} onClick={() => discardDraft(draftReview)}>{draftReview.action === "close" ? "Discard draft and close" : "Discard draft and refresh"}</Button>
           </div>}
           {pending && <p>Enter the original objective and acceptance criteria exactly. Mini did not save their text.</p>}
         </section>}

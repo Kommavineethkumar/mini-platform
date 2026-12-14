@@ -625,6 +625,66 @@ it("keeps the unsent work order on Refresh until its current draft is deliberate
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
 });
 
+it("keeps an unsent service request on Close and Escape until exact discard", async () => {
+  setup(() => { throw new Error("No work order should be sent"); });
+  const closed = vi.fn();
+  setAccount("fixture");
+  await act(() => render(h(AgentServicesDirectory, { account: "fixture", person: "reviewer", workspace: "support",
+    workspaceName: "Support", onClose: closed }), root));
+  await draft();
+  const requests = fx.request.mock.calls.length;
+  const journalReads = fx.kv.get.mock.calls.length;
+  const fields = () => [...root.querySelectorAll("textarea")].map(field => field.value);
+  const send = button("Send work order");
+  await act(() => { button("Close")?.click(); send?.click(); });
+  expect(closed, "Closing the directory must not silently discard a staged service request").not.toHaveBeenCalled();
+  expect(fields()).toEqual(["Review this release brief", "Return the checklist"]);
+  expect(send?.disabled).toBe(true);
+  const old = button("Discard draft and close");
+  expect(old).toBeDefined();
+  await act(() => { button("Keep editing")?.click(); old?.click(); });
+  expect(closed).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(button("Send work order")?.disabled).toBe(false));
+
+  await act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(button("Discard draft and close")).toBeDefined();
+  const replaced = button("Discard draft and close");
+  const acceptance = root.querySelectorAll("textarea")[1];
+  if (!acceptance) throw new Error("Missing acceptance field");
+  await act(() => {
+    acceptance.value = "Return the updated checklist";
+    acceptance.dispatchEvent(new Event("input", { bubbles: true }));
+    replaced?.click();
+  });
+  expect(closed).not.toHaveBeenCalled();
+  expect(fields()).toEqual(["Review this release brief", "Return the updated checklist"]);
+
+  await click("Close");
+  await act(() => {
+    const discard = button("Discard draft and close");
+    discard?.click(); discard?.click();
+  });
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(fx.request.mock.calls).toHaveLength(requests);
+  expect(fx.kv.get.mock.calls).toHaveLength(journalReads);
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+});
+
+it("closes a service directory without a draft immediately", async () => {
+  setup(() => { throw new Error("No work order should be sent"); });
+  const closed = vi.fn();
+  setAccount("fixture");
+  await act(() => render(h(AgentServicesDirectory, { account: "fixture", person: "reviewer", workspace: "support",
+    workspaceName: "Support", onClose: closed }), root));
+  await vi.waitFor(() => expect(button("Review Release review")?.disabled).toBe(false));
+  await click("Close");
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(button("Discard draft and close")).toBeUndefined();
+  expect(sent()).toHaveLength(0);
+});
+
 it("keeps the service directory retryable when Portal did not return an offered list", async () => {
   fx.request.mockResolvedValueOnce({ canManage: true, managed: [] })
     .mockResolvedValueOnce({ offered: [listing] });
