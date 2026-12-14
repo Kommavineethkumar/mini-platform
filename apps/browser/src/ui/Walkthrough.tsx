@@ -1019,6 +1019,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const [guestNotes, setGuestNotes] = useState<Record<string, string>>({});
   const changingGuests = useRef(new Set<string>());
   const [ending, setEnding] = useState(false);
+  const endFeedbackRevision = useRef(0);
   const sharing = useRef(false);
   const remembering = useRef(false);
   const ownBinding = currentWalkthroughBinding(true);
@@ -1070,9 +1071,14 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     const selected = tab; // The tab visible when the presenter confirmed Share, not whatever comes next.
     const page = pages.value[selected.id];
     const context = walkthroughContext();
+    const endRevision = endFeedbackRevision.current;
+    // A newer End outcome owns the status, even if this Share operation already reached the room.
+    const reportShare = (message: string) => {
+      if (isCurrent() && endFeedbackRevision.current === endRevision) setNote(message);
+    };
     try {
       if (!selected.private && page?.loading) {
-        setNote("Wait for this page to finish loading before sharing it.");
+        reportShare("Wait for this page to finish loading before sharing it.");
         return;
       }
       const selection = selected.private ? undefined :
@@ -1084,13 +1090,13 @@ function PresenterBar({ s }: { s: PresenterSession }) {
           || livePage?.wvId !== page?.wvId || livePage?.loadStart !== page?.loadStart
           || livePage?.loadCompletion !== page?.loadCompletion || (!selected.private && livePage?.loading)
           || (selection && !sameAddress(selected.url, selection.url))) {
-        setNote("The page changed. Nothing was shared.");
+        reportShare("The page changed. Nothing was shared.");
         return;
       }
       const highlight = typeof selection?.highlight === "string" ? selection.highlight : undefined;
       const problem = await presenter.share({ url: selected.url, title: selected.title, private: !!selected.private }, highlight || undefined)
         .catch((e: Error) => e.message);
-      if (isCurrent()) setNote(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
+      reportShare(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
     } finally { sharing.current = false; }
   }
 
@@ -1123,6 +1129,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
 
   async function end() {
     if (ending || queuedEnd || !isCurrent()) return;
+    endFeedbackRevision.current++;
     setEnding(true);
     try {
       const result = await presenter.end();

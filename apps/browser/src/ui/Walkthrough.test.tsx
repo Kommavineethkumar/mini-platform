@@ -1112,6 +1112,38 @@ describe("presenter", () => {
     expect(walkthroughOn()).toBe(false);
   });
 
+  it.each(["queued", "failed"] as const)("keeps newer %s End feedback after an earlier Share reply", async (outcome) => {
+    await start();
+    let finishShare!: (result: null) => void;
+    const sharing = new Promise<null>(resolve => { finishShare = resolve; });
+    vi.mocked(presenter.share).mockReturnValueOnce(sharing);
+    try {
+      await act(async () => { press("Share this page"); });
+      await vi.waitFor(() => expect(presenter.share).toHaveBeenCalledOnce());
+      if (outcome === "queued") {
+        vi.mocked(presenter.end).mockResolvedValueOnce("pending");
+        vi.mocked(presenter.endStatus).mockReturnValue("pending");
+      } else {
+        vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Fixture connection failed"));
+      }
+      await act(async () => { press("End"); });
+      const feedback = outcome === "queued" ? "End is waiting for confirmation from Portal."
+        : "Could not end the walkthrough. Try End again.";
+      await vi.waitFor(() => expect(root.textContent).toContain(feedback));
+
+      await act(async () => { finishShare(null); await sharing; });
+      expect(root.textContent).toContain(feedback);
+      expect(root.textContent).not.toContain("Shared docs.example");
+      expect(presenter.share).toHaveBeenCalledOnce();
+      expect(presenter.end).toHaveBeenCalledOnce();
+      expect(presenter.close).not.toHaveBeenCalled();
+      expect(button(outcome === "queued" ? "End queued" : "End")?.disabled).toBe(outcome === "queued");
+    } finally {
+      finishShare(null);
+      await changeContext({ ...originalContext, project: "fixture-teardown" });
+    }
+  });
+
   it("does not poll a queued End while the Browser is parked, and checks it at once on return", async () => {
     await start();
     vi.mocked(presenter.end).mockResolvedValueOnce("pending");
