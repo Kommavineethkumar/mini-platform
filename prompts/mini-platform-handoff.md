@@ -26462,3 +26462,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Read declared ordinary overflow-tab shards and use the saved root tab groups. Refuse if a declared shard is missing, unreadable, malformed or overlaps another shard; do not present partial tab data as complete. Keep caller visibility, safe URL filtering and output limits unchanged.
 
 **Verification:** Five intended old cases reproduced in fixtures. 94 focused tests and independent Browser TypeScript passed. No installed package or atomic snapshot claim.
+
+## Prompt 3110: Show a pending assignment check in Team Board My Tasks
+
+**Status:** Verified on main (4140008b9167302828b8976ae94395018d543fb1). Not deployed.
+
+**Prompt:** Do not report zero open assignments from a previous empty or completed-only snapshot while the current check is pending. Keep cached open tasks, and allow only the newest in-scope result to settle progress. Keep existing failure/retry and read frequency.
+
+**Verification:** Two old rendered cases claimed stale zero during refresh. 104 focused offline tests and independent Team Board TypeScript passed; three opt-ins skipped.
