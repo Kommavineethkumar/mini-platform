@@ -187,6 +187,7 @@ export function PacketCorrections(p: {
 
   const act = async (action: "list" | "check" | "send") => {
     if (!inScope() || lock.current) return;
+    if (action === "list" && composingNote.current) return;
     if (action === "check" && !pending) return;
     if (action === "send" && (composingNote.current || !sender || !journalReady || pending || !list?.canRequest || !preview || currentPreview.current !== preview || !usable(preview))) return;
     const era = generation.current;
@@ -196,7 +197,6 @@ export function PacketCorrections(p: {
     let submitted = false;
     try {
       if (action === "list") {
-        clearComposition();
         setList(undefined); setFollowUp(undefined); setChoices(undefined);
         const next = await readList();
         if (active()) setList(next);
@@ -393,7 +393,7 @@ export function PacketCorrections(p: {
   return <section aria-label="Private packet correction requests">
     <h3>Correction requests</h3>
     <p class="muted">Only the packet author and the teammate who requested a change can see the request.</p>
-    <Button size="sm" disabled={busy} onClick={() => void act("list")}>Read correction requests</Button>
+    <Button size="sm" disabled={busy || unfinishedNote} onClick={() => void act("list")}>Read correction requests</Button>
     {journalReadFailed && <div><p role="status">Mini could not load your private correction check.</p>
       <Button size="sm" onClick={() => void loadPrivateCorrection()}>Retry private correction check</Button>
     </div>}

@@ -111,6 +111,66 @@ it.each([false, true])("requires finished correction text and a fresh review aft
   }
 });
 
+it("keeps the composing correction note when the list is manually reread", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture = { ...scope, current: true, canRequest: true, truncated: false, corrections: [] };
+  let finish!: (value: typeof fixture) => void;
+  const later = new Promise<typeof fixture>(resolve => { finish = resolve; });
+  read.mockReset().mockResolvedValueOnce(fixture).mockReturnValueOnce(later);
+  const button = (label: string) => {
+    const control = [...root.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+    if (!control) throw new Error(`Missing button "${label}"`);
+    return control;
+  };
+  const editor = () => root.querySelector("textarea");
+  const requestId = vi.spyOn(crypto, "randomUUID");
+  try {
+    await act(() => render(h(PacketCorrections, { scope, account: "fixture", person: "recipient", author: "author",
+      authorName: "Fixture author", title: "Fixture packet", onOpen: vi.fn() }), root));
+    const reload = button("Read correction requests");
+    await act(() => reload.click());
+    const note = await vi.waitFor(() => {
+      const field = editor();
+      if (!field) throw new Error("Missing correction note field");
+      return field;
+    });
+    const type = (value: string) => { note.value = value; note.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Previously finished"));
+    await act(() => {
+      note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("kana");
+      reload.click();
+    });
+    expect(read, "Manual correction read must wait for composition to finish").toHaveBeenCalledTimes(1);
+    expect(reload.disabled).toBe(true);
+    expect(editor()).toBe(note);
+    expect(note.value).toBe("kana");
+
+    await act(() => {
+      note.value = "確定した修正";
+      note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await act(() => { reload.click(); reload.click(); });
+    expect(read.mock.calls).toEqual([["fixture", scope], ["fixture", scope]]);
+    await act(async () => { finish(fixture); });
+    await vi.waitFor(() => expect(editor()?.value).toBe("確定した修正"));
+    const confirmation = () => root.querySelector('[aria-label="Confirm packet correction"]');
+    expect(confirmation()).toBeNull();
+    await act(() => button("Review correction request").click());
+    expect(confirmation()?.textContent).toContain("確定した修正");
+    expect(confirmation()?.textContent).not.toContain("kana");
+    expect(confirmation()?.textContent).not.toContain("Previously finished");
+    expect(requestId).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+  } finally {
+    await act(() => { render(null, root); finish(fixture); });
+    root.remove();
+    requestId.mockRestore();
+    read.mockReset();
+    exchange.mockReset();
+  }
+});
+
 it("retries an unreadable private correction check without writing or calling Portal", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const saved = { v: 1, requestId: "f94e1cab-4085-4efd-923e-d1618b300b37", noteHash: "a".repeat(64) };
