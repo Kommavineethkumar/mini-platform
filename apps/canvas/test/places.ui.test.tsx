@@ -486,7 +486,7 @@ it("does not replace saved pins when an atomic write returns no confirmation", a
   } finally { plain.mockRestore(); }
 });
 
-it("does not unpin the spot another pane saves during a toolbar Unpin", async () => {
+it.each(["toolbar", "sidebar"])("does not unpin the spot another pane saves during a %s Unpin", async (surface) => {
   await pinOnRight();
   const original = must(kept()?.pins[0], "the visible pin");
   const newSpot = { ...must(original.spot), zoom: 2, at: original.at + 2 };
@@ -507,8 +507,10 @@ it("does not unpin the spot another pane saves during a toolbar Unpin", async ()
   });
   shared.compareExchange = swap;
   const before = roomState();
+  const unpin = () => command("action", { id: SCOPE.key, action: "unpin" });
   try {
-    await click(button("Pin this board"));
+    if (surface === "sidebar") expect(await unpin(), "a stale sidebar Unpin must not report success").toEqual({ done: false });
+    else await click(button("Pin this board"));
     expect(kept()?.pins, "the other pane's newer spot must not be unpinned").toEqual([newPin, other]);
     expect(swap).toHaveBeenCalledTimes(1); // Lost CAS, then no stale deletion in the retry.
     expect(save).not.toHaveBeenCalled();
@@ -517,11 +519,12 @@ it("does not unpin the spot another pane saves during a toolbar Unpin", async ()
     expect(host.textContent).toContain("This board's pin changed in another pane.");
     expect(toasts()).not.toContain("Unpinned My space");
 
-    await click(button("Pin this board"));
+    if (surface === "sidebar") expect(await unpin()).toEqual({ done: true });
+    else await click(button("Pin this board"));
     expect(kept()?.pins).toEqual([other]); // Deliberate click now acts on the freshly painted pin.
     expect(swap).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(toasts()).toContain("Unpinned My space");
+    if (surface === "toolbar") expect(toasts()).toContain("Unpinned My space");
     expect(roomState()).toBe(before);
   } finally { save.mockRestore(); }
 });
@@ -532,6 +535,11 @@ it("unpins from the sidebar and from the Pin button", async () => {
   expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
   expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("false");
+  const save = vi.spyOn(appKv, "set");
+  try {
+    expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: false });
+    expect(save).not.toHaveBeenCalled();
+  } finally { save.mockRestore(); }
   await click(button("Pin this board"));
   await click(button("Pin this board"));
   expect(kept()?.pins).toEqual([]);

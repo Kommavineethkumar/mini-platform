@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANVAS_ROOM, type CanvasRoom } from "../src/collab";
 import type { Doc, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
+import { placesKey } from "../src/place";
 import type { Mode } from "../src/tools";
 import { type PinsApi, type PinsHost, usePins } from "../src/usePins";
 import { rect } from "./fixtures/boards";
@@ -176,6 +177,9 @@ describe("usePins", () => {
   });
 
   it("place changes run one after another: the second read starts only once the first change is kept", async () => {
+    const other = { key: "ws:2", kind: "personal", title: "Other board", at: 1 };
+    const initial = { v: 1, pins: [other] };
+    kept.set(placesKey("w1"), initial);
     await mount();
     kv.get.mockClear();
     let letGo: (v: unknown) => void = () => {};
@@ -183,17 +187,19 @@ describe("usePins", () => {
     let first!: Promise<void>, second!: Promise<unknown>;
     await act(async () => {
       first = api.togglePin();
-      second = api.placeAction(KEY, "unpin");
+      second = api.placeAction(other.key, "unpin");
       await Promise.resolve();
     });
     await settle();
     expect(kv.get).toHaveBeenCalledTimes(1);
     expect(kv.set).not.toHaveBeenCalled();
-    await act(async () => { letGo(undefined); await first; await second; });
+    await act(async () => { letGo(initial); await first; await second; });
     expect(kv.get).toHaveBeenCalledTimes(2);
     expect(kv.set).toHaveBeenCalledTimes(2);
     await settle();
-    expect(api.pinnedNow).toBe(false);
+    await expect(second).resolves.toEqual({ done: true });
+    expect(api.pinnedNow).toBe(true);
+    expect(kept.get(placesKey("w1"))).toMatchObject({ pins: [{ key: KEY }] });
   });
 
   it("openPlace opens only the board open here, and says so for another", async () => {

@@ -281,7 +281,21 @@ export function usePins(host: PinsHost): PinsApi {
         : "Reconnect before checking this saved spot. The saved spot was kept.");
       return { done: forgotten };
     }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      const ws = workspaceNow();
+      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find(p => p.key === id);
+      if (!reviewed) return { done: false };
+      const expected = JSON.stringify(reviewed);
+      let removed = false;
+      const current = await changePlaces((p) => {
+        // A lost compare can expose an updated spot; the sidebar's old Unpin must not delete it.
+        removed = JSON.stringify(p.pins.find(pin => pin.key === id)) === expected;
+        return removed ? withoutPin(p, id) : p;
+      });
+      if (!current) return { done: false };
+      if (!removed) setToast("This board's pin changed in another pane. Check the pin before unpinning.");
+      return { done: removed };
+    }
     return { done: false };
   };
   placeActs.current = { refreshPlaces, openPlace, placeAction, publishPlaces, stateOf };
