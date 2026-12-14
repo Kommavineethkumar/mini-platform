@@ -1225,6 +1225,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
   const hasTimelineTargets = view === "timeline" && timelineMs.some(m => isDay(m.dueDate));
+  const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
@@ -1369,6 +1370,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </div>
       )}
 
+      {data && timelineMilestoneError && <div class="tb-pad">
+        <ErrorNote error={`${timelineMs.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${timelineMilestoneError}`} />
+        <Button size="sm" disabled={retryingMilestones} onClick={() => void retryMilestones()}>{retryingMilestones ? "Checking milestones…" : "Retry milestones"}</Button>
+      </div>}
+
       {data && empty && (
         <div class="tb-empty">
           {!personal && boardReadError
@@ -1385,7 +1391,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && view === "timeline" && (
-        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
+        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
           onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined}
           onRescheduleSuperseded={() => {
             if (liveBoardApi.current === api) mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.");

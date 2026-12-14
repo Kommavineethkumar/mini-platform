@@ -41,6 +41,7 @@ function useNarrow(force: boolean | undefined): boolean {
  */
 export function TimelineView(p: {
   tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; total?: number;
+  milestonesUnavailable?: boolean;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
@@ -78,7 +79,7 @@ export function TimelineView(p: {
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && !noMatches && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
+          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>

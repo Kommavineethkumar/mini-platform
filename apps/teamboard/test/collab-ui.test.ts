@@ -2684,3 +2684,62 @@ it("distinguishes an unavailable milestone list from an empty list and retries o
   expect(host.querySelector(".ms-list")?.textContent).toContain("Shared release");
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
 });
+
+it.each(["initial milestone read", "cached milestone refresh"] as const)(
+  "explains unavailable teammate milestone dates directly in Timeline after a failed %s", async scenario => {
+    tasks = [mk("undated", "Draft the release checklist", "todo", 0)];
+    const earlier: Milestone = { id: "earlier", title: "Earlier handoff", dueDate: offset(2), status: "open" };
+    const latest: Milestone = { id: "latest", title: "New teammate handoff", dueDate: offset(4), status: "open" };
+    const cold = scenario === "initial milestone read";
+    let unavailable = cold;
+    let milestones = [earlier];
+    const reads = vi.fn();
+    const layout = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path.endsWith("/milestones")) {
+        reads(account, path);
+        if (unavailable) throw new Error("Shared milestone dates could not be loaded");
+        return { milestones };
+      }
+      return original(account, method, path, body);
+    });
+    try {
+      await mount();
+      await key("v");
+      await key("v");
+      await vi.waitFor(() => expect(host.querySelector(".tl-agenda")).not.toBeNull());
+      const agenda = () => host.querySelector(".tl-agenda")?.textContent;
+      const resync = () => act(() => {
+        for (const cb of must(sdk.handlers.get("portal.resync"))) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+      });
+      if (!cold) {
+        expect(agenda()).toContain(earlier.title);
+        unavailable = true;
+        await resync();
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      }
+      await vi.waitFor(() => expect(host.textContent).toContain("Shared milestone dates could not be loaded"), { timeout: 1200 });
+      expect(host.textContent).toContain("Draft the release checklist");
+      expect(agenda()).not.toContain("Nothing is scheduled yet.");
+      if (!cold) {
+        expect(agenda()).toContain(earlier.title);
+        expect(host.textContent).toContain("Showing the last confirmed milestones.");
+      }
+      const retry = must(button("Retry milestones"));
+      const previousBoards = boardCalls;
+      const expectedReads = reads.mock.calls.length + 1;
+      milestones = [latest];
+      unavailable = false;
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(agenda()).toContain(latest.title));
+      expect(agenda()).not.toContain(earlier.title);
+      expect(host.textContent).not.toContain("Shared milestone dates could not be loaded");
+      expect(host.textContent).toContain("Draft the release checklist");
+      expect(reads).toHaveBeenCalledTimes(expectedReads);
+      expect(boardCalls).toBe(previousBoards);
+      expect(reads.mock.calls.every(([account, path]) => account === "acct" && path === "projects/prj_1/milestones")).toBe(true);
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally { layout.mockRestore(); }
+  },
+);
