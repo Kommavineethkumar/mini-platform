@@ -629,6 +629,19 @@ function ThreadItem(p: {
   const keepOutsideFocus = wasReplying.current;
   useLayoutEffect(() => { wasReplying.current = p.replying; }, [p.replying]);
   const resolvedOnBoard = !!v.value.resolved && !p.resolutionPending;
+  // Confirmed peer resolution removes Reply. Keep keyboard position on the thread, not on another action.
+  const previousRow = row.current;
+  const previousFocus = previousRow?.ownerDocument.activeElement;
+  const retiredReply = resolvedOnBoard && !v.pending && previousFocus?.matches(".fb-reply-trigger") &&
+    previousRow?.contains(previousFocus) ? previousFocus : null;
+  useLayoutEffect(() => {
+    if (!retiredReply || retiredReply.isConnected || !previousRow?.isConnected || row.current !== previousRow) return;
+    const doc = previousRow.ownerDocument;
+    if (!doc.activeElement || doc.activeElement === doc.body || doc.activeElement === retiredReply) {
+      previousRow.focus({ preventScroll: true });
+    }
+  });
+
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
   const [checked, setChecked] = useState<{ room: FeedbackRoom; key: string }>();
@@ -641,7 +654,7 @@ function ThreadItem(p: {
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
   const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
   return (
-    <li ref={row} class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
+    <li ref={row} tabIndex={-1} class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
           {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={e => p.onShow(e.currentTarget)}>{p.frameName(v.value.frame)}</Button>}

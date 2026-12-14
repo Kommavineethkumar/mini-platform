@@ -3563,6 +3563,35 @@ describe("Comments on frames", () => {
     expect(wire.log).toHaveLength(before);
   });
 
+  it.each(["focused Reply", "outside focus"] as const)("keeps keyboard position when a teammate resolves the thread: %s", async focus => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t"), other = noteId("t");
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review the original details", 1), { ifSeq: 0 });
+    await notes.update(other, newThread("asha1:1", ASHA, "Leave this other discussion open", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    const row = (text: string) => shownThreads().find(t => t.querySelector(".chat-body")?.textContent === text);
+    const focusThread = () => row("Review the original details");
+    await waitFor(() => expect(focusThread()?.querySelector(".fb-reply-trigger")).toBeTruthy());
+    const reply = must(focusThread()?.querySelector<HTMLElement>(".fb-reply-trigger"), "original Reply");
+    const control = focus === "focused Reply" ? reply : canvas();
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+
+    await act(async () => { await notes.patch(thread, resolution(ASHA, 3), must(notes.get(thread)).value); });
+    await waitFor(() => expect(focusThread()?.textContent).toContain("Resolved by Asha"));
+    const resolved = must(focusThread(), "same resolved thread");
+    expect(reply.isConnected).toBe(false);
+    expect(shownThreads()[0]?.querySelector(".chat-body")?.textContent).toBe("Leave this other discussion open");
+    expect(row("Leave this other discussion open")?.querySelector(".fb-reply-trigger")).toBeTruthy();
+    expect(document.activeElement).toBe(focus === "focused Reply" ? resolved : canvas());
+    expect(field("Reply to Asha")).toBeNull();
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], writes[1] + 1]);
+  });
+
   it("keeps an unsent in-memory reply copyable while a teammate resolves its thread", async () => {
     const asha = await teammate();
     await twoFrames(asha);
