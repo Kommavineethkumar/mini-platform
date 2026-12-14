@@ -1479,7 +1479,13 @@ export function App() {
           onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>{formatShortcut("Mod+P")}</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
-          {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
+          {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={event => {
+            const read = bookmarkReadNow.current;
+            if (!mounted.current || read !== bookmarkRead || read.kind !== "error" || read.workspace !== mini.context?.workspace) return;
+            const field = filterRef.current;
+            if (field?.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
+            void loadBookmarks();
+          }}>Retry bookmarks</Button>
         </Banner>}
         {showingRecent && recentUnavailable && <Banner tone="warn">
           Saved recent files could not be loaded. <Button size="sm" onClick={(event) => {

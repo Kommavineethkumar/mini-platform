@@ -111,6 +111,51 @@ it("checks the saved Files bookmarks before offering an add or remove", async ()
   }
 });
 
+it.each(["retry owns focus", "other focus", "old workspace"] as const)(
+  "keeps Files bookmark Retry scoped and keyboard focus usable (%s)", async route => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    const saved = pending();
+    const workspace = scope.context.workspace;
+    api.bookmarks.mockReset().mockRejectedValueOnce(new Error("Synthetic bookmarks unavailable")).mockReturnValue(saved.promise);
+    api.addBookmark.mockClear();
+    api.removeBookmark.mockClear();
+    const retryButton = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry bookmarks");
+    try {
+      await act(() => render(<App />, root));
+      const retry = await vi.waitFor(() => required(retryButton() ?? null));
+      const filter = required(root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'));
+      const before = route === "other focus" ? outside : retry;
+      before.focus();
+      expect(document.activeElement).toBe(before);
+      if (route === "old workspace") {
+        scope.context.workspace = "new fixture";
+        // The host has changed scope; the prior control is still painted until its context update.
+        await act(() => retry.click());
+        expect(api.bookmarks).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(retry);
+        scope.context.workspace = workspace;
+      }
+      await act(() => { retry.click(); retry.click(); });
+      expect(retryButton()).toBeUndefined();
+      expect(api.bookmarks).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(route === "other focus" ? outside : filter);
+      outside.focus();
+      await act(async () => { saved.finish({ bookmarks: [""] }); });
+      expect(document.activeElement).toBe(outside);
+      expect(root.querySelector<HTMLButtonElement>('[aria-label="Remove folder bookmark"]')?.disabled).toBe(false);
+      expect(api.addBookmark).not.toHaveBeenCalled();
+      expect(api.removeBookmark).not.toHaveBeenCalled();
+    } finally {
+      scope.context.workspace = workspace;
+      saved.finish({ bookmarks: [] });
+      await act(() => render(null, root));
+      root.remove();
+      outside.remove();
+    }
+  },
+);
+
 it("ignores a late bookmark read from the previous workspace", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const previous = pending();
