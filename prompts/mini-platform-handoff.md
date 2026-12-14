@@ -24004,3 +24004,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a same-board refresh removes the milestone being edited, retain the local draft so title and notes can be copied. Disable writes to the missing item, preserve deliberate discard, and keep earlier save completions from closing a later view.
 
 **Verification:** Old rendered regression lost the title. All 106 focused tests and scoped TypeScript passed; late settlement and same-title sibling were covered. No live, native, package, or deployment check.
+
+## Prompt 2804: Preserve a typed Reader path after a missing PDF retry
+
+**Status:** Verified on main (63c51dbeaaa04be1d287ff49571a81dd5e5119aa). Not deployed.
+
+**Prompt:** After retrying a missing PDF opened from the editable path form, Back must return the entered path in that workspace visit. Do not fill the path for incoming links or after leaving and revisiting the workspace.
+
+**Verification:** One and two retry cases failed on old source; all 106 offline tests and scoped TypeScript passed, including the workspace round trip control. No native or deployed test.
+
+## Prompt 2805: Keep uncertain Portal workspace decisions fenced across queue refresh
+
+**Status:** Verified on main (9746efc885be105a364b4fe7d9dee5a63711a384). Not deployed.
+
+**Prompt:** Keep one request blocked while its decision is in flight or unconfirmed, even if a failed queue refresh remounts the row. Offer a read-only check for the exact pending request before allowing another decision, without blocking unrelated requests.
+
+**Verification:** Both focused cases failed on old source; 18 rendered tests and scoped TypeScript passed against 193 exact inputs. No installed or deployed verification.
+
+## Prompt 2806: Keep keyboard focus through Agent saved-draft recovery
+
+**Status:** Verified on main (1e9321d3e979962861e1c4c4db495f7e31778eb3). Not deployed.
+
+**Prompt:** Preserve focus while Retry checks the private saved draft. Move focus to the exact recovered composer only if Retry still holds it; do not steal later outside focus or send the recovered text.
+
+**Verification:** Both old focus cases failed; 31 selected Composer tests, 3 controller reopen tests, and scoped TypeScript passed. One separate stale-draft test also fails on the unchanged baseline and was excluded, not fixed. No live model, native, or deployment check.
