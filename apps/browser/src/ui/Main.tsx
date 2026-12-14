@@ -80,7 +80,7 @@ import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { BlockedNote, EngineAskNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { FrameRefusedNote } from "./FrameRefusedNote";
-import { refusedFor } from "../frameRefused";
+import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -149,6 +149,16 @@ const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
+
+// An opaque preview cannot distinguish a refusal from a working page. Offer an exit in the existing banner, never an overlay.
+function opaquePreviewSource() {
+  if (!frameRefusedOn.value || mode.value !== "iframe" || window.origin !== "null") return;
+  const tab = activeTab.value, page = activeShellPage.value;
+  if (!tab || tab.private || tab.agent || tab.profile || tab.sleeping || tab.snoozedUntil || activeReader.value || activeBlocked.value) return;
+  if (!page?.loadCompletion || page.loading || page.wvId || page.failed || page.elsewhere || page.askEngine || page.starting) return;
+  if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
+  return untracked(() => capturePageActionSource(tab.id));
+}
 
 /** The load bar is the only part of the shell that draws progress, so it alone re-renders on a tick. */
 function ActiveLoadBar() {
@@ -360,6 +370,12 @@ export function Main() {
   const hole = holeAt ? holeFor(tab) : undefined;
   useEffect(() => { if (!holeAt) setMenu((m) => (m?.kind === "exthole" ? null : m)); }, [!holeAt]);
   const offscreenTab = info?.adapter === "offscreen";
+  const preview = opaquePreviewSource();
+  const previewAction = preview && (
+    <Button size="sm" kind="ghost" title="If the page looks blank, try the original address in a new tab" onClick={() => {
+      if (opaquePreviewSource()?.tabId === preview.tabId && isCurrentPageActionSource(preview)) openRefusedOutside(preview.url);
+    }}>Open in a new tab</Button>
+  );
   // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
   const inspectable = web && !!info?.wvId && !reportsUnsupported(automationOf(engInfo?.id ?? info?.engine), "inspect");
 
@@ -1391,18 +1407,19 @@ export function Main() {
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
+        const engineAction = alt && tab && (!tab.agent || tab.control === "person") ? (
+          <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
+            {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
+          </Button>
+        ) : undefined;
         return (
-          <Banner class="br-note" layout="bleed" role="note" action={alt && tab && (!tab.agent || tab.control === "person") ? (
-            <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-              {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-            </Button>
-          ) : undefined}>
+          <Banner class="br-note" layout="bleed" role="note" action={previewAction ? <>{previewAction}{engineAction}</> : engineAction}>
             Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
           </Banner>
         );
       })()}
       {mode.value === "iframe" && web && standalone && (
-        <Banner class="br-note" layout="bleed" role="note">Dev preview: some sites block embedding in a frame.</Banner>
+        <Banner class="br-note" layout="bleed" role="note" action={previewAction}>Dev preview: some sites block embedding in a frame.</Banner>
       )}
       {note && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{note}</Banner>}
 
