@@ -22072,3 +22072,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a deliberate, read-only check for the already selected workspace. Reuse the authorized effective-settings read, validate its exact echoed organisation and workspace, and show whether each observed row came from the organisation template, workspace override, or listing alone. Separate published settings from unsaved draft. Do not claim why an app is required (a listing can add that requirement separately), whether the teammate can install it, or whether it is already installed.
 
 **Acceptance:** With two synthetic same-named workspaces, verify exact source labels for inherited, overridden and listing-only rows, plus a required listing over a suggested template. Switch the selected workspace while a read is pending; the old response must not paint. Distinguish verified empty from unsupported or ambiguous data. No writes, permission changes, downloads, installation or deployment. Proposal only.
+
+## Prompt 2563: Distinguish empty and unavailable Browser profile project lists
+
+**Status:** Verified on main (c107c912de632449b1a9aab8f6a19478a7051bf8). Not deployed.
+
+**Prompt:** In Add a project profile, report an empty accepted project list separately from a nonempty list where every project already has a profile. Failed reads keep Retry, even without a message; don’t infer account permissions or change the existing read.
+
+**Verification:** Two intended old-source failures, 58 related offline tests and Browser TypeScript passed. No extra reads, profile writes, actual account access, native test or deployment.
