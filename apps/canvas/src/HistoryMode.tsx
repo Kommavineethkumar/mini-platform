@@ -42,6 +42,7 @@ export interface HistoryModeProps {
   onRestore: (id: MomentId) => Promise<void> | void;
   /** Add these shapes of this moment to the board. */
   onCopy: (id: MomentId, ids: readonly ShapeId[]) => void;
+  copyEpoch?: number;
   copyStatus?: "pending" | "unconfirmed" | null;
   onExit: () => void;
 }
@@ -51,12 +52,12 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyStatus, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [picked, setPicked] = useState<{ moment: MomentId; shapes: readonly ShapeId[] } | null>(null);
+  const [picked, setPicked] = useState<{ moment: MomentId; epoch: number; shapes: readonly ShapeId[] } | null>(null);
   const [confirming, setConfirming] = useState<{ id: MomentId; epoch: number } | null>(null);
   const pendingRestore = useRef<typeof confirming>(null);
   const retireRestore = () => { pendingRestore.current = null; setConfirming(null); };
@@ -89,8 +90,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const diff = useMemo(() => diffDocs(before, doc), [before, doc]);
   const marked = useMemo(() => [...diff.added, ...diff.changed], [diff]);
   const isLive = useMemo(() => { const d = diffDocs(doc, live); return !d.added.length && !d.changed.length && !d.removed.length; }, [doc, live]);
-  const chosen = picked?.moment === moment?.id ? picked?.shapes.filter((id) => doc.has(id)) ?? [] : [];
-  useLayoutEffect(() => { if (picked && picked.moment !== moment?.id) setPicked(null); }, [picked, moment?.id]);
+  const chosen = picked?.moment === moment?.id && picked?.epoch === copyEpoch ? picked.shapes.filter((id) => doc.has(id)) : [];
+  useLayoutEffect(() => { if (picked && (picked.moment !== moment?.id || picked.epoch !== copyEpoch)) setPicked(null); }, [picked, moment?.id, copyEpoch]);
 
   const go = (to: number | ((from: number) => number)) => setAt(id => {
     const i = typeof to === "number" ? to : to(indexOf(id));
@@ -200,7 +201,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     const shapes = e.shiftKey ? (chosen.includes(hit) ? chosen.filter((id) => id !== hit) : [...chosen, hit]) : [hit];
     // Picking for a copy is a review of an exact moment, not of the latest shape with the same ID.
     if (shapes.length) setAt(moment.id);
-    setPicked(shapes.length ? { moment: moment.id, shapes } : null);
+    setPicked(shapes.length ? { moment: moment.id, epoch: copyEpoch, shapes } : null);
   };
   const fit = () => {
     const el = stage.current, b = boundsOfAll(layout, doc.keys());

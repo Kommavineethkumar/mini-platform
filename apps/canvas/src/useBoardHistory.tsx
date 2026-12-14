@@ -203,6 +203,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const board = host.room;
   const boardGeneration = useRef(0);
   const reviewedGeneration = boardGeneration.current;
+  const historyGeneration = useRef(0);
+  const copyEpoch = historyGeneration.current;
   const restoreReviewGeneration = useRef(0);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
   const connectionAllowsRestore = () => !board || board.scope.kind === "personal" ||
@@ -211,7 +213,10 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!board || !room) return;
     const retireReview = () => setRestoreEpoch(++restoreReviewGeneration.current);
     // The history replica may be replaced independently, with the same room handle and moment IDs.
-    const offReplica = room.subscribe("replaced", retireReview);
+    const offReplica = room.subscribe("replaced", () => {
+      historyGeneration.current++;
+      retireReview();
+    });
     if (board.scope.kind === "personal") return offReplica;
     // A live→offline→live change can happen before a paint; the reviewed connection still changed.
     const invalidateRestore = () => { if (!connectionAllowsRestore()) retireReview(); };
@@ -338,7 +343,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const copy = async (id: MomentId, ids: readonly ShapeId[]) => {
     const h = live.current;
     if (!room || !view || activeView.current !== view || h.room !== view.board ||
-        h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration ||
+        h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration || historyGeneration.current !== copyEpoch ||
         copyForView(activeCopy.current)) return;
     const past = readTimeline(room.entries()).docAt(id);
     if (!past) { h.toast("That moment is no longer in the history."); return; }
@@ -351,7 +356,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     try { copied = await h.commitConfirmed(made.ops); } catch { /* No receipt: do not offer a repeat in this review. */ }
     if (activeCopy.current !== attempt) return;
     paintCopy(copied === "unconfirmed" ? { ...attempt, pending: false } : null);
-    if (activeView.current !== view || live.current.room !== view.board || boardGeneration.current !== reviewedGeneration) return;
+    if (activeView.current !== view || live.current.room !== view.board || boardGeneration.current !== reviewedGeneration ||
+        historyGeneration.current !== copyEpoch) return;
     if (copied === "not-started") { h.toast("The shapes could not be copied to the board."); return; }
     if (copied !== "confirmed") return;
     h.setSelection(made.ids);
@@ -364,7 +370,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      restoreBlocked={!connectionAllowsRestore()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
+      restoreBlocked={!connectionAllowsRestore()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, show, close, toolbar, overlay };
 }

@@ -338,6 +338,50 @@ it.each(["closed", "replaced", "already copied"] as const)("does not write a sec
   expect(mine.ids()).toEqual(asha.ids());
 });
 
+
+it("requires picking the shapes again when the shared history replica replaces their moment", async () => {
+  const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+  await asha.draw([10, 20], [130, 100]);
+  await pass(L.quietMs + 2 * WATCH_MS);
+  expect(shapesAt(0)).toBe(1);
+  const original = mine.ids(), id = original[0]!;
+  const [row] = stored();
+  if (!row) throw new Error("Expected a history snapshot");
+  const [moment, old] = row, value = old.value as Moment;
+  const shape = value.set[id]!;
+  await asha.click("Board history");
+  await asha.pickHistoryShape(70, 60);
+  expect(asha.button("Copy 1 to board")?.disabled).toBe(false);
+
+  const history = net.room(HISTORY_ROOM);
+  // The recovered history has the same moment and shape IDs but different picture data.
+  const before = [net.log.length, history.log.length];
+  let replaced = false;
+  const off = asha.onHistoryReplaced(() => { replaced = true; });
+  try {
+    await act(() => {
+      if (!("replace" in history) || typeof history.replace !== "function") throw new Error("Fixture cannot replace history");
+      history.entries.set(moment, { ...old, value: { ...value, set: { ...value.set, [id]: { ...shape, w: 150 } } } });
+      history.replace();
+    });
+    await vi.waitFor(() => expect(replaced).toBe(true));
+    await tick();
+  } finally { off(); }
+  expect(timeline().docAt(moment)?.get(id)).toMatchObject({ w: 150 });
+  // Interact after repaint, the way someone uses a still-visible Copy button.
+  const carriedPick = asha.button("Copy 1 to board");
+  if (carriedPick && !carriedPick.disabled) await asha.click("Copy 1 to board");
+  expect(mine.ids(), "reviewing the old picture is not a choice to copy the recovered picture").toEqual(original);
+  expect([net.log.length, history.log.length]).toEqual(before);
+  expect(asha.button("Copy to board")?.disabled).toBe(true);
+
+  await asha.pickHistoryShape(70, 60);
+  await asha.click("Copy 1 to board");
+  await vi.waitFor(() => expect(mine.ids()).toHaveLength(2));
+  const added = mine.ids().find(shapeId => shapeId !== id);
+  expect(net.entries.get(added!)?.value).toMatchObject({ w: 150 });
+  expect([net.log.length, history.log.length]).toEqual([before[0]! + 1, before[1]]);
+});
 describe("restoring with two editors on the board", () => {
   it("does not overwrite a teammate edit made while the before-restore moment is being recorded", async () => {
     const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
