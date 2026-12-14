@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Home } from "./sections/Home";
 
-const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn() }));
+const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn(), catalog: vi.fn(async () => [] as unknown[]) }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture-account", role: "member", isOperator: false,
   me: { user: { id: "member", name: "Ari" } },
@@ -14,7 +14,7 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: fx.request } } }));
 vi.mock("./portal", async original => ({
   effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: async () => [],
-  orgTasks: async () => [], snapshots: async () => [], people: async () => [], catalog: async () => [],
+  orgTasks: async () => [], snapshots: async () => [], people: async () => [], catalog: fx.catalog,
   withFreshPortalReads: (await original<typeof import("./portal")>()).withFreshPortalReads,
 }));
 vi.mock("./sections/CollaborationInbox", () => ({
@@ -27,7 +27,7 @@ vi.mock("./sections/Floor", () => ({ FloorOnHome: () => null }));
 vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); fx.apps.mockReset(); fx.go.mockReset(); });
+afterEach(() => { render(null, root); fx.apps.mockReset(); fx.go.mockReset(); fx.catalog.mockClear(); });
 const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Apps for your workspace");
 
 it.each([false, true])("distinguishes a held workspace-app check from a confirmed result (populated: %s)", async populated => {
@@ -99,4 +99,28 @@ it.each([null, "apps", "installs", "packages", "items", "data", "results"])("kee
     api.setAccount("");
     fx.request.mockReset();
   }
+});
+
+it.each([false, true])("keeps the member catalog visible while a deliberate retry checks (populated: %s)", async populated => {
+  let finish!: (rows: unknown[]) => void;
+  const held = new Promise<unknown[]>(resolve => { finish = resolve; });
+  fx.apps.mockResolvedValue([]);
+  fx.catalog.mockRejectedValueOnce(new Error("Fixture catalog unavailable")).mockReturnValueOnce(held);
+  const catalog = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Recently added to the catalog");
+  try {
+    await act(() => render(h(Home, {}), root));
+    const retry = await vi.waitFor(() => {
+      const button = [...(catalog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
+      expect(button).toBeDefined();
+      return button!;
+    });
+    expect(catalog()?.textContent).toContain("Fixture catalog unavailable");
+    await act(() => { retry.click(); retry.click(); });
+    expect(catalog()?.querySelector('[role="status"]')?.textContent).toBe("Checking the catalog…");
+    expect(fx.catalog.mock.calls).toEqual([[{ org: "fixture-org", workspace: "studio" }], [{ org: "fixture-org", workspace: "studio" }]]);
+    await act(async () => { finish(populated ? [{ packageId: "app", name: "Studio App", version: "2.0.0" }] : []); await held; });
+    if (populated) await vi.waitFor(() => expect(catalog()?.textContent).toContain("Studio Appv2.0.0"));
+    else await vi.waitFor(() => expect(catalog()).toBeUndefined());
+    expect(fx.go).not.toHaveBeenCalled();
+  } finally { finish([]); }
 });
