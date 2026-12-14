@@ -130,6 +130,27 @@ describe("person sheet", () => {
     expect(saved).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["title", "manager"] as const)("retains the edited %s without reverting a teammate's other update", async field => {
+    const s = session("amy", "admin");
+    const cal = people[2]!;
+    const onSaved = vi.fn(async () => {});
+    await mount(s, cal, onSaved);
+    if (field === "title") {
+      await act(() => { const node = input("Title"); node.value = "New title"; node.dispatchEvent(new Event("input", { bubbles: true })); });
+      await mount(s, { ...cal, managerUserId: "dee" }, onSaved);
+    } else {
+      await act(() => { const node = select("Manager"); node.value = "amy"; node.dispatchEvent(new Event("change", { bubbles: true })); });
+      await mount(s, { ...cal, title: "Teammate title" }, onSaved);
+    }
+    await act(() => button(/^Save Cal/).click());
+    expect(calls.patch, "keeps the teammate update out of the local patch").toEqual([{ user: "cal",
+      body: field === "title" ? { title: "New title" } : { managerUserId: "amy" },
+    }]);
+    expect(input("Title").value).toBe(field === "title" ? "New title" : "Teammate title");
+    expect(select("Manager").value).toBe(field === "title" ? "dee" : "amy");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
   it("saves only a finished title from the Portal person sheet", async () => {
     const cal = people.find((person) => person.userId === "cal");
     if (!cal) throw new Error("Missing Cal in the people fixture");

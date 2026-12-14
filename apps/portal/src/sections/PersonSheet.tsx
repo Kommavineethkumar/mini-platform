@@ -1,7 +1,7 @@
 // One person: title, who they report to, who reports to them and their teams. Org owners and admins set the title and
 // the manager; anyone sets their own title. A manager that would make a loop is refused by the portal in plain words,
 // shown here as it comes.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Section, Select, Sheet } from "@mini/kit";
 import * as api from "../portal";
 import { toast } from "../kitx";
@@ -18,12 +18,27 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const self = person.userId === s.me.user.id;
   const mayTitle = s.isAdmin || self;
   const mayManager = s.isAdmin;
-  const [title, setTitle] = useState(person.title ?? "");
-  const [manager, setManager] = useState(person.managerUserId ?? "");
+  const savedTitle = person.title ?? "";
+  const savedManager = person.managerUserId ?? "";
+  const [title, setTitle] = useState(savedTitle);
+  const [manager, setManager] = useState(savedManager);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const draft = useRef({ title, manager });
   const composingTitle = useRef(false);
+  const baseline = useRef({ title: savedTitle, manager: savedManager });
+  useLayoutEffect(() => {
+    const previous = baseline.current;
+    baseline.current = { title: savedTitle, manager: savedManager };
+    if (!composingTitle.current && draft.current.title.trim() === previous.title.trim() && draft.current.title !== savedTitle) {
+      draft.current.title = savedTitle;
+      setTitle(savedTitle);
+    }
+    if (draft.current.manager === previous.manager && draft.current.manager !== savedManager) {
+      draft.current.manager = savedManager;
+      setManager(savedManager);
+    }
+  }, [savedTitle, savedManager]);
   const saving = useRef(false);
   const closed = useRef(false);
   const leave = (action: () => void) => {
@@ -35,8 +50,8 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const reports = people.filter((p) => p.managerUserId === person.userId).sort((a, b) => a.name.localeCompare(b.name));
   const changes = (title: string, manager: string) => {
     const body: { title?: string | null; managerUserId?: string | null } = {};
-    if (mayTitle && title.trim() !== (person.title ?? "")) body.title = title.trim() || null;
-    if (mayManager && manager !== (person.managerUserId ?? "")) body.managerUserId = manager || null;
+    if (mayTitle && title.trim() !== savedTitle.trim()) body.title = title.trim() || null;
+    if (mayManager && manager !== savedManager) body.managerUserId = manager || null;
     return body;
   };
   const changed = Object.keys(changes(title, manager)).length > 0;
