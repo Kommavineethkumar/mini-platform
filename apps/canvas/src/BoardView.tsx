@@ -138,6 +138,7 @@ export interface BoardViewProps {
   reorderSelection: (side: "front" | "back") => void;
   request: PortalRequest | undefined;
   confirmInspectGeometry: (ops: DocOp[]) => Promise<EditConfirmation>;
+  pinnedCommentCurrent(shape: ShapeId, frame: ShapeId): boolean;
   reviewFrame: ShapeId | null;
   reviewMod: typeof import("./ReviewPanel") | null;
   reviewOn: boolean;
@@ -446,7 +447,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {reviewOn && room && reviewMod && (
           <reviewMod.ReviewPanel shown={reviewOpen} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
-            onWriteConfirmed={p.confirmInspectGeometry} frame={reviewFrame} frameName={frameName} me={me}
+            onWriteConfirmed={p.confirmInspectGeometry} pinnedCommentCurrent={p.pinnedCommentCurrent} frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,
               onRetryOpen: unavailable ? undefined : feedback.retry }}

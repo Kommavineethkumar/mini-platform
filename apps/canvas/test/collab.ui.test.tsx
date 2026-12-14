@@ -5352,6 +5352,66 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(boardWrites + 2);
   });
 
+  it("does not post an Inspect draft to its old frame when a teammate moves the shape during submit", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const shape = "asha1:3", first = "asha1:1", second = "asha1:2";
+    const original = rect({ x: 30, y: 30, parent: { id: first, pos: "V" } });
+    await asha.update(shape, original);
+    const notes = await notesOf();
+    const open = net.driver;
+    let whenMoved: (() => void) | undefined, raced = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(next) {
+        return driver.listen(event => {
+          next(event);
+          if (event.k !== "ops" || !event.ops.some(op => op.op === "set" && op.id === shape) || !whenMoved) return;
+          const submit = whenMoved;
+          whenMoved = undefined;
+          raced++;
+          submit();
+        });
+      } };
+    });
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const editor = () => field("Comment on this rectangle");
+    await waitFor(() => expect(editor()).not.toBeNull());
+    const oldEditor = must(editor());
+    const draft = "  Private review for the original frame\nexactly  ";
+    const enter = (field: HTMLTextAreaElement) => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    };
+    await act(() => { oldEditor.value = draft; oldEditor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const before = net.room(FEEDBACK_ROOM).log.length;
+    whenMoved = () => enter(oldEditor);
+    const last = must(asha.get(shape));
+    await act(async () => { await asha.update(shape, { ...original, parent: { id: second, pos: "V" } }, { ifSeq: last.seq }); });
+    expect(raced).toBe(1);
+    await waitFor(() => expect(editor()?.value).toBe(""));
+    expect(notes.entries(), "a submit delivered before repaint must not post against the old frame").toEqual([]);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(before);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft from Frame 1"]')?.value).toBe(draft);
+
+    const fresh = must(editor());
+    await act(() => {
+      fresh.value = "A fresh comment for the current frame";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      enter(fresh);
+    });
+    await waitFor(() => expect(notes.entries()).toHaveLength(1));
+    expect(notes.entries()[0]?.value).toMatchObject({ frame: second, shape, text: "A fresh comment for the current frame" });
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(before + 1);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Private comment draft from Frame 1"]')?.value).toBe(draft);
+  });
+
   it("keeps a submitted Inspect width when a teammate wins the in-flight write", async () => {
     const asha = await teammate();
     const id = "asha1:1";

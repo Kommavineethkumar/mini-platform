@@ -34,6 +34,7 @@ export interface ReviewPanelProps {
   onWriteConfirmed?(ops: DocOp[]): Promise<EditConfirmation>;
   /** The frame a comment on the one selected shape belongs to (the shape itself when it is a frame). */
   frame: ShapeId | null;
+  pinnedCommentCurrent?(shape: ShapeId, frame: ShapeId): boolean;
   frameName(id: ShapeId): string;
   /** The threads whose marker is on the one selected shape. */
   threads: readonly ThreadView[];
@@ -500,6 +501,10 @@ function PinnedComments(p: ReviewPanelProps & {
   const submit = async () => {
     if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
+    if (p.pinnedCommentCurrent?.(p.shape, frame) === false) {
+      edit({ ...read(), text: draft, problem: "This comment’s target changed. Your draft was kept." });
+      return;
+    }
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }
     const pending = { id: noteId("t"), note: newThread(frame, p.me, draft, Date.now(), p.shape) };
