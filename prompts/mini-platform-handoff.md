@@ -23208,3 +23208,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a file checkpoint card opens a different file, tie the file and history reads to the same draft navigation decision; keep workspace-only history independent.
 
 **Verification:** Both dirty-draft cases made a premature read on the old source. 157 focused offline tests and Files TypeScript passed. Keep editing sends no target reads; Discard or a clean preview reads each requested resource once. No restore, writes, or native session exercised.
+
+## Prompt 2705: Agent: report interrupted-run recovery uncertainty
+
+**Status:** Verified on main (d0cea47e92b919a76bd6e85c833340e3021efcff). Not deployed.
+
+**Prompt:** Show an in-pane unconfirmed result for an interrupted run’s Resume or Discard only while that exact run opening remains current, without adding retries or changing recovery behavior.
+
+**Verification:** Two old-source cases were silent. All 47 focused offline Run Details tests and Agent TypeScript passed. The mocked read failed before dispatch; no model, tool, storage write, or native behavior exercised.
