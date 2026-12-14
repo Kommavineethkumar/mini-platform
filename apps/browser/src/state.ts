@@ -420,6 +420,16 @@ function readBookmarks(raw: unknown): BookmarksState {
   };
 }
 
+/** A list may be displayable after filtering, but it is not safe to replace unless every saved row was readable. */
+function readCompleteBookmarks(raw: unknown): BookmarksState | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const { folders, items } = raw as Partial<Record<keyof BookmarksState, unknown>>;
+  if (!Array.isArray(folders) || !Array.isArray(items)) return;
+  const next = readBookmarks(raw);
+  if (next.folders.length !== folders.length || next.items.length !== items.length) return;
+  return next;
+}
+
 function saveVisits(): Promise<void> {
   visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
@@ -711,12 +721,10 @@ export function reconcileBookmarks(workspace: string | undefined, isCurrent: () 
     if (!current() || !record(reply) || !record(reply.values) || Object.keys(reply.values).some(key => key !== KV.bookmarks)) return;
     let next = emptyBookmarks();
     if (Object.hasOwn(reply.values, KV.bookmarks)) {
-      const raw = reply.values[KV.bookmarks];
-      if (!record(raw) || !Array.isArray(raw.folders) || !Array.isArray(raw.items)) return;
-      next = readBookmarks(raw);
-      if (next.folders.length !== raw.folders.length || next.items.length !== raw.items.length ||
-          next.items.some(bookmark => !Number.isFinite(bookmark.addedAt) ||
-            (bookmark.private !== undefined && bookmark.private !== true))) return;
+      const complete = readCompleteBookmarks(reply.values[KV.bookmarks]);
+      if (!complete || complete.items.some(bookmark => !Number.isFinite(bookmark.addedAt) ||
+          (bookmark.private !== undefined && bookmark.private !== true))) return;
+      next = complete;
     }
     bookmarks.value = next;
     return next;
@@ -734,7 +742,8 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
       requireWorkspace();
       const stored = await mini.kv.get<BookmarksState>(KV.bookmarks, workspace);
       requireWorkspace();
-      const cur = readBookmarks(stored);
+      const cur = stored === undefined ? emptyBookmarks() : readCompleteBookmarks(stored);
+      if (!cur) throw new Error("Couldn’t read the complete saved bookmarks list.");
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
       requireWorkspace();
