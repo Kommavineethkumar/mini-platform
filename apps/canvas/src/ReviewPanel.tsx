@@ -159,7 +159,9 @@ export function ReviewPanel(p: ReviewPanelProps) {
                 if ("problem" in r) { setProblem(r.problem); return; }
                 const ops = patchOps(p.doc, editable, r.patch);
                 setProblem(null);
-                if (!ops.length || p.onWrite(ops)) return true;
+                if (!ops.length) return true;
+                if (p.onWriteConfirmed) return p.onWriteConfirmed(ops).then(result => result === "confirmed", () => false);
+                if (p.onWrite(ops)) return true;
                 setProblem("Could not save this text. Your edit is still here.");
                 return false;
               }} />
@@ -324,10 +326,12 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
 }
 
 /** A teammate can revise the same text while this private edit is still in progress. */
-function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onCancel(): void; onCommit(text: string): boolean | undefined }) {
+function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onCancel(): void; onCommit(text: string): boolean | Promise<boolean> | undefined }) {
   type Draft = { text: string; base: string };
   const [draft, paintDraft] = useState<Draft>();
   const draftNow = useRef<Draft>();
+  const pending = useRef<Draft>();
+  const [waiting, setWaiting] = useState(false);
   const [refused, setRefused] = useState<string>();
   const attempted = useRef<{ text: string; against: string; accepted: boolean }>();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -343,12 +347,12 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
     draftNow.current = undefined;
     setRefused(undefined);
     paintDraft(undefined);
-    if (field.current) field.current.value = p.value;
+    if (field.current) field.current.value = boardNow.current;
   };
   const reset = () => { clear(); p.onCancel(); };
   useLayoutEffect(() => {
-    if (!composing.current && draft?.text === p.value) clear();
-  }, [draft, p.value]);
+    if (!pending.current && refused === undefined && !composing.current && draft?.text === p.value) clear();
+  }, [draft, p.value, waiting, refused]);
   const update = (text: string) => {
     const next = { text, base: draftNow.current?.base ?? p.value };
     draftNow.current = next;
@@ -356,7 +360,7 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
     if (attempted.current?.text !== text) { attempted.current = undefined; setRefused(undefined); }
   };
   const commit = (now: string, retry = false, reviewed?: Draft) => {
-    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current) return;
+    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current || pending.current) return;
     const editing = draftNow.current;
     if (editing && editing.base !== p.value && reviewed !== editing) return;
     if (!now.trim()) {
@@ -368,27 +372,48 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
     if (now === p.value || (prior?.text === now && prior.against === p.value && (!retry || prior.accepted))) return;
     const result = p.onCommit(now);
     if (result === undefined) return;
-    attempted.current = { text: now, against: p.value, accepted: result };
-    setRefused(result ? undefined : now);
+    if (typeof result === "boolean") {
+      attempted.current = { text: now, against: p.value, accepted: result };
+      setRefused(result ? undefined : now);
+      return;
+    }
+    const submitted = draftNow.current ?? { text: now, base: p.value };
+    draftNow.current = submitted;
+    paintDraft(submitted);
+    pending.current = submitted;
+    setWaiting(true);
+    void result.then(confirmed => {
+      if (!live.current || pending.current !== submitted) return;
+      pending.current = undefined;
+      setWaiting(false);
+      // An optimistic board value is not a receipt, and a real receipt only settles its own draft.
+      if (draftNow.current !== submitted) return;
+      if (confirmed) clear();
+      else {
+        attempted.current = { text: submitted.text, against: boardNow.current, accepted: false };
+        setRefused(submitted.text);
+      }
+    });
   };
   return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" aria-describedby={conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
+      <textarea rows={3} aria-label="Text" aria-describedby={waiting || conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
         onInput={(e) => update(e.currentTarget.value)}
         onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
         onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || p.disabled || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key !== "Escape" || pending.current || p.disabled || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           reset();
         }}
         onBlur={(e) => commit(e.currentTarget.value)} />
     </label>
-    {conflict ? <div>
+    {waiting ? <p class="review-hint" id={statusId} role="status">Waiting to confirm this text edit…</p>
+      : conflict ? <div>
       <p class="review-hint" id={statusId} role="status">Board text changed. Your edit was kept.</p>
       <p class="chat-body">{p.value || "The board text is empty."}</p>
       <Button size="sm" kind="ghost" onClick={() => {
-        if (live.current && boardNow.current === p.value && draft === draftNow.current) reset();
+        if (live.current && !pending.current && boardNow.current === p.value && draft === draftNow.current) reset();
       }}>Use board text</Button>
       <Button size="sm" disabled={p.disabled} onClick={() => {
         if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);

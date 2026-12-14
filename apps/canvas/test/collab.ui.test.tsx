@@ -4753,6 +4753,68 @@ describe("Comments on frames", () => {
     } finally { release(); }
   });
 
+
+  it("keeps a submitted Inspect label when a teammate wins the in-flight write", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const shape = { ...rect(), text: "Original agenda" };
+    await asha.update(id, shape);
+    let release!: () => void, releaseRetry!: () => void, writes = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const retryGate = new Promise<void>(resolve => { releaseRetry = resolve; });
+    const open = net.driver;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === id)) {
+          writes++;
+          if (writes === 1) await gate;
+          if (writes === 2) await retryGate;
+        }
+        return driver.send(ops);
+      } };
+    });
+    mocks.settings = { labsReviewRound: true };
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointerup", 50, 50);
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const label = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(label()?.value).toBe("Original agenda"));
+    const edit = must(label());
+    try {
+      await act(() => {
+        edit.focus();
+        edit.value = "Draft agenda";
+        edit.dispatchEvent(new Event("input", { bubbles: true }));
+        edit.blur();
+      });
+      await waitFor(() => expect(writes).toBe(1));
+      expect(asha.get(id)?.value).toMatchObject({ text: "Original agenda" });
+      await act(async () => { await asha.update(id, { ...shape, text: "Teammate agenda" }); });
+      await act(() => release());
+      await waitFor(() => expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept."));
+      expect(label()?.value, "the submitted label must survive the shared conflict").toBe("Draft agenda");
+      expect(host.textContent).toContain("Board text changed. Your edit was kept.");
+      await act(() => { edit.focus(); edit.blur(); });
+      expect(writes).toBe(1);
+      expect(asha.get(id)?.value).toMatchObject({ text: "Teammate agenda" });
+      await click(button("Apply my text"));
+      await waitFor(() => expect(writes).toBe(2));
+      expect(host.textContent).toContain("Waiting to confirm this text edit");
+      await act(() => {
+        edit.focus();
+        edit.value = "Newer private agenda";
+        edit.dispatchEvent(new Event("input", { bubbles: true }));
+        edit.blur();
+      });
+      await act(() => releaseRetry());
+      await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "Draft agenda" }));
+      await waitFor(() => expect(host.textContent).not.toContain("Waiting to confirm this text edit"));
+      expect(label()?.value).toBe("Newer private agenda");
+      expect(writes).toBe(2);
+    } finally { release(); releaseRetry(); }
+  });
   it("places a Canvas review version without posting a receipt to a thread a teammate removed", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
