@@ -305,6 +305,32 @@ describe("organisation board", () => {
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
   });
 
+  it.each(["reverse", "clear", "switch view"] as const)("remembers the latest Table sort when quick actions %s before repaint", async action => {
+    const key = "teamboard.view.prj_1";
+    sdk.kv.set(key, { view: "table", sort: null });
+    await mount();
+    const header = await vi.waitFor(() => must([...host.querySelectorAll<HTMLButtonElement>("th .tv-sort")].find(b => b.textContent?.trim() === "Title")));
+    const timeline = must(button("Timeline", host));
+    await act(() => {
+      header.click();
+      if (action === "switch view") timeline.click();
+      else {
+        header.click();
+        if (action === "clear") header.click();
+      }
+    });
+    const sort = action === "clear" ? null : { key: "title", dir: action === "reverse" ? "desc" : "asc" };
+    expect(sdk.kv.get(key)).toEqual({ view: action === "switch view" ? "timeline" : "table", sort });
+    if (action === "switch view") {
+      expect(host.querySelector("table.tv")).toBeNull();
+      await act(() => must(button("Table", host)).click());
+      await vi.waitFor(() => expect(host.querySelector("thead [aria-sort=ascending]")?.textContent).toContain("Title"));
+    } else {
+      expect(header.closest("th")?.getAttribute("aria-sort")).toBe(action === "reverse" ? "descending" : "none");
+    }
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+  });
+
   it("stops following a teammate before a pending presence event can open another task", async () => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };

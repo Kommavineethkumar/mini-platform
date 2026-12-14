@@ -240,6 +240,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => ro.disconnect();
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
+  const currentViewPrefs = useRef<ViewPrefs>(DEFAULT_PREFS);
   const [undo, paintUndo] = useState<UndoMove | null>(null);
   const activeUndo = useRef<UndoMove | null>(null);
   const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
@@ -498,6 +499,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const prefKey = prefsKey(ctx);
   const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
   const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
+  const showPrefs = (value: ViewPrefs) => {
+    currentViewPrefs.current = value;
+    setView(value.view);
+    setSort(value.sort);
+  };
   useEffect(() => {
     let off = false;
     prefs.get(prefKey).then((raw) => {
@@ -505,7 +511,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const pending = prefsRead.pending;
       const resolved = { ...parsePrefs(raw), ...pending };
       prefsRead.pending = undefined;
-      setView(resolved.view); setSort(resolved.sort);
+      showPrefs(resolved);
       // A click made while storage was loading wins for just that preference.
       if (pending && Object.keys(pending).length) savePrefs(resolved);
     }).catch(() => { if (!off) prefsRead.pending = undefined; });
@@ -527,9 +533,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setAdding(column);
   };
   const switchView = (v: ViewMode) => {
-    setView(v);
+    const next = { ...currentViewPrefs.current, view: v };
+    showPrefs(next);
     if (prefsRead.pending) prefsRead.pending.view = v;
-    else savePrefs({ view: v, sort });
+    else savePrefs(next);
   };
   const chooseView = (v: ViewMode) => {
     if (v === view || keepPendingAdd()) return;
@@ -552,10 +559,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (!keepPendingAdd()) switchView(review.to);
   };
   const chooseSort = (key: string) => {
-    const s = nextSort(sort, key);
-    setSort(s);
-    if (prefsRead.pending) prefsRead.pending.sort = s;
-    else savePrefs({ view, sort: s });
+    // Continue the sort cycle from the latest choice, not the last painted Table.
+    const next = { ...currentViewPrefs.current, sort: nextSort(currentViewPrefs.current.sort, key) };
+    showPrefs(next);
+    if (prefsRead.pending) prefsRead.pending.sort = next.sort;
+    else savePrefs(next);
   };
 
   // A task named in view params opens after its board loads.
