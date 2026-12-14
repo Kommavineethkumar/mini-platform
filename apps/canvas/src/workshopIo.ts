@@ -62,10 +62,7 @@ export async function changeDrafts(kv: Kv, key: string, workspace: string, chang
   throw new Error("Another pane is updating your drafts. Try again.");
 }
 
-export const removeDrafts = (kv: Kv, key: string, workspace: string, ids: readonly string[]) =>
-  changeDrafts(kv, key, workspace, current => current.filter(d => !ids.includes(d.id)));
-
-/** Remove only the copies and sharing states actually shown in the post-vote Workshop. */
+/** Remove only the exact private copies and sharing states that were reviewed. */
 export const discardCurrentDrafts = (kv: Kv, key: string, workspace: string, reviewed: readonly Draft[]) =>
   changeDrafts(kv, key, workspace, current => {
     const byId = new Map(reviewed.map(d => [d.id, d]));

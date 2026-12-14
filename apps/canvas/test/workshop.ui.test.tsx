@@ -2109,6 +2109,41 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.size).toBe(0);
   });
 
+  it.each(["wording", "sharing status"] as const)("keeps the newer collecting Workshop draft after a stale Remove (%s)", async change => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const first = "Original copy I saw", other = "An unrelated idea";
+    await b.addIdea(first);
+    await b.addIdea(other);
+    expect(a.text()).not.toContain(first);
+    const key = draftKey(must(sessionIn(net)).id, b.room.scope.key, ben.id);
+    const saved = must(await b.kv.get<{ id: string; text: string; at: number; waiting?: boolean }[]>(key));
+    const original = must(saved.find(d => d.text === first));
+    const updated = change === "wording" ? { ...original, text: "My later private wording" } : { ...original, waiting: true };
+    const next = saved.map(d => d.id === original.id ? updated : d);
+    // A second pane of this same participant updated the existing private draft on this device.
+    await b.kv.set(key, next);
+    const exchange = vi.spyOn(b.kv, "compareExchange");
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    await b.click("Remove draft: " + first);
+    expect(await b.kv.get(key)).toEqual(next);
+    expect(exchange).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(b.text()).toContain("The saved ideas changed. Review the current copies before discarding."));
+    expect(b.text()).toContain(updated.text);
+    if (change === "sharing status") {
+      expect(b.text()).toContain("Sharing not confirmed");
+      expect(b.button("Remove draft: " + updated.text)?.disabled).toBe(true);
+      await b.click("Remove draft: " + other);
+      expect(await b.kv.get(key)).toEqual([updated]);
+    } else {
+      await b.click("Remove draft: " + updated.text);
+      expect(await b.kv.get(key)).toEqual(next.filter(d => d.id !== original.id));
+    }
+    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(a.text()).not.toContain(updated.text);
+  });
+
   it("keeps the exact post-vote Workshop copy when another pane updates its sharing status before discard", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

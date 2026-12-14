@@ -12,7 +12,7 @@ import {
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
   type Decision, type FollowUp, type Person, type Session, type Stored, type WorkshopEntry,
 } from "./workshop";
-import { boardBase, changeDrafts, checkPublication, discardCurrentDrafts, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, removeDrafts, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
+import { boardBase, changeDrafts, checkPublication, discardCurrentDrafts, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
@@ -498,11 +498,14 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       return false;
     } finally { editing.current = false; setSaving(false); }
   };
-  const add = async (currentText: string) => {
-    if (!p.isOpen() || p.readOnly || p.room.readOnly || ideaProblem(currentText)) return;
+  const collectingNow = () => {
+    if (!p.isOpen() || p.readOnly || p.room.readOnly) return false;
     // The facilitator can open voting before the collecting form has repainted.
     const currentSession = readSession(p.room.entries());
-    if (currentSession?.id !== s.id || currentSession.stage !== "collect") return;
+    return currentSession?.id === s.id && currentSession.stage === "collect";
+  };
+  const add = async (currentText: string) => {
+    if (ideaProblem(currentText) || !collectingNow()) return;
     const draft = { id: newId(), text: currentText.trim(), at: Date.now() };
     const revision = textRevision.current;
     if (await save(store => changeDrafts(store, storageKey, workspace, current => {
@@ -510,7 +513,9 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       return [...current, draft];
     }), draft) && textRevision.current === revision) setText("");
   };
-  const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
+  const remove = (reviewed: Draft) => {
+    if (!reviewed.waiting && collectingNow()) void save(store => discardCurrentDrafts(store, storageKey, workspace, [reviewed]));
+  };
   if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
     <ErrorNote error={readProblem} />
     <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
@@ -538,7 +543,8 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
           {mine.map((d) => (
             <li key={d.id} class="wk-item" data-draft="">
               <span class="chat-body">{d.text}</span>
-              <IconButton icon="trash" label={`Remove draft: ${d.text}`} disabled={saving} onClick={() => void remove([d.id])} />
+              {d.waiting && <span class="chat-meta">Sharing not confirmed</span>}
+              <IconButton icon="trash" label={`Remove draft: ${d.text}`} disabled={saving || !!d.waiting} onClick={() => remove(d)} />
             </li>
           ))}
         </ul>
