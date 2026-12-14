@@ -351,6 +351,52 @@ describe("adding a project profile", () => {
   const button = (row: string) => [...root.querySelectorAll('[role="listitem"]')]
     .find(el => el.textContent?.includes(row))!.querySelector("button")!;
 
+  it.each([false, true])("reports the loaded project list with existing profiles: %s", async (allProfiled) => {
+    context.account = "first";
+    const projects = allProfiled ? [choice("prj_acme", "Acme launch")] : [];
+    let resolveProjects!: (value: ProjectChoice[]) => void;
+    const pending = new Promise<ProjectChoice[]>(resolve => { resolveProjects = resolve; });
+    projectChoices.mockReturnValueOnce(pending);
+    const onClose = vi.fn(), onMade = vi.fn();
+    const none = "No projects are listed for this account.";
+    const matched = "Every project you belong to already has a profile here.";
+    try {
+      await show(h(AddProfileDialog, { onClose, onMade }));
+      expect(root.textContent).toContain("Loading your projects");
+      expect(root.textContent).not.toContain(none);
+      expect(root.textContent).not.toContain(matched);
+    } finally {
+      await act(async () => { resolveProjects(projects); await pending; });
+    }
+    expect(root.textContent).toContain(allProfiled ? matched : none);
+    expect(root.textContent).not.toContain(allProfiled ? none : matched);
+    expect(root.textContent).not.toContain("Loading your projects");
+    expect(root.textContent).not.toContain("Retry loading projects");
+    expect(root.querySelector('[role="listitem"]')).toBeNull();
+    expect(projectChoices).toHaveBeenCalledTimes(1);
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(openIn).not.toHaveBeenCalled();
+    expect(onMade).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(["Projects unavailable", ""])("does not describe a failed project read as empty (%j)", async (message) => {
+    context.account = "first";
+    projectChoices.mockRejectedValueOnce(new Error(message));
+    const onClose = vi.fn(), onMade = vi.fn();
+    await show(h(AddProfileDialog, { onClose, onMade }));
+    expect(root.textContent).toContain("Retry loading projects");
+    if (message) expect(root.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect(root.textContent).not.toContain("No projects are listed for this account.");
+    expect(root.textContent).not.toContain("Every project you belong to already has a profile here.");
+    expect(root.querySelector('[role="listitem"]')).toBeNull();
+    expect(projectChoices).toHaveBeenCalledTimes(1);
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(openIn).not.toHaveBeenCalled();
+    expect(onMade).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("recovers a failed project list in the same review without adding a profile", async () => {
     context.account = "first";
     projectChoices.mockRejectedValueOnce(new Error("Projects unavailable"));
