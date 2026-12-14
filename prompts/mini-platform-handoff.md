@@ -28214,3 +28214,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While the exact v2 or v3 Agent plan feedback draft has unsent or composing text, keep it open when Check completion readiness is pressed and explain how to continue. After explicit Cancel or completion, the ordinary deliberate check works. Do not change background refresh, writes, status authority or plan approval.
 
 **Verification:** Four old-source cases lost the draft after a fake 503. Candidate passed 106 offline collaboration tests and Team Board TypeScript; two opt-ins skipped. No real Portal calls or deployment.
+
+## Prompt 3329: Files preserves an unconfirmed bookmark change through failed rechecks
+
+**Status:** Verified on main (7320e6732f9ae239e7b7346a7644b071479c765c). Not deployed.
+
+**Prompt:** For the exact same workspace, keep the unconfirmed bookmark change warning across a failed or incomplete read-only recheck. Clear it only after a complete valid list or a workspace change. Keep normal toolbar recovery, and never repeat the original add/remove.
+
+**Verification:** Old rendered cases lost the distinction after a thrown or incomplete read. Candidate passed 187 focused offline Files tests and TypeScript; one fake original mutation only. No actual file, live/native or deployment test.
+
+## Prompt 3330: Portal closes a confirmed project link without a stale access check
+
+**Status:** Verified on main (4c1f86d5bdffcd1a6b4861790836e8309d47d38f). Not deployed.
+
+**Prompt:** Run the existing project access probe only for a still-requested current missing project link. Close on a successfully opened project must not start another probe or show an access warning. Preserve a later genuinely missing project check and existing navigation and permissions.
+
+**Verification:** Original rendered fixture performed an extra lookup on Close. Candidate passed all four offline project-link tests and scoped Portal TypeScript. No real Portal calls, native test or deployment.
+
+## Prompt 3331: Agent restores a failed or stopped Side Question into an empty draft
+
+**Status:** Verified on main (fbc855ab2dabb7c9c28412aba138dbf72b78c52f). Not deployed.
+
+**Prompt:** Offer a deliberate local Edit question in draft action for the exact failed or stopped Side Question. Restore the full wording only into an empty, non-composing editor with current input checked synchronously. Never overwrite a follow-up, automatically retry, or submit; the existing Ask remains explicit.
+
+**Verification:** Two old-source cases lacked recovery. Candidate passed all 16 focused offline Side Question tests and Agent TypeScript. Only one fake original ask per case; no provider run, native test, or deployment.
