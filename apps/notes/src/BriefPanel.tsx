@@ -410,7 +410,9 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       {!room && !error ? <p class="muted" role="status"><Spinner /> Opening the brief…</p> : null}
       {accessEnded && <p class="brief-note" role="status">This brief is no longer available here.</p>}
       {room && state.status === "loading" && <p class="muted" role="status"><Spinner /> Opening the brief…</p>}
-      {roomReadable && !displayedSections.length ? <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} /> : null}
+      {roomReadable && !displayedSections.length ? (state.status === "offline"
+        ? <p class="brief-note" role="status">No sections are available offline. Reconnect to check the brief.</p>
+        : <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} />) : null}
 
       <ul class="brief-sections" ref={listRef} aria-label="Sections" onKeyDown={onListKey}>
         {(roomReadable ? displayedSections : []).map((s) => {
