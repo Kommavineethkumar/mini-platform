@@ -117,11 +117,12 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   return (
     <section ref={section} class="la-page" aria-label="Look again">
       <div class="sec-title la-page-title">Look again</div>
-      {readState === "failed" && <>
-        <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
-        <Button size="sm" kind="ghost" onClick={retry}>Retry kept text check</Button>
+      {readState && <>
+        {readState === "failed"
+          ? <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
+          : <span class="la-page-note" role="status">Checking kept text on this device…</span>}
+        <Button size="sm" kind="ghost" busy={readState === "retrying"} onClick={retry}>Retry kept text check</Button>
       </>}
-      {readState === "retrying" && <span class="la-page-note" role="status">Checking kept text on this device…</span>}
       {facts && <span class="la-page-t">{keptPageLine(facts, now())}</span>}
       {facts && (asked
         ? <fieldset class="la-page-ask" aria-label="Forget this page">

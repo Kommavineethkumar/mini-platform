@@ -94,6 +94,36 @@ describe("a kept page", () => {
     } finally { read.mockRestore(); forget.mockRestore(); }
   });
 
+  it("keeps keyboard focus on the same local retry while checking and after another failed read", async () => {
+    const snapshot = L.snapshots();
+    let failRetry!: (reason: Error) => void;
+    const read = vi.spyOn(snapshot, "read")
+      .mockRejectedValueOnce(new Error("Fixture storage unavailable"))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failRetry = reject; }));
+    try {
+      await show();
+      const retry = button("Retry kept text check");
+      if (!retry) throw new Error("Missing local retry");
+      retry.focus();
+      expect(document.activeElement === retry).toBe(true);
+      await act(() => { retry.click(); });
+      expect(root.querySelector('[role="status"]')?.textContent).toContain("Checking kept text");
+      expect(document.activeElement === retry).toBe(true);
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      await act(() => { retry.click(); });
+      expect(read).toHaveBeenCalledTimes(2);
+
+      await act(async () => { failRetry(new Error("Still unavailable")); });
+      await settle();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t check");
+      expect(button("Retry kept text check") === retry && document.activeElement === retry).toBe(true);
+      expect(retry.hasAttribute("aria-busy")).toBe(false);
+      await press("Retry kept text check");
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(root.textContent).toContain("Mini kept this page's text on this device");
+    } finally { read.mockRestore(); }
+  });
+
   it("focuses the safe Cancel choice when the focused page opener is replaced", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetPage");
     try {
