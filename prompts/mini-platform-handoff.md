@@ -22408,3 +22408,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show the same coverage in the Results sidebar as in Find. Keep any matches from searchable pages visible, and reserve a definitive no-matches message for a complete search.
 
 **Verification:** Three intended failures before the fix; 199 focused offline tests and Reader TypeScript passed. Used synthetic PDFs and no native UI.
+
+## Prompt 2605: Schedule: verify a single canceled occurrence stays gone after an invited viewer restarts
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On a disposable loopback Portal, enroll an organizer and invited viewer in separate profiles through the ordinary invite flow. After the viewer quits, use Week → recurring event → Delete → This one. Reopen the viewer’s same profile without enrolling again: Week and Agenda must omit only that local date, while retaining the exact neighboring time, view-only access and a same-title one-off. Verify one numbered series revision and zero event writes from the viewer restart.
+
+**Acceptance:** Proposed, not run. Start with Schedule's shared-timing UI and reviewed-event Portal tests. Record exact Host, Portal, Shell and Schedule builds and actor roles; distinguish source-rendered loopback proof from installed, native and deployed proof. No real calendars or notification sends.
