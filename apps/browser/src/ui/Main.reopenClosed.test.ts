@@ -143,7 +143,7 @@ it("restores the original pin and remembered spot after closing a pinned tab whi
   expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
 });
 
-it.each(["read", "write"] as const)("does not say recently closed tabs are empty after a failed %s", async (failure) => {
+it.each(["read", "write", "envelope", "partial"] as const)("keeps the last closed tab recoverable after an unconfirmed %s", async (failure) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
   const id = `t_reopen_failed_${failure}`;
@@ -155,7 +155,11 @@ it.each(["read", "write"] as const)("does not say recently closed tabs are empty
     const get = mini.kv.get.bind(mini.kv);
     const set = mini.kv.set.bind(mini.kv);
     const reader = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...rest) => {
-      if (failure === "read" && key === KV.closed) throw new Error("Fixture storage unavailable");
+      if (key === KV.closed) {
+        if (failure === "read") throw new Error("Fixture storage unavailable");
+        if (failure === "envelope") return { entries: previous };
+        if (failure === "partial") return [{ title: "Incomplete newest fixture entry" }, ...previous];
+      }
       return get(key, ...rest);
     });
     const writer = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, ...rest) => {
@@ -168,7 +172,7 @@ it.each(["read", "write"] as const)("does not say recently closed tabs are empty
       expect(toast()).not.toContain("No closed tabs to reopen");
       expect(tabs.value.tabs.some(t => t.id === id)).toBe(false);
       expect(await get(KV.closed)).toEqual(previous);
-      if (failure === "read") expect(writer.mock.calls.some(([key]) => key === KV.closed)).toBe(false);
+      if (failure !== "write") expect(writer.mock.calls.some(([key]) => key === KV.closed)).toBe(false);
     } finally { reader.mockRestore(); writer.mockRestore(); }
 
     await key({ key: "T", shiftKey: true, ctrlKey: true });

@@ -76,7 +76,15 @@ export const closedCount = signal(0);
 export const closedList = signal<readonly ClosedTab[]>([]);
 let closedQueue: Promise<unknown> = Promise.resolve();
 const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
-const readStored = async () => readClosed(await mini.kv.get(KV.closed));
+const readStored = async (requireComplete = false) => {
+  const stored = await mini.kv.get(KV.closed);
+  const list = readClosed(stored);
+  // Ordinary Reopen consumes the newest record and rewrites the ring. Don't do that from a partial decode.
+  if (requireComplete && stored !== undefined && (!Array.isArray(stored) || list.length !== stored.length)) {
+    throw new Error("Couldn’t read the complete closed tab list.");
+  }
+  return list;
+};
 const tryReadStored = () => readStored().catch(() => null);
 const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
 
@@ -173,7 +181,7 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   const taken = await closedSerial(async () => {
     // Ordinary Reopen tells the user whether history was empty or unreadable. Keep the existing
     // no-match behavior for exact sidebar/Undo requests.
-    const list = ids === undefined ? await readStored() : await tryReadStored();
+    const list = ids === undefined ? await readStored(true) : await tryReadStored();
     if (!list) return [];
     const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
     if (!pick.taken.length) { keepClosed(list); return []; }
