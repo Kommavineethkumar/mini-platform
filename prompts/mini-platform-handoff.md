@@ -28318,3 +28318,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat a plain link to the exact loaded dirty Files editor as a return to the same draft, not navigation. Reveal it if hidden in the narrow layout without rereading, writing, or refocusing. Preserve existing safeguards for other files, workspaces, composition and checkpoint intent.
 
 **Verification:** Two old-source same-file cases showed a false discard prompt. All 197 focused offline tests and Files TypeScript passed, including decoy and scope controls. No actual user file operation, native test or deployment.
+
+## Prompt 3342: Portal hides only the confirmed deleted Team Bot during stale refresh
+
+**Status:** Verified on main (423599bbf3ff5c54fcd05d05571f2622a96c5782). Not deployed.
+
+**Prompt:** After the existing exact deletion confirms, retire only the immutable bot ID for this view; do not show its stale Add/Edit/Delete controls. Same-name other bots stay present and failed deletion keeps the original card. Keep confirmation, permission, and request behavior unchanged.
+
+**Verification:** Old rendered fixture returned the stale card. All 17 offline Team Bots tests and scoped Portal TypeScript passed. Only fake DELETE, no actual bot mutation, native test or deployment.
+
+## Prompt 3343: Agent shows when Portal confirmation of proposal sharing is pending
+
+**Status:** Verified on main (170b3cc364f916f3c882f1c25e69514cddfffbe6). Not deployed.
+
+**Prompt:** After a deliberate reviewed proposal share, tell the author Portal confirmation is still pending. Keep exact attempted wording private while pending and do not imply it was shared. Leave existing success, refusal, and unconfirmed outcomes and transport unchanged.
+
+**Verification:** Three old-source held-write states lacked acknowledgment. Candidate passed all 21 offline proposal tests and Agent TypeScript; Portal opt-in unset. No actual Portal, provider, native test, or deployment.
+
+## Prompt 3344: Browser confirms whether bringing back a snoozed tab was saved
+
+**Status:** Verified on main (dc37842ba01660022472763dd351143acb3256f0). Not deployed.
+
+**Prompt:** After deliberate Bring back, check the exact saved public tab in the current scope. If the original wake cannot be confirmed, tell the user to check Snoozed tabs without retrying the write, restoring the session, or touching sibling/private tabs. Preserve existing scope guards and successful wake.
+
+**Verification:** Two old-source storage refusal/readback cases lacked the warning. Candidate passed 57 focused offline tests and Browser TypeScript. One fake wake per case; no native/live test or deployment.
