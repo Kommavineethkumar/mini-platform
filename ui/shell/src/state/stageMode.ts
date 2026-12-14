@@ -5,6 +5,7 @@
 import { batch, computed, effect, signal } from "@preact/signals";
 import { options } from "preact";
 import { api } from "../api/client";
+import { fullScreen } from "./fullScreen";
 import { columns, findItem } from "./layout";
 import { layoutMode } from "./layoutModeModel";
 import { eventTaps, focused, layout, readSetting, registerSoloStage, sidebarMode, winW } from "./store";
@@ -53,7 +54,9 @@ function request(mode: ShellStageMode) {
 let hostStage: "strip" | "full" = "full";
 /** Ask the desktop to make the window the strip, or the full stage again. Nothing happens without host support. */
 function requestHostStage(value: "strip" | "full") {
-  if (!hostCanStage() || hostStage === value) return;
+  // Native refuses a stage change in full screen. Leaving hostStage alone keeps the dedupe open, so the closing effect of
+  // wireStageMode sends the request once full screen ends.
+  if (!hostCanStage() || fullScreen.peek() || hostStage === value) return;
   hostStage = value;
   const msg = value === "strip" ? { type: "window", op: "stage", value, width: STRIP_WIDTH } : { type: "window", op: "stage", value };
   try { host()?.ipc?.postMessage(JSON.stringify(msg)); } catch { /* the window is closing */ }
@@ -144,5 +147,8 @@ export function wireStageMode(): void {
     if (added && shellStageMode.peek() === "launcher-strip" && stageRequested.peek() === "launcher-strip") attachStage();
   });
   // The window follows the mode: a restart into the strip, or the setting switching on.
-  effect(() => { requestHostStage(shellStageMode.value === "launcher-strip" ? "strip" : "full"); });
+  effect(() => {
+    if (fullScreen.value) return;
+    requestHostStage(shellStageMode.value === "launcher-strip" ? "strip" : "full");
+  });
 }

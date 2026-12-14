@@ -8,8 +8,9 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { apps, focusedId, layout, sidebarCollapsed, sidebarHidden, sidebarSheet, winW } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
-import { skinTarget, stageRequested } from "../state/stageModeModel";
-import { attachStage, enterStrip, openOnStage, shellStageMode } from "../state/stageMode";
+import { STRIP_WIDTH, skinTarget, stageRequested } from "../state/stageModeModel";
+import { attachStage, enterStrip, openOnStage, shellStageMode, stageHostResize } from "../state/stageMode";
+import { fullScreen, receiveFullScreen } from "../state/fullScreen";
 import { announce, resetAnnouncements } from "../state/announce";
 import type { ShellLayout } from "../state/layout";
 
@@ -41,7 +42,8 @@ beforeEach(() => {
   act(() => render(h(Frame, {}), root));
 });
 afterEach(() => {
-  act(() => { attachStage(); });
+  act(() => { receiveFullScreen(false); attachStage(); });
+  stageHostResize.value = false; delete (window as { ipc?: unknown }).ipc;
   act(() => render(null, root)); root.remove();
   apps.value = []; layout.value = empty(); focusedId.value = null; skinTarget.value = null; layoutMode.value = "shell";
   resetAnnouncements(); vi.unstubAllGlobals(); vi.clearAllMocks();
@@ -176,4 +178,29 @@ it("mounts both live regions in every stage, and they carry what is announced", 
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(regions().polite?.textContent).toBe("Pane moved left.");
   } finally { vi.useRealTimers(); }
+});
+
+const stageMessages = (post: ReturnType<typeof vi.fn>) => post.mock.calls.map((c) => JSON.parse(c[0] as string)).filter((m) => m.op === "stage");
+
+it("does not ask the desktop for the strip in full screen, and asks once when full screen ends", () => {
+  const post = vi.fn();
+  (window as { ipc?: unknown }).ipc = { postMessage: post };
+  act(() => { stageHostResize.value = true; receiveFullScreen(true); });
+  expect(fullScreen.value).toBe(true);
+  act(() => { enterStrip(); });
+  expect(stageMessages(post)).toEqual([]);
+  act(() => { receiveFullScreen(false); });
+  expect(stageMessages(post)).toEqual([{ type: "window", op: "stage", value: "strip", width: STRIP_WIDTH }]);
+});
+
+it("does not ask the desktop for the full stage in full screen, and asks once when full screen ends", () => {
+  const post = vi.fn();
+  (window as { ipc?: unknown }).ipc = { postMessage: post };
+  act(() => { stageHostResize.value = true; enterStrip(); });
+  expect(stageMessages(post)).toHaveLength(1);
+  post.mockClear();
+  act(() => { receiveFullScreen(true); attachStage(); });
+  expect(stageMessages(post)).toEqual([]);
+  act(() => { receiveFullScreen(false); });
+  expect(stageMessages(post)).toEqual([{ type: "window", op: "stage", value: "full" }]);
 });
