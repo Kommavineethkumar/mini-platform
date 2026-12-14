@@ -24356,3 +24356,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Enter opens a file or reveals the same draft in a narrow panel, move focus from the hidden list into the labelled preview. Do not move focus on arrow navigation or pointer-driven opens. Preserve back-to-list and draft guards.
 
 **Verification:** Old rendered fixture left focus in the hidden list. All 159 focused tests and scoped TypeScript passed. Native keyboard behavior was not tested.
+
+## Prompt 2848: Recover selected Portal Project Search sources after a temporary read failure
+
+**Status:** Verified on main (5bcf70ab736852442dd22d3f14754c38d11eaaf9). Not deployed.
+
+**Prompt:** For a retryable failure on the same query, hide stale results and actions but preserve the draft picks. On a deliberate successful search, keep only sources in the fresh result. Clear picks when the query changes or access is no longer confirmed.
+
+**Verification:** Old renderer lost an otherwise valid pick. All nine focused tests and scoped TypeScript passed. External PR #350 touched none of 181 exact inputs. No Agent call, send, native or deployed verification.
+
+## Prompt 2849: Keep a Browser tab muted when Kin reopens it in the background
+
+**Status:** Verified on main (7399b0edbe8bbec2a0386c62b1ff25410e986d4f). Not deployed.
+
+**Prompt:** Restore the explicit muted state for the exact closed tab reopened by the Kin sidebar action. Leave default sound state and the current foreground tab unchanged.
+
+**Verification:** Old test failed via the actual Browser sidebar handler with the post-#350 Shell route checked. All 65 focused tests and scoped TypeScript passed. This verifies saved state, not native audio output.
+
+## Prompt 2850: Protect unread and newly typed drafts when restoring a failed Agent message
+
+**Status:** Verified on main (c0c127f3cf0744a1a18d91ab3401adfb69fbc4e9). Not deployed.
+
+**Prompt:** Do not offer restore until the saved Composer draft is verified. Check the latest input text when the user deliberately restores so same-turn typing is not treated as empty. Restore into an actually empty draft without sending anything.
+
+**Verification:** Two old rendered cases treated unread or newly typed text as empty. All 36 focused Composer tests and scoped TypeScript passed. No provider or native activity.
