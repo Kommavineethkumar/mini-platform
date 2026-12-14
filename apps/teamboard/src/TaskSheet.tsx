@@ -333,6 +333,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const decision = isDecision(draftDecision);
   const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
+  const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
   const dirty = Object.keys(patch).length > 0;
   const canReview = !data.board.personal && !!api.readTaskReview && dirty && Object.keys(patch).every(k => k === "title" || k === "notes");
@@ -683,7 +684,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             )}
             <span class="k">Due</span>
             <div class="due-row">
-              <DateField ariaLabel="Due" value={due} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
+              <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
             </div>
             {(ready.length > 0 || task.milestoneId) && (
