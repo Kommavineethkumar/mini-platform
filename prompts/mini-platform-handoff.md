@@ -28278,3 +28278,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make a deliberate Retry milestones single-flight for the current project set and show that the check is underway. Preserve the prior valid milestones while waiting, existing partial warnings, and per-scan batching. Do not change reads outside the deliberate retry or issue writes.
 
 **Verification:** Old rendered test reproduced duplicate scans. Candidate passed all 15 offline Roadmap tests and scoped Portal TypeScript, including exact restored milestones. No actual Portal call, native test or deployment.
+
+## Prompt 3337: Agent shows when private plan revision records are being checked
+
+**Status:** Verified on main (686c55b7b074e7e56793348c2279b791fb06051a). Not deployed.
+
+**Prompt:** Show a pending status while checking the exact current private revision records. Keep a temporary read failure and recovered publication control distinct from pending. Do not change parent guard, local reads, writes, or permissions.
+
+**Verification:** Old rendered test lacked pending feedback. All 25 focused offline Assigned Plan tests and Agent TypeScript passed. No actual save, publish, provider, native test, or deployment.
+
+## Prompt 3338: Browser reports an unconfirmed tab audio setting
+
+**Status:** Verified on main (6c439911acb3f7d9ac7df834799ba52ca1e55773). Not deployed.
+
+**Prompt:** When a Tab Strip mute or retry request is rejected, show one generic unconfirmed message only for the exact current tab and scope and only if no newer audio request supersedes it. Do not automatically repeat, select the tab, or change persistence and engine status.
+
+**Verification:** Two old-source current-notice regressions reproduced; six stale controls passed. Candidate passed 167 focused offline tests plus Browser TypeScript. No native audio, live test, or deployment.
