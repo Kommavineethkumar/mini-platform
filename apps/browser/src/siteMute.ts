@@ -21,7 +21,8 @@ export function parseSiteMutes(raw: unknown): SiteMutes {
   const out: SiteMutes = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (v === true && siteKey(`https://${k}/`) === k) out[k] = true;
+    // A stored port can be explicit for one web scheme and the implicit default for the other.
+    if (v === true && (siteKey(`https://${k}/`) === k || siteKey(`http://${k}/`) === k)) out[k] = true;
   }
   return out;
 }

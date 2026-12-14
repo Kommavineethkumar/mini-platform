@@ -254,6 +254,26 @@ describe("the rule store", () => {
   });
 });
 
+it("remembers a site mute on HTTP's explicit port 443 without muting the unported site", async () => {
+  const host = "docs.example";
+  await open("ported", `http://${host}:443/guide`);
+  await open("plain", `https://${host}/guide`);
+  await expect(M.setSiteMute("ported", true)).resolves.toEqual({ site: `${host}:443` });
+  expect(rules()).toEqual({ [`${host}:443`]: true });
+
+  await start();
+  await open("returns", `http://${host}:443/other`);
+  expect(mutedOf("returns")).toBe(true);
+  expect(mutedOf("plain")).not.toBe(true);
+
+  await M.setSiteMute("plain", true);
+  expect(rules()).toEqual({ [`${host}:443`]: true, [host]: true });
+  await M.setSiteMute("ported", false);
+  expect(rules()).toEqual({ [host]: true });
+  expect(mutedOf("returns")).toBe(false);
+  expect(mutedOf("plain")).toBe(true);
+});
+
 describe("the watcher", () => {
   it("mutes a tab opened onto a muted site, and not one opened elsewhere", async () => {
     store.set(scoped(KEY), { "docs.example": true });
