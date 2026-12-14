@@ -22776,3 +22776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Restore keyboard focus to the same share and revision even with duplicate titles. Use the list if the row is missing or ambiguous; preserve pointer behavior and all reads.
 
 **Verification:** One intended keyboard failure; 19 focused offline tests and Portal TypeScript passed. No real reviews, decisions or native keyboard testing.
+
+## Prompt 2651: Team Board Timeline shows confirmed milestones before the first task
+
+**Status:** Verified on main (c963bd22859dc39ecb7068402568adfc02182b91). Not deployed.
+
+**Prompt:** Render dated milestones for a valid project even with zero tasks. Keep Board/Table ordinary empty states and the exact milestone reader unchanged.
+
+**Verification:** One intended failure; 91 offline tests and Team Board TypeScript passed. Two live opt-ins and known unrelated resync excluded. No shared writes.
