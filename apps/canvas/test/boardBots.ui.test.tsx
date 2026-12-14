@@ -177,17 +177,22 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
 });
 
 describe("a board bot's reply across two Canvas sessions", () => {
-  it.each(["confirmed", "refused"] as const)("does not report a queued reply as shared before it is %s", async outcome => {
+  it.each(["confirmed", "refused"] as const)("shows the exact queued tagged reply to a teammate reopening Comments only when %s", async outcome => {
     const net = relay(FEEDBACK_ROOM);
     const local = fakeCollab(teamScope("member", ME), net);
-    const teammate = fakeCollab(teamScope("member", { id: "usr_teammate", name: "Teammate" }), net);
+    const recipient = { id: "usr_teammate", name: "Teammate" };
+    const recipientScope = teamScope("member", recipient);
+    const teammate = fakeCollab(recipientScope, net);
+    const neighbor = "t:bbbbbbbbbbbb" as ThreadId;
+    const answer = "Keep the heading.";
+    const recipientSends = vi.fn();
     const open = net.driver;
     let deliver: ((event: CollabDriverEvent) => void) | undefined;
     let flushQueued: (() => Promise<void>) | undefined;
     const replies = vi.fn();
     vi.spyOn(net, "driver").mockImplementation(ctx => {
       const driver = open(ctx);
-      if (ctx.scope.self?.id !== ME.id) return driver;
+      if (ctx.scope.self?.id !== ME.id) return { ...driver, send: async ops => { recipientSends(); return driver.send(ops); } };
       return {
         ...driver,
         listen: cb => { deliver = cb; return driver.listen(cb); },
@@ -207,7 +212,7 @@ describe("a board bot's reply across two Canvas sessions", () => {
     const opts = { validate: validNote, presenceMs: 0, notifySetConfirmation: true };
     const room = await local.collab.room<Note, never>(FEEDBACK_ROOM, opts);
     const peer = await teammate.collab.room<Note, never>(FEEDBACK_ROOM, opts);
-    const mini = { on: () => () => {}, call: vi.fn(async () => ({ fired: true, status: "done", text: "Keep the heading." })) };
+    const mini = { on: () => () => {}, call: vi.fn(async () => ({ fired: true, status: "done", text: answer })) };
     const kv: Kv = { ...local.kv, get: async <V,>(key: string) => (await local.kv.get(key)) as V | undefined };
     function Probe() {
       const state = useCollabRoom<Note, never>(room);
@@ -216,30 +221,68 @@ describe("a board bot's reply across two Canvas sessions", () => {
         frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
         onShow={() => {}} onClose={() => {}} tagBots={tagBots} />;
     }
+    const receiverMini = { on: () => () => {}, call: vi.fn(async () => ({})) };
+    function Receiver({ input, client }: { input: typeof peer; client: typeof teammate }) {
+      const state = useCollabRoom<Note, never>(input);
+      const kv: Kv = { ...client.kv, get: async <V,>(key: string) => (await client.kv.get(key)) as V | undefined };
+      const tagBots = useBoardBots({ on: true, room: input, mini: receiverMini, entries: state.entries, me: recipient, kv, frameName: () => "Frame 1" });
+      return <FeedbackPanel room={input} state={state} error={null} views={threads(state.entries, () => true)} focus={FRAME}
+        frameName={() => "Frame 1"} frameExists={() => true} framesReady me={recipient} composeRequest={0}
+        onShow={() => {}} onClose={() => {}} tagBots={tagBots} />;
+    }
+    const receiver = document.createElement("div");
+    document.body.append(receiver);
+    let reopened: typeof peer | undefined;
+    const threadRow = (text: string) => [...receiver.querySelectorAll(".fb-thread")]
+      .find(row => row.querySelector(".chat-body")?.textContent === text);
+    const bodies = (text: string) => [...need(threadRow(text), text).querySelectorAll(".fb-replies .chat-body")].map(row => row.textContent);
+
     const el = document.createElement("div");
     host = el;
     document.body.append(el);
     const status = () => el.querySelector(".fb-tagstatus")?.textContent;
     try {
+      await peer.update(neighbor, newThread(FRAME, recipient, "Unrelated next pass", Date.now()));
+      await peer.update("r:cccccccccccc", newReply(neighbor, recipient, answer, Date.now()));
+      await teammate.kv.set(boardBotsKey(peer.scope.key, "canvas"), [reviewer]);
+      await act(() => render(<Receiver input={peer} client={teammate} />, receiver));
       await local.kv.set(boardBotsKey(room.scope.key, "canvas"), [reviewer]);
       await act(() => render(<Probe />, el));
       await vi.waitFor(() => expect(el.textContent).toContain("@Reviewer"));
       await act(async () => { await room.update(T, newThread(FRAME, ME, "@Reviewer please check", Date.now())); });
-      await vi.waitFor(() => expect(room.entries().find(e => e.value.kind === "reply")?.pending).toBe(true));
-      expect(peer.entries().filter(e => e.value.kind === "reply")).toEqual([]);
+      await vi.waitFor(() => expect(room.entries().find(e => e.value.kind === "reply" && e.value.thread === T)?.pending).toBe(true));
+      await vi.waitFor(() => expect(threadRow("@Reviewer please check")).toBeTruthy());
+      expect(bodies("@Reviewer please check")).toEqual([]);
+      expect(bodies("Unrelated next pass")).toEqual([answer]);
+      await act(() => render(null, receiver));
+      peer.close();
       await vi.waitFor(() => expect(status()).not.toBe("Reviewer is reading the thread…"));
       expect(status()).toBe("Reviewer's reply is waiting for the board to confirm it.");
       await act(async () => { await must(flushQueued)(); });
       await vi.waitFor(() => expect(status()).toBe(outcome === "confirmed" ? "Reviewer answered." :
         "Reviewer answered, but Canvas could not confirm its reply. Look for the answer in the Agent."));
-      const received = peer.entries().filter(e => e.value.kind === "reply");
+      const logAtReopen = net.log.length, writesAtReopen = recipientSends.mock.calls.length;
+      const fresh = fakeCollab(recipientScope, net);
+      reopened = await fresh.collab.room<Note, never>(FEEDBACK_ROOM, opts);
+      await fresh.kv.set(boardBotsKey(reopened.scope.key, "canvas"), [reviewer]);
+      const input = reopened;
+      await act(() => render(<Receiver input={input} client={fresh} />, receiver));
+      await vi.waitFor(() => expect(threadRow("@Reviewer please check")).toBeTruthy());
+      expect(bodies("@Reviewer please check")).toEqual(outcome === "confirmed" ? [answer] : []);
+      expect(bodies("Unrelated next pass")).toEqual([answer]);
+      const received = reopened.entries().filter(e => e.value.kind === "reply" && e.value.thread === T);
       expect(received).toEqual(outcome === "confirmed" ? [expect.objectContaining({ value: expect.objectContaining({
-        text: "Keep the heading.", thread: T, author: { id: "bot:usr_me/bot_rev", name: "Reviewer" },
+        text: answer, thread: T, author: { id: "bot:usr_me/bot_rev", name: "Reviewer" },
       }) })] : []);
+      expect(net.log).toHaveLength(logAtReopen);
+      expect(recipientSends).toHaveBeenCalledTimes(writesAtReopen);
+      expect(receiverMini.call).not.toHaveBeenCalled();
       expect(mini.call).toHaveBeenCalledExactlyOnceWith(BOT_TRIGGER, expect.any(Object));
       expect(replies).toHaveBeenCalledTimes(1);
     } finally {
-      await act(() => render(null, el));
+      await act(() => { render(null, el); render(null, receiver); });
+      receiver.remove();
+      reopened?.close();
       room.close();
       peer.close();
       vi.restoreAllMocks();
