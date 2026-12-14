@@ -107,7 +107,17 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     if (pending.current) return;
     pending.current = true;
     setBusy(true); setError(null);
-    try { const t = await api.removeDependency(task.id, b.id); if (t) showConfirmation(t); }
+    try {
+      const t = await api.removeDependency(task.id, b.id);
+      // An absent list is not proof of an empty list. Accept the exact task's remaining blockers.
+      if (t?.id !== task.id || t.boardId !== task.boardId || !Array.isArray(t.blockedBy) ||
+          !t.blockedBy.every(blocker => typeof blocker?.id === "string" && blocker.id.trim() &&
+            blocker.id !== b.id && typeof blocker.title === "string")) {
+        setError("Team Board could not confirm removing this blocker. Check the task before trying again.");
+        return;
+      }
+      showConfirmation(t);
+    }
     catch (e) { setError(explain(e)); }
     finally { pending.current = false; setBusy(false); }
   };
