@@ -22552,3 +22552,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not say No tasks yet when the shared board was last seen empty and its refresh failed. Point to the existing refresh and keep the normal new-task action.
 
 **Verification:** One intended rendered failure; 55 offline tests and TypeScript passed. Two opt-ins and one unrelated baseline fixture excluded. No live board writes.
+
+## Prompt 2623: Files distinguishes an empty filter from an empty folder
+
+**Status:** Verified on main (95410ca4f28b2ab740462d583f903f2df3b5dfa6). Not deployed.
+
+**Prompt:** When Files or Folders hides the other kind in a nonempty directory, say what is hidden and point to All. Keep confirmed empty, search, availability and file operations unchanged.
+
+**Verification:** Two false-empty cases reproduced; 140 offline tests and Files TypeScript passed. No real file access or native testing.
