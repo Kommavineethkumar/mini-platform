@@ -23330,3 +23330,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Label the Past Chats count as runs in both list and read-only preview, because a saved run can finish or fail without a written reply.
 
 **Verification:** Two rendered regressions reproduced misleading language before the fix. All 25 offline tests and Agent TypeScript passed. Counts, reads, and saved outcomes were unchanged; no native or live model calls.
+
+## Prompt 2720: Portal: retain unsent Team Skill edits on accidental close
+
+**Status:** Verified on main (60a8f4b6e9a0cfb54aaeb3b68e23a73689281cfa). Not deployed.
+
+**Prompt:** Keep unsent edits to the Team Skill form after incidental backdrop, Escape or header Close; preserve deliberate Cancel, clean close and existing in-flight behavior.
+
+**Verification:** The old rendered case lost exact Markdown. All 33 focused offline tests and Portal TypeScript passed, 6 opt-ins skipped. Reverified after main moved. No skill published, no native or live operation.
