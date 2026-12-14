@@ -243,7 +243,7 @@ export function App() {
     folderFailureNow.current = failure;
     paintFolderFailure(failure);
   }, []);
-  const folderListing = useRef(false);
+  const folderListing = useRef<"foreground" | "quiet" | false>(false);
   const settledListing = useRef<{ entries: FileEntry[]; workspace?: string }>();
   const previewRequest = useRef(0);
   const unconfirmedPreview = useRef<{ request: number; workspace?: string }>();
@@ -308,7 +308,7 @@ export function App() {
     const failure = folderFailureNow.current;
     const recovering = quiet && workspace !== undefined && failure &&
       failure.workspace === workspace && failure.folder === folder ? failure : undefined;
-    folderListing.current = true;
+    folderListing.current = quiet ? "quiet" : "foreground";
     if (!quiet) { setBusy(true); setError(""); setFolderFailure(); }
     try {
       const result = await api.list(folder, true);
@@ -417,7 +417,7 @@ export function App() {
         if (dirtyRef.current) deferredFolderRefresh.current = { path, workspace: mini.context?.workspace };
         else void loadFolder(path, true, true);
       },
-      listing: () => folderListing.current,
+      listing: () => !!folderListing.current,
     });
     return () => { stop(); deferredFolderRefresh.current = undefined; };
   }, [path, noFolder, folderGone, loadFolder]);
@@ -601,7 +601,9 @@ export function App() {
     if (!searching || searchComposing || busy) { setSearchResult(undefined); searchFlight.current.next = null; return; }
     let live = true;
     const flight = searchFlight.current;
-    const wanted = () => live && searchWorkspace === mini.context?.workspace && !folderListing.current && !composingSearch.current && currentQuery.current === queryState;
+    // A quiet refresh re-reads the same folder. It neither replaces this query nor reschedules its debounce.
+    const wanted = () => live && searchWorkspace === mini.context?.workspace && folderListing.current !== "foreground" &&
+      !composingSearch.current && currentQuery.current === queryState;
     const run = () => {
       if (!wanted()) return;
       flight.running = true;

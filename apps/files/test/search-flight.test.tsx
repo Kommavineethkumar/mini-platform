@@ -21,7 +21,7 @@ const apiMocks = vi.hoisted(() => ({
   search: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdk = vi.hoisted(() => ({ workspace: "local:a", onContext: undefined as (() => void) | undefined }));
+const sdk = vi.hoisted(() => ({ workspace: "local:a", onContext: undefined as (() => void) | undefined, onFolderChange: undefined as (() => void) | undefined }));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return { workspace: sdk.workspace }; },
   view: { params: {}, slot: "full-page" },
@@ -30,6 +30,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     sdk.onContext = listener;
     return () => { sdk.onContext = undefined; };
   },
+  fs: { watch: async (_path: string, listener: () => void) => { sdk.onFolderChange = listener; return () => { sdk.onFolderChange = undefined; }; } },
   handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
 } }));
 const host = document.createElement("div");
@@ -79,6 +80,34 @@ describe("Files content search", () => {
     expect(count()).toBe("0 items");
     expect(host.textContent).not.toContain("Files could not read these search results.");
     expect(apiMocks.read.mock.calls).toHaveLength(readCount);
+  });
+
+  it.each(["scan already running", "debounce during refresh"] as const)("keeps search working during a watched-folder refresh (%s)", async order => {
+    const original = await apiMocks.list.mock.results.at(-1)?.value;
+    const listing = must(original, "initial folder list");
+    let complete!: (value: typeof listing) => void;
+    const refresh = new Promise<typeof listing>(resolve => { complete = resolve; });
+    apiMocks.list.mockReturnValueOnce(refresh);
+    const listCount = apiMocks.list.mock.calls.length;
+    if (order === "scan already running") {
+      await type("handoff");
+      await wait(300);
+    }
+    try {
+      act(() => must(sdk.onFolderChange, "watcher")());
+      await wait(300);
+      expect(apiMocks.list.mock.calls).toHaveLength(listCount + 1);
+      if (order === "debounce during refresh") {
+        await type("handoff");
+        await wait(300);
+      }
+      expect(searched()).toEqual(["handoff"]);
+      await act(async () => { must(pending[0]).ok(hit("handoff.md")); });
+      await act(async () => { complete(listing); await refresh; });
+      expect(names()).toEqual(["handoff.md"]);
+      expect(host.textContent).not.toContain("Searching files…");
+      expect(searched()).toEqual(["handoff"]);
+    } finally { complete(listing); }
   });
 
   it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
