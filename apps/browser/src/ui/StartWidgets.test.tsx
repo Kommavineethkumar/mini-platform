@@ -26,7 +26,7 @@ vi.mock("../mini", () => ({
 }));
 
 const { StartWidgets } = await import("./StartWidgets");
-const { readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
+const { readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
 
 const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Widget ${id}`, data: { kind: "metric", value: id, caption: `c-${id}` }, at: Date.now() - 60_000, ...extra });
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
@@ -302,5 +302,80 @@ describe("StartWidgets", () => {
     await mount();
     expect(root.textContent).toContain("Hidden while presenting");
     expect(root.textContent).not.toContain("c-a");
+  });
+});
+
+describe("StartWidgets when the Dashboard has nothing fresh", () => {
+  const hintLink = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard to bring your widgets back here"));
+
+  it("reads the Dashboard's word that it has widgets but none fresh, and nothing else as that", () => {
+    expect(readStartStale({ widgets: [], stale: true })).toBe(true);
+    expect(readStartStale({ widgets: [] })).toBe(false);
+    expect(readStartStale({ widgets: [], stale: "yes" })).toBe(false);
+    expect(readStartStale(undefined)).toBe(false);
+  });
+
+  it("shows one quiet line, which opens the Dashboard, in the row's place, and no cards", async () => {
+    call.mockResolvedValue({ widgets: [], stale: true });
+    await mount();
+    expect(root.querySelector(".start-widgets-row")).toBeNull();
+    expect(root.querySelectorAll("button")).toHaveLength(1);
+    expect(hintLink()).toBeTruthy();
+    await act(() => { hintLink()?.click(); });
+    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+  });
+
+  it("shows no line for a Dashboard that was never opened or has no widgets to show", async () => {
+    call.mockResolvedValue({ widgets: [] });
+    await mount();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+    expect(root.textContent).toBe("");
+  });
+
+  it("shows no line, and does not ask, in a private tab", async () => {
+    call.mockResolvedValue({ widgets: [], stale: true });
+    await mount(true);
+    expect(call).not.toHaveBeenCalled();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+  });
+
+  it("shows no line once the setting is off, even on a page already open", async () => {
+    call.mockResolvedValue({ widgets: [], stale: true });
+    await mount();
+    expect(hintLink()).toBeTruthy();
+    await act(() => { settings.value = { startWidgets: false }; });
+    await flush();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+  });
+
+  it("does not show old cards next to the line: a card that is too old is not drawn", async () => {
+    call.mockResolvedValue({ widgets: [card("a", { at: Date.now() - START_WIDGETS_MAX_AGE_MS - 60_000 })], stale: true });
+    await mount();
+    expect(root.querySelector(".start-widgets-row")).toBeNull();
+    expect(root.textContent).not.toContain("Widget a");
+    expect(hintLink()).toBeTruthy();
+  });
+
+  it("a workspace switch drops the other workspace's cards and its line, and asks again", async () => {
+    call.mockResolvedValueOnce({ widgets: [], stale: true });
+    await mount();
+    expect(hintLink()).toBeTruthy();
+    call.mockResolvedValueOnce({ widgets: [card("b")] });
+    context.workspace = "w2";
+    await act(async () => { handlers.context?.(); });
+    await flush();
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(hintLink()).toBeUndefined();
+    expect(root.textContent).toContain("Widget b");
+  });
+
+  it("a switch to a workspace with nothing says nothing, not the old line", async () => {
+    call.mockResolvedValueOnce({ widgets: [], stale: true });
+    await mount();
+    call.mockResolvedValueOnce({ widgets: [] });
+    context.workspace = "w2";
+    await act(async () => { handlers.context?.(); });
+    await flush();
+    expect(root.querySelector(".start-widgets")).toBeNull();
   });
 });

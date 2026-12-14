@@ -1,12 +1,13 @@
 // One row of the person's Dashboard widgets under the new tab page's tiles, drawn by the kit's widget renderer. Quiet: no row
-// at all when there is nothing to show, one "Open Dashboard" link beside it when there is.
+// at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
+// is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
 import { settings } from "../state";
-import { DASHBOARD_APP, loadStartWidgets, START_WIDGETS_MAX_AGE_MS, startWidgets, startWidgetsContextChanged, startWidgetsEpoch, startWidgetsHere, type StartWidgetCard } from "../startWidgets";
+import { DASHBOARD_APP, loadStartWidgets, START_WIDGETS_MAX_AGE_MS, startWidgets, startWidgetsContextChanged, startWidgetsEpoch, startWidgetsHere, startWidgetsStaleHere, type StartWidgetCard } from "../startWidgets";
 
 /** Who is looking (Presenting, a locked screen), so a card redraws when it changes. */
 const audience = signal<AudienceContext>({});
@@ -64,12 +65,26 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
     document.addEventListener("visibilitychange", visible);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
   }, [nextExpiry, expiryCheck]);
-  if (!widgets.length) return null;
+  if (privateTab || !on) return null;
+  const openDashboard = () => open({ app: DASHBOARD_APP, view: "main", slot: "full-page" }, "the Dashboard");
+  if (!widgets.length) {
+    if (!startWidgetsStaleHere(startWidgets.value)) return null;
+    return (
+      <section class="start-picks start-widgets" aria-label="Your Dashboard">
+        <div class="start-picks-head">
+          <span />
+          <button type="button" class="start-link" onClick={openDashboard}>
+            Open Dashboard to bring your widgets back here <Icon name="right" size={12} />
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section class="start-picks start-widgets" aria-label="Your Dashboard">
       <div class="start-picks-head">
         <span />
-        <button type="button" class="start-link" onClick={() => open({ app: DASHBOARD_APP, view: "main", slot: "full-page" }, "the Dashboard")}>
+        <button type="button" class="start-link" onClick={openDashboard}>
           Open Dashboard <Icon name="right" size={12} />
         </button>
       </div>

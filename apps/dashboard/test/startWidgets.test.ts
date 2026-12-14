@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import { DOC_KEY } from "../src/core/doc";
 import { START_KEY, START_MAX, START_MAX_AGE_MS, noteOf, readStart, startLimit } from "../src/core/startWidgets";
 
 const NOW = Date.now();
@@ -31,7 +32,7 @@ describe("dashboard.widgets.read.v1 (the action)", () => {
 
   it("keeps the manifest version past the one without the action", () => {
     const [major, minor] = manifest.version.split(".").map(Number);
-    expect(major > 1 || minor >= 4).toBe(true);
+    expect(major > 1 || minor >= 5).toBe(true);
   });
 
   it("returns the stored widgets in the Dashboard's order, ready to draw", async () => {
@@ -39,7 +40,7 @@ describe("dashboard.widgets.read.v1 (the action)", () => {
     expect(out.widgets.map((w) => w.id)).toEqual(["a", "b"]);
     expect(out.widgets[0]).toMatchObject({ id: "a", title: "Widget a", data: { kind: "metric", value: 1 } });
     expect(out.widgets[1].privacy).toBe("public");
-    expect(calls).toEqual([["storage.kv", "get", { key: START_KEY }]]); // reads one key; nothing else, and writes nothing
+    expect(calls).toEqual([["storage.kv", "get", { key: START_KEY }], ["storage.kv", "get", { key: DOC_KEY }]]); // the note, then the layout; nothing else, and writes nothing
   });
 
   it("gives at most four, and fewer when asked", async () => {
@@ -125,5 +126,101 @@ describe("start note (core)", () => {
     const n = noteOf(drawn, NOW);
     expect(n.v).toBe(1);
     expect(n.widgets.map((w) => w.id)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+// Recent activity is built fresh by the worker; the rest is the note, as long as it is fresh; and "stale" says there is more to see.
+describe("dashboard.widgets.read.v1 with the Dashboard closed for a while", () => {
+  const OLD = NOW - START_MAX_AGE_MS - 60_000;
+  const layout = (...items: { id: string; ref: unknown; style?: unknown }[]) => ({ v: 1, items: items.map((i) => ({ size: "s", ...i })), customs: {}, edited: true, seeded: [] });
+  const activityItem = { id: "act", ref: { t: "builtin", id: "activity" } };
+  const appItem = (id: string) => ({ id, ref: { t: "app", app: "dev.mini.notes", widget: id } });
+  const row = (id: string, summary: string) => ({ id, kind: "action", result: "ok", at: NOW - 5000, app: "dev.mini.notes", action: "notes.create.v1", summary, actor: "agent" });
+  const world = (kv: Record<string, unknown>, activity: unknown | Error) => {
+    const calls: unknown[][] = [];
+    const ctx = {
+      cap: async (...a: unknown[]) => {
+        calls.push(a);
+        if (a[0] === "activity.read") { if (activity instanceof Error) throw activity; return activity; }
+        return { value: kv[(a[2] as { key: string }).key] };
+      },
+      log: () => {},
+    } as never;
+    return { ctx, calls };
+  };
+  const read = async (kv: Record<string, unknown>, activity: unknown | Error = []) => {
+    const w = world(kv, activity);
+    return { out: await worker["dashboard.widgets.read.v1"](undefined, w.ctx), calls: w.calls };
+  };
+  const staleActivity = entry("act", { title: "Recent activity", at: OLD, data: { kind: "list", title: "Recent activity", items: [{ id: "old", title: "OLD COPY" }] } });
+
+  it("hands back a freshly built Recent activity card instead of the note's old copy", async () => {
+    const { out, calls } = await read({ [START_KEY]: note(staleActivity), [DOC_KEY]: layout(activityItem) }, [row("r1", "NEW ROW")]);
+    expect(out.stale).toBeUndefined();
+    expect(out.widgets.map((w) => w.id)).toEqual(["act"]);
+    const card = out.widgets[0];
+    expect(card.at).toBeGreaterThanOrEqual(NOW);
+    expect(card.privacy).toBe("private");
+    expect(JSON.stringify(card.data)).not.toContain("OLD COPY");
+    expect(card.data.kind).toBe("list");
+    expect(calls).toContainEqual(["activity.read", "list", { limit: 30 }]);
+  });
+
+  it("builds it fresh even when the note's copy is still young, and keeps the Dashboard's order and the card's look", async () => {
+    const kv = {
+      [START_KEY]: note(entry("n1"), entry("act", { title: "Recent activity", data: { kind: "list", items: [{ id: "x", title: "YOUNG COPY" }] } }), entry("n2")),
+      [DOC_KEY]: layout(appItem("n1"), { ...activityItem, style: { preset: "glass", mode: "dark" } }, appItem("n2")),
+    };
+    const { out } = await read(kv, [row("r1", "NEW ROW")]);
+    expect(out.widgets.map((w) => w.id)).toEqual(["n1", "act", "n2"]);
+    expect(JSON.stringify(out.widgets[1].data)).not.toContain("YOUNG COPY");
+    expect(out.widgets[1].style).toMatchObject({ preset: "glass", mode: "dark" });
+  });
+
+  it("drops what the person took off the Dashboard since the note was written", async () => {
+    const kv = { [START_KEY]: note(entry("n1"), entry("gone")), [DOC_KEY]: layout(appItem("n1")) };
+    expect((await read(kv)).out.widgets.map((w) => w.id)).toEqual(["n1"]);
+  });
+
+  it("leaves Recent activity out, and never uses the old copy, when the activity log cannot be read (area taken back)", async () => {
+    const kv = { [START_KEY]: note(staleActivity), [DOC_KEY]: layout(activityItem) };
+    const { out } = await read(kv, new Error("access taken back"));
+    expect(out.widgets).toEqual([]);
+    expect(out.stale).toBe(true);
+  });
+
+  it("does not read the activity log when Recent activity is not on the Dashboard", async () => {
+    const kv = { [START_KEY]: note(entry("n1")), [DOC_KEY]: layout(appItem("n1")) };
+    const { out, calls } = await read(kv);
+    expect(out.widgets.map((w) => w.id)).toEqual(["n1"]);
+    expect(calls.some((c) => c[0] === "activity.read")).toBe(false);
+  });
+
+  it("says so (stale) when the note is old and nothing can be built fresh", async () => {
+    const kv = { [START_KEY]: note(entry("a", { at: OLD }), entry("b", { at: OLD })), [DOC_KEY]: layout(appItem("a"), appItem("b")) };
+    expect(await read(kv).then((r) => r.out)).toEqual({ widgets: [], stale: true });
+  });
+
+  it("says so when there is no layout to read either, and still hands back young cards when there are some", async () => {
+    expect((await read({ [START_KEY]: note(entry("a", { at: OLD })) })).out).toEqual({ widgets: [], stale: true });
+    const mixed = await read({ [START_KEY]: note(entry("a", { at: OLD }), entry("b")) });
+    expect(mixed.out.widgets.map((w) => w.id)).toEqual(["b"]);
+    expect(mixed.out.stale).toBeUndefined();
+  });
+
+  it("says nothing for a person who never opened the Dashboard", async () => {
+    const { out, calls } = await read({ [DOC_KEY]: layout(activityItem) });
+    expect(out).toEqual({ widgets: [] });
+    expect(calls.some((c) => c[0] === "activity.read")).toBe(false); // no note: nothing is read or built
+  });
+
+  it("says nothing when the Dashboard was used but had no widget that could show", async () => {
+    expect((await read({ [START_KEY]: note(), [DOC_KEY]: layout() })).out).toEqual({ widgets: [] });
+  });
+
+  it("declares the optional stale field in the manifest, without a new version of the action", () => {
+    const a = manifest.actions.find((x) => x.id === "dashboard.widgets.read.v1");
+    expect(a?.output.properties).toHaveProperty("stale");
+    expect(a?.output.required).toEqual(["widgets"]);
   });
 });

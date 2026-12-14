@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
@@ -76,9 +76,9 @@
     {
       "id": "dashboard.widgets.read.v1",
       "title": "Read Dashboard widgets",
-      "description": "The first few widgets your Dashboard last showed, ready to draw (up to four, in the Dashboard's order). Read-only. Only what the Dashboard showed in the last few hours, so it is empty until the Dashboard has been opened.",
+      "description": "The first few widgets your Dashboard last showed, ready to draw (up to four, in the Dashboard's order). Read-only. Recent activity is always up to date; the other widgets are what the Dashboard showed in the last few hours, so they are missing until the Dashboard has been opened. When you have used the Dashboard but nothing is recent enough to show, `stale` is true.",
       "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 4 } } },
-      "output": { "type": "object", "properties": { "widgets": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "data": { "type": "object" }, "privacy": { "type": "string" }, "style": { "type": "object" }, "at": { "type": "number" } }, "required": ["id", "title", "data", "at"] } } }, "required": ["widgets"] },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "data": { "type": "object" }, "privacy": { "type": "string" }, "style": { "type": "object" }, "at": { "type": "number" } }, "required": ["id", "title", "data", "at"] } }, "stale": { "type": "boolean" } }, "required": ["widgets"] },
       "sideEffect": "none",
       "handler": "worker"
     },

@@ -2,7 +2,8 @@
 //
 // A worker cannot read an app's widget: the host's widget runtime answers over HTTP only, and only this open window has it. So while the
 // Dashboard is open it writes down what it just drew, the first few widgets as drawable data, and the worker hands that back. It only
-// writes a small note; it never changes the layout, and what it writes is what is already on screen.
+// writes a small note; it never changes the layout, and what it writes is what is already on screen. The worker hands each card back
+// only while it is at most `START_MAX_AGE_MS` (three hours) old, and builds Recent activity itself, so that card is never from here.
 import { effect } from "@preact/signals";
 import { activityWidget } from "./core/activityWidget";
 import { noteOf, START_KEY, type DrawnWidget, type StartNote } from "./core/startWidgets";

@@ -3,7 +3,9 @@
 //  - dashboard.widgets.list.v1: what is on the Dashboard now, and the same as a shareable layout part (`layout`).
 //  - dashboard.widgets.read.v1: the first widgets the Dashboard last drew, as drawable data, for another app's start page. Read-only.
 //    Not resolved here: a worker cannot read an app's widget (the host's widget runtime is HTTP only), so the open Dashboard keeps
-//    a note (startPublisher.ts) and this hands it back, each at most three hours old (`START_MAX_AGE_MS`).
+//    a note (startPublisher.ts) and this hands it back, each card at most three hours old (`START_MAX_AGE_MS`). Recent activity is
+//    the exception: it is built here from `activity.read` each time. With nothing fresh to hand over after the person has used the
+//    Dashboard, `stale: true` lets the new tab page say so.
 //  - dashboard.layout.apply.v1: a shared layout's Dashboard part the person chose to apply (the shell's layout picker); it
 //    replaces the widgets the next time the Dashboard opens.
 import { defineWorker } from "@mini/sdk/worker";
@@ -11,7 +13,7 @@ import { DOC_KEY, sanitizeDoc } from "./core/doc";
 import { activityWidget } from "./core/activityWidget";
 import { INBOX_PREFIX, queueLayout, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
 import { dashboardPartOf } from "./core/layoutPart";
-import { START_KEY, readStart, startLimit, type StartWidget } from "./core/startWidgets";
+import { START_KEY, activityCard, answerStart, startLimit, type StartAnswer, type StartLayout } from "./core/startWidgets";
 import type { DashboardPart } from "@mini/types/layoutBundle";
 import type { WidgetData } from "./core/types";
 
@@ -20,7 +22,7 @@ export type Actions = {
   "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string } };
   "dashboard.widget.activity.v1": { input: { limit?: number } | undefined; output: WidgetData };
   "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[]; layout?: DashboardPart; customsLeftOut?: number } };
-  "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: { widgets: StartWidget[] } };
+  "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: StartAnswer };
   "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[] }; output: { queued: boolean; id?: string; note?: string } };
 };
 
@@ -61,7 +63,23 @@ export default defineWorker<Actions>({
   async "dashboard.widgets.read.v1"(input, ctx) {
     const limit = startLimit(input);
     const cur = await ctx.cap<{ value?: unknown } | undefined>("storage.kv", "get", { key: START_KEY });
-    return { widgets: readStart(cur?.value, limit, Date.now()) };
+    const now = Date.now();
+    const note = cur?.value;
+    // Never used the Dashboard (no note): nothing to hand over and nothing to say.
+    if (!(typeof note === "object" && note !== null && (note as { v?: unknown }).v === 1)) return { widgets: [] };
+    // The layout says which widgets are still there and in what order, and whether Recent activity is one of them.
+    const layoutDoc = sanitizeDoc((await ctx.cap<{ value?: unknown } | undefined>("storage.kv", "get", { key: DOC_KEY }))?.value);
+    let layout: StartLayout | undefined;
+    if (layoutDoc) {
+      layout = { order: layoutDoc.items.map((i) => i.id) };
+      const inst = layoutDoc.items.find((i) => i.ref.t === "builtin" && i.ref.id === "activity");
+      if (inst) {
+        // A refused or failed read (the person took the area back) leaves the card out; the note's old copy is never used instead.
+        const rows = await ctx.cap<unknown>("activity.read", "list", { limit: 30 }).catch(() => null);
+        layout.activity = { id: inst.id, card: activityCard(inst, rows, now) };
+      }
+    }
+    return answerStart(note, limit, now, layout);
   },
 
   async "dashboard.layout.apply.v1"(input, ctx) {

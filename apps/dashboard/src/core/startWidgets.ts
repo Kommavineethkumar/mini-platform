@@ -3,6 +3,7 @@
 // has storage.kv, actions.invoke and activity.read), so the open Dashboard keeps this note as it draws, and the worker hands the
 // note back. Pure functions only: the publisher decides when to write.
 import { storableWidgetStyle, type WidgetStyle } from "@mini/types";
+import { activityWidget } from "./activityWidget";
 import { normalizeWidgetData } from "./data";
 import type { WidgetData } from "./types";
 
@@ -31,6 +32,9 @@ export interface StartWidget {
 }
 
 export interface StartNote { v: 1; widgets: StartWidget[] }
+
+/** The answer of `dashboard.widgets.read.v1`. `stale` (additive, optional) is true only when the person has used the Dashboard and had widgets to show, but none is fresh enough to hand over. */
+export interface StartAnswer { widgets: StartWidget[]; stale?: true }
 
 /** A widget as the Dashboard has it on screen. */
 export interface DrawnWidget { id: string; title: string; data: unknown; privacy?: string; style?: unknown; at: number }
@@ -78,4 +82,34 @@ export function readStart(raw: unknown, limit: number, now: number): StartWidget
 /** The note for what is on screen, in the Dashboard's order: the first `START_MAX` that can be handed out. */
 export function noteOf(drawn: DrawnWidget[], now: number): StartNote {
   return { v: 1, widgets: readStart({ v: 1, widgets: drawn }, START_MAX, now) };
+}
+
+/** The built-in Recent activity as the Dashboard has it on screen, built here from the rows `activity.read` gave (null when they could not be read). */
+export function activityCard(inst: { id: string; title?: string; style?: unknown }, rows: unknown | null, now: number): DrawnWidget | null {
+  if (rows === null) return null;
+  const data = activityWidget(rows, 5, now);
+  return { id: inst.id, title: inst.title ?? data.title ?? "Recent activity", data, privacy: "private", ...(inst.style ? { style: inst.style } : {}), at: now };
+}
+
+/** What the Dashboard's layout says now: its widgets' ids in order, and the Recent activity one with its fresh card (null: it could not be built). */
+export interface StartLayout { order: string[]; activity?: { id: string; card: DrawnWidget | null } }
+
+/**
+ * The answer: the note's fresh cards, with Recent activity always the freshly built one (never the note's copy) and, when the layout is
+ * known, only widgets still on it, in its order. When nothing can be handed over but the note says the person has had widgets to show,
+ * `stale` says so, so the new tab page can ask them to open the Dashboard instead of showing nothing, or old numbers.
+ */
+export function answerStart(raw: unknown, limit: number, now: number, layout?: StartLayout): StartAnswer {
+  let cards = readStart(raw, START_MAX, now);
+  if (layout) {
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    if (layout.activity) {
+      byId.delete(layout.activity.id);
+      for (const c of readStart({ v: 1, widgets: layout.activity.card ? [layout.activity.card] : [] }, 1, now)) byId.set(c.id, c);
+    }
+    cards = layout.order.flatMap((id) => byId.get(id) ?? []);
+  }
+  const widgets = cards.slice(0, limit);
+  const hadSome = isObj(raw) && raw.v === 1 && Array.isArray(raw.widgets) && raw.widgets.length > 0;
+  return !widgets.length && hadSome ? { widgets, stale: true } : { widgets };
 }

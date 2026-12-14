@@ -1,7 +1,8 @@
 // The Dashboard's widgets on the new tab page. The Browser does not learn how to resolve widget data: it asks the Dashboard's
 // one read-only action (`dashboard.widgets.read.v1`, side effect none) for the first few widgets, already drawable, and
 // draws them with the kit's renderer. No Dashboard, an old one, a locked app or a bad answer all mean the same thing here:
-// no row, no error.
+// no row, no error. One exception: when the Dashboard says it has widgets but none is fresh (`stale`), one quiet line in the row's
+// place asks the person to open it.
 import { signal } from "@preact/signals";
 import { storableWidgetStyle, type WidgetStyle } from "@mini/types";
 import { mini } from "./mini";
@@ -50,8 +51,13 @@ export function readStartWidgets(raw: unknown, now: number = Date.now()): StartW
   return out;
 }
 
-/** `workspace` is the one the cards were read for: the Dashboard is per workspace, and the Browser stays open across a switch. */
-export type StartWidgetsState = { status: "idle" | "loading" | "ready"; widgets: StartWidgetCard[]; workspace?: string };
+/** True only when the Dashboard says, in so many words, that the person has widgets but none is fresh enough to show. Never inferred. */
+export function readStartStale(raw: unknown): boolean {
+  return isObj(raw) && raw.stale === true;
+}
+
+/** `workspace` is the one the cards were read for: the Dashboard is per workspace, and the Browser stays open across a switch. `stale` is the Dashboard's word that it has widgets but none fresh. */
+export type StartWidgetsState = { status: "idle" | "loading" | "ready"; widgets: StartWidgetCard[]; workspace?: string; stale?: boolean };
 export const startWidgets = signal<StartWidgetsState>({ status: "idle", widgets: [] });
 /** Goes up when the workspace changes under an open page, so the row asks again for the new one. */
 export const startWidgetsEpoch = signal(0);
@@ -59,6 +65,8 @@ export const startWidgetsEpoch = signal(0);
 const workspaceNow = (): string | undefined => mini.context?.workspace;
 /** The cards on hand, or none when they were read for another workspace. */
 export const startWidgetsHere = (s: StartWidgetsState): StartWidgetCard[] => (s.workspace === workspaceNow() ? s.widgets : []);
+/** Whether to ask the person to open the Dashboard: only for the workspace it was said for, and only when there is no card to draw. */
+export const startWidgetsStaleHere = (s: StartWidgetsState): boolean => s.workspace === workspaceNow() && s.stale === true && !s.widgets.length;
 
 let token = 0;
 /** When the Dashboard last answered (or failed to), and whether a question is still out. */
@@ -79,14 +87,17 @@ export async function loadStartWidgets(): Promise<void> {
   const mine = ++token;
   asking = true;
   let widgets: StartWidgetCard[] = [];
+  let stale = false;
   try {
-    widgets = readStartWidgets(await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX }));
+    const answer = await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX });
+    widgets = readStartWidgets(answer);
+    stale = !widgets.length && readStartStale(answer);
   } catch { /* the Dashboard is not there, or not ready: no row */ }
   if (mine !== token) return;
   asking = false;
   if (workspace !== workspaceNow()) { resetStartWidgets(); return; } // the person switched while the Dashboard answered
   answeredAt = Date.now();
-  startWidgets.value = { status: "ready", widgets, workspace };
+  startWidgets.value = { status: "ready", widgets, workspace, ...(stale ? { stale } : {}) };
 }
 
 /** The workspace changed (the SDK's `context` event): forget the old one's cards at once and let an open page ask again. */
