@@ -15,14 +15,14 @@ const api = vi.hoisted(() => ({
   createCheckpoint: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api, explain: String }));
-const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>() }));
+const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>(), toast: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: lifecycle.context, view: { params: {}, slot: "full-page" },
   on: (name: string, cb: () => void) => {
     if (name === "context") lifecycle.listeners.add(cb);
     return () => { lifecycle.listeners.delete(cb); };
   },
-  handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
+  handle: () => () => {}, ui: { setTitle: () => {}, toast: lifecycle.toast },
 } }));
 
 it("stores one exact worker checkpoint and does not reopen Rewind over a different file", async () => {
@@ -71,6 +71,39 @@ it("stores one exact worker checkpoint and does not reopen Rewind over a differe
   }
 });
 
+
+it("shows a confirmed new checkpoint while Rewind is still reading and keeps a close final", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const checkpoint = { id:"created-checkpoint", path:"first.txt", label:"Manual checkpoint", size:7, createdAt:1 };
+  let fail!: (error: Error) => void;
+  const history = new Promise<never>((_resolve, reject) => { fail = reject; });
+  api.checkpoints.mockReset().mockReturnValueOnce(history).mockResolvedValue({ checkpoints: [checkpoint] });
+  api.createCheckpoint.mockReset().mockResolvedValue({ checkpoint });
+  lifecycle.toast.mockClear();
+  const sheet = () => root.querySelector('[role="dialog"]');
+  try {
+    await act(() => render(<App />, root));
+    const create = () => root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]');
+    await vi.waitFor(() => expect(create()?.disabled).toBe(false));
+    await act(() => { create()?.click(); create()?.click(); });
+    await vi.waitFor(() => expect(api.checkpoints).toHaveBeenCalledExactlyOnceWith("first.txt"));
+    expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("first.txt", "Manual checkpoint");
+    expect(sheet()?.textContent ?? "").toContain("Reading checkpoints…");
+    expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created");
+    await act(() => sheet()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click());
+    expect(sheet()).toBeNull();
+    await act(async () => { fail(new Error("Temporary history failure")); await history.catch(() => {}); });
+    expect(sheet()).toBeNull();
+    expect(lifecycle.toast).toHaveBeenCalledTimes(1);
+    await act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+    await vi.waitFor(() => expect(sheet()?.textContent).toContain("Manual checkpoint"));
+    expect(api.checkpoints.mock.calls).toEqual([["first.txt"], ["first.txt"]]);
+    expect(api.createCheckpoint).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { fail(new Error("Fixture cleanup")); await history.catch(() => {}); render(null, root); });
+    root.remove();
+  }
+});
 
 it("cannot checkpoint a previous workspace's preview after switching workspaces", async () => {
   const root = document.body.appendChild(document.createElement("div"));

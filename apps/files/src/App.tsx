@@ -719,7 +719,7 @@ export function App() {
       setError("Open the file in this workspace before creating a checkpoint.");
       return;
     }
-    const current = () => view === previewRequest.current && workspace === mini.context?.workspace;
+    const current = () => mounted.current && view === previewRequest.current && workspace === mini.context?.workspace;
     const beforeList = checkpointListRequest.current;
     creatingCheckpoint.current = true;
     setCheckpointCreating(true);
@@ -730,9 +730,9 @@ export function App() {
         setError("Files could not confirm this checkpoint. Open checkpoints to check whether it was saved.");
         return;
       }
-      const refreshed = checkpointListRequest.current + 1;
-      await loadCheckpointList(file, current);
-      if (current() && refreshed === checkpointListRequest.current) setCheckpointOpen(true);
+      setCheckpointOpen(true);
+      void loadCheckpointList(file, current);
+      mini.ui.toast("Checkpoint created");
     } catch (e) { if (current() && beforeList === checkpointListRequest.current) setError(explain(e)); }
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
