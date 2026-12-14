@@ -149,11 +149,13 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
     health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",
   });
+  const openingDraft = useRef(draft).current;
   const currentDraft = useRef(draft);
   const live = useRef(true);
   const writing = useRef(false);
-  const composingDescription = useRef(false);
+  const composingDescription = useRef<HTMLTextAreaElement>();
   const [descriptionUnfinished, showDescriptionUnfinished] = useState(false);
+  const [dismissBlocked, setDismissBlocked] = useState(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const edit = (next: Partial<typeof draft>) => {
     if (!live.current || writing.current) return;
@@ -167,6 +169,15 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     if (!live.current || writing.current) return;
     live.current = false;
     onClose();
+  };
+
+  const dismiss = () => {
+    if (!live.current || writing.current) return;
+    if (composingDescription.current || JSON.stringify(currentDraft.current) !== JSON.stringify(openingDraft)) {
+      setDismissBlocked(true);
+      return;
+    }
+    close();
   };
 
   const save = async () => {
@@ -183,19 +194,20 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   };
 
   return (
-    <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={close}
+    <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || !changed} onClick={save}>Save project</Button></>}>
+      <div role="status">{dismissBlocked && "Unsaved project changes. Choose Save project or Cancel."}</div>
       <div onCompositionStart={event => {
         if (!live.current || writing.current || !(event.target instanceof HTMLTextAreaElement)) return;
-        composingDescription.current = true;
+        composingDescription.current = event.target;
         showDescriptionUnfinished(true);
       }} onCompositionEnd={event => {
-        if (!composingDescription.current || !(event.target instanceof HTMLTextAreaElement)) return;
-        composingDescription.current = false;
+        if (!(event.target instanceof HTMLTextAreaElement) || composingDescription.current !== event.target) return;
+        composingDescription.current = undefined;
         showDescriptionUnfinished(false);
         edit({ description: event.target.value });
       }}>
-        <TextArea label="Description" rows={3} value={draft.description} disabled={busy}
+        <TextArea label="Description" rows={3} value={composingDescription.current?.value ?? draft.description} disabled={busy}
           onInput={description => { if (!composingDescription.current) edit({ description }); }}
           placeholder="What this project delivers and for whom" />
       </div>

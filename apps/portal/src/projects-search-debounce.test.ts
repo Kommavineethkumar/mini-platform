@@ -620,3 +620,38 @@ it.each(["new", "existing"] as const)("keeps an unsaved %s milestone on incident
   expect(spy.patchMilestone).not.toHaveBeenCalled();
   expect(spy.deleteMilestone).not.toHaveBeenCalled();
 });
+
+it.each([false, true])("does not incidentally dismiss a project metadata draft (composing: %s)", async composing => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const editor = () => root.querySelector('[role="dialog"][aria-label="Edit Payments"]');
+  const field = () => editor()?.querySelector<HTMLTextAreaElement>("textarea");
+  await act(() => render(h(ProjectSheet, { row, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  await act(() => button("Edit project")?.click());
+  const input = field();
+  const scrim = editor()?.previousElementSibling;
+  if (!input || !(scrim instanceof HTMLElement) || !scrim.classList.contains("mini-scrim")) throw new Error("Missing editor controls");
+  const text = composing ? "設計" : "New private description";
+  await act(() => {
+    if (composing) input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(field()).toBe(input);
+  expect(input.value).toBe(text);
+  expect(editor()?.querySelector('[role="status"]')?.textContent).toContain("Unsaved project changes");
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(field()).toBe(input);
+  expect(input.value).toBe(text);
+  await act(() => button("Cancel")?.click());
+  expect(editor()).toBeNull();
+  await act(() => button("Edit project")?.click());
+  expect(field()?.value).toBe("");
+  await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
+  expect(editor()).toBeNull();
+  expect(spy.patchProject).not.toHaveBeenCalled();
+});
