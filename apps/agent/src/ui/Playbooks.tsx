@@ -209,17 +209,37 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const composingSearch = useRef(false);
   const setSearch = (text: string) => { searchText.current = text; paintSearch(text); };
   const [query, setQuery] = useState("");
-  const [pages, setPages] = useState<string[]>([]);
+  const [pages, paintPages] = useState<string[]>([]);
+  const [pageReadFailed, setPageReadFailed] = useState(false);
+  const retryPage = useRef<() => void>();
+  const setPages = (next: string[] | ((was: string[]) => string[])) => {
+    retryPage.current = undefined;
+    setPageReadFailed(false);
+    paintPages(next);
+  };
   const cursor = pages.at(-1);
   const nextCursor = library?.nextCursor && !pages.includes(library.nextCursor) ? library.nextCursor : undefined;
   useEffect(() => {
     let live = true;
+    retryPage.current = undefined; setPageReadFailed(false);
     retryPreview.current = undefined; setFailedPreview(undefined);
     setLibrary(undefined); setError(undefined); select(undefined); setMethod(undefined); setRetired(false); setSuccessor(undefined); setAdopting(undefined); setWithdrawal(undefined); setChecking(false); setConfirmRetire(false);
     setCheckRetirement(false); setCanClearRetirement(false); setRetirementMessage(undefined); resetReplacementPicker();
     c.playbooks.listPortalPlaybooks(target, query, cursor, archive ? "retired-by-me" : "active").then((entries) => { if (live) setLibrary(entries); },
-      (e) => { if (live) setError(archive ? `Could not load your retired revisions. ${msg(e)}` : cursor ? `Could not read this playbook page. ${msg(e)}` : query ? `Could not search shared playbooks. ${msg(e)}` : "Could not load shared playbooks from Portal. Reconnect or try again."); });
-    return () => { live = false; };
+      (e) => {
+        if (!live) return;
+        setError(archive ? `Could not load your retired revisions. ${msg(e)}` : cursor ? `Could not read this playbook page. ${msg(e)}` : query ? `Could not search shared playbooks. ${msg(e)}` : "Could not load shared playbooks from Portal. Reconnect or try again.");
+        if (cursor) {
+          retryPage.current = () => {
+            if (!live) return;
+            retryPage.current = undefined;
+            setPageReadFailed(false);
+            refresh(n => n + 1);
+          };
+          setPageReadFailed(true);
+        }
+      });
+    return () => { live = false; retryPage.current = undefined; };
   }, [c, target.key, target.author, reload, query, cursor, archive]);
   useEffect(() => {
     if (!selected) return;
@@ -391,6 +411,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
       {query && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => { setPages([]); setSearch(""); setQuery(""); }}>Clear search</Button>}
     </form>
     <ErrorNote error={error} />
+    {pageReadFailed && <Button size="sm" disabled={retiring} onClick={() => retryPage.current?.()}>Retry this page</Button>}
     {!library && !error && <Spinner />}
     {library && (library.entries.length === 0 ? <p>{cursor ? (archive ? "No more retired revisions on this page." : "No more active revisions on this page.") : archive ? (query ? "No retired revisions match this title." : "You have no retired revisions in this project.")
       : query ? "No active revisions match this title." : "No playbooks have been shared here."}</p> :

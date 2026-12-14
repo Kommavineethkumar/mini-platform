@@ -1355,6 +1355,45 @@ describe("P83 recipient Portal library", () => {
     expect(request).toHaveBeenLastCalledWith("a", "GET", base);
   });
 
+  it("retries the exact failed third page without restarting the shared playbook search", async () => {
+    const payload = await createMethod(PROJECT, "Release review");
+    const base = `projects/${PROJECT}/playbooks`;
+    const third = `${base}?q=Release&cursor=third`;
+    const row = (page: string) => ({ projectId: PROJECT, publisherId: "member_author", playbookId: `release-${page}`,
+      revision: 1, methodHash: payload.methodHash, title: `Release ${page}` });
+    let failed = false;
+    const request = vi.fn(async (_account: string, method: string, path: string) => {
+      expect(method).toBe("GET");
+      if (path === base) return { playbooks: [], hasMore: false, nextCursor: null };
+      const query = new URLSearchParams(path.split("?")[1]);
+      expect(query.get("q")).toBe("Release");
+      const page = query.get("cursor");
+      if (page === "third" && !failed) { failed = true; throw new Error("fixture page temporarily unavailable"); }
+      const nextCursor = page === "third" ? null : page === "second" ? "third" : "second";
+      return { query: "Release", playbooks: [row(page || "first")], hasMore: !!nextCursor, nextCursor };
+    });
+    const { c, started } = host({ role: "member", kv: new MemoryKv(),
+      portal: { projectId: PROJECT, author: "member_teammate", request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    const input = need(r.querySelector<HTMLInputElement>('form[aria-label="Search shared playbooks"] input'), "search input");
+    await act(() => { input.value = "Release"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(r, "Search");
+    await click(r, "Next page");
+    await click(r, "Next page");
+    expect(r.textContent).toContain("Could not read this playbook page.");
+    expect(button(r, "Open Release third, revision 1")).toBeUndefined();
+    const retry = need(button(r, "Retry this page"), "retry the exact failed page");
+    const before = request.mock.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(button(r, "Open Release third, revision 1")).toBeTruthy());
+    expect(request.mock.calls.slice(before)).toEqual([["a", "GET", third]]);
+    expect(input.value).toBe("Release");
+    expect(r.textContent).not.toContain("Could not read this playbook page.");
+    await click(r, "Previous page");
+    expect(request).toHaveBeenLastCalledWith("a", "GET", `${base}?q=Release&cursor=second`);
+    expect(started).toEqual([]);
+  });
+
   it("drops an in-flight next page when the Portal account changes", async () => {
     const payload = await createMethod(PROJECT);
     const row = { projectId: PROJECT, publisherId: "member_author", playbookId: payload.playbookId,
