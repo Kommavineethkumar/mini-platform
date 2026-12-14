@@ -23224,3 +23224,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before discarding a milestone draft to open a linked task, check that the same board still shows the exact task linked; preserve the draft and explain why if it no longer does.
 
 **Verification:** Two regressions failed on the old source. All 63 focused offline tests and Team Board TypeScript passed. Same-ID rename still opens once, same-title replacement never opens without a fresh choice. No extra application reads/writes or native collaboration tested.
+
+## Prompt 2707: Browser: open one private tab per shortcut press
+
+**Status:** Verified on main (f7641a09c0a932a8165550b585ea32fadc091279). Not deployed.
+
+**Prompt:** Consume repeat keydowns for the in-pane Ctrl/Cmd+Shift+N shortcut, preserving one private tab per fresh press and ordinary menu behavior.
+
+**Verification:** Both modifiers reproduced three tabs from one held press before the fix. All 105 focused offline tests and Browser TypeScript passed. This covers the pane, not native/Shell shortcuts or real browser sessions.
