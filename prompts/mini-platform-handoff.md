@@ -25318,3 +25318,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resolve the current tab at keypress for Reload, Back and Forward even before repaint. Keep editable-field exceptions and hosted toolbar behavior unchanged.
 
 **Verification:** Five original keyboard cases used the old tab. 114 candidate tests and Browser TypeScript passed; no native verification.
+
+## Prompt 2968: Cancel an interrupted Canvas drag without saving a move
+
+**Status:** Verified on main (a866e213d7a00cb80ed4048a54df7fd923fc6486). Not deployed.
+
+**Prompt:** When the active pointer loses capture, clear the shared drag preview and retire the gesture. Ignore unrelated pointers and late release, keep text editing open, and preserve ordinary drags.
+
+**Verification:** Original two-teammate fixture saved the unintended move. 221 candidate tests and Canvas TypeScript passed; three opt-ins skipped. No native pointer verification.
