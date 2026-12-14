@@ -39,7 +39,8 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   const [focused, setFocused] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   // A button a mouse click focuses is not a keyboard visit: only focus that did not come from a pointer shows the card.
-  const pointerDown = useRef(false);
+  const pointerDown = useRef<string>();
+  const releasePointer = (id: string) => { if (pointerDown.current === id) pointerDown.current = undefined; };
   // Incoming messages can move a retained turn without sending another focus or hover event.
   const hovered = turns.findIndex(turn => turn.id === hover);
   const selected = turns.findIndex(turn => turn.id === at);
@@ -61,9 +62,11 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
         {turns.map((t, i) => (
           <li key={t.id} onPointerEnter={() => setHover(t.id)}>
             <button type="button" tabIndex={i === tab ? 0 : -1} aria-label={`Message ${t.n}: ${gist(t.text)}`}
-              onPointerDown={() => { pointerDown.current = true; }}
-              onClick={(e) => { scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}
-              onFocus={() => { setAt(t.id); setFocused(!pointerDown.current); pointerDown.current = false; }}
+              onPointerDown={() => { pointerDown.current = t.id; }}
+              onPointerUp={() => releasePointer(t.id)}
+              onPointerCancel={() => releasePointer(t.id)}
+              onClick={(e) => { releasePointer(t.id); scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}
+              onFocus={() => { setAt(t.id); setFocused(pointerDown.current !== t.id); pointerDown.current = undefined; }}
               onBlur={() => setFocused(false)}
               onKeyDown={(e) => {
                 // Leave modified keys to workspace shortcuts or the platform.

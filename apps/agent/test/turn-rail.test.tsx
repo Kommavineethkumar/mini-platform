@@ -92,6 +92,29 @@ describe("TurnRail", () => {
     expect(width(2)).toBe("11px");
   });
 
+  it.each(["click", "cancel"] as const)("shows keyboard preview after pointer %s on an already focused turn", async (outcome) => {
+    await show(chat(4));
+    const current = dash(3);
+    await act(() => current.focus());
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 4");
+    const reveal = vi.fn();
+    document.addEventListener(REVEAL_ITEM, reveal);
+    try {
+      await act(() => {
+        current.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+        if (outcome === "click") {
+          current.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+          current.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        } else current.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 }));
+      });
+      expect(document.activeElement).toBe(current);
+      await act(() => { current.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+      expect(document.activeElement).toBe(dash(2));
+      expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 3");
+      expect(reveal).toHaveBeenCalledTimes(outcome === "click" ? 1 : 0);
+    } finally { document.removeEventListener(REVEAL_ITEM, reveal); }
+  });
+
   it("is one tab stop, moved with the arrow keys, and shows the preview on focus", async () => {
     await show(chat(4));
     expect(dashes().map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);
