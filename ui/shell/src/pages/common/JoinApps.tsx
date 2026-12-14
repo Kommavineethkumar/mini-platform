@@ -65,7 +65,7 @@ function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: stri
     <div class="join-result" data-join-result style={{ display: "grid", gap: "var(--sp-2)" }}>
       {joined && <p style={{ margin: 0 }}>{joined}</p>}
       <p role="status" style={{ margin: 0 }} data-template-line>{templateLine(result, nameOf, waiting)}</p>
-      <SuggestedApps workspace={workspace} current={current} catalog={catalog.data ?? []} loading={catalog.loading && !catalog.data} error={catalog.error}
+      <SuggestedApps workspace={workspace} current={current} catalog={catalog.data ?? []} loading={catalog.loading} error={catalog.error}
         fromEvent={result?.suggested ?? []} templateInstalled={result?.installed ?? []} nameOf={nameOf} />
     </div>
   );
@@ -83,6 +83,9 @@ export function SuggestedApps(p: {
   const mine = new Set(added);
   const installedIds = new Set([...appById.value.keys()].filter((id) => !mine.has(id)));
   const rows = suggestedApps(p.catalog.map((e) => (mine.has(e.packageId) ? { ...e, installed: false } : e)), installedIds, p.fromEvent);
+  const catalogIds = new Set(p.catalog.map(entry => entry.packageId));
+  const withoutOffer = p.loading || p.error ? [] : [...new Set(p.fromEvent)].filter(id =>
+    !catalogIds.has(id) && !installedIds.has(id) && !mine.has(id));
   const set = (id: string, c: SuggestChoice) => setChoices((x) => ({ ...x, [id]: c }));
   const done = (e: SuggestableEntry, app?: InstalledApp) => {
     if (!p.current()) return;
@@ -95,7 +98,7 @@ export function SuggestedApps(p: {
       <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Suggested apps</div>
       {p.loading ? <div class="muted" role="status">Reading your organisation's suggestions…</div>
         : p.error && !rows.length ? <ErrorNote error={`Mini could not read the suggested apps: ${p.error}`} />
-        : !rows.length ? <div class="muted">Your organisation suggests no other apps for this workspace.</div>
+        : !rows.length ? (withoutOffer.length ? null : <div class="muted">Your organisation suggests no other apps for this workspace.</div>)
         : (
           <ul class="onb-list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {rows.map((e) => {
@@ -120,6 +123,9 @@ export function SuggestedApps(p: {
             })}
           </ul>
         )}
+      {withoutOffer.length > 0 && <ul aria-label="Suggested apps without a catalog offer" class="muted">
+        {withoutOffer.map(id => <li key={id}><strong>{p.nameOf(id)}</strong> · Not offered in this workspace’s catalog. Ask your admin about availability.</li>)}
+      </ul>}
       <div role="status" data-sidebar-summary style={{ fontSize: "var(--fs-sm)" }}>{sidebarSummary(p.templateInstalled, added, p.nameOf)}</div>
       {adding && p.current() && (
         <InstallFlow target={{ source: installSource(adding), name: adding.name, icon: adding.icon, category: adding.category }} tree={contexts.value ?? undefined}

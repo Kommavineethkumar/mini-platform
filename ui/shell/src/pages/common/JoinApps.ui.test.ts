@@ -105,6 +105,32 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     expect(button("Skip Terminal")?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it.each([false, true])("shows a suggested app without a catalog offer separately from Add (mixed: %s)", async mixed => {
+    host.catalog = mixed ? [entry("example.ready", "Ready app", true)] : [];
+    apps.value = [...apps.value, app("example.installed", "Already installed suggestion")];
+    const suggestions = ["example.review", "example.installed", ...(mixed ? ["example.ready"] : [])];
+    template([], suggestions);
+    await mount(h(JoinResult, { workspace: WS }));
+    const list = () => document.body.querySelector('[aria-label="Suggested apps"]');
+    expect(list()?.textContent, "suggested but unoffered must not look like no recommendations").toContain("example.review");
+    expect(list()?.textContent).toContain("Not offered in this workspace’s catalog");
+    expect(list()?.textContent).not.toContain("Your organisation suggests no other apps");
+    expect(list()?.textContent).not.toContain("example.installed");
+    expect(button("Add example.review")).toBeUndefined();
+    expect(!!button("Add Ready app")).toBe(mixed);
+    expect(host.installs).toHaveLength(0);
+
+    host.catalog = [...host.catalog, entry("example.review", "Review app", true)];
+    handleEvent({ type: "catalog.changed", at: 2, workspace: WS, installed: [],
+      suggested: suggestions.map(packageId => ({ packageId, required: false })) });
+    await settle();
+    expect(list()?.textContent).not.toContain("Not offered in this workspace’s catalog");
+    expect(button("Add Review app")).toBeDefined();
+    await click("Add Review app");
+    expect(text()).toContain("Who is this for?");
+    expect(host.installs).toHaveLength(0);
+  });
+
   it("closing the install flow without installing leaves the app skipped", async () => {
     template([], ["dev.mini.notes"]);
     await mount(h(JoinResult, { workspace: WS }));
