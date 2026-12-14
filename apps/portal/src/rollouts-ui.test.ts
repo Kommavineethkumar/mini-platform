@@ -1291,3 +1291,40 @@ it.each(["typed", "composing"] as const)("protects a %s pilot draft from stale S
   expect(fx.request).toHaveBeenCalledTimes(1);
   expect(fx.kv.size).toBe(0);
 });
+
+it.each(["empty","unsupported"] as const)("retires a cached %s rollout result while its current refresh is unverified", async initial => {
+  const empty = { rollouts: [] };
+  const populated = { rollouts:[{ id:"new-pilot", orgId:"org-1", subject:{ kind:"app", id:"fixture.new-pilot" },
+    stage:"pilot", toVersion:"3.0.0", readyToPromote:false, pilots:[] }] };
+  fx.request.mockImplementation(async (_account, method, url) => {
+    expect(method).toBe("GET");
+    if (url !== path) return { listings:[] };
+    if (initial === "unsupported") throw { code:"not_found", status:404, message:"Unknown route" };
+    return empty;
+  });
+  const absence = initial === "empty" ? "No staged rollouts" : "This Portal does not support staged rollouts.";
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain(absence));
+
+  let refuse!: (error: unknown) => void;
+  const pending = new Promise<never>((_,reject) => { refuse=reject; });
+  fx.request.mockImplementationOnce(() => pending);
+  try {
+    await act(() => button("Refresh rollouts").click());
+    expect(root.textContent, "A cached empty list cannot confirm current rollout availability").not.toContain(absence);
+    expect(root.querySelector('[aria-label="Loading"]')).not.toBeNull();
+    await act(() => refuse({ status:503, code:"unavailable", message:"Current rollout check unavailable." }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Current rollout check unavailable."));
+    expect(root.textContent).not.toContain(absence);
+
+    fx.request.mockResolvedValueOnce(populated);
+    await act(() => button("Refresh rollouts").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("fixture.new-pilot"));
+    expect(root.textContent).toContain("Target: 3.0.0");
+    expect(root.textContent).not.toContain(absence);
+    expect(fx.request.mock.calls.filter(([, , url]) => url === path)).toHaveLength(3);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    refuse({ code:"unavailable", status:503, message:"Fixture released." });
+  }
+});

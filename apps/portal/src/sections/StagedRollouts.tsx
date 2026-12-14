@@ -344,7 +344,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         res.loading ? <p role="status">Checking rollouts. Showing the last known pilot reports.</p>
           : res.error ? <p role="status">Showing the last known rollout state. Refresh before changing a pilot.</p> : null
       ) : null}
-      <Async res={res}>
+      <Async res={hasFreshList || res.data?.length ? res : { ...res, data: undefined }}>
         {(rows) => rows === null ? <Note>This Portal does not support staged rollouts.</Note>
           : rows.length === 0 ? <EmptyState icon="box" title="No staged rollouts" sub="Pilot app versions appear here once a rollout is staged." />
           : <ul class="portal-list" aria-label="Staged app rollouts">
