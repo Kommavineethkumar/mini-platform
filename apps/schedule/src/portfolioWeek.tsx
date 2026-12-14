@@ -105,6 +105,7 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
   };
 
   const active = scope && panel?.scope === scope && owner.current.ownsRoom() ? panel : null;
+  const reading = active?.phase === "reading";
   const toggle = () => {
     if (!scope || ref.current !== active || !owns(scope) || !mini.visible) return;
     if (active) close(); else void list(null, scope);
@@ -122,16 +123,17 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
       {active?.phase === "choose" && active.choices.length === 0 && <span role="status">No portfolios shared with you.</span>}
       {active && active.choices.length > 0 && <>
         <label>Portfolio <select class="inp sm" aria-label="Shared milestones portfolio" value={active.selected}
-          disabled={active.phase === "reading"} onChange={event => select(event.currentTarget.value, active)}>
+          disabled={reading} onChange={event => select(event.currentTarget.value, active)}>
           <option value="">Choose a portfolio</option>
           {active.choices.map(choice => <option key={choice.id} value={choice.id}>
             {active.choices.some(other => other.id !== choice.id && other.name === choice.name) ? choice.name + " (" + choice.id + ")" : choice.name}
           </option>)}
         </select></label>
-        {active.phase === "reading" ? <span role="status">Checking this week's shared milestones…</span>
-          : <Button size="sm" disabled={!active.selected} onClick={() => void read(active)}>
-            {active.phase === "ready" ? "Refresh shared milestones" : "Show milestones for this week"}
-          </Button>}
+        <button type="button" class="btn sm" disabled={!active.selected}
+          aria-disabled={reading || undefined} aria-busy={reading || undefined} onClick={() => void read(active)}>
+          {reading ? "Checking shared milestones…" : active.phase === "ready" ? "Refresh shared milestones" : "Show milestones for this week"}
+        </button>
+        {reading && <span role="status">Checking this week's shared milestones…</span>}
         {active.phase === "ready" && <span role="status">{active.milestones.length ? "Read-only dates. Refresh to check for changes." : "No shared milestones in this week."}</span>}
       </>}
     </div>
