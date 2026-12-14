@@ -370,6 +370,7 @@ export function WorkDecisionsPanel(p: WorkDecisionProps) {
 
 function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
+  const [recordedReview, setRecordedReview] = useState<{ version: number; added: boolean }>();
   const [error, setError] = useState<string | null>(null);
   // A failed background load is secondary to the sheet, so it is a quiet status line rather than an alert;
   // only a failed action the person took (recording a review) is announced with ErrorNote.
@@ -404,7 +405,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     // A previously removed decision should not come back as an already chosen option.
     if (pick && !availablePick && selected.current === pick) setPick("");
   }, [pick, availablePick]);
-  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
+  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && !loadError) return null;
 
   const record = async () => {
     const exact = selected.current;
@@ -412,6 +413,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     active.current = true;
     setBusy(true);
     setError(null);
+    setRecordedReview(undefined);
     try {
       const reply = await api.recordDecisionReview(exact, "task", task.id) as {
         review?: { kind?: unknown; id?: unknown; version?: unknown; added?: unknown };
@@ -422,6 +424,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
         if (receipt?.kind === "task" && receipt.id === task.id && typeof receipt.version === "number" &&
             Number.isSafeInteger(receipt.version) && receipt.version > 0 && typeof receipt.added === "boolean") {
           setPick("");
+          setRecordedReview({ version: receipt.version, added: receipt.added });
         } else {
           setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
         }
@@ -438,6 +441,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   return (
     <section class="dr" aria-label="Decisions this work follows">
       <div class="cap">Decisions</div>
+      {recordedReview && <div class="muted" role="status">Review {recordedReview.added ? "recorded" : "already recorded"} under decision version {recordedReview.version}.</div>}
       {reading && !loadError && !!items?.length && (
         <div class="muted" role="status">Checking review history. Showing the last confirmed reviews.</div>
       )}

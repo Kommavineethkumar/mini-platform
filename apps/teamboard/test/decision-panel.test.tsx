@@ -580,15 +580,21 @@ describe("decisions on ordinary work", () => {
       await click(btn("Record review"));
       expect(history).toHaveBeenCalledTimes(2);
       expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
+      expect.soft(text()).toContain("Review recorded under decision version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
 
       await act(async () => { refuse(); await held.catch(() => {}); });
       expect(text()).toContain("Fixture decision refresh failed");
+      expect.soft(text()).toContain("Review recorded under decision version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
       await click(btn("Retry review history"));
       expect(history.mock.calls).toEqual([[workA.id], [workA.id], [workA.id]]);
       expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
       expect(text()).toContain("Reviewed under version 2; superseded by version 3");
+      expect.soft(text()).toContain("Review recorded under decision version 2.");
+      expect(text()).not.toContain("Review recorded under decision version 3.");
       expect(text()).toContain("Teammate’s updated storage decision");
       expect(text()).toContain("Applies now:");
       expect(text()).not.toContain("Last confirmed");
@@ -619,6 +625,10 @@ describe("decisions on ordinary work", () => {
     const recordReview = btn("Record review");
     await act(async () => { recordReview?.click(); recordReview?.click(); });
     expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
+    expect.soft(text()).toContain("Review recorded under decision version 2.");
+    await act(async () => { render(panel(workA), host); });
+    expect(text()).not.toContain("Review recorded under decision version");
+    expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
   });
 
   it("requires a new work review choice when a teammate removes the selected decision", async () => {
@@ -822,6 +832,7 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     await act(() => { btn("Record review")?.click(); btn("Record review")?.click(); });
     expect(action).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
     expect(select.value).toBe(decision.id);
+    expect(text()).not.toMatch(/Review (?:already )?recorded under decision version/);
     await act(async () => { settle(); await held; });
     await flush();
     expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
@@ -829,10 +840,13 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     if (c) {
       expect(select.value).toBe("");
       expect(text()).toContain("Still applies (version 2)");
+      expect(text()).toContain(outcome === "added" ? "Review recorded under decision version 2."
+        : "Review already recorded under decision version 2.");
       expect(text()).not.toContain("Team Board could not confirm this review.");
     } else {
       expect(select.value).toBe(decision.id);
       expect(text()).toContain("Team Board could not confirm this review.");
+      expect(text()).not.toMatch(/Review (?:already )?recorded under decision version/);
       expect(text()).not.toContain("Still applies");
     }
   } finally { settle(); }
