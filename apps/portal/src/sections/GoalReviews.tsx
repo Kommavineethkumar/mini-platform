@@ -43,6 +43,9 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   };
   const [reason, paintReason] = useState("");
   const [dismissBlocked, setDismissBlocked] = useState(false);
+  const [backPrompt, paintBackPrompt] = useState<{ review: NonNullable<typeof open>; restoreFocus: boolean }>();
+  const activeBackPrompt = useRef<typeof backPrompt>();
+  const setBackPrompt = (next?: typeof backPrompt) => { activeBackPrompt.current = next; paintBackPrompt(next); };
   const currentReason = useRef("");
   const setReason = (text: string) => {
     currentReason.current = text;
@@ -210,6 +213,14 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const close = () => { setReview(); setResponseCheck(); onClose(); };
   const hasDraft = () => current() && !!open && !responseCheck && recheck !== "refused" &&
     (composingReason.current || !!currentReason.current.trim());
+  const backToList = (opened: NonNullable<typeof open>, restoreFocus: boolean) => {
+    if (!current() || lock.current || pendingResponse.current) return;
+    if (restoreFocus) returnFocus.current = opened.entry;
+    setBackPrompt();
+    setOpen(undefined);
+    setReview(undefined);
+    setReason("");
+  };
   const dismiss = () => {
     if (hasDraft()) { setDismissBlocked(true); return; }
     close();
@@ -241,11 +252,19 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     {!responseCheck && open && recheck === "refused" && <p role="status">This goal review is not available. No team response was sent by this check.</p>}
     {!responseCheck && open && recheck !== "refused" && <section aria-label="Exact team goal review">
       <Button size="sm" disabled={busy} onClick={event => {
-        if (pendingResponse.current) return;
-        if (event.detail === 0 && document.activeElement === event.currentTarget) returnFocus.current = open.entry;
-        setOpen(undefined);
-        setReview(undefined);
+        if (!current() || lock.current || pendingResponse.current) return;
+        const restoreFocus = event.detail === 0 && document.activeElement === event.currentTarget;
+        if (hasDraft()) { setBackPrompt({ review: open, restoreFocus }); return; }
+        backToList(open, restoreFocus);
       }}>Back to reviews</Button>
+      {backPrompt?.review === open && <div>
+        <p role="status">Your unsent feedback is still here. Keep editing or discard it to go back.</p>
+        <Button size="sm" disabled={busy} onClick={() => { if (activeBackPrompt.current === backPrompt) setBackPrompt(); }}>Keep editing</Button>
+        <Button size="sm" disabled={busy} onClick={event => {
+          if (activeBackPrompt.current !== backPrompt) return;
+          backToList(open, backPrompt.restoreFocus || (event.detail === 0 && document.activeElement === event.currentTarget));
+        }}>Discard feedback and go back</Button>
+      </div>}
       <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
       <p>{open.detail.proposal.proposedGoal}</p>
       <ul>{open.detail.proposal.impact.map(item => {
