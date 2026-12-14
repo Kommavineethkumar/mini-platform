@@ -22152,3 +22152,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a person switches workspaces, retire the previous workspace’s project list immediately. Keep the existing pending, failed and Retry behavior for the newly selected workspace. Don’t rename, mutate or make any extra reads.
 
 **Verification:** Baseline rendered a previous workspace’s row under the new heading. All 42 offline tests and scoped Portal TypeScript passed, including held and failed reads, Retry and switching back. No live/native/deployment.
+
+## Prompt 2573: Leave modified Agent rail keys to workspace shortcuts
+
+**Status:** Verified on main (0163b9f669de98e892747bd996914cc9d87904e4). Not deployed.
+
+**Prompt:** Let the Agent message rail handle plain arrows, Home and End only. A modified shortcut should reach its existing workspace or platform owner without also moving this rail’s focus or opening a message.
+
+**Verification:** Six intended baseline failures; all 20 rendered rail tests and Agent TypeScript passed. No change to shortcut routing, real chat actions, native test or deployment.
