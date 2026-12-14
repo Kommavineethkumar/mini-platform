@@ -14,9 +14,98 @@ pub(super) fn normalized(width: u32, height: u32, [x, y, w, h]: [i32; 4]) -> Opt
     Some([x as f64 / sw, y as f64 / sh, w as f64 / sw, h as f64 / sh])
 }
 
+/// Sample one source pixel per display pixel about the midpoint. CALayer
+/// extends edge pixels outside the unit rect when the viewport grows. Only
+/// full-width surfaces can use that extension without sampling side bars.
+fn centered(source_width: f64, viewport_width: f64) -> [f64; 4] {
+    let span = viewport_width / source_width;
+    [(1.0 - span) * 0.5, 0.0, span, 1.0]
+}
+
+/// Logical capture size is independent of the number of intervening resizes.
+#[derive(Default)]
+pub(super) struct Presentation {
+    source_width: Option<f64>,
+    resized_at: Option<std::time::Instant>,
+}
+
+impl Presentation {
+    pub(super) fn resize(&mut self, width: f64, now: std::time::Instant) -> Option<[f64; 4]> {
+        self.resized_at = Some(now);
+        self.source_width.map(|source| centered(source, width))
+    }
+
+    pub(super) fn frame(
+        &mut self,
+        crop: [f64; 4],
+        source: f64,
+        viewport: f64,
+        now: std::time::Instant,
+    ) -> Option<[f64; 4]> {
+        if crop == [0.0, 0.0, 1.0, 1.0] {
+            self.source_width = Some(source);
+            return Some(centered(source, viewport));
+        }
+        // Chromium has already rescaled a letterboxed capture. Keep the last
+        // complete image during resize, but allow persistent alignment padding
+        // after the resize and always show a first frame.
+        if self.source_width.is_some()
+            && self
+                .resized_at
+                .is_some_and(|t| now.duration_since(t).as_millis() < 100)
+        {
+            return None;
+        }
+        self.source_width = None;
+        Some(crop)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn padded_frames_never_block_first_paint_or_a_continuing_stream() {
+        let mut state = Presentation::default();
+        let now = std::time::Instant::now();
+        let full = [0.0, 0.0, 1.0, 1.0];
+        let padded = [0.05, 0.0, 0.90, 1.0];
+        assert_eq!(state.resize(900.0, now), None);
+        assert_eq!(state.frame(padded, 900.0, 900.0, now), Some(padded));
+        assert_eq!(state.frame(full, 900.0, 900.0, now), Some(full));
+        assert_eq!(state.resize(1200.0, now), Some(centered(900.0, 1200.0)));
+        assert_eq!(state.frame(padded, 1200.0, 1200.0, now), None);
+        assert_eq!(state.resize(900.0, now), Some(full));
+        assert_eq!(
+            state.frame(
+                padded,
+                900.0,
+                900.0,
+                now + std::time::Duration::from_millis(100)
+            ),
+            Some(padded)
+        );
+        assert_eq!(state.frame(full, 900.0, 900.0, now), Some(full));
+    }
+
+    #[test]
+    fn rapid_width_changes_keep_the_center_and_pixel_pitch_fixed() {
+        for scale in [1.0, 1.5, 2.0, 3.0] {
+            for source in [1197.0, 1101.0, 924.0] {
+                for w in (924..=1197).chain((924..=1197).rev()) {
+                    let width = w as f64;
+                    let [x, y, span, height] = centered(source, width);
+                    assert_eq!((y, height), (0.0, 1.0));
+                    assert!((x + span / 2.0 - 0.5).abs() < 1e-12);
+                    assert!((span * source * scale - width * scale).abs() < 1e-9);
+                    if width == source {
+                        assert_eq!([x, span], [0.0, 1.0]);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn toggle_sequence_always_samples_only_page_pixels() {

@@ -441,6 +441,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       const changed = !!(r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius));
       if (r && (changed || (skippedRect && !sliding))) {
         if (changed) {
+          // Instant moves the same edge in a single layout. Present the page
+          // with the sidebar even though there is no sb-sliding class.
+          const movesLeftEdge = !!lastRect && lastRect.x !== r.x && lastRect.x + lastRect.w === r.x + r.w;
           lastRect = r;
           const now = performance.now();
           lastRectAt = now;
@@ -451,7 +454,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (pred) {
               predicted = true;
               lastPredictedAt = now;
-              placePage(activePageInset.pageId, pred, sliding || skippedRect);
+              placePage(activePageInset.pageId, pred, sliding || skippedRect || movesLeftEdge);
             }
           }
           // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
@@ -667,7 +670,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "requestRect": {
           rectOn = true;
-          const r = measure();
+          // During a glide the child may ask between its own reflow and the
+          // next placement. Keep the x and width of the same layout together.
+          const r = skippedRect && lastRect ? lastRect : measure();
           if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
@@ -676,7 +681,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // While 0-hop prediction is actively driving this page's bounds during a sidebar/pane/window resize,
           // ignore stale echoes from the iframe (whose internal container layout can lag 1 frame behind) so
           // the native WKWebView never flickers backwards or poisons `activePageInset.right` (white strip on expand).
-          if (activePageInset && activePageInset.pageId === msg.pageId && now - lastPredictedAt < 80) {
+          if (activePageInset && activePageInset.pageId === msg.pageId && (skippedRect || slideFrame !== null || now - lastPredictedAt < 80)) {
             break;
           }
           if (lastRect && now - lastRectAt >= 120) {

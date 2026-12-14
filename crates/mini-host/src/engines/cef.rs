@@ -366,6 +366,7 @@ pub struct CefArtifact {
     pub filename: String,
     pub url: String,
     pub sha1: Option<String>,
+    pub size: Option<u64>,
 }
 
 /// Platform key in Spotify's CEF `index.json`.
@@ -401,6 +402,7 @@ pub fn select_cef_minimal_artifact(index: &Value, platform: &str) -> Option<CefA
                         filename: filename.to_owned(),
                         url: format!("{CEF_CDN_BASE}{filename}"),
                         sha1,
+                        size: f.get("size").and_then(Value::as_u64).filter(|&n| n > 0),
                     });
                 }
             }
@@ -448,9 +450,43 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 #[cfg(target_os = "macos")]
 const HELPER_BUILD_REV: &str = "9";
 
+#[cfg(any(test, target_os = "macos"))]
+fn copy_archive(
+    mut input: impl std::io::Read,
+    mut output: impl std::io::Write,
+    total: Option<u64>,
+    mut report: impl FnMut(u64, u64),
+) -> std::io::Result<()> {
+    let mut buffer = [0; 64 * 1024];
+    let mut received = 0;
+    let mut last = None;
+    loop {
+        let n = match input.read(&mut buffer) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if n == 0 { break; }
+        output.write_all(&buffer[..n])?;
+        received += n as u64;
+        if last.is_none_or(|t: std::time::Instant| t.elapsed().as_millis() >= 100) {
+            report(received, total.unwrap_or_default());
+            last = Some(std::time::Instant::now());
+        }
+    }
+    if received == 0 || total.is_some_and(|n| n != received) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("unexpected CEF archive length: {received} bytes")));
+    }
+    report(received, received);
+    Ok(())
+}
+
+pub fn ensure_installed_blocking(profile: &Path) -> MiniResult<InstalledCef> {
+    install_with_progress(profile, |_, _, _| {})
+}
+
 /// On-demand download, extract, and compile of the CEF minimal distribution + `MiniCefHelper.app` on macOS.
 #[cfg(target_os = "macos")]
-pub fn ensure_installed_blocking(profile: &Path) -> MiniResult<InstalledCef> {
+pub(super) fn install_with_progress(profile: &Path, mut report: impl FnMut(&'static str, u64, u64)) -> MiniResult<InstalledCef> {
     if let Some(have) = installed_cef(profile) {
         let rev_ok = std::fs::read_to_string(have.root.join("helper.rev"))
             .map(|s| s.trim() == HELPER_BUILD_REV)
@@ -486,12 +522,15 @@ pub fn ensure_installed_blocking(profile: &Path) -> MiniResult<InstalledCef> {
             .map_err(|e| MiniError::internal(format!("CEF download failed: {e}")))?;
         let part = staging.join(format!("{}.part", art.filename));
         let mut out = std::fs::File::create(&part).map_err(|e| MiniError::internal(format!("cef create: {e}")))?;
-        std::io::copy(&mut resp.body_mut().as_reader(), &mut out)
+        let total = art.size.or_else(|| resp.headers().get("content-length")?.to_str().ok()?.parse().ok());
+        copy_archive(resp.body_mut().as_reader(), &mut out, total, |n, size| report("downloading", n, size))
             .map_err(|e| MiniError::internal(format!("cef write: {e}")))?;
-        out.sync_all().ok();
+        out.sync_all().map_err(|e| MiniError::internal(format!("cef sync: {e}")))?;
         std::fs::rename(&part, &archive).map_err(|e| MiniError::internal(format!("cef rename: {e}")))?;
     }
 
+    let size = archive.metadata().map_err(|e| MiniError::internal(format!("cef archive: {e}")))?.len();
+    report("unpacking", size, size);
     let extract_dir = staging.join(format!("extract-{}", art.version));
     let _ = std::fs::remove_dir_all(&extract_dir);
     std::fs::create_dir_all(&extract_dir).map_err(|e| MiniError::internal(format!("cef extract dir: {e}")))?;
@@ -518,7 +557,7 @@ pub fn ensure_installed_blocking(profile: &Path) -> MiniResult<InstalledCef> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn ensure_installed_blocking(_profile: &Path) -> MiniResult<InstalledCef> {
+pub(super) fn install_with_progress(_profile: &Path, _report: impl FnMut(&'static str, u64, u64)) -> MiniResult<InstalledCef> {
     Err(MiniError::internal("Native CEF IOSurface helper is currently enabled on macOS desktop."))
 }
 
@@ -1757,6 +1796,21 @@ impl CefRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_progress_tracks_written_bytes_and_rejects_truncation() {
+        let data = vec![42; 200_001];
+        for total in [None, Some(data.len() as u64)] {
+            let mut events = Vec::new();
+            let mut out = Vec::new();
+            copy_archive(data.as_slice(), &mut out, total, |n, size| events.push((n, size))).unwrap();
+            assert_eq!(data, out);
+            assert_eq!(events[0], (65536, total.unwrap_or(0)));
+            assert_eq!(events.last(), Some(&(200001, 200001)));
+            assert!(events.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+        }
+        assert!(copy_archive(data.as_slice(), std::io::sink(), Some(200002), |_, _| {}).is_err());
+    }
 
     #[test]
     fn selects_latest_stable_minimal_cef_artifact_from_index() {

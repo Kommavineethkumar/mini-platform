@@ -187,7 +187,8 @@ export function progressText(p?: EngineProgress): string {
   if (p.phase === "unpacking") return "Unpacking";
   if (p.phase === "error") return p.error ? `Download stopped: ${p.error}` : "Download stopped";
   const f = progressFraction(p);
-  return f === undefined ? "Downloading" : `Downloading ${bytes(p.received ?? 0)} of ${bytes(p.total)} · ${Math.round(f * 100)}%`;
+  if (f === undefined) return p.received ? `Downloading ${bytes(p.received)}` : "Downloading";
+  return `Downloading ${bytes(p.received ?? 0)} of ${bytes(p.total)} · ${Math.round(f * 100)}%`;
 }
 
 // ---------------------------------------------------------------- first run cards

@@ -61,27 +61,27 @@ describe("Settings › Browser engine", () => {
     expect(root.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("downloads, shows progress from events, and offers the switch when it is ready", async () => {
-    mockApi([system(), chromium()]);
+  it.each(["dev.mini.engine.chromium", "cef"])("shows download progress and offers to switch when %s is ready", async (id) => {
+    mockApi([system(), chromium({ id })]);
     const dl = vi.spyOn(api, "downloadEngine").mockResolvedValue({});
     await act(() => { render(h(Engine, page()), root); });
     await settle();
     await click(button(/^Download/));
-    expect(dl).toHaveBeenCalledWith("dev.mini.engine.chromium");
+    expect(dl).toHaveBeenCalledWith(id);
     await settle();
-    expect(root.querySelector('[data-engine="dev.mini.engine.chromium"]')!.getAttribute("data-status")).toBe("downloading");
+    expect(root.querySelector(`[data-engine="${id}"]`)!.getAttribute("data-status")).toBe("downloading");
     // the page's own event socket
     const sock = sockets[0]!;
-    await act(() => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 1, id: "dev.mini.engine.chromium", phase: "downloading", received: 50 * MB, total: 200 * MB }) }); });
+    await act(async () => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 1, id, phase: "downloading", received: 50 * MB, total: 200 * MB }) }); });
     const bar = root.querySelector('[role="progressbar"]')!;
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
     expect(text()).toContain("Downloading 50 MB of 200 MB · 25%");
     expect(button("Cancel")).toBeDefined();
     // ready: the list reloads and says downloaded
-    vi.mocked(api.engines).mockResolvedValue([system(), chromium({ downloaded: true, diskBytes: 409 * MB })]);
-    await act(() => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 2, id: "dev.mini.engine.chromium", phase: "ready" }) }); });
+    vi.mocked(api.engines).mockResolvedValue([system(), chromium({ id, downloaded: true, diskBytes: 409 * MB })]);
+    await act(async () => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 2, id, phase: "ready" }) }); });
     await settle();
-    expect(root.querySelector('[data-engine="dev.mini.engine.chromium"]')!.getAttribute("data-status")).toBe("ready");
+    expect(root.querySelector(`[data-engine="${id}"]`)!.getAttribute("data-status")).toBe("ready");
     expect(button("Switch to Chromium")).toBeDefined();
     expect(text()).toContain("409 MB on disk");
   });

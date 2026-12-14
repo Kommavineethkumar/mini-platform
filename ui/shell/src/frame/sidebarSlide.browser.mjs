@@ -111,6 +111,21 @@ try {
         const expected = store.sidebarMode.value === "hidden" ? 3 : store.sidebarWidth.value;
         if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected || native?.x !== expected) failures.push({ step, expected, native });
       }
+      store.sidebarToggleStyle.value = "instant";
+      for (let i = 0; i < 12; i++) {
+        const before = box(".main").left;
+        window.toggle();
+        for (let tick = 0; tick < 2; tick++) {
+          await new Promise(requestAnimationFrame);
+          frames++;
+          const pane = box(".main");
+          const expected = tick === 0 ? before : pane.left;
+          if (pane.left === before || pane.right !== right || box(".fl-host").left !== pane.left ||
+              native?.x !== expected || native.x + native.w !== right || shell.classList.contains("sb-sliding"))
+            failures.push({ step: "instant", i, tick, before, expected, native, actual: pane.toJSON() });
+        }
+      }
+      store.sidebarToggleStyle.value = "slide";
       window.__MINI__.desktop = false;
       return { frames, failures };
     });

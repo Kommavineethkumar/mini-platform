@@ -86,17 +86,21 @@ it("flushes the last predicted page rect once even if the slide rounded to its e
 });
 
 it.each([
-  ["macos", "cef_test", true],
-  ["macos", "system", false],
-  ["linux", "cef_test", false],
-] as const)("aligns slide IPC with presentation on %s for %s", async (platform, pageId, deferred) => {
+  ["macos", "cef_test", true, true],
+  ["macos", "cef_test", true, false],
+  ["macos", "system", false, true],
+  ["linux", "cef_test", false, true],
+] as const)("aligns IPC on %s for %s (defer %s, sliding %s)", async (platform, pageId, deferred, sliding) => {
   vi.stubGlobal("__MINI__", { desktop: true, platform });
   const edges: number[] = [];
   vi.stubGlobal("ipc", { postMessage(raw: string) {
     const msg = JSON.parse(raw);
-    if (msg.type === "webview.bounds") edges.push(msg.bounds.x);
+    if (msg.type === "webview.bounds") {
+      expect(msg.bounds.x + msg.bounds.w).toBe(1200);
+      edges.push(msg.bounds.x);
+    }
   } });
-  root.className = "shell sb-sliding";
+  root.className = sliding ? "shell sb-sliding" : "shell";
   await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
   const frame = frameById(item.id)!;
   vi.spyOn(root.querySelector("iframe")!, "getBoundingClientRect").mockReturnValue(new DOMRect(3, 48, 1197, 650));
@@ -113,6 +117,11 @@ it.each([
   };
   const place = (left: number) => notifyPlaced(item.id, { left, top: 48, right: 1200, bottom: 698 });
   place(99);
+  if (deferred) {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
+    await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1101, h: 650 } });
+    clock.mockRestore();
+  }
   expect(edges).toEqual(deferred ? [3] : [3, 99]);
   tick();
   place(118);
