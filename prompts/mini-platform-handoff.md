@@ -26348,3 +26348,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the unsent follow-up and pending answer when clicking the same transcript. Retain normal dismissal elsewhere and explicit Stop.
 
 **Verification:** Old rendered fixture dismissed the question. 14 focused offline tests and independent Agent TypeScript passed; no model run or native session.
+
+## Prompt 3096: Keep a saved Browser profile visible through stale refreshes
+
+**Status:** Verified on main (63a2520b6e499dfc43b48ddb04a9f4713289c631). Not deployed.
+
+**Prompt:** An old profile inventory response must not drop a newer confirmed local addition or undo a removal. Preserve valid default selection, current workspace checks, and duplicate-free inventory; a later fresh refresh must still accept peer edits.
+
+**Verification:** Old regression reproduced again after main advanced. Fresh 83 tests across three suites and independent Browser TypeScript passed. No native Browser session.
+
+## Prompt 3097: Show the held slide accurately while a teammate’s next frame syncs
+
+**Status:** Verified on main (d236435513d8ebe8c51f4337e29163847e32bd8b). Not deployed.
+
+**Prompt:** While following a presenter whose next frame has not synced, omit the old slide number and label the exact held frame. When the exact new frame arrives, restore its count. Do not move the held viewport or write anything on the follower’s behalf.
+
+**Verification:** Synthetic two-actor rendered test previously showed a stale count. 110 tests across three suites and independent Canvas TypeScript passed. No native or live session.
+
+## Prompt 3098: Do not steal Team Board Inbox focus after a delayed reply
+
+**Status:** Verified on main (db7e59eae5b60a7b3b2f7358d1c0e0741330487c). Not deployed.
+
+**Prompt:** A successful reply must not take keyboard focus from Search or the message log. Enter keeps the current Message focus; transfer a focused, deliberately submitted Send button before it disables. Clear only the exact sent draft once.
+
+**Verification:** Old rendered checks reproduced stolen focus and missing handoff. 164 offline tests and independent Team Board TypeScript passed; two opt-ins skipped, no live messages.
