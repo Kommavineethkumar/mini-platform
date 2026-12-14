@@ -32,6 +32,8 @@ export const RECENTS_KEY = "canvas.commands.recent";
 export interface NavigationHost {
   /** The board has loaded (a link waits for this). */
   ready: boolean;
+  /** Local layout may be incomplete until the shared Canvas reconnects. */
+  linkOffline?: boolean;
   readOnly: boolean;
   selection: readonly ShapeId[];
   /** The layout as it is drawn now: read on every use, never kept. */
@@ -339,16 +341,20 @@ export function useNavigation(host: NavigationHost): Navigation {
       setPending(arrived);
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
-  // Followed once the board has loaded: there, or gone with a notice and the board as it opens anyway.
+  const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
+  const waitingForLink = !!(pending && host.ready && host.linkOffline && pending.board === host.board &&
+    currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
+  // A complete cached link works offline; missing shapes can only be judged when the shared board is current.
   useEffect(() => {
     if (!pending || !host.ready || pending.board !== host.board) return;
-    setPending(null);
-    if (!currentLink(pending)) return;
+    if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
+    if (live.current.linkOffline && needsLiveLink(found)) return;
+    setPending(null);
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board]);
+  }, [pending, host.ready, host.board, host.linkOffline, doc]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;
@@ -393,6 +399,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   );
   const overlay = (
     <>
+      {waitingForLink && <div class="chat-note">
+        <p role="status">Waiting to check this Canvas link after reconnecting.</p>
+        <Button size="sm" kind="ghost" onClick={() => {
+          if (!pending || latestLink.current !== pending) return;
+          latestLink.current = null;
+          setPending(null);
+        }}>Cancel opening link</Button>
+      </div>}
       {show && (
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
           onSkip={host.readOnly ? undefined : (id, skip) => {

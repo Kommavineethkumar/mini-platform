@@ -15,11 +15,15 @@ import { COLLAB_LIMITS, capabilitiesFor, collabScopeKey, personalCollabScope, ty
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
-const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ commands: new Set<(command: { name: string; args: unknown }) => void>(), workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: (event: string, fn: (command: { name: string; args: unknown }) => void) => {
+      if (event !== "command") return () => {};
+      mocks.commands.add(fn);
+      return () => { mocks.commands.delete(fn); };
+    }, ui: { setTitle: vi.fn(), toast: vi.fn() },
     activeInterval(fn: () => void, ms: number) {
       const k: Ticker = { fn: () => { k.runs++; fn(); }, ms, t: undefined, runs: 0 };
       if (mocks.active) k.t = setInterval(k.fn, ms);
@@ -42,6 +46,7 @@ vi.mock("@mini/types", async (actual) => {
 import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
+import { LINK_GONE, linkParams } from "../src/links";
 import { openCanvasChannel } from "../src/chat";
 import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
@@ -975,6 +980,48 @@ describe("Canvas in a team workspace", () => {
     await drag([10, 700], [60, 760]);
     expect(asha.entries()).toHaveLength(9);
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("This canvas is full");
+  });
+
+  it.each(["arrives", "not found", "partly cached", "fully cached", "cancelled"] as const)("checks an uncached teammate link after reconnect (%s)", async outcome => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect({ text: "Existing shape" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => net.status("offline"));
+    await waitFor(() => expect(host.querySelector(".bar")?.textContent).toContain("Offline"));
+    net.hold("usr_me");
+    if (outcome === "arrives" || outcome === "partly cached" || outcome === "cancelled") await asha.update("asha1:2", rect({ x: 300, text: "Teammate's linked shape" }));
+    const writes = net.log.length;
+    const clickLink = async () => {
+      const params = must(linkParams(outcome === "partly cached" ? ["asha1:1", "asha1:2"] : outcome === "fully cached" ? ["asha1:1"] : ["asha1:2"]));
+      await act(() => { for (const receive of mocks.commands) receive({ name: "view.params", args: params }); });
+    };
+    try {
+      await clickLink();
+      if (outcome === "fully cached") {
+        expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+        expect(host.textContent).not.toContain("Waiting to check this Canvas link");
+        expect(net.log).toHaveLength(writes);
+        return;
+      }
+      expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+      expect(host.textContent).not.toContain(LINK_GONE);
+      expect(host.textContent).toContain("Waiting to check this Canvas link after reconnecting.");
+      if (outcome === "cancelled") await click(button("Cancel opening link"));
+      await act(() => { net.release("usr_me"); net.status("live"); });
+      if (outcome === "cancelled") {
+        await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+        expect(host.textContent).not.toContain(LINK_GONE);
+      } else if (outcome === "arrives" || outcome === "partly cached") {
+        await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain(outcome === "partly cached" ? "2 selected" : "1 selected"));
+        expect(host.textContent).not.toContain(LINK_GONE);
+      } else {
+        await waitFor(() => expect(host.textContent).toContain(LINK_GONE));
+        expect(canvas().getAttribute("aria-label")).not.toContain("selected");
+      }
+      expect(host.textContent).not.toContain("Waiting to check this Canvas link");
+      expect(net.log).toHaveLength(writes);
+    } finally { net.release("usr_me"); net.status("live"); }
   });
 
   it("a view-only role sees the canvas but has no tools and sends nothing", async () => {
