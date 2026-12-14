@@ -514,6 +514,76 @@ describe("Canvas in a team workspace", () => {
     expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
   });
 
+  it.each(["accepted", "refused", "selection changed"] as const)("waits for the exact shared duplicate before moving the selection (%s)", async result => {
+    const asha = await teammate(), first = "asha1:1", other = "asha1:2";
+    await asha.update(first, rect());
+    await asha.update(other, rect({ x: 400, text: "Other shape" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+    await pointer("pointerdown", 50, 50); await pointer("pointerup", 50, 50);
+    await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([first]));
+    const before = net.log.length;
+    net.pause();
+    try {
+      await key("d", { ctrlKey: true });
+      await waitFor(() => expect(net.waiting).toBe(1));
+      await tick(160);
+      expect(peerOf(asha, "usr_me")?.selection, "an unconfirmed duplicate must not become the teammate-visible selection").toEqual([first]);
+      expect(asha.entries()).toHaveLength(2);
+      await key("d", { ctrlKey: true });
+      expect(net.waiting).toBe(1);
+      if (result === "selection changed") {
+        await pointer("pointerdown", 450, 50); await pointer("pointerup", 450, 50);
+        await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([other]));
+      }
+      if (result === "refused") net.refuseAfter(0);
+      await act(() => net.resume());
+      if (result === "refused") {
+        await waitFor(() => expect(host.textContent).toContain("The portal refused these ops"));
+        expect(asha.entries()).toHaveLength(2);
+        expect(net.log).toHaveLength(before);
+        expect(peerOf(asha, "usr_me")?.selection).toEqual([first]);
+      } else {
+        await waitFor(() => expect(asha.entries()).toHaveLength(3));
+        const duplicate = must(asha.entries().find(shape => shape.id !== first && shape.id !== other));
+        await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([result === "accepted" ? duplicate.id : other]));
+        expect(net.log).toHaveLength(before + 1);
+      }
+    } finally { net.resume(); }
+  });
+
+  it("does not select or duplicate again when the SDK queues the exact shared duplicate", async () => {
+    const asha = await teammate(), first = "asha1:1";
+    await asha.update(first, rect());
+    const driver = net.driver;
+    let attempts = 0;
+    const spy = vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const connection = driver(ctx);
+      return { ...connection, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id !== first)) {
+          attempts++;
+          return { head: asha.get(first)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return connection.send(ops);
+      } };
+    });
+    try {
+      await mount(teamScope("member"));
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+      await pointer("pointerdown", 50, 50); await pointer("pointerup", 50, 50);
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([first]));
+      const before = net.log.length;
+      await key("d", { ctrlKey: true });
+      await waitFor(() => expect(attempts).toBe(1));
+      await tick(120);
+      expect(peerOf(asha, "usr_me")?.selection).toEqual([first]);
+      await key("d", { ctrlKey: true });
+      expect(attempts).toBe(1);
+      expect(asha.entries()).toHaveLength(1);
+      expect(net.log).toHaveLength(before);
+    } finally { spy.mockRestore(); }
+  });
+
   it("a long drag writes at most every 250 ms, as one undo step", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);

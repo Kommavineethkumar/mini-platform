@@ -407,9 +407,40 @@ export function App() {
     const ids = { shape: nextId(), line: nextId() }, ops = quickAddOps(store.current, from, dir, ids);
     if (ops && commit(ops)) setSelection([ids.shape]);
   };
+  type DuplicateFlight = { ids: ShapeId[]; settled: boolean };
+  const duplicateFlights = useRef(new WeakMap<CanvasRoom, Map<string, DuplicateFlight>>());
   const duplicateSelection = () => {
-    const { ops, ids } = duplicateOps(store.current, selRef.current, nextId);
-    if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+    const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
+    if (!board || !edit || !selected.length) return;
+    if (board.scope.kind === "personal") {
+      const { ops, ids } = duplicateOps(store.current, selected, nextId);
+      if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+      return;
+    }
+    const key = JSON.stringify([epoch, [...selected].sort()]);
+    const flights = duplicateFlights.current.get(board) ?? new Map<string, DuplicateFlight>();
+    for (const [k, prior] of flights) {
+      if (prior.settled && !prior.ids.some(id => board.get(id)?.pending)) flights.delete(k);
+    }
+    if (flights.has(key)) return;
+    const { ops, ids } = duplicateOps(store.current, selected, nextId);
+    if (!ops.length || !fits(ops.length)) return;
+    const ticket = { ids: ops.map(op => op.id), settled: false };
+    flights.set(key, ticket);
+    duplicateFlights.current.set(board, flights);
+    const settle = () => {
+      // A durable offline queue can outlive the returned write promise.
+      ticket.settled = true;
+      if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
+    };
+    void edit.commitConfirmed(ops).then(receipt => {
+      settle();
+      if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
+          selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
+            const entry = board.get(id);
+            return entry && !entry.pending && entry.seq > 0;
+          })) setSelection(ids);
+    }, settle);
   };
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
