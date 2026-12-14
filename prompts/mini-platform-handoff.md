@@ -23740,3 +23740,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply the same exact-text close review while collecting ideas as after the vote opens. Keep the text if the user stays, and do not submit or share an idea when discarding.
 
 **Verification:** Old code closed the Collect editor without a warning. 69 focused offline Workshop tests and Canvas TypeScript passed; five skipped. No native or deployed confirmation.
+
+## Prompt 2771: Files: retry a failed disk comparison without closing or resaving
+
+**Status:** Verified on main (152fb60c85c153bb0d68a7a2546119660fad9813). Not deployed.
+
+**Prompt:** Offer an in-place read-only Retry for the same comparison. Deduplicate stale clicks, keep the draft and save base intact, and do not write the file.
+
+**Verification:** The old comparison had no in-place recovery. 190 focused offline tests and Files TypeScript passed, including preservation of the same open dialog and exact draft. No native or deployment check.
