@@ -22904,3 +22904,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Enter has no navigation target in the in-pane address field, keep the empty draft and focus so typing can continue. A valid target still opens exactly once.
 
 **Verification:** Two intended failures before the fix; 63 offline Browser tests and TypeScript passed. Covers empty and spaces. The separate native click-away issue remains unverified.
+
+## Prompt 2667: Portal Goal Reviews distinguishes empty from unavailable
+
+**Status:** Verified on main (59ab9668c33440d2ffeb86be82f8011cdfcd67c6). Not deployed.
+
+**Prompt:** During Goal Reviews refresh, show checking or the failure rather than a stale empty result. Keep known nonempty rows and show fetched teammate proposals when the list is available again.
+
+**Verification:** One intended failure before the fix; 20 offline tests and Portal TypeScript passed. Existing scoped reads only, no native or live service.
