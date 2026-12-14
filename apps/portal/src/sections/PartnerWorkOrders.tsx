@@ -24,7 +24,9 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
-  const [terms, setTerms] = useState(EMPTY);
+  const [terms, paintTerms] = useState(EMPTY);
+  const currentTerms = useRef(terms);
+  const setTerms = (next: api.PartnerWorkTerms) => { currentTerms.current = next; paintTerms(next); };
   const [reviewed, setReviewed] = useState<api.PartnerWorkReview>();
   const [pending, setPending] = useState<Pending>();
   const [canRetry, setCanRetry] = useState(false);
@@ -87,7 +89,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   }
   function change(k: keyof api.PartnerWorkTerms, text: string) {
     if (locked.current || pending) return;
-    setTerms(v => ({ ...v, [k]: text })); setReviewed(undefined); setNotice(""); setProblem("");
+    setTerms({ ...currentTerms.current, [k]: text }); setReviewed(undefined); setNotice(""); setProblem("");
   }
   function finish(v: api.PartnerWorkDraft, expected: Pending) {
     if (v.state !== "privateDraft" || v.requestId !== expected.requestId || v.reviewDigest !== expected.reviewDigest) {
@@ -289,8 +291,10 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
           <TextArea label="Objective" value={terms.objective} rows={2} maxLength={2048} disabled={busy || !!pending} onInput={v => change("objective", v)} />
           <TextArea label="Acceptance condition" value={terms.acceptanceCondition} rows={2} maxLength={2048} disabled={busy || !!pending} onInput={v => change("acceptanceCondition", v)} />
           <Button disabled={busy || !!pending || Object.values(terms).some(t => !t.trim())} onClick={() => void act(async () => {
+            const draft = currentTerms.current;
+            if (pending || Object.values(draft).some(t => !t.trim())) return;
             setReviewed(undefined);
-            const v = await api.previewPartnerWork(account, org, terms);
+            const v = await api.previewPartnerWork(account, org, draft);
             if (alive.current) setReviewed(v);
           })}>Preview proposal</Button>
           {reviewed && <section aria-label="Reviewed proposal">

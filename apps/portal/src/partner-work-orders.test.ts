@@ -118,6 +118,46 @@ it("P69 previews, recovers exactly one private save, isolates accounts, reopens 
   expect(request.mock.calls.every(([a]) => a === "author" || a === "neighbor")).toBe(true);
 });
 
+it("uses the exact current partner terms for the private draft preview and save", async () => {
+  const previewBodies: Wire[] = [], savedBodies: Wire[] = [];
+  const review = (proposal: Wire) => ({ reviewDigest: "e".repeat(64), blockers: [],
+    candidate: { ...proposal, recipient: { address: proposal.recipient, portal: "fixture.test" } } });
+  request.mockImplementation(async (_account, method, path: string, body: Wire) => {
+    if (method === "GET" && path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (method === "GET" && path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (method === "POST" && path.endsWith("/preview")) {
+      previewBodies.push(body); return review(body);
+    }
+    if (method === "POST" && path.endsWith("/drafts")) {
+      const proposal = body.proposal as Wire;
+      savedBodies.push(proposal);
+      return { ...review(proposal), state: "privateDraft", requestId: body.requestId, savedAt: 1 };
+    }
+    throw new Error(`Unexpected fixture request ${method} ${path}`);
+  });
+  await show("exact-draft-author");
+  await vi.waitFor(() => expect(button("Preview proposal")).toBeTruthy());
+  await fill("Partner address", recipient);
+  await fill("Objective", "First objective");
+  await fill("Acceptance condition", "Initial acceptance");
+  await click("Preview proposal");
+  const staleSave = need(button("Save privately"), "first private save control");
+  const objective = need(root.querySelector<HTMLTextAreaElement>("textarea"), "objective");
+  const writeObjective = (value: string) => {
+    objective.value = value;
+    objective.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => { writeObjective("Updated objective"); staleSave.click(); });
+  expect(savedBodies, "An edited partner draft must retire the old reviewed save immediately").toHaveLength(0);
+  expect(button("Save privately")).toBeUndefined();
+  const oldPreview = need(button("Preview proposal"), "proposal preview control");
+  await act(async () => { writeObjective("Final objective"); oldPreview.click(); });
+  expect(previewBodies.map(body => body.objective), "Preview must read the latest partner objective").toEqual(["First objective", "Final objective"]);
+  await click("Save privately");
+  expect(savedBodies).toEqual([{ recipient, objective: "Final objective", acceptanceCondition: "Initial acceptance" }]);
+  expect(shown()).toContain("Saved privately. Nothing has been sent.");
+});
+
 it("does not open a saved partner draft under a different recipient", async () => {
   const id = "fixture-draft";
   let consistent = false;
