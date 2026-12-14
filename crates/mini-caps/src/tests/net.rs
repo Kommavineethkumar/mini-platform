@@ -382,6 +382,59 @@ async fn redirects_are_checked_hop_by_hop() {
     assert_eq!(seen.lock().unwrap().len(), 6);
 }
 
+fn has_credentials(req: &str) -> bool {
+    let req = req.to_ascii_lowercase();
+    req.contains("authorization:") || req.contains("cookie:")
+}
+
+/// Fetch `/` on a server that redirects to `{to_host}:{other port}`, and say whether the second server saw credentials.
+async fn credentials_after_redirect(hosts: Value, to_host: &str) -> bool {
+    let (port_b, seen_b) = serve(|_| http("200 OK", &[], b"final"));
+    let location = format!("http://{to_host}:{port_b}/");
+    let (port_a, _) = serve(move |_| http("302 Found", &[("Location", &location)], b""));
+    let r = fetch(
+        hosts,
+        json!({"url": format!("http://127.0.0.1:{port_a}/"), "headers": {"Authorization": "Bearer secret", "Cookie": "sid=1"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["body"], "final");
+    let seen = seen_b.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    has_credentials(&seen[0])
+}
+
+#[tokio::test]
+async fn a_redirect_to_another_port_drops_credentials() {
+    assert!(!credentials_after_redirect(json!(["127.0.0.1"]), "127.0.0.1").await);
+}
+
+#[tokio::test]
+async fn a_redirect_to_another_host_drops_credentials() {
+    assert!(!credentials_after_redirect(json!(["127.0.0.1", "localhost"]), "localhost").await);
+}
+
+#[tokio::test]
+async fn a_same_origin_redirect_keeps_credentials() {
+    let (port, seen) = serve(|req| {
+        if req.starts_with("GET /a ") {
+            http("302 Found", &[("Location", "/b")], b"")
+        } else {
+            http("200 OK", &[], b"final")
+        }
+    });
+    let r = fetch(
+        json!(["127.0.0.1"]),
+        json!({"url": format!("http://127.0.0.1:{port}/a"), "headers": {"Authorization": "Bearer secret", "Cookie": "sid=1"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["body"], "final");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(has_credentials(&seen[1]));
+}
+
 #[tokio::test]
 async fn response_size_is_limited() {
     let (port, _) = serve(|_| http("200 OK", &[], &vec![b'a'; MAX_BODY + 1]));

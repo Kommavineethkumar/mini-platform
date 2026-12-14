@@ -23,6 +23,7 @@
 //! `Content-Security-Policy: sandbox`: a helper's HTML can never run with the host's origin.
 
 use crate::auth::Caller;
+use crate::dispatch::GRANTED_BY_REQUEST;
 use crate::error::{err, forbidden, ApiError};
 use crate::state::{HostState, S};
 use axum::body::{Body, Bytes};
@@ -34,7 +35,8 @@ use axum::routing::any;
 use axum::{Extension, Router};
 use futures_util::{SinkExt, StreamExt};
 use mini_contract::{
-    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, MiniError, MiniResult, SideEffect,
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, MiniError, MiniResult, RuleDecision,
+    ScopeKind, SideEffect,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -257,7 +259,8 @@ impl Services {
                 tokio::select! {
                     ev = rx.recv() => match ev {
                         Ok(ev) => me.on_event(&state, &ev).await,
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        // Dropped events may have held a disable, uninstall or revoke: check what is left instead.
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => me.reconcile(&state).await,
                         Err(_) => break,
                     },
                     _ = stop.changed() => break,
@@ -270,17 +273,50 @@ impl Services {
         });
     }
 
-    async fn on_event(&self, state: &S, ev: &Event) {
+    /// Stop the helpers of every app that no longer has an enabled install with an active `host.service` allow.
+    async fn reconcile(&self, state: &S) {
+        let mut stopped = 0;
+        for id in self.app_ids() {
+            let installs = match state.store.apps_by_id(&id) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let grants = match state.store.grants_for(&id, CAPABILITY) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            // The same rule the broker applies: an allow for the install's scope, or a per-user request decision.
+            let allowed = installs.iter().any(|app| {
+                app.enabled
+                    && grants
+                        .iter()
+                        .find(|g| g.scope == app.scope || (g.scope.kind == ScopeKind::User && g.granted_by == GRANTED_BY_REQUEST))
+                        .is_some_and(|g| g.decision == RuleDecision::Allow)
+            });
+            if !allowed {
+                stopped += self.stop_app(&id).await;
+            }
+        }
+        if stopped > 0 {
+            tracing::info!(stopped, "stopped app services after missed events");
+        }
+    }
+
+    async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
             "apps.changed" => {
                 let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
                 if let (Some(app), true) =
                     (ev.payload.get("appId").and_then(Value::as_str), matches!(change, "uninstalled" | "disabled" | "stopped"))
                 {
-                    let n = self.stop_app(app).await;
-                    if n > 0 {
-                        tracing::info!(app, change, n, "stopped app services");
-                    }
+                    // Off the watch loop: a slow stop must not let the event bus overflow behind it.
+                    let (me, app, change) = (self.clone(), app.to_string(), change.to_string());
+                    tokio::spawn(async move {
+                        let n = me.stop_app(&app).await;
+                        if n > 0 {
+                            tracing::info!(app, change, n, "stopped app services");
+                        }
+                    });
                 }
             }
             // Uninstall with purge (and no install left in any scope): delete the app's service data.
@@ -292,10 +328,13 @@ impl Services {
                 // The person revoked `host.service`: the helpers it allowed must not keep running (PL-28, CR EN4).
                 let revoked = a.and_then(|a| a.get("detail")).and_then(|d| d.get("capability")).and_then(Value::as_str);
                 if let (Some("grant.revoked"), Some(CAPABILITY), Some(app)) = (kind, revoked, app) {
-                    let n = self.stop_app(app).await;
-                    if n > 0 {
-                        tracing::info!(app, n, "stopped app services after the grant was revoked");
-                    }
+                    let (me, app) = (self.clone(), app.to_string());
+                    tokio::spawn(async move {
+                        let n = me.stop_app(&app).await;
+                        if n > 0 {
+                            tracing::info!(app, n, "stopped app services after the grant was revoked");
+                        }
+                    });
                 }
                 if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
                     if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
@@ -1166,6 +1205,54 @@ mod tests {
             assert_eq!(svcs.samples.load(Ordering::Relaxed), 3, "nothing running: no sample");
         });
         drop(runtime);
+    }
+
+    /// Before: a `Lagged` bus was skipped, so a disable that never reached the watcher left the helper running.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_lagged_bus_stops_the_helpers_of_an_app_that_is_no_longer_enabled() {
+        use mini_contract::{Grant, Scope};
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = host.state.clone();
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let bytes = crate::apps::local_package_bytes("dev.mini.notes").unwrap();
+        let crate::apps::InstallOutcome::Installed(app) = crate::apps::begin_install(&state, bytes, scope.clone(), "local", false, true).unwrap() else {
+            panic!("the bundled app installs without a review");
+        };
+        state
+            .store
+            .grant_insert(&Grant {
+                id: "gr_service".into(),
+                app_id: app.id.clone(),
+                capability: CAPABILITY.into(),
+                constraints: json!({}),
+                scope: scope.clone(),
+                decision: RuleDecision::Allow,
+                granted_by: "user".into(),
+                created_at: now_ms(),
+                expires_at: None,
+            })
+            .unwrap();
+        let args = json!({"id": "g", "command": "sh", "args": ["-c", "sleep 30"]});
+        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args).await.unwrap();
+
+        host.services.reconcile(&state).await;
+        assert_eq!(host.services.running_count(), 1, "an enabled, allowed app keeps its helper");
+
+        // Disable straight in the store, then overflow the bus before the watcher reads a single event.
+        state.store.app_set_enabled(&app.id, &scope, false).unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        host.services.watch(state.clone(), stop_rx);
+        for i in 0..2000 {
+            state.emit(Event::new("test.noise", json!({ "i": i })));
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while host.services.running_count() > 0 {
+            assert!(std::time::Instant::now() < deadline, "the helper of a disabled app outlived a missed event");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = stop_tx.send(true);
     }
 
     #[test]
