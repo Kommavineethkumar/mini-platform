@@ -21,6 +21,7 @@ export function DownloadLanding() {
   const onShelf = shelf.value;
   const history = shelfHistory.value;
   const strip = useRef<HTMLElement>(null);
+  const retryAnchor = useRef<HTMLButtonElement>();
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const held = hovered || focusWithin;
@@ -40,6 +41,26 @@ export function DownloadLanding() {
     const area = strip.current;
     if (focusWithin && (!area || !area.contains(area.ownerDocument.activeElement))) setFocusWithin(false);
   });
+  useLayoutEffect(() => {
+    const anchor = retryAnchor.current;
+    if (!anchor || (drawn && open && history === "loading")) return;
+    retryAnchor.current = undefined;
+    if (drawn && open && history === "unavailable" && anchor.isConnected &&
+        anchor.ownerDocument.activeElement === anchor) {
+      strip.current?.querySelector<HTMLButtonElement>(".dll-retry")?.focus({ preventScroll: true });
+    }
+  }, [drawn, open, history]);
+  const retry = (e: MouseEvent) => {
+    if (!shelfOpen.peek() || shelfHistory.peek() !== "unavailable") return;
+    const trigger = e.currentTarget;
+    if (trigger instanceof HTMLButtonElement && strip.current?.contains(trigger) &&
+        trigger.ownerDocument.activeElement === trigger) {
+      const anchor = strip.current.querySelector<HTMLButtonElement>(".dll-shelf-toggle");
+      retryAnchor.current = anchor ?? undefined;
+      anchor?.focus({ preventScroll: true });
+    }
+    void openShelf();
+  };
   if (!drawn) return null;
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const count = onShelf.length;
@@ -47,6 +68,7 @@ export function DownloadLanding() {
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
       onFocusCapture={() => setFocusWithin(true)} onBlurCapture={(e) => {
+        if (retryAnchor.current === e.target) retryAnchor.current = undefined;
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
       }}>
       <div class="dll-row" role="list">
@@ -55,12 +77,12 @@ export function DownloadLanding() {
         {open && history === "loading" && <span class="dll-empty" role="status">Loading the download shelf…</span>}
         {open && history === "unavailable" && <div class="dll-empty">
           <span role="alert">Couldn’t load the download shelf.</span>
-          <Button size="sm" kind="ghost" onClick={() => { if (shelfOpen.peek() && shelfHistory.peek() === "unavailable") void openShelf(); }}>Retry shelf</Button>
+          <Button class="dll-retry" size="sm" kind="ghost" onClick={retry}>Retry shelf</Button>
         </div>}
         {open && history === "ready" && !cards.length && !rest.length && <span class="dll-empty">The shelf is empty. Finished downloads land here.</span>}
       </div>
       <div class="dll-side">
-        <Button size="sm" kind="ghost" icon="box" expanded={open} onClick={() => { if (open) shelfOpen.value = false; else void openShelf(); }}>{open ? "Hide shelf" : count ? `Shelf · ${count}` : "Shelf"}</Button>
+        <Button class="dll-shelf-toggle" size="sm" kind="ghost" icon="box" expanded={open} onClick={() => { if (open) shelfOpen.value = false; else void openShelf(); }}>{open ? "Hide shelf" : count ? `Shelf · ${count}` : "Shelf"}</Button>
         <IconButton icon="x" label="Close the downloads strip" size={13} onClick={closeStrip} />
       </div>
     </section>
