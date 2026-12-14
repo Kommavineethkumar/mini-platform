@@ -343,6 +343,13 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
       return;
     }
+    // Retention can retire a reviewed moment while the backup is in flight, without replacing the room.
+    // A hidden chain base may still reconstruct: require the actual moment and the exact reviewed board it represented.
+    const reviewed = confirmed.moments.some(moment => moment.id === id) ? confirmed.docAt(id) : null;
+    if (!reviewed || restoreOps(target, reviewed).length) {
+      h.toast("Nothing was restored: the reviewed moment changed or is no longer available.");
+      return;
+    }
     // Only a dispatched restore survives closing this History view. A backup in flight still cancels on Close.
     const attempt: RestoreAttempt = { generation: reviewedGeneration, status: "pending" };
     restoreAttempts.current.set(board, attempt);

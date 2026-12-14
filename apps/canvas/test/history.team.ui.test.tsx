@@ -646,6 +646,61 @@ describe("restoring with two editors on the board", () => {
     expect(shapesAt(1)).toBe(2);
   });
 
+  it.each(["retired", "same snapshot"] as const)("checks the exact confirmed history target after holding its backup (%s)", async outcome => {
+    const history = net.room(HISTORY_ROOM), open = history.driver;
+    let saved = false;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(history, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        const response = await driver.send(ops);
+        if (ctx.scope.self?.id === ASHA.id && ops.some(op =>
+          op.op === "set" && (op.value as { note?: string }).note === "before-restore")) {
+          saved = response.applied.length > 0;
+          await held;
+        }
+        return response;
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    const peer = await fakeCollab(teamScope("member", ME), net).collab.room<Moment, never>(HISTORY_ROOM);
+    try {
+      await asha.draw([10, 20], [130, 100]);
+      await pass(L.quietMs + 2 * WATCH_MS);
+      const id = timeline().moments[0]!.id;
+      expect(shapesAt(0)).toBe(1);
+      await asha.draw([300, 20], [420, 100]);
+      const original = mine.ids(), writes = net.log.length;
+      expect(original).toHaveLength(2);
+
+      await asha.click("Board history");
+      await asha.scrub(0);
+      await asha.click("Restore this moment");
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(saved).toBe(true));
+      const target = peer.get(id)!;
+      const next = outcome === "retired" ? { ...target.value, hidden: Date.now() } : { ...target.value, by: ["Teammate"] };
+      await act(async () => { await peer.update(id, next, { ifSeq: target.seq }); });
+      expect((peer.get(id)?.seq ?? 0)).toBeGreaterThan(target.seq);
+      expect(timeline().moments.some(moment => moment.id === id)).toBe(outcome === "same snapshot");
+      const backup = timeline().moments.find(moment => moment.note === "before-restore");
+      expect(backup && timeline().docAt(backup.id)?.size).toBe(2);
+      if (outcome === "retired") await vi.waitFor(() => expect(document.body.textContent).toContain("selected moment is no longer"));
+      await act(() => release());
+      if (outcome === "retired") {
+        await tick(120);
+        expect(mine.ids(), "a retired history target must not overwrite the board").toEqual(original);
+        expect(net.log).toHaveLength(writes);
+        expect(document.body.textContent).toContain("Nothing was restored: the reviewed moment changed or is no longer available.");
+        expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
+      } else {
+        await vi.waitFor(() => expect(mine.ids()).toHaveLength(1));
+        expect(document.body.textContent).toContain("Board restored. Undo takes it back.");
+      }
+    } finally { release(); peer.close(); }
+  });
+
   it("does not restore the shared board when its recovery snapshot was only queued", async () => {
     const history = net.room(HISTORY_ROOM);
     const open = history.driver;
