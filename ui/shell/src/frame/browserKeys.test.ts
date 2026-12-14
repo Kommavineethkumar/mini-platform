@@ -74,6 +74,24 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand({ ...key("t", "KeyT"), isComposing: true }, true)).toBeNull();
     expect(browserShortcutCommand({ ...key("t", "KeyT"), ctrlKey: true }, true)).toBeNull();
   });
+  it("opens Agent storage with ⌥⌘K and Ctrl+Alt+K, by the physical key (Option types ˚ on a Mac)", () => {
+    expect(browserShortcutCommand(key("˚", "KeyK", { alt: true }), true)).toBe("browser.agentStorage");
+    expect(browserShortcutCommand(key("k", "KeyK", { alt: true }), true)).toBe("browser.agentStorage");
+    const ctrlAlt = { ...key("k", "KeyK", { alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.agentStorage");
+  });
+  it("leaves ⌘K, ⇧⌥⌘K, a bare K, AltGr+K and a held-down chord's neighbours alone", () => {
+    expect(browserShortcutCommand(key("k", "KeyK"), true)).toBeNull();
+    expect(browserShortcutCommand(key("K", "KeyK", { shift: true, alt: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("k", "KeyK", { alt: true }), false)).toBeNull();
+    // On Windows and Linux, AltGr arrives as Ctrl+Alt and types a letter on many keyboards: that is the page's.
+    const altGr = { ...key("k", "KeyK", { alt: true }), metaKey: false, ctrlKey: true, getModifierState: (m: string) => m === "AltGraph" };
+    expect(browserShortcutCommand(altGr as unknown as KeyboardEvent, true)).toBeNull();
+    // The other Option chords are still the page's, and Reader on ⌥⌘R and Inspect on ⌥⌘I still work.
+    expect(browserShortcutCommand(key("j", "KeyJ", { alt: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("®", "KeyR", { alt: true }), true)).toBe("browser.reader");
+    expect(browserShortcutCommand(key("^", "KeyI", { alt: true }), true)).toBe("browser.inspect");
+  });
   it("leaves the other keys where they were", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");

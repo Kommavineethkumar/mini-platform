@@ -74,4 +74,17 @@ describe("the Browser's App menu", () => {
     const keys = items.flatMap((i) => ("shortcut" in i && i.shortcut ? [i.shortcut] : []));
     expect(new Set(keys).size).toBe(keys.length);
   });
+  it("lists Agent storage directly after Inspect Element, on ⌥⌘K, and the desktop app takes its id", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const ids = items.map((i) => ("id" in i ? i.id : undefined));
+    const at = ids.indexOf("browser.agentStorage");
+    expect(at).toBeGreaterThan(0);
+    expect(ids[at - 1]).toBe("browser.inspectPick");
+    expect(items[at]).toEqual({ id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" });
+    expect(ids[at]).toMatch(DESKTOP_MENU_ID);
+  });
+  it("only the Browser's menu lists it", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), []);
+    expect(items.some((i) => "id" in i && i.id === "browser.agentStorage")).toBe(false);
+  });
 });

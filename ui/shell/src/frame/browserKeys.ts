@@ -13,6 +13,9 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   const code = e.code || `Key${e.key.toUpperCase()}`;
   if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
   if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
+  // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
+  // types a letter on many keyboards. Checked before the Alt guard below, which keeps every other Alt chord for the page.
+  if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
   const k = e.key.toLowerCase();
   // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
   // The physical key only on non-Latin layouts (Option types ® on a Mac, which is not a-z), so on Dvorak and Colemak ⇧⌘P (the R key) stays Pin.

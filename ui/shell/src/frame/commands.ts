@@ -123,6 +123,12 @@ function saveLayoutCommand() {
   toast(`Saved layout “${s.name}”.`, { icon: "check" });
 }
 
+/** The Browser's view when it is the one in front (the focused view, or the first main pane when none is focused); otherwise nothing. */
+function frontBrowserView() {
+  const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+  return f?.appId === "dev.mini.browser" ? f : undefined;
+}
+
 export const COMMANDS: Record<string, () => void> = {
   toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
@@ -160,6 +166,11 @@ export const COMMANDS: Record<string, () => void> = {
   "browser.inspect": () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
+  },
+  /** Agent storage (⌥⌘K): what agents saved for the site in the Browser's front tab. Nothing happens when no Browser is in front. */
+  "browser.agentStorage": () => {
+    const f = frontBrowserView();
+    if (f) notifyView(f.id, "browser.agentStorage");
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeMainWindow(),
@@ -265,6 +276,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
+  // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
+  { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
