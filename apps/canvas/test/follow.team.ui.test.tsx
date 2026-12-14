@@ -165,6 +165,37 @@ describe("following a presenter", () => {
     expect(net.log.length).toBe(sent);
   });
 
+  it("holds the last teammate slide offline and resumes following on reconnect", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    const writes = net.log.length;
+    await click("Follow");
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    await act(() => net.status("offline"));
+    await vi.waitFor(() => expect(said()).toBe("Offline. Still showing Intro."));
+    expect(following()).toBe(true);
+    expect(button("Stop following")).toBeTruthy();
+    await act(() => net.status("live"));
+    await shows(asha, { slide: F2, index: 1 });
+    expect(said()).toBe("Slide 2 of 2: Plan");
+    expect(net.log).toHaveLength(writes);
+  });
+
+  it("does not offer a cached teammate's presentation as live while offline", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    const offer = button("Follow");
+    expect(offer).toBeTruthy();
+    await act(() => net.status("offline"));
+    await vi.waitFor(() => expect(button("Follow")).toBeUndefined());
+    await act(() => offer?.click());
+    expect(view()).toBeNull();
+    await act(() => net.status("live"));
+    await vi.waitFor(() => expect(button("Follow")).toBeTruthy());
+    await click("Follow");
+    expect(said()).toBe("Slide 1 of 2: Intro");
+  });
+
   it("can be stopped at any time, and the view comes back as it was", async () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });

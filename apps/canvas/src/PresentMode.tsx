@@ -21,7 +21,7 @@ export interface PresentModeProps {
    * Set when this person is following a presenter rather than presenting: `state` is where that presenter stands, as
    * their presence carries it. The view is theirs to move; this person can only leave it (`onExit`).
    */
-  follow?: { name: string; state: PresentState } | undefined;
+  follow?: { name: string; state: PresentState; offline?: boolean } | undefined;
   /** The slide to show changed (or the deck has none): the owner fits the viewport to it. */
   onSlide: (state: PresentState) => void;
   onExit: () => void;
@@ -131,20 +131,21 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
 
   // The follower holds the viewport even when the presenter has no slide. That frame is not the current slide.
   const noSlide = follow?.state.slide === null;
-  const count = follow && (noSlide || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
+  const count = follow && (follow.offline || noSlide || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
   const title = !noSlide && here.slide ? name(here.slide) : "";
   const empty = follow
     ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
     : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
   const waiting = follow?.state.slide != null && here.slide !== follow.state.slide;
-  const said = noSlide ? empty : waiting && title ? `${empty} Still showing ${title}.`
-    : here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count;
+  const offlineNote = follow?.offline ? title ? `Offline. Still showing ${title}.` : `Offline. Waiting to reconnect to ${follow.name}’s presentation.` : null;
+  const said = offlineNote ?? (noSlide ? empty : waiting && title ? `${empty} Still showing ${title}.`
+    : here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count);
   return (
     <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
       {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
           assistive technology, which have the Next button below; the press leaves focus where it was. */}
       <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
-      {(noSlide || here.slide === null || waiting) && <p class="canvas-present-empty">{empty}</p>}
+      {(offlineNote || noSlide || here.slide === null || waiting) && <p class="canvas-present-empty">{offlineNote ?? empty}</p>}
       {follow ? (
         <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
           <span class="canvas-present-title">Following {follow.name}</span>

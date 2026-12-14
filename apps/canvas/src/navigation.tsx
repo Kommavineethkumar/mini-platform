@@ -32,8 +32,8 @@ export const RECENTS_KEY = "canvas.commands.recent";
 export interface NavigationHost {
   /** The board has loaded (a link waits for this). */
   ready: boolean;
-  /** Local layout may be incomplete until the shared Canvas reconnects. */
-  linkOffline?: boolean;
+  /** Local layout and teammate presence may be stale until the shared Canvas reconnects. */
+  boardOffline?: boolean;
   readOnly: boolean;
   selection: readonly ShapeId[];
   /** The layout as it is drawn now: read on every use, never kept. */
@@ -209,7 +209,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   };
   const follow = (who: { session: string; name: string }) => {
     // A notice can still receive an activation in the turn that entered another presentation.
-    if (before.current || !live.current.peers?.some(peer => peer.session === who.session && livePresent(peer))) return;
+    if (before.current || live.current.boardOffline || !live.current.peers?.some(peer => peer.session === who.session && livePresent(peer))) return;
     enter();
     setShow(null);
     slide.current = { slide: null, index: 0 };
@@ -342,19 +342,19 @@ export function useNavigation(host: NavigationHost): Navigation {
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
-  const waitingForLink = !!(pending && host.ready && host.linkOffline && pending.board === host.board &&
+  const waitingForLink = !!(pending && host.ready && host.boardOffline && pending.board === host.board &&
     currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
   // A complete cached link works offline; missing shapes can only be judged when the shared board is current.
   useEffect(() => {
     if (!pending || !host.ready || pending.board !== host.board) return;
     if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
-    if (live.current.linkOffline && needsLiveLink(found)) return;
+    if (live.current.boardOffline && needsLiveLink(found)) return;
     setPending(null);
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board, host.linkOffline, doc]);
+  }, [pending, host.ready, host.board, host.boardOffline, doc]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;
@@ -378,17 +378,17 @@ export function useNavigation(host: NavigationHost): Navigation {
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
   useEffect(() => {
-    if (!followed || leader) return;
+    if (!followed || leader || host.boardOffline) return;
     const stillHere = live.current.peers?.some(peer => peer.session === followed.session);
     leaveRef.current();
     live.current.say(stillHere ? `${followed.name} stopped presenting.` : `Lost contact with ${followed.name}’s presentation.`);
-  }, [followed, leader]);
+  }, [followed, leader, host.boardOffline]);
   // A notice someone closed comes back the next time that person presents.
   const presentingNow = presenters.map((p) => p.session).join("\u0001");
   useEffect(() => {
     setDismissed((was) => { const still = was.filter((s) => presentingNow.split("\u0001").includes(s)); return still.length === was.length ? was : still; });
   }, [presentingNow]);
-  const offered = presenting ? [] : presenters.filter((p) => !dismissed.includes(p.session));
+  const offered = presenting || host.boardOffline ? [] : presenters.filter((p) => !dismissed.includes(p.session));
 
   const hasSlides = order.length > 0;
   const toolbar = (
@@ -419,7 +419,8 @@ export function useNavigation(host: NavigationHost): Navigation {
       {followed && !show && (
         // Until the effect above has ended a show whose presenter is gone, the view holds where it stood.
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} onExit={leave}
-          follow={{ name: followed.name, state: leader?.state ?? { slide: null, index: 0 } }}
+          follow={{ name: followed.name, offline: host.boardOffline === true,
+            state: host.boardOffline ? slide.current : leader?.state ?? { slide: null, index: 0 } }}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); } }} />
       )}
       {/* Who is presenting, one line each: beside the board, never over it, and nothing waits on an answer. */}
