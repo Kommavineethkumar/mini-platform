@@ -27334,3 +27334,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On Escape or Cancel of a saved margin-note edit, restore focus to that note's edit control if the retiring editor still owned focus. Leave newer connected controls alone and do not write the cancelled change.
 
 **Verification:** Both old keyboard-focus regressions reproduced; 122 focused Browser tests and scoped TypeScript passed. No note writes or native verification.
+
+## Prompt 3219: Canvas Inspect keeps a pinned comment draft when the shape changes frames
+
+**Status:** Verified on main (3cdc0b0cbc2d4186fc04f6424a88af9b740dcfb6). Not deployed.
+
+**Prompt:** Validate the exact current board visit and live shape/frame before an ordinary pinned comment submit. If a teammate moved the shape in the meantime, keep the exact private draft and refuse submission to the stale frame. Never retarget or resend automatically.
+
+**Verification:** Old rendered two-relay case posted to the original frame. 16 Inspect tests, 31 Review UI tests and scoped Canvas TypeScript passed. No real collaboration traffic.
+
+## Prompt 3220: Team Board refreshes untouched milestone target dates
+
+**Status:** Verified on main (57ab57c8485a72a738b2fa57fa3c1b1d38ad9c44). Not deployed.
+
+**Prompt:** If a teammate moves or clears the date on the exact open milestone, update the untouched field and its confirmed baseline. Preserve deliberate local date edits and compare them against the last confirmed date. Saving only the title must not resend the date.
+
+**Verification:** Three intended old failures reproduced, 255 offline tests passed, two opt-ins skipped, scoped TypeScript passed. No real milestone writes.
+
+## Prompt 3221: Keep an unfinished Files composition during a folder pause
+
+**Status:** Verified on main (407a0906e78c6a9c6c63b977a8902d7db3fdb5a6). Not deployed.
+
+**Prompt:** Treat active text composition as unsaved before the first input commits. Preserve the current editor during ordinary pause and exact reattach, without a preview read or write while composition is active. Leave folder access checks and clean recovery unchanged.
+
+**Verification:** Two old editor-loss failures; 173 synthetic tests and scoped Files TypeScript passed. Native IME behavior and actual permissions were not exercised.
