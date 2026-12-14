@@ -145,7 +145,8 @@ export function FeedbackPanel(p: FeedbackProps) {
     });
     return () => { localReplies.epoch++; localReplies.drafts.clear(); localReplies.sending.clear(); replaced(); status(); changed(); };
   }, [room, localReplies]);
-  const replyNeedsAttention = () => !!liveReply.current || [...localReplies.drafts.keys()].some(id => room?.get(id)?.value.kind === "thread");
+  // Closed in-memory replies belong to the room, so switching frames won't discard them.
+  const replyNeedsAttention = () => liveReply.current !== null;
   const currentLocalReply = () => !closed.current && !draftStorage && liveRoom.current === room && liveAuthor.current === me.id &&
     localReplies.epoch === replyEpoch;
   const updateLocalReply = (thread: ThreadId, text: string) => {

@@ -3946,7 +3946,7 @@ describe("Comments on frames", () => {
     expect(opens).not.toHaveBeenCalled();
   });
 
-  it("opens the exact Canvas review queue frame without dropping an open or hidden reply draft", async () => {
+  it.each(["still-open thread", "resolved thread"] as const)("opens the exact Canvas review queue frame after closing a private reply on a %s", async originalThread => {
     const asha = await teammate();
     await twoFrames(asha);
     for (const id of ["asha1:1", "asha1:2"]) {
@@ -3954,7 +3954,8 @@ describe("Comments on frames", () => {
       await asha.update(id, { ...frame.value, text: "Same heading" }, { ifSeq: frame.seq });
     }
     const notes = await notesOf();
-    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First frame feedback", 1));
+    const first = noteId("t");
+    await notes.update(first, newThread("asha1:1", ASHA, "First frame feedback", 1));
     await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Exact second frame feedback", 2));
     const c = await mount(teamScope("member"));
     await click(button("Comments"));
@@ -3975,18 +3976,28 @@ describe("Comments on frames", () => {
     expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
     await click(button("Cancel"));
     expect(field("Reply to Asha")).toBeNull();
-    expect(target()?.disabled).toBe(true);
-    await openReply();
-    expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
-    await type("");
-    await click(button("Cancel"));
+    if (originalThread === "resolved thread") {
+      await act(async () => { await notes.patch(first, resolution(ASHA, 3), must(notes.get(first)).value); });
+      await waitFor(() => expect(shownThreads().some(thread => thread.textContent?.includes("Resolved by Asha"))).toBe(true));
+    }
     expect(target()?.disabled).toBe(false);
     must(target()).focus();
     await click(target());
     await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame 2"));
     expect(document.activeElement?.textContent).toBe("Comments on Frame 2");
     expect(shownThreads().map(row => row.textContent)).toEqual([expect.stringContaining("Exact second frame feedback")]);
-    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+    await click(button("All comments"));
+    if (originalThread === "resolved thread") {
+      await act(async () => { await notes.patch(first, resolution(null, 4), must(notes.get(first)).value); });
+    }
+    const originalReply = () => shownThreads().find(row => row.textContent?.includes("First frame feedback"))
+      ?.querySelector<HTMLButtonElement>(".fb-reply-trigger");
+    await waitFor(async () => {
+      if (!field("Reply to Asha") && originalReply()) await click(must(originalReply()));
+      expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
+    });
+    expect(notes.entries().filter(e => e.value.kind === "reply")).toEqual([]);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], writes[1]! + (originalThread === "resolved thread" ? 2 : 0)]);
     expect(opens).not.toHaveBeenCalled();
   });
 

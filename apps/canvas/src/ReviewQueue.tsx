@@ -63,7 +63,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
     </Button>
     {expanded && <div>
       <p>Based on the board and comments currently visible in Mini.</p>
-      {frames.size > 0 && blocked && <p role="status">Close your reply before switching frames. If it has unsent text, send or clear it first.</p>}
+      {frames.size > 0 && blocked && <p role="status">Close the reply editor before switching frames from the review queue.</p>}
       {frames.size > 0 && <ul aria-label="Frames with open feedback">
         {[...frames].map(([id, { name, open }]) => <li key={id}>
           <Button size="sm" kind="ghost" class="flush" disabled={blocked} label={`Open comments on ${name}, ${count(open, "open thread")}`}
