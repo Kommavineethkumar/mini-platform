@@ -23572,3 +23572,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prefer the original opener only if eligible in the current pane; otherwise pick a local tab or open a new tab for the current profile without taking over another pane.
 
 **Verification:** Both focused regressions failed on old code. 43 focused tests and Browser TypeScript passed. Rendered synthetic Browser checks, not native WebView or URL-bar click-away verification.
+
+## Prompt 2750: Canvas: keep comment drafts until a numbered delivery is confirmed
+
+**Status:** Verified on main (a126d57842beef7553422ea2ed219d0cf3cc7755). Not deployed.
+
+**Prompt:** Treat matching but unnumbered Canvas comment reads as unconfirmed. Keep the draft and wait for a matching positive numbered receipt without automatically resending.
+
+**Verification:** Old code cleared the draft on an unnumbered response. 70 focused collaboration UI tests and Canvas TypeScript passed; synthetic relay showed one write and no duplicate. Not native or deployed.
+
+## Prompt 2751: Agent: show when a Run Activity retry is checking
+
+**Status:** Verified on main (268b22cb749c51e6ba63fa7cf37e3cbeb71c9cd6). Not deployed.
+
+**Prompt:** After the person retries unavailable Activity, show that this exact run is being checked, keep Retry focusable, and keep a single read in progress. Keep the last confirmed events until the exact run has a new answer.
+
+**Verification:** The old UI failed the pending-state assertion. 47 focused rendered tests and Agent TypeScript passed. Confirmed exact-run recovery; no native, provider, or deployment verification.
+
+## Prompt 2752: Team Board: keep the recovery check on unconfirmed reviewed completion
+
+**Status:** Verified on main (dd12ad38f7ba407b1f482b74603e860d1c9a905a). Not deployed.
+
+**Prompt:** Do not claim Done or offer Undo when a reviewed move returns a stale or incomplete task. Keep the recovery check, use the exact existing receipt read, and never repeat the move automatically.
+
+**Verification:** Two regressions failed on old code. 15 focused move checks, seven related persistence/interlock checks, and strict TypeScript passed. Broader run had one existing unrelated unsaved-notes resync failure, reproduced before the fix; two opt-in checks skipped. Not native or deployed.
