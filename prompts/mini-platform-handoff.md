@@ -23404,3 +23404,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the note and Check sharing record available when the unconfirmed share dialog is dismissed incidentally. Keep explicit Cancel and the one original submission unchanged.
 
 **Verification:** One old-source regression lost the receipt check. All 26 focused offline tests and Portal TypeScript passed. No resend, new persistence, live sharing or native behavior.
+
+## Prompt 2729: Notes: wait for composed input before copying
+
+**Status:** Verified on main (deac1a401d6801c393cf3e1844794d8fc4e18031). Not deployed.
+
+**Prompt:** During text composition, leave Notes Copy Markdown and failed-save Copy text inactive for that draft. A deliberate click after composition copies the exact completed text without retrying automatically.
+
+**Verification:** One old-source regression copied unfinished text. 30 focused offline tests and Notes TypeScript passed; the first click made no fake clipboard write. No real clipboard, native input or production state tested.
