@@ -608,7 +608,7 @@ describe("review panel", () => {
     let allowed = true;
     let recheck: Promise<typeof v> | undefined;
     const request = vi.fn(async (_a: string, method: string, path: string, _body?: unknown) => {
-      if (method === "POST") return { comment:{} };
+      if (method === "POST") return { comment:{ id: "legacy-confirmed", revision: 1, contentHash: hash, anchor: { page: 2 } } };
       if (path.endsWith("/revisions/1")) {
         if (!allowed) throw new Error("Fixture cannot open original revision");
         return { revision:v.revisions[0], textLayer:true, pages:updated.pages };
@@ -663,6 +663,39 @@ describe("review panel", () => {
     await close();
     await display();
     expect(control("Restore saved draft")).toBeUndefined();
+  });
+
+  it.each(["missing note", "different page"] as const)("keeps the only private copy when a legacy Portal replies with a %s", async issue => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] };
+    const opened = active({ view: reviewed });
+    const reply = issue === "missing note" ? { comment: {} } :
+      { comment: { id: "other-note", revision: 1, contentHash: hash, anchor: { page: 1 } } };
+    const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
+      if (method === "POST") return reply;
+      if (path.endsWith("/revisions/1")) return { revision: reviewed.revisions[0], textLayer: true, pages: opened.pages };
+      return reviewed;
+    });
+    const client = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const device = draftDevice();
+    const storage = reviewDraftStore(device, "acct", "workspace");
+    const body = "My only kept copy of this review note";
+    await storage.keep(hash, { ref: { reviewId: view.review.id, revision: 1, page: 2 }, body, passage: null });
+    await act(() => render(<ReviewPanel {...base} client={client} active={opened} selection={() => ""}
+      draftKv={device} draftWorkspace="workspace" />, host));
+    await vi.waitFor(() => expect(control("Restore saved draft")?.disabled).toBe(false));
+    await press("Restore saved draft");
+    await vi.waitFor(() => expect(must(host.querySelector<HTMLTextAreaElement>("#note-body")).value).toBe(body));
+    await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Waiting for Portal to confirm the send."));
+    expect(await storage.list()).toMatchObject([{ state: "pending", draft: { body, ref: { page: 2 } } }]);
+    expect(host.textContent).toContain("Portal didn't confirm this exact comment.");
+    expect(host.textContent).toContain("View private copy");
+    expect(host.textContent).toContain(body);
+    const posts = request.mock.calls.filter(([, method]) => method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.[3]).toMatchObject({ page: 2, revision: 1, contentHash: hash, body });
+    expect(posts[0]?.[3]).not.toHaveProperty("requestId");
   });
 
   it("offers a newly kept comment draft even if a follow-up device read would fail", async () => {

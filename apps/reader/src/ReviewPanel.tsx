@@ -616,8 +616,10 @@ function ReviewPane(p: ReviewPanelProps) {
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);
     if (pendingId && storage) {
-      if (requestId && (result?.requestId !== requestId || typeof result.comment?.id !== "string" || !result.comment.id || result.comment.revision !== d.ref.revision
-          || result.comment.contentHash !== meta.sha256 || result.comment.anchor?.page !== d.ref.page)) {
+      const note = result?.comment;
+      // Even Portals without request IDs return the saved note and its exact revision and page.
+      if ((requestId && result?.requestId !== requestId) || typeof note?.id !== "string" || !note.id || note.revision !== d.ref.revision
+          || note.contentHash !== meta.sha256 || note.anchor?.page !== d.ref.page) {
         throw new Error("Portal didn't confirm this exact comment.");
       }
       if (requestId) {
