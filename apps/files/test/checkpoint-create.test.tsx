@@ -15,15 +15,51 @@ const api = vi.hoisted(() => ({
   createCheckpoint: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api, explain: String }));
-const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>(), toast: vi.fn() }));
+const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>(), toast: vi.fn(), slot: "full-page", actions: new Map<string, () => Promise<{ opened: boolean }>>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: lifecycle.context, view: { params: {}, slot: "full-page" },
+  context: lifecycle.context, view: { params: {}, get slot() { return lifecycle.slot; } },
   on: (name: string, cb: () => void) => {
     if (name === "context") lifecycle.listeners.add(cb);
     return () => { lifecycle.listeners.delete(cb); };
   },
-  handle: () => () => {}, ui: { setTitle: () => {}, toast: lifecycle.toast },
+  handle: (name: string, handler: () => Promise<{ opened: boolean }>) => {
+    lifecycle.actions.set(name, handler);
+    return () => { if (lifecycle.actions.get(name) === handler) lifecycle.actions.delete(name); };
+  }, ui: { setTitle: () => {}, toast: lifecycle.toast },
 } }));
+
+it.each(["selected file", "workspace without a selection"] as const)("uses the visible Files scope when opening Checkpoints from the topbar (%s)", async scope => {
+  const selected = scope === "selected file";
+  lifecycle.slot = selected ? "full-page" : "sidebar-panel";
+  const records = ["first.txt", "second.txt"].map((path, index) => ({
+    id:`checkpoint-${index}`, path, size:7, createdAt:1, label:`Saved ${path}`,
+  }));
+  api.checkpoints.mockReset().mockImplementation(async (file?: string) => ({
+    checkpoints: records.filter(row => !file || row.path === file),
+  }));
+  api.createCheckpoint.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="option"][title="first.txt"]')).not.toBeNull());
+    if (selected) await vi.waitFor(() => expect(root.querySelector(".preview-path")?.textContent).toBe("first.txt"));
+    else expect(root.querySelector(".preview-path")).toBeNull();
+    const action = lifecycle.actions.get("files.checkpoint.open.v1");
+    if (!action) throw new Error("Missing shell Checkpoints action");
+    await act(async () => { expect(await action()).toEqual({ opened:true }); });
+    const sheet = root.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]')!;
+    await vi.waitFor(() => expect(sheet.querySelector(".checkpoint-list")?.textContent).toContain("Saved first.txt"));
+    expect(sheet.textContent).toContain(selected ? "first.txt" : "Workspace snapshots");
+    expect(api.checkpoints).toHaveBeenCalledExactlyOnceWith(selected ? "first.txt" : undefined);
+    const labels = [...sheet.querySelectorAll(".checkpoint-main strong")].map(item => item.textContent);
+    expect(labels).toEqual(selected ? ["Saved first.txt"] : ["Saved first.txt", "Saved second.txt"]);
+    expect(api.createCheckpoint).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    lifecycle.slot = "full-page";
+    root.remove();
+  }
+});
 
 it("stores one exact worker checkpoint and does not reopen Rewind over a different file", async () => {
   let finish!: () => void;

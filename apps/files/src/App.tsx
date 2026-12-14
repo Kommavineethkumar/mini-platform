@@ -587,7 +587,6 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
-    const offCheckpoints = mini.handle("files.checkpoint.open.v1", async () => { setCheckpointOpen(true); void loadCheckpointList(); return { opened: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
@@ -609,7 +608,7 @@ export function App() {
         } catch (e) { setError(explain(e)); }
       } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
     });
-    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offCheckpoints(); offParams(); };
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
@@ -1187,6 +1186,10 @@ export function App() {
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
+  useLayoutEffect(() => mini.handle("files.checkpoint.open.v1", async () => {
+    openCheckpoints();
+    return { opened: true };
+  }), [openCheckpoints]);
   const canToggleFolderBookmark = !!renderedListing && !renderedListing.partial && renderedListing.workspace === folderActionWorkspace && !busy;
   const toggleBookmark = async () => {
     const current = bookmarkReadNow.current;
