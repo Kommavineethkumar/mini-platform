@@ -23412,3 +23412,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** During text composition, leave Notes Copy Markdown and failed-save Copy text inactive for that draft. A deliberate click after composition copies the exact completed text without retrying automatically.
 
 **Verification:** One old-source regression copied unfinished text. 30 focused offline tests and Notes TypeScript passed; the first click made no fake clipboard write. No real clipboard, native input or production state tested.
+
+## Prompt 2730: Browser: keep Reader appearance chosen during startup
+
+**Status:** Verified on main (5ae27a836ff269043567d631c9b4c0ccb19c1049). Not deployed.
+
+**Prompt:** When a person changes the embedded Reader appearance before its startup read finishes, keep their deliberate choice. Leave the usual load unchanged if there has been no edit.
+
+**Verification:** One old-source regression visibly reverted Dark to the earlier Sepia setting. All 71 focused offline tests and Browser TypeScript passed. Display continuity only; no native, cross-pane or disk persistence claim.
