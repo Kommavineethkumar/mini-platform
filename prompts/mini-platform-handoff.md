@@ -23192,3 +23192,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For manually entered partner-share references, defer Open during text composition and use the exact committed value on deliberate activation; leave direct links unchanged.
 
 **Verification:** The old editor invoked the mocked resolver for partial input. All 26 focused offline tests and Portal TypeScript passed, including exact same-turn final activation and direct link handling. No live Portal or native input method tested.
+
+## Prompt 2703: Canvas: rehearse History recovery after a teammate reconnects
+
+**Status:** Verified on main (b5268e0c9af50abcc90b2624bb3f646d2bbcbb95). Not deployed.
+
+**Prompt:** Disconnect a synthetic Canvas teammate during a real History restore, reconnect, and verify a deliberate copy recovers the exact shape from the new pre-restore backup without passive writes.
+
+**Verification:** The rejoined teammate saw the restored state, selected the exact backup without writing, and copied the intended shape once; both peers converged. 101 offline History tests and Canvas TypeScript passed. Tests only; not a product fix or native/deployed verification.
