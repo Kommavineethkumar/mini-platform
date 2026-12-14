@@ -96,6 +96,28 @@ it.each(["same workspace", "another workspace"] as const)("ignores a late profil
   expect(kvGet).toHaveBeenCalledWith(KV.profiles, context.workspace);
 });
 
+it("does not hide a just-confirmed project profile behind an earlier inventory read", async () => {
+  let finish!: (value: unknown) => void;
+  const waiting = new Promise<unknown>(resolve => { finish = resolve; });
+  store.set(KV.newTabProfile, `project-${beta.key}`);
+  kvGet.mockReturnValueOnce(waiting);
+  const older = P.refreshProfiles();
+  const profile = await P.ensureProfile({ id: "prj_fixture_new", name: "New profile" });
+  expect(PS.profiles.peek()).toEqual([acme, beta, profile]);
+  expect(store.get(KV.profiles)).toEqual([acme, beta, profile]);
+
+  finish([acme, beta]);
+  await older;
+  expect(PS.profiles.peek()).toEqual([acme, beta, profile]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
+
+  const renamed = { ...acme, name: "Renamed by a peer" };
+  store.set(KV.profiles, [beta, renamed, profile]);
+  await P.refreshProfiles();
+  expect(PS.profiles.peek()).toEqual([beta, renamed, profile]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
+});
+
 it("does not publish a profile refresh after leaving its workspace, even without a replacement refresh", async () => {
   let finish!: (value: unknown) => void;
   const waiting = new Promise<unknown>((resolve) => { finish = resolve; });
