@@ -23112,3 +23112,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the read-only Status field in sync with the same accepted teammate move as the header. Do not overwrite unfinished Status changes on editable sheets.
 
 **Verification:** Two intended failures and a passing editable-draft control; 76 offline tests and Team Board TypeScript passed. Two live opt-ins skipped; no writes or native test.
+
+## Prompt 2693: Shared Notes distinguishes empty offline cache from an empty library
+
+**Status:** Verified on main (4950bda671454a74ee875f7ab0a782274deddc78). Not deployed.
+
+**Prompt:** When disconnected, describe zero cached notes without claiming the shared library is empty. Once connected, show confirmed empty or new teammate notes normally.
+
+**Verification:** One intended failure before the fix; 75 offline Notes tests and TypeScript passed. Synthetic viewer/teammate reconnect, no viewer writes or live/native check.
