@@ -1102,12 +1102,11 @@ export function App() {
     const key = (event: KeyboardEvent) => {
       if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
-        if (narrow && showPreview) {
-          // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
-          if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
-          event.preventDefault();
-          backToFiles("filter");
-        } else { event.preventDefault(); focusFilter(); }
+        if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
+        event.preventDefault();
+        // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
+        if (narrow && showPreview) backToFiles("filter");
+        else focusFilter();
       }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
