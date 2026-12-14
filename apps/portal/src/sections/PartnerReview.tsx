@@ -314,25 +314,33 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
 /** The partner's comments on a share (PTL-22): their messages in the share's direct message, read from Team messages. */
 function PartnerReplies({ conversationId, recipient, since }: { conversationId: string; recipient: string; since: number }) {
   const s = useSession();
-  const res = useResource(async (): Promise<PartnerReply[]> => {
+  const res = useResource(async (): Promise<{ replies: PartnerReply[]; partial: boolean }> => {
     const m = mini.messages;
     const msgs = typeof m.at === "function" ? m.at({ account: s.account, org: bare(s.org.id) }) : m;
     const h = msgs.open(conversationId);
-    try { return partnerReplies(await h.history(), recipient, since); } finally { h.close(); }
+    try {
+      const history = await h.history();
+      const received = history.filter(message => !message.pending);
+      // history() returns the latest page, not the server's pagination metadata. Only seq 1 proves the start was reached.
+      return { replies: partnerReplies(history, recipient, since), partial: received.length > 0 && !received.some(message => message.seq === 1) };
+    } finally { h.close(); }
   }, [s.account, s.org.id, conversationId, recipient, since]);
   return (
     <div style={{ paddingLeft: "var(--sp-3)", borderLeft: "2px solid var(--hair2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-      <Async res={res} rows={1} isEmpty={(l) => l.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No replies from {recipient} yet.</div>}>
-        {(list) => (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-            {list.map((m) => (
+      <Async res={res} rows={1}>
+        {({ replies, partial }) => (<>
+          {replies.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+            No replies from {recipient} {partial ? "in the latest page." : "yet."}
+          </div> : <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            {replies.map((m) => (
               <li key={m.id}>
                 <div class="muted" style={{ fontSize: "var(--fs-meta)" }}><span class="mono">{recipient}</span> · {fmtTime(m.at)}</div>
                 <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "var(--fs-sm)" }}>{m.body}</div>
               </li>
             ))}
-          </ul>
-        )}
+          </ul>}
+          {partial && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>Earlier replies may be in the conversation.</p>}
+        </>)}
       </Async>
       <div><Button size="sm" kind="ghost" icon="mail" onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
     </div>

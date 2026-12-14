@@ -100,6 +100,25 @@ describe("the sharing record", () => {
     }
   });
 
+  it("does not infer there are no partner replies from a bounded recent conversation page", async () => {
+    fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share()], cannotRecall: "x" }));
+    fx.history.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({
+      id: `recent-${i}`, seq: 20 + i, from: "user:owner", at: 5_000 + i, body: "Recent outgoing note",
+    })));
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    await act(() => button("Replies").click());
+    await settle();
+    expect(root.textContent, "only the recent conversation page was checked").toContain(`No replies from ${MARA} in the latest page.`);
+    expect(root.textContent).toContain("Earlier replies may be in the conversation.");
+    expect(root.textContent).not.toContain(`No replies from ${MARA} yet.`);
+    expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
+    expect(fx.go).not.toHaveBeenCalled();
+    await act(() => button("Open the conversation").click());
+    expect(fx.go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "dm_1" });
+  });
+
   it("says when the partner has not replied, and offers no replies for someone else's share", async () => {
     fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share(), share({ id: "psh_2", title: "Other", conversationId: "dm_2", createdBy: { id: "someone", name: "Someone" } })], cannotRecall: "x" }));
     fx.history.mockResolvedValue([]);
