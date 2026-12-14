@@ -152,6 +152,21 @@ describe("with the switch on", () => {
     expect(steps()?.textContent).toContain("2 of 3");
   });
 
+  it.each(["panel", "chip"] as const)("keeps newer keyboard focus when marks appear from the %s", async where => {
+    await changed();
+    if (where === "panel") await openPanel();
+    const show = where === "panel" ? must(button("Show in page", must(panel())))
+      : must(button("Show changes in the page"));
+    const address = root.appendChild(document.createElement("input"));
+    show.focus();
+    await act(() => { show.click(); address.focus(); });
+    await settle();
+
+    expect(runs).toHaveLength(1);
+    expect(button("Next change", must(steps()))).toBeDefined();
+    expect(document.activeElement).toBe(address);
+  });
+
   it("each mark counts as seen once stepped to; the removed text waits for the panel, then the next visit has no chip", async () => {
     await changed();
     await click(root.querySelector<HTMLButtonElement>(".la-show button")!);

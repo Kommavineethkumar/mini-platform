@@ -120,11 +120,6 @@ function ReturnStatus({ tabId, ret, now }: { tabId: string; ret: PlaceReturn; no
 
 const chipOf = () => document.querySelector<HTMLElement>(".la-chip");
 const undoOf = () => document.querySelector<HTMLElement>(".la-done button");
-/** Focus, once the next render is in: the Next button of the marks controls in `where`, else `fallback`. */
-const focusLater = (where: "panel" | "chip", fallback: () => HTMLElement | null | undefined) => setTimeout(() => {
-  const next = document.querySelector<HTMLElement>(`${where === "panel" ? ".la-panel" : ".la-chip-wrap"} .la-steps button[aria-label="Next change"]`);
-  (next ?? fallback())?.focus();
-}, 0);
 const showOf = (where: "panel" | "chip") => document.querySelector<HTMLElement>(where === "panel" ? ".la-panel button.la-show" : ".la-chip-wrap .la-show button");
 
 const hasMarkable = (entries: readonly DiffEntry[]) => markablePassages(entries, 1).length > 0;
@@ -143,7 +138,13 @@ function problemText(m: PageMarks): string {
 
 /** Mark the changes, then put focus on the controls (or back on the button when nothing could be marked). */
 function startMarks(tabId: string, where: "panel" | "chip") {
-  focusLater(where, () => showOf(where));
+  const from = document.activeElement;
+  setTimeout(() => {
+    const active = document.activeElement;
+    if (tabs.peek().activeId !== tabId || (active !== from && (active !== document.body || from?.isConnected))) return;
+    const next = document.querySelector<HTMLElement>(`${where === "panel" ? ".la-panel" : ".la-chip-wrap"} .la-steps button[aria-label="Next change"]`);
+    (next ?? showOf(where))?.focus();
+  }, 0);
   void showMarks(tabId).then((ok) => {
     if (!ok) setTimeout(() => {
       // The failed run may remove the marks controls; only restore focus if that left it nowhere.
