@@ -150,7 +150,7 @@ describe("the decision record on a decision task", () => {
     expect((a.suggestDecision.mock.calls[0] as unknown[])[1]).toMatchObject({ evidence: [] });
   });
 
-  it("submits the latest suggestion once and keeps it editable on refusal", async () => {
+  it("submits the latest suggestion once and keeps its review date locked until refusal", async () => {
     let refuse!: (error: Error) => void;
     const held = new Promise<never>((_, reject) => { refuse = reject; });
     const suggest = vi.fn().mockReturnValueOnce(held).mockImplementation(suggestionReply);
@@ -159,25 +159,39 @@ describe("the decision record on a decision task", () => {
     const form = host.querySelector<HTMLFormElement>(".dr-form") as HTMLFormElement;
     const outcome = form.querySelector<HTMLInputElement>("#dr-outcome") as HTMLInputElement;
     const rationale = form.querySelector<HTMLTextAreaElement>("#dr-rationale") as HTMLTextAreaElement;
+    const reviewDate = form.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const setReviewDate = (date: string) => {
+      reviewDate.value = date;
+      reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const post = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await act(() => {
       outcome.value = "Use Postgres";
       outcome.dispatchEvent(new Event("input", { bubbles: true }));
       rationale.value = "The team reviewed the scale tests.";
       rationale.dispatchEvent(new Event("input", { bubbles: true }));
+      setReviewDate("2028-10-10");
       post(); btn("Cancel")?.click(); post();
+      setReviewDate("2028-10-20"); // A queued date input from before disabled controls repaint.
     });
-    const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2 });
+    const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2, reviewDate: "2028-10-10" });
     expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", reviewed);
     expect(btn("Cancel")?.disabled).toBe(true);
+    expect(reviewDate.disabled).toBe(true);
+    expect(reviewDate.value).toBe("2028-10-10");
     await act(async () => { refuse(new Error("Suggested decision not recorded")); await held.catch(() => {}); });
     await flush();
     expect(text()).toContain("Suggested decision not recorded");
     expect(outcome.value).toBe("Use Postgres");
     expect(rationale.value).toBe("The team reviewed the scale tests.");
+    expect(reviewDate.disabled).toBe(false);
+    expect(reviewDate.value).toBe("2028-10-10");
+    await act(() => setReviewDate("2028-10-22"));
     await click(btn("Suggest"));
     expect(suggest).toHaveBeenCalledTimes(2);
-    expect(suggest).toHaveBeenLastCalledWith("dec", reviewed);
+    expect(suggest).toHaveBeenLastCalledWith("dec", expect.objectContaining({
+      outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2, reviewDate: "2028-10-22",
+    }));
     expect(host.querySelector(".dr-form")).toBeNull();
   });
 
@@ -858,4 +872,31 @@ it.each(["same view", "left and returned"] as const)("lets a reader without a dr
   expect(a.suggestDecision).not.toHaveBeenCalled();
   expect(a.decideDecision).not.toHaveBeenCalled();
   expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});
+
+it("waits for the exact suggestion receipt while its review date is locked", async () => {
+  const accepted = ver(3, {
+    status: "suggested", decidedBy: null, decidedAt: null, owner: priya,
+    outcome: "My proposed outcome", rationale: "Keep my private rationale", reviewDate: "2028-10-10",
+  });
+  const pending = held<{ version: DecisionVersion }>();
+  const suggest = vi.fn(() => pending.result);
+  const read = vi.fn(async () => record({ versions: [accepted, v2, v1] })).mockResolvedValueOnce(record());
+  await showRecord(api({ decision: read, suggestDecision: suggest }));
+  const draft = await typeDecisionDraft();
+  const reviewDate = host.querySelector<HTMLInputElement>('.dr-form input[type="date"]')!;
+  await act(() => {
+    reviewDate.value = "2028-10-10";
+    reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await draft.submit();
+  expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({ reviewDate: "2028-10-10", baseVersion: 2 }));
+  expect(reviewDate.disabled).toBe(true);
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => { pending.finish({ version: accepted }); await pending.result; });
+  await vi.waitFor(() => expect(host.querySelector(".dr-form")).toBeNull());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(suggest).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Version 3");
+  expect(text()).not.toContain("could not confirm your suggestion");
 });

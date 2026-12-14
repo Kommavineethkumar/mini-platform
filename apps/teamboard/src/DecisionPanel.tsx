@@ -340,7 +340,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
-          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
+          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
           {evidenceChoices.length > 0 && (
             <fieldset class="dr-pick" disabled={busy}>
               <legend class="lbl">Evidence from this board</legend>
