@@ -7,7 +7,7 @@ import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, IconSwapButton, Kbd, Segmented, Spinner, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, IconSwapButton, Kbd, Segmented, Spinner, ago, formatShortcut } from "@mini/kit";
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
@@ -101,7 +101,7 @@ export function NoteEditor({
               title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
-                <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>⌘N</Kbd></Button>
+                <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 {STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startFrom(t.text)}>{t.label}</Button>)}
                 {startKind && RUN_STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startKind(t.kind, t.text)}>{t.label}</Button>)}
               </>)}>

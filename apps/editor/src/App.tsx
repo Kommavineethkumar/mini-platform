@@ -3,7 +3,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -1844,8 +1844,8 @@ export function App() {
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
-          <IconButton icon="filter" label="Find in files (⇧⌘F)" onClick={openFind} />
-          <IconButton icon="search" label="Quick open (⌘P)" onClick={() => void openQuick()} />
+          <IconButton icon="filter" label="Find in files" shortcut="Mod+Shift+F" onClick={openFind} />
+          <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
@@ -1932,9 +1932,9 @@ export function App() {
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
               <h2 class="welcome-t">{tabs.length ? "Select a tab" : "Open a file"}</h2>
-              <p class="welcome-s">Pick a file from the sidebar, press ⌘P to jump by name, or ⇧⌘F to find in files.</p>
+              <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
               <div class="welcome-a">
-                <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>⌘P</Kbd></button>
+                <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>{formatShortcut("Mod+P")}</Kbd></button>
                 <button type="button" class="ed-btn" onClick={openNewFile}><Icon name="plus" size={13} />New file</button>
               </div>
             </div></div>
@@ -1988,15 +1988,15 @@ export function App() {
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {showEditor ? <><CursorPos tracker={cursor} /><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
           <span class="grow" />
-          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>⌘S</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </div>
 
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={250} label="Ask Agent" onClose={() => setAskMenu(null)}>
-          <MenuItem icon="info" agent shortcut="⇧⌘E" sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
-          <MenuItem icon="eye" agent shortcut="⇧⌘R" sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
-          <MenuItem icon="wand" agent shortcut="⇧⌘X" sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
+          <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
+          <MenuItem icon="eye" agent shortcut={formatShortcut("Mod+Shift+R")} sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
+          <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
       {answer && (

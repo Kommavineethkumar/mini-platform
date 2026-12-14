@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -87,7 +87,7 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>{formatShortcut("Mod+G")}</Kbd> go to line · <Kbd>{formatShortcut("Mod+F")}</Kbd> find</div>
       </div>
     </>
   );
