@@ -67,6 +67,8 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   const [draft, setDraft] = useState({ pkg: "", to: "", from: "", pilots: [] as string[], note: "" });
   const current = useRef(draft);
   const sending = useRef(false);
+  const composing = useRef<"pkg" | "to" | "from" | "note">();
+  const [unfinished, setUnfinished] = useState(false);
   const [busy, wrap] = useBusy();
   const { pkg, to, from, pilots, note } = draft;
   const confirmedPilots = !spaces.loading && !spaces.error && spaces.data
@@ -79,12 +81,26 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
     current.current = { ...current.current, ...patch };
     setDraft(current.current);
   };
+  const textEntry = (field: NonNullable<typeof composing.current>) => ({
+    onCompositionStart: () => {
+      if (sending.current || !isCurrent()) return;
+      composing.current = field;
+      setUnfinished(true);
+    },
+    onCompositionEnd: (event: CompositionEvent) => {
+      const target = event.target;
+      if (composing.current !== field || !isCurrent() || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+      edit({ [field]: target.value });
+      composing.current = undefined;
+      setUnfinished(false);
+    },
+  });
   const selectPilot = (id: string, checked: boolean) => {
     const pilots = current.current.pilots.filter(pilot => pilot !== id);
     edit({ pilots: checked ? [...pilots, id] : pilots });
   };
   const submit = async () => {
-    if (sending.current || !isCurrent()) return;
+    if (sending.current || composing.current || !isCurrent()) return;
     const { pkg, to, from, pilots, note } = current.current;
     const roster = currentRoster.current;
     if (!pkg.trim() || !to.trim() || !roster || !pilots.length || !pilots.every(id => roster.has(id))) return;
@@ -97,9 +113,9 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   };
   return <Section title="Start an app rollout">
     <p>Use a published version listed for this organisation. Public versions cannot be staged. Without an earlier version, rollback is unavailable.</p>
-    <label>Package ID <input class="inp" value={pkg} readOnly={busy} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
-    <label>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
-    <label>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
+    <label {...textEntry("pkg")}>Package ID <input class="inp" value={pkg} readOnly={busy} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
+    <label {...textEntry("to")}>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
+    <label {...textEntry("from")}>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
     <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p>No workspaces available.</p>}>
       {(rows) => {
         const labels = pilotWorkspaceLabels(rows);
@@ -110,8 +126,10 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
       <p>A selected pilot workspace is no longer available. Choose the pilot workspaces again before starting.</p>
       <Button size="sm" disabled={busy} onClick={() => { if (isCurrent()) edit({ pilots: [] }); }}>Reset pilot workspaces</Button>
     </div>}
-    <TextArea label="Note (optional)" value={note} disabled={busy} onInput={note => edit({ note })} />
-    <Button kind="primary" disabled={busy || !pkg.trim() || !to.trim() || !canUsePilots(pilots)} onClick={submit}>Start pilot</Button>
+    <div {...textEntry("note")}>
+      <TextArea label="Note (optional)" value={note} disabled={busy} onInput={note => edit({ note })} />
+    </div>
+    <Button kind="primary" disabled={busy || unfinished || !pkg.trim() || !to.trim() || !canUsePilots(pilots)} onClick={submit}>Start pilot</Button>
   </Section>;
 }
 

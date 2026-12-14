@@ -49,6 +49,52 @@ it("starts one synthetic pilot using the current version and checked workspaces"
   }
 });
 
+it("waits for finished rollout text and starts only the exact version and note", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  setAccount("fixture");
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { rollout: { id: "synthetic" } };
+    if (path.endsWith("/workspaces")) return { workspaces: [{ id: "pilot", name: "Pilot" }] };
+    return { rollouts: [] };
+  });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  const input = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const compose = (field: HTMLElement, type: string) => field.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+  try {
+    await act(() => render(<Rollouts />, root));
+    await act(() => button("Start a rollout")?.click());
+    const pilot = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLInputElement>("input[type=checkbox]");
+      if (!field) throw new Error("Missing pilot checkbox");
+      return field;
+    });
+    const [pkg, to, from] = root.querySelectorAll<HTMLInputElement>("input.inp");
+    const note = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(() => { input(pkg, "fixture.app"); input(to, "2.0.0"); input(from, "1.0.0"); pilot.click(); });
+    const start = button("Start pilot")!;
+    await act(() => { compose(to, "compositionstart"); input(to, "2.0.1"); start.click(); });
+    expect(writes()).toEqual([]);
+    expect(start.disabled).toBe(true);
+    await act(() => { to.value = "2.1.0"; compose(to, "compositionend"); });
+    await act(() => { compose(note, "compositionstart"); input(note, "sekkei"); start.click(); });
+    expect(writes()).toEqual([]);
+    await act(async () => { note.value = "設計レビュー"; compose(note, "compositionend"); });
+    await act(async () => { start.click(); start.click(); });
+    expect(writes()).toEqual([["fixture", "POST", "/orgs/org/rollouts", {
+      subject: { kind: "app", id: "fixture.app" }, toVersion: "2.1.0", fromVersion: "1.0.0", note: "設計レビュー", pilotWorkspaces: ["pilot"],
+    }]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
 it("retires the pilot form synchronously on Cancel and resets it when the organization changes", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   setAccount("fixture");
