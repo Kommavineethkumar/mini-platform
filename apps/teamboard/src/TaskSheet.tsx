@@ -520,6 +520,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const { text, parent } = commentDraft.current;
     const body = text.trim();
     if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
+    // Cancel reply keeps the wording, but a send from the old reply UI must not publish it to the whole task.
+    if (replyTo && !parent) return;
     postingComment.current = true;
     setPosting(true);
     setPostError(null);

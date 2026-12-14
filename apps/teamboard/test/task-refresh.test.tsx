@@ -393,6 +393,46 @@ describe("task sheet comments", () => {
     ]);
   });
 
+  it.each(["Post", "Enter"] as const)("does not let Reply cancellation race an old %s action", async action => {
+    const request = vi.fn(async (method: string, path: string, body?: { body: string; parentId?: string }) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: [earlier, later] };
+      if (method === "POST" && path.endsWith("/comments")) return { comment: {
+        ...earlier, id: "sent", author: { id: "p", name: "Priya" }, body: body?.body,
+        ...(body?.parentId ? { thread: { parentId: body.parentId, reactions: [] } } : {}),
+      } };
+      return { members: [] };
+    });
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+    await mountReply(request)();
+    await act(typeReply);
+    expect(replyStatus()?.textContent).toContain("Earlier launch note");
+    const before = input().value;
+    const post = button("Post comment")!;
+    await act(() => {
+      button("Cancel reply")!.click();
+      if (action === "Post") post.click();
+      else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(writes()).toEqual([]);
+    expect(replyStatus()).toBeUndefined();
+    expect(input().value).toBe(before);
+    expect(reads(request)).toBe(1);
+
+    if (action === "Enter") {
+      // The person can still choose the exact old thread after the composer shows the cancellation.
+      await act(() => button("Reply")!.click());
+      expect(replyStatus()?.textContent).toContain("Earlier launch note");
+    }
+    await act(async () => { button("Post comment")!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(writes()).toEqual([["POST", "/tasks/t1/comments", {
+      body: before, via: undefined, ...(action === "Enter" ? { parentId: earlier.id } : {}),
+    }]]);
+    expect(input().value).toBe("");
+    expect(reads(request)).toBe(1);
+  });
+
   it("omits the parent excerpt when an in-flight read belongs to the previous actor", async () => {
     let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
     const request = vi.fn(async (_method: string, path: string) => path.endsWith("/comments") ? next() : { members: [] });
