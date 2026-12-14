@@ -86,6 +86,65 @@ it("retires a pending team bot deletion when the Portal switches members on the 
   }
 });
 
+it.each([true, false])("retires just the confirmed deleted team bot (accepted: %s)", async accepted => {
+  const account = accepted ? "confirmed-bot-delete" : "refused-bot-delete";
+  const root = document.body.appendChild(document.createElement("div"));
+  const deleted = bot({ id: "exact-deleted", role: "Removed standup role", canEdit: true });
+  const neighbor = bot({ id: "same-name-neighbor", role: "Kept standup role", canEdit: true });
+  const oldList = { bots: [deleted, neighbor], canPublish: true };
+  let release!: (value: unknown) => void;
+  const pending = new Promise(resolve => { release = resolve; });
+  let reads = 0;
+  request.mockImplementation(async (a, method, path) => {
+    expect(a).toBe(account);
+    if (method === "GET" && path.endsWith("/bots")) return ++reads === 1 ? oldList : pending;
+    if (method === "GET" && path.endsWith("/workspaces")) return { workspaces: [] };
+    expect([method, path]).toEqual(["DELETE", "/orgs/o/bots/exact-deleted"]);
+    if (accepted) return {};
+    throw { status: 503, message: "Deletion not confirmed" };
+  });
+  const card = (words: string) => [...root.querySelectorAll<HTMLElement>('ul[aria-label="Team bots"] > li')]
+    .find(row => row.textContent?.includes(words));
+  try {
+    setAccount(account);
+    await act(() => render(h("div", null, h(ConfirmHost, null), h(SessionProvider, {
+      session: { account, me: { user: { id: "member" } }, org: { id: "o", name: "Fixture org" }, role: "admin" } as Session,
+    }, h(TeamBots, null))), root));
+    const oldCard = await vi.waitFor(() => {
+      const row = card("Removed standup role");
+      if (!row) throw new Error("Missing original bot");
+      return row;
+    });
+    const remove = oldCard.querySelector<HTMLButtonElement>('[aria-label="Delete Standup bot"]');
+    const edit = oldCard.querySelector<HTMLButtonElement>('[aria-label="Edit Standup bot"]');
+    await act(() => remove?.click());
+    const confirm = [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === "Delete bot");
+    expect(confirm).toBeDefined();
+    await act(async () => { confirm?.click(); });
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toHaveLength(1));
+    if (!accepted) {
+      expect(card("Removed standup role")).toBeDefined();
+      expect(reads).toBe(1);
+      return;
+    }
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(card("Removed standup role"), "Confirmed deletion must retire only that bot").toBeUndefined();
+    expect(card("Kept standup role")).toBeDefined();
+    await act(async () => { release(oldList); await pending; });
+    expect(card("Removed standup role")).toBeUndefined();
+    expect(card("Kept standup role")).toBeDefined();
+    await act(() => { edit?.click(); remove?.click(); });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([
+      [account, "DELETE", "/orgs/o/bots/exact-deleted", undefined],
+    ]);
+  } finally {
+    release(oldList);
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
 it.each([false, true])("retries the team bot workspace list without changing its draft or audience (editing: %s)", async editing => {
   const root = document.body.appendChild(document.createElement("div"));
   const account = editing ? "bot-roster-edit" : "bot-roster-new";

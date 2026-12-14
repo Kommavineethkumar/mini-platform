@@ -23,6 +23,8 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   const res = useResource(() => api.teamBots(org), [org]);
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org, s.account), [s.account, org]);
   const [q, setQ] = useState("");
+  const deleted = useRef(new Set<string>());
+  const [, redraw] = useState(0);
   const [editing, setEditing] = useState<{ bot: TeamBot | null } | null>(null);
   const workspaces = wsRes.data ?? [];
   const wsName = (id: string | null) => (id ? workspaces.find((w) => w.id === id)?.name ?? "A workspace" : "Whole organisation");
@@ -30,6 +32,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
 
   /** Resolves with the bot's chat in the agent when it was added (the card then offers "Open in Agent"). */
   const add = async (bot: TeamBot): Promise<{ conversationId?: string } | undefined> => {
+    if (deleted.current.has(bot.id)) return;
     const r = await addToMyAgent(bot, (action, input) => mini.invoke(action, input) as any);
     if (r.ok) { toast(r.message); return { conversationId: r.conversationId }; }
     // The agent could not take it: hand the blueprint over as text so the member is never stuck.
@@ -39,17 +42,25 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   };
   const remove = async (bot: TeamBot) => {
     const { signal } = lifetime;
-    const active = () => !signal.aborted && api.getAccount() === s.account;
+    const active = () => !signal.aborted && api.getAccount() === s.account && !deleted.current.has(bot.id);
     if (!active()) return;
     const confirmed = await confirmDialog({ signal, title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" });
     if (!confirmed || !active()) return;
-    await run({ done: "Bot deleted", signal }, () => api.deleteBot(org, bot.id), res.reload);
+    await run({ done: "Bot deleted", signal }, async () => {
+      await api.deleteBot(org, bot.id);
+      if (active()) {
+        // The exact delete succeeded. Do not let a lagging list restore its old card or actions.
+        deleted.current.add(bot.id);
+        redraw(n => n + 1);
+      }
+    }, res.reload);
   };
 
   return (
     <Page>
       <Async res={res} rows={5}>
-        {({ bots, canPublish }) => {
+        {({ bots: listed, canPublish }) => {
+          const bots = listed.filter(bot => !deleted.current.has(bot.id));
           const shown = filterBots(bots, q);
           return (
             <>
@@ -64,7 +75,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
                 <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
               ) : (
                 <ul class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
-                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => setEditing({ bot: b })} onDelete={() => remove(b)} /></li>)}
+                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => { if (!deleted.current.has(b.id)) setEditing({ bot: b }); }} onDelete={() => remove(b)} /></li>)}
                 </ul>
               )}
               {editing && <BotSheet org={org} bot={editing.bot} workspaces={workspaces} roster={{ ...wsRes, account: s.account }} onClose={() => setEditing(null)} onSaved={async () => { setEditing((current) => current === editing ? null : current); await res.reload(); }} />}
