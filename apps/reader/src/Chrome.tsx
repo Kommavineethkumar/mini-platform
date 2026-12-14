@@ -289,6 +289,8 @@ export interface SidebarProps<H extends ResultHit> {
   progress: string;
   /** While the search is still going, how far it has got: shown under the hits found so far, or alone. */
   searching?: string;
+  /** Once an incomplete page search ends, what could be searched. */
+  incompleteSearch?: string;
   onPage: (n: number) => void;
   onHit: (h: H) => void;
   onClose: () => void;
@@ -329,7 +331,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         <div role="tablist" aria-label="Sidebar" onKeyDown={onTabKey}>
           <button type="button" role="tab" aria-selected={tab === "outline"} tabIndex={tab === "outline" ? 0 : -1} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
           {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} tabIndex={tab === "pages" ? 0 : -1} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
-          <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
+          <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady && !p.incompleteSearch ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
@@ -352,8 +354,9 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
               {p.searching ? <li class="more">{p.searching}</li>
                 : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
                 : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
+              {p.incompleteSearch && <li class="more">{p.incompleteSearch}</li>}
             </ul>
-          ) : <EmptyPanel size="compact" icon={null} title={p.searching || `No matches for “${p.query}”.`} />}
+          ) : <EmptyPanel size="compact" icon={null} title={p.searching || p.incompleteSearch || `No matches for “${p.query}”.`} />}
       </div>
     </aside>
   );

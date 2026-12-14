@@ -1203,7 +1203,7 @@ export function App() {
       {ready && !presenting && sidebar && (
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
-          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching}
+          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
               onHit={(h) => { pf.pick(h); narrowClose(); }} />
           : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
