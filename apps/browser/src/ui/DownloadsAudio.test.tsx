@@ -239,7 +239,7 @@ it.each(["next", "previous", "heading", "deliberate move"] as const)("keeps keyb
   }
 });
 
-it("keeps saved Downloads history when removing only a session item before history loads", async () => {
+it.each(["Remove", "Clear"] as const)("keeps saved Downloads history when %s only dismisses a session item before history loads", async action => {
   const earlier: Download = { id: "saved-public", state: "completed", name: "saved.pdf", url: "", startedAt: 1 };
   const session: Download = { id: "session-only", state: "completed", name: "session.pdf", url: "", startedAt: 2, private: true };
   const key = "browser.downloads";
@@ -253,7 +253,8 @@ it("keeps saved Downloads history when removing only a session item before histo
   try {
     await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
     expect(read).toHaveBeenCalledWith(key);
-    await act(() => remove("session.pdf").click());
+    const dismiss = action === "Remove" ? remove("session.pdf") : buttonWithText("Clear");
+    await act(() => dismiss.click());
     expect(live.downloads.peek()).toEqual([]);
     expect(storage.get(key)).toEqual([earlier]);
     expect(write).not.toHaveBeenCalled();

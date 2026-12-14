@@ -60,10 +60,16 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
 export const clearDownloads = (reviewed?: readonly Download[]) => {
   const current = downloads.value;
   const seen = reviewed === undefined ? undefined : new Set(reviewed);
-  const next = current.filter(d => d.state === "started" || (seen !== undefined && !seen.has(d)));
+  let removedSaved = !seen;
+  const next = current.filter(d => {
+    if (d.state === "started" || (seen && !seen.has(d))) return true;
+    if (!d.private) removedSaved = true;
+    return false;
+  });
   if (seen && next.length === current.length) return;
   downloads.value = next;
-  saveDismissedHistory();
+  // Clear only applies to the reviewed rows. Clearing session-only entries must not overwrite unloaded history.
+  if (removedSaved) saveDismissedHistory();
 };
 export const cancellingDownloads = signal<string[]>([]);
 
