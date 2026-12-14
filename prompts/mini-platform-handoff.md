@@ -26372,3 +26372,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A successful reply must not take keyboard focus from Search or the message log. Enter keeps the current Message focus; transfer a focused, deliberately submitted Send button before it disables. Clear only the exact sent draft once.
 
 **Verification:** Old rendered checks reproduced stolen focus and missing handoff. 164 offline tests and independent Team Board TypeScript passed; two opt-ins skipped, no live messages.
+
+## Prompt 3099: Keep the Files keyboard cursor through quiet folder refresh
+
+**Status:** Verified on main (fd9eaef12db91afd25bd854408334b7e9c9c4849). Not deployed.
+
+**Prompt:** If an ordinary watch refresh reorders the same folder, keep the keyboard target on its exact path. If that path disappeared, do not fall back to the file open in Preview or silently choose a replacement. Existing folder, account and search changes still retire the cursor.
+
+**Verification:** Old two rendered cases selected the earlier preview instead. 185 tests across three suites and independent Files TypeScript passed. No native or live session.
