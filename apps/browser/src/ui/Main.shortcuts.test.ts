@@ -4,7 +4,9 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { isApplePlatform } from "@mini/kit";
-import { activeTab, bm, bookmarks, boot, dispatch, mutateBookmarks, tabs } from "../state";
+import { activeTab, bm, bookmarks, boot, dispatch, mutateBookmarks, tabs, uid } from "../state";
+import { toasts, type QuietToast } from "../live";
+import type { TabsState } from "../core/types";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {
@@ -153,4 +155,165 @@ it("⌘D on a bookmarked page opens the sheet to edit it, with Remove (BRW-16)",
     expect(bookmarks.value.items.some((b) => b.id === "bk1")).toBe(false);
     expect(document.querySelector('[role="dialog"][aria-label="Edit bookmark"]')).toBeNull();
   } finally { render(null, root); root.remove(); }
+});
+
+// Mod+Shift+P pins or unpins the current tab through the same sidebar plan the menu uses.
+async function withPinRig(run: (rig: { press: (init?: KeyboardEventInit) => Promise<KeyboardEvent>; open: (url: string, extra?: { private?: boolean; agent?: boolean; peek?: true; group?: string }) => Promise<string>; send: (name: string) => Promise<void>; text: () => string | undefined; toast: () => QuietToast | undefined }) => Promise<void>) {
+  await init(); await boot({ wipePrivate: false });
+  const before = tabs.peek();
+  const commands: Array<(c: { name: string }) => void> = [];
+  const on = mini.on.bind(mini);
+  const spy = vi.spyOn(mini, "on").mockImplementation(((...args: unknown[]) => {
+    if (args[0] === "command") commands.push(args[1] as (c: { name: string }) => void);
+    return (on as (...a: unknown[]) => unknown)(...args);
+  }) as typeof mini.on);
+  const root = document.createElement("div"); document.body.appendChild(root);
+  const settle = () => new Promise((r) => setTimeout(r, 40));
+  try {
+    await act(async () => { render(h(Main, {}), root); await settle(); });
+    await act(async () => { await dispatch({ type: "replace", state: { tabs: [], groups: [], activeId: null, rev: before.rev + 1 } satisfies TabsState }); await settle(); });
+    toasts.value = [];
+    await run({
+      press: async (init = {}) => {
+        const ev = new KeyboardEvent("keydown", { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true, cancelable: true, ...init });
+        await act(async () => { window.dispatchEvent(ev); await settle(); });
+        return ev;
+      },
+      open: async (url, extra = {}) => {
+        const id = uid("tab");
+        await act(async () => {
+          await dispatch({ type: "open", id, url, private: !!extra.private, agent: !!extra.agent, ...(extra.peek ? { peek: true as const } : {}), activate: true, now: Date.now() });
+          if (extra.group) await dispatch({ type: "createGroup", id: "g1", name: "Work", tabId: id });
+          await settle();
+        });
+        return id;
+      },
+      send: async (name) => { await act(async () => { for (const fn of commands) fn({ name }); await settle(); }); },
+      text: () => toasts.value.at(-1)?.text,
+      toast: () => toasts.value.at(-1),
+    });
+  } finally {
+    await dispatch({ type: "replace", state: before });
+    toasts.value = [];
+    render(null, root); root.remove(); spy.mockRestore();
+  }
+}
+
+it("Mod+Shift+P pins the current tab and pressing it again unpins it", async () => {
+  await withPinRig(async ({ press, open, text }) => {
+    await open("https://pin.example/one");
+    const ev = await press();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(activeTab.peek()?.pinned).toBe(true);
+    expect(text()).toBe("Pinned");
+    await press();
+    expect(activeTab.peek()?.pinned).toBe(false);
+    expect(text()).toBe("Unpinned");
+  });
+});
+
+it("unpinning a pinned place offers Undo, and Undo pins it again", async () => {
+  await withPinRig(async ({ press, open, toast }) => {
+    await open("https://pin.example/place");
+    await press();
+    await press();
+    const t = toast();
+    expect(t?.text).toBe("Unpinned");
+    expect(t?.action?.label).toBe("Undo");
+    await act(async () => { t?.action?.run(); await new Promise((r) => setTimeout(r, 60)); });
+    expect(activeTab.peek()?.pinned).toBe(true);
+  });
+});
+
+it("the browser.pinTab command does what the chord does", async () => {
+  await withPinRig(async ({ open, send, text }) => {
+    await open("https://pin.example/command");
+    await send("browser.pinTab");
+    expect(activeTab.peek()?.pinned).toBe(true);
+    expect(text()).toBe("Pinned");
+    await send("browser.pinTab");
+    expect(activeTab.peek()?.pinned).toBe(false);
+  });
+});
+
+it("a tab in a group is not pinned: the person is told to take it out first", async () => {
+  await withPinRig(async ({ press, open, text }) => {
+    await open("https://pin.example/grouped", { group: "g1" });
+    expect(activeTab.peek()?.group).toBe("g1");
+    await press();
+    expect(activeTab.peek()?.pinned).toBe(false);
+    expect(activeTab.peek()?.group).toBe("g1");
+    expect(text()).toBe("Take it out of its group first.");
+  });
+});
+
+it("an agent tab is not pinned", async () => {
+  await withPinRig(async ({ press, open, text }) => {
+    await open("https://pin.example/agent", { agent: true });
+    await press();
+    expect(activeTab.peek()?.pinned).toBeFalsy();
+    expect(text()).toBe("Agent tabs can't be pinned.");
+  });
+});
+
+it("holding the key does not flip the pin again", async () => {
+  await withPinRig(async ({ press, open, toast }) => {
+    await open("https://pin.example/repeat");
+    await press({ repeat: true });
+    expect(activeTab.peek()?.pinned).toBeFalsy();
+    expect(toast()).toBeUndefined();
+  });
+});
+
+it("Mod+Alt+P still opens the profile panel and does not pin", async () => {
+  await withPinRig(async ({ press, open }) => {
+    await open("https://pin.example/profile");
+    await press({ key: "π", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false });
+    expect(activeTab.peek()?.pinned).toBeFalsy();
+    expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+  });
+});
+
+it("a peek tab is left alone by the command", async () => {
+  await withPinRig(async ({ open, send, toast }) => {
+    const id = await open("https://pin.example/peek", { peek: true });
+    expect(activeTab.peek()?.peek).toBe(true);
+    await send("browser.pinTab");
+    expect(tabs.peek().tabs.find((t) => t.id === id)?.pinned).toBeFalsy();
+    expect(toast()).toBeUndefined();
+  });
+});
+
+it("only the toast with an Undo stays longer than the usual quiet time", async () => {
+  await withPinRig(async ({ press, open, toast }) => {
+    await open("https://pin.example/timing");
+    const spy = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const lastToastDelay = () => {
+        const last = spy.mock.calls.filter((c) => c[1] === 4200 || c[1] === 10_000).at(-1);
+        return last?.[1];
+      };
+      await press();
+      expect(toast()?.text).toBe("Pinned");
+      expect(toast()?.action).toBeUndefined();
+      expect(lastToastDelay()).toBe(4200);
+      spy.mockClear();
+      await press();
+      expect(toast()?.text).toBe("Unpinned");
+      expect(toast()?.action?.label).toBe("Undo");
+      expect(lastToastDelay()).toBe(10_000);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+it("a private tab pins with a plain toast and no Undo", async () => {
+  await withPinRig(async ({ press, open, toast }) => {
+    await open("https://pin.example/private", { private: true });
+    await press();
+    expect(activeTab.peek()?.pinned).toBe(true);
+    expect(toast()?.text).toBe("Pinned");
+    await press();
+    expect(toast()?.text).toBe("Unpinned");
+    expect(toast()?.action).toBeUndefined();
+  });
 });

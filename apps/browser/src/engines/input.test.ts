@@ -232,7 +232,13 @@ describe("native editing and Browser shortcuts", () => {
     { key: "F12" }, { key: "ˆ", code: "KeyI", metaKey: true, altKey: true }, { key: "I", code: "KeyI", ctrlKey: true, shiftKey: true },
     { key: "C", code: "KeyC", metaKey: true, shiftKey: true }, { key: "9", ctrlKey: true }, { key: "{", code: "BracketLeft", metaKey: true, shiftKey: true },
     { key: "ArrowLeft", altKey: true }, { key: "ArrowRight", metaKey: true },
+    { key: "P", code: "KeyP", metaKey: true, shiftKey: true }, { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true },
   ])("keeps $key in the Browser", (event) => expect(isAppShortcut({ ...mods(), ...event })).toBe(true));
+  it("keeps Mod+Shift+P (pin) but leaves Mod+P, bare Shift+P and Mod+Alt+Shift+P to the page", () => {
+    expect(isAppShortcut({ ...mods({ metaKey: true }), key: "p", code: "KeyP" })).toBe(false);
+    expect(isAppShortcut({ ...mods({ shiftKey: true }), key: "P", code: "KeyP" })).toBe(false);
+    expect(isAppShortcut({ ...mods({ metaKey: true, altKey: true, shiftKey: true }), key: "P", code: "KeyP" })).toBe(false);
+  });
   it("chunks a large burst into requests no larger than 128 events", async () => {
     const send = vi.fn(async (_events: InputEvent[]) => {});
     const queue = new InputQueue(send, 600);

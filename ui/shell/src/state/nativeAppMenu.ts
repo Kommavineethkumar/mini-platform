@@ -4,7 +4,7 @@ import type { ActionInfo } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
 import type { ViewItem } from "./layout";
 import { appById, closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, failToast, toast } from "./store";
-import { openLauncher } from "./launcher";
+import { launcherOpen, openLauncher } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
 
@@ -27,6 +27,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
   { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
   { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
+  { id: "browser.pinTab", label: "Pin or Unpin Tab", shortcut: "Shift+p" },
   { separator: true },
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
@@ -109,6 +110,8 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
     return;
   }
   if (commandId === "view.close") { if (f) closeView(f.id); return; }
+  // ⇧⌘P is also the palette's Pin key: while the palette or launcher is open it belongs to them, as in the frame's own key handler.
+  if (commandId === "browser.pinTab" && (paletteOpen.value || launcherOpen.value)) return;
   if (commandId.startsWith("browser.")) {
     if (f?.appId === "dev.mini.browser") await notifyView(f.id, commandId);
     return;

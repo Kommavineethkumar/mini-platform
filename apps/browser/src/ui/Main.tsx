@@ -663,7 +663,21 @@ export function Main() {
       case "browser.zoomIn": changePageZoom("in"); break;
       case "browser.zoomOut": changePageZoom("out"); break;
       case "browser.zoomReset": changePageZoom("reset"); break;
+      case "browser.pinTab": void pinCurrentTab(); break;
     }
+  }
+  // The keyboard pins through the sidebar's own plan, so the saved spot and Undo for a place work as they do from the menu.
+  async function pinCurrentTab() {
+    const t = activeTab.peek();
+    if (!t || t.peek) return;
+    // Pinning clears a tab's group without a word; from the keyboard that would be a surprise, so ask first.
+    if (!t.pinned && t.group) { quietToast("Take it out of its group first."); return; }
+    const unpin = !!t.pinned;
+    try {
+      const r = await handleSidebarCommand("sidebar.action", { id: t.id, action: unpin ? "unpin" : "pin" });
+      const undo = r.undo;
+      quietToast(unpin ? "Unpinned" : "Pinned", undo ? { label: "Undo", run: () => { void handleSidebarCommand("sidebar.action", { id: t.id, action: undo }).catch((e) => quietToast((e as Error).message)); } } : undefined, undo ? 10_000 : undefined);
+    } catch (e) { quietToast((e as Error).message); }
   }
   async function reopenClosed() {
     try {
@@ -719,6 +733,7 @@ export function Main() {
     const k = e.key.toLowerCase();
     // Mod+Alt+P: the profile panel (Option changes `key` on a Mac, so the physical key counts too). With the bar in the shell's band there is no chip here.
     if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); const el = document.querySelector(".br-bar .id-chip"); setMenu({ kind: "identity", ...(el ? anchorBelow(el, 300) : popupAt(undefined, 300, innerWidth)) }); }
+    else if ((k === "p" || e.code === "KeyP") && e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.pinTab"); }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.newPrivateTab"); }

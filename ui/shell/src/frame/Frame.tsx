@@ -1,6 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { memo } from "preact/compat";
-import { browserShortcutCommand } from "./browserKeys";
+import { browserKeyOnce, browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
 import { CircleIt } from "./CircleIt";
@@ -281,8 +281,8 @@ function useGlobalKeys() {
         const cmd = browserShortcutCommand(e, mod);
         if (cmd) {
           stop();
-          // Keep held Reopen events consumed without asking the Browser to restore another tab.
-          if (!e.repeat || cmd !== "browser.reopenClosedTab") void notifyView(focusedItem.id, cmd);
+          // Keep held Reopen and Pin events consumed without asking the Browser to restore or toggle another tab.
+          if (!e.repeat || !browserKeyOnce(cmd)) void notifyView(focusedItem.id, cmd);
           return;
         }
       }
