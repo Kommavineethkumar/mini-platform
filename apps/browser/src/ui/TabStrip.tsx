@@ -1,4 +1,5 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
+import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
@@ -22,6 +23,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
+type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number };
 const TAB_MENU_WIDTH = 220;
 /** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
@@ -42,20 +44,6 @@ function currentStripTab(id: string): Tab | undefined {
 
 function activateStripTab(id: string) {
   if (currentStripTab(id)) void activate(id);
-}
-
-function moveStripFocus(from: HTMLElement, key: "ArrowLeft" | "ArrowRight" | "Home" | "End") {
-  const strip = from.closest('[role="tablist"]');
-  if (!strip) return false;
-  const chips = Array.from(strip.querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]'))
-    .filter(chip => currentStripTab(chip.dataset.tabId ?? ""));
-  const index = chips.indexOf(from);
-  if (index < 0) return false;
-  const forward = (key === "ArrowRight") !== (getComputedStyle(strip).direction === "rtl");
-  const next = key === "Home" ? 0 : key === "End" ? chips.length - 1 :
-    (index + (forward ? 1 : -1) + chips.length) % chips.length;
-  chips[next]?.focus();
-  return true;
 }
 
 function closeStripTab(id: string, trigger?: HTMLElement) {
@@ -111,7 +99,9 @@ export const TabStrip = memo(function TabStrip() {
   }, [rawTabs, held, local, cur]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [scrollWindow, setScrollWindow] = useState<{ left: number; width: number }>({ left: 0, width: 1200 });
-  const visibleFocusId = useMemo(() => (focusedId ? findTab(shown, focusedId)?.id : undefined), [shown, focusedId]);
+  const focusedIndex = useMemo(() => (focusedId ? findTabIndex(shown, focusedId) : -1), [shown, focusedId]);
+  const visibleFocusId = shown[focusedIndex]?.id;
+  const [focusRequest, setFocusRequest] = useState<{ id: string; from: HTMLElement } | null>(null);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
@@ -127,6 +117,31 @@ export const TabStrip = memo(function TabStrip() {
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
   const stripRef = useRef<HTMLDivElement>(null);
   const virtualized = shown.length > VIRTUAL_TAB_THRESHOLD;
+  const moveFocus = useCallback((from: HTMLElement, key: StripFocusKey) => {
+    const strip = stripRef.current;
+    if (!strip || !strip.contains(from)) return false;
+    const fromId = from.dataset.tabId ?? "";
+    const index = findTabIndex(shown, fromId);
+    if (index < 0 || !currentStripTab(fromId)) return false;
+    const forward = key === "Home" || (key !== "End" && (key === "ArrowRight") !== (getComputedStyle(strip).direction === "rtl"));
+    const advance = (i: number) => (i + (forward ? 1 : -1) + shown.length) % shown.length;
+    let next = key === "Home" ? 0 : key === "End" ? shown.length - 1 : advance(index);
+    for (let remaining = shown.length; remaining > 0; remaining--, next = advance(next)) {
+      const id = shown[next].id;
+      if (!currentStripTab(id)) continue;
+      const chip = strip.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
+      if (chip) chip.focus();
+      else setFocusRequest({ id, from });
+      return true;
+    }
+    return false;
+  }, [shown]);
+  useLayoutEffect(() => {
+    if (!focusRequest) return;
+    setFocusRequest(null);
+    if (document.activeElement !== focusRequest.from || !currentStripTab(focusRequest.from.dataset.tabId ?? "") || !currentStripTab(focusRequest.id)) return;
+    stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(focusRequest.id)}"]`)?.focus();
+  }, [focusRequest]);
   const onStripScroll = useCallback(() => {
     const el = stripRef.current;
     if (!el || !virtualized) return;
@@ -154,10 +169,11 @@ export const TabStrip = memo(function TabStrip() {
       const viewW = el.clientWidth || 1200;
       if (targetLeft < el.scrollLeft || targetLeft + EST_TAB_WIDTH > el.scrollLeft + viewW) {
         el.scrollLeft = Math.max(0, targetLeft - Math.floor(viewW / 2));
+        onStripScroll();
       }
     }
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [cur, virtualized, curIndex]);
+  }, [cur, virtualized, curIndex, onStripScroll]);
   const waiting: Record<string, string> = {};
   for (const id in asking) {
     if (!findTab(shown, id)) continue;
@@ -167,24 +183,21 @@ export const TabStrip = memo(function TabStrip() {
   const edges = useAskEdges(stripRef, waiting);
   const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
 
-  let startIdx = 0;
-  let endIdx = shown.length;
-  let leftPad = 0;
-  let rightPad = 0;
+  const visibleSlots = Math.max(10, Math.ceil((scrollWindow.width || 1200) / EST_TAB_WIDTH));
+  const anchorIdx = Math.max(0, Math.min(shown.length - 1, Math.floor(scrollWindow.left / EST_TAB_WIDTH)));
+  const startIdx = virtualized ? Math.max(0, anchorIdx - VIRTUAL_OVERSCAN) : 0;
+  const endIdx = virtualized ? Math.min(shown.length, anchorIdx + visibleSlots + VIRTUAL_OVERSCAN) : shown.length;
+  const mounted = Array.from({ length: endIdx - startIdx }, (_, i) => startIdx + i);
   if (virtualized) {
-    const visibleSlots = Math.max(10, Math.ceil((scrollWindow.width || 1200) / EST_TAB_WIDTH));
-    const anchorIdx = Math.floor(scrollWindow.left / EST_TAB_WIDTH);
-    startIdx = Math.max(0, anchorIdx - VIRTUAL_OVERSCAN);
-    endIdx = Math.min(shown.length, anchorIdx + visibleSlots + VIRTUAL_OVERSCAN);
-    // Always keep the active tab mounted in the DOM for instant selection/focus/aria-selected.
-    if (curIndex >= 0 && (curIndex < startIdx || curIndex >= endIdx)) {
-      startIdx = Math.max(0, curIndex - VIRTUAL_OVERSCAN);
-      endIdx = Math.min(shown.length, curIndex + visibleSlots + VIRTUAL_OVERSCAN);
+    // Keep selected and focused chips mounted without replacing the window the user scrolled to.
+    const requested = focusRequest ? findTabIndex(shown, focusRequest.id) : -1;
+    for (const index of [curIndex, focusedIndex, requested]) {
+      if (index >= 0 && !mounted.includes(index)) mounted.push(index);
     }
-    leftPad = startIdx * EST_TAB_WIDTH;
-    rightPad = Math.max(0, (shown.length - endIdx) * EST_TAB_WIDTH);
+    mounted.sort((a, b) => a - b);
   }
-  const rendered = virtualized ? shown.slice(startIdx, endIdx) : shown;
+  const gap = (count: number) => count > 0 &&
+    <div aria-hidden="true" style={{ flex: `0 0 ${count * EST_TAB_WIDTH}px`, width: `${count * EST_TAB_WIDTH}px` }} />;
 
   return (
     <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
@@ -198,9 +211,14 @@ export const TabStrip = memo(function TabStrip() {
           if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusedId(null);
         }}>
         {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
-        {leftPad > 0 && <div aria-hidden="true" style={{ flex: `0 0 ${leftPad}px`, width: `${leftPad}px` }} />}
-        {rendered.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
-        {rightPad > 0 && <div aria-hidden="true" style={{ flex: `0 0 ${rightPad}px`, width: `${rightPad}px` }} />}
+        {mounted.map((index, i) => {
+          const t = shown[index];
+          return <Fragment key={t.id}>
+            {gap(index - (mounted[i - 1] ?? -1) - 1)}
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} />
+          </Fragment>;
+        })}
+        {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
@@ -218,7 +236,7 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
     <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
@@ -227,7 +245,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229) return;
         if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
-          if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && moveStripFocus(e.currentTarget, e.key)) e.preventDefault();
+          if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && onMoveFocus(e.currentTarget, e.key)) e.preventDefault();
           return;
         }
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
