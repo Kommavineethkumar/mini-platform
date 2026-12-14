@@ -27286,3 +27286,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A failed Site information read should offer an explicit Retry for the current workspace scope only. Block duplicate reads while pending, keep values collapsed, and ignore late completions after workspace changes. Do not write or alter permissions.
 
 **Verification:** Two old missing Retry failures; 39 focused tests and scoped TypeScript passed. Synthetic reads only, no actual inventory or permissions used.
+
+## Prompt 3213: Canvas annotation checkbox edits preserve another pane's additions
+
+**Status:** Verified on main (d8d423e2a6470e4fcb0b84cd281d0e0bf6c4048e). Not deployed.
+
+**Prompt:** Update the exact reviewed annotation ID and checked value using the current queue. Preserve peer additions on definite compare loss; refuse a missing/replaced row. Never fall back to an unconditional write after an uncertain receipt. Older Host fallback is explicitly detected and not atomic. Do not alter Send, Delete or launch.
+
+**Verification:** Six intended old failures, 16 scoped tests, six final exact checks and Canvas TypeScript passed. Synthetic private queue; no Agent calls.
+
+## Prompt 3214: Keep unsent Team Board Mail drafts when closing passively
+
+**Status:** Verified on main (e08c64488911c2714ec512ea931fd047ce159b9e). Not deployed.
+
+**Prompt:** On Escape, backdrop or header close, review whether to discard a staged New Mail draft. Keep editing retains exact recipients and wording. Block stale Send during review and preserve deliberate Cancel, clean close and in-flight behavior.
+
+**Verification:** Three baseline draft losses reproduced; 10 selected no-send tests and scoped TypeScript passed. No real or fake mail dispatch in new scenarios.
+
+## Prompt 3215: Reader ignores sidebar controls from a replaced PDF
+
+**Status:** Verified on main (abd652299bd4da24841dde925e1e257bb8bf775b). Not deployed.
+
+**Prompt:** Allow Contents or Pages to navigate only their exact currently ready PDF generation. A retiring row must neither change the replacement document's restored page nor close its sidebar. Keep fresh rows and normal compact close working.
+
+**Verification:** Two old wrong-page failures; 180 rendered tests and Reader TypeScript passed. Synthetic PDFs only, no installed/native run.
