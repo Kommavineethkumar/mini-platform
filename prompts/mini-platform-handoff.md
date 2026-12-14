@@ -28374,3 +28374,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit rollout check can report a matching pilot, but must never claim which request created it. Apply its exact result against older outstanding list reads without superseding a genuinely later authoritative refresh. Do not resend the start or add reads, writes or permissions.
 
 **Verification:** Original rendered fixture erased the fresh pilot with an older empty list. Candidate passed all eight offline rollout tests and scoped Portal TypeScript, including both response orderings. No live rollout, native test or deployment.
+
+## Prompt 3349: Agent Run Details keeps Retry when the exact bot record is unavailable
+
+**Status:** Verified on main (8a27fc25eae8ea7e8d860e1ad35f653772fbca89). Not deployed.
+
+**Prompt:** A missing or mismatched saved bot record does not prove its trigger was removed. Keep the run’s generic origin and the existing exact read-only Retry for that unconfirmed case. Preserve generic origin without Retry for a confirmed exact bot that no longer has the trigger.
+
+**Verification:** Two original rendered cases lacked Retry. Candidate passed 53 focused offline Run Details tests and Agent TypeScript, including the actual removed-trigger control. No provider calls, native test, or deployment.
+
+## Prompt 3350: Browser address field ignores keys already handled by surrounding UI
+
+**Status:** Verified on main (bb74587189269ac89daa932f65447b03d7b91fbe). Not deployed.
+
+**Prompt:** If the surrounding UI already handled Tab, Enter, or Escape, the rendered address field and suggestion list should leave the exact draft, focus, and suggestions alone. Fresh keys still complete, submit, and dismiss normally, and text composition rules are unchanged.
+
+**Verification:** Four old-source key cases failed as intended; candidate passed 118 focused offline Browser tests and Browser TypeScript. This does not verify native address-bar click-away; not deployed.
+
+## Prompt 3351: Canvas Copy accepts only current visible History moments
+
+**Status:** Verified on main (447ac26fe67a87afc8ed5375b99953191a3fc8fb). Not deployed.
+
+**Prompt:** Require the exact selected moment to be present in the current visible History timeline before deriving Copy operations. Retained internal history data is not a visible moment. Keep ordinary visible cached/current Copy, receipt verification, Restore and Undo unchanged.
+
+**Verification:** Deterministic local model acceptance first failed on retained history not eligible for Copy. Candidate passed all 124 offline History tests and Canvas TypeScript. No live/native test or deployment.
