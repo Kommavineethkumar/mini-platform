@@ -2019,6 +2019,7 @@ describe("Checkpoints rewind", () => {
   it.each([{ path: "other.txt", bytes: 0 }, { path: "pending.txt", bytes: 1 }])(
     "keeps New file open for an unconfirmed creation receipt %j", async receipt => {
       await mount();
+      const toastBefore = sdkMocks.toast.mock.calls.length;
       const before = apiMocks.list.mock.calls.length;
       await click(host.querySelector('[aria-label="New file"]'));
       const name = must(host.querySelector<HTMLInputElement>('input[aria-label="Name"]'));
@@ -2033,6 +2034,7 @@ describe("Checkpoints rewind", () => {
       expect(name.readOnly).toBe(false);
       expect(apiMocks.list.mock.calls).toHaveLength(before);
       expect(apiMocks.read).not.toHaveBeenCalledWith(receipt.path);
+      expect(sdkMocks.toast.mock.calls).toHaveLength(toastBefore);
     });
 
 
@@ -2058,6 +2060,7 @@ describe("Checkpoints rewind", () => {
         expect(apiMocks.create.mock.calls.slice(createBefore)).toEqual([[created]]);
         expect(host.querySelector('input[aria-label="Name"]')).toBeNull();
         expect(currentPath()).toBe("README.md");
+        expect(sdkMocks.toast.mock.calls.slice(toastBefore)).toEqual([[`Created ${created}`]]);
 
         if (mode !== "clean") {
           await click(byText("Edit"));
@@ -2070,6 +2073,7 @@ describe("Checkpoints rewind", () => {
         expect([...host.querySelectorAll(".file-row .file-name")].map(el => el.textContent)).toContain(created);
         expect(apiMocks.create.mock.calls.slice(createBefore)).toEqual([[created]]);
         expect(apiMocks.write.mock.calls).toHaveLength(writeBefore);
+        expect(sdkMocks.toast.mock.calls.slice(toastBefore)).toEqual([[`Created ${created}`]]);
         if (mode === "clean") {
           expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([[created]]);
           expect(currentPath()).toBe(created);
@@ -2079,7 +2083,6 @@ describe("Checkpoints rewind", () => {
         expect(currentPath()).toBe("README.md");
         expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([]);
         expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
-        expect(sdkMocks.toast.mock.calls.slice(toastBefore)).toEqual([[`Created ${created}`]]);
         expect(host.textContent).not.toContain("Discard unsaved changes?");
         if (mode === "composing") {
           await act(() => {

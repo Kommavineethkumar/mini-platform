@@ -960,16 +960,17 @@ export function App() {
           return;
         }
         setNameDialog(null);
-        if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) {
-          if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
-          return;
+        if (workspace === mini.context?.workspace) {
+          // The exact creation is confirmed before the optional folder and preview reads.
+          try { mini.ui.toast(`Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
         }
+        if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) return;
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
         if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
           void openFile(created.path, true);
-        } else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
+        }
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;
