@@ -24988,3 +24988,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the user changes a column name and presses Save or Close before the footer updates, retain the current draft. A fresh action saves exactly the latest name or shows the usual discard choice.
 
 **Verification:** Original renderer sent an older title or discarded the first edit. All 136 candidate tests and Team Board TypeScript passed. No native or deployed test.
+
+## Prompt 2927: Keep Reader keyboard focus when closing Find
+
+**Status:** Verified on main (1af87929ab4434e2bb9ccdb61afb5d6af3c70b50). Not deployed.
+
+**Prompt:** Return focus to the toolbar Find button when the dismissed bar had focus. Keep focus on other controls when Escape is pressed elsewhere.
+
+**Verification:** Both Escape in field and Close on the bar lost focus before; 101 focused candidate tests and Reader TypeScript passed. No native check.
+
+## Prompt 2928: Say when Portal only checked the latest page of partner replies
+
+**Status:** Verified on main (170e84bf9d398a4e4d607644a31b21957b649ae1). Not deployed.
+
+**Prompt:** When older conversation history may exist, qualify an empty reply preview as latest-page only. Point to the existing conversation without making new requests; leave confirmed empty behavior unchanged.
+
+**Verification:** Old preview incorrectly implied there had never been a reply. Five candidate tests and Portal TypeScript passed; synthetic read only.
+
+## Prompt 2929: Recover unsaved Agent review edits when the original comment is removed
+
+**Status:** Verified on main (1382f6c59a14bdb95eae5477523bffc6ab41c4a6). Not deployed.
+
+**Prompt:** If another view removes the saved review comment, keep the unsaved text visible in the same scoped Changes view until discard or close. Do not recreate or send the original or store the draft across sessions.
+
+**Verification:** Original hid the draft when the saved item disappeared. 39 rendered tests and Agent TypeScript passed; no live or native verification.
