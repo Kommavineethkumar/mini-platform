@@ -26990,3 +26990,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While retrying a saved run read, keep the keyboard user in the pending panel and move to the recovered heading only if it still owns focus. Never restart the run.
 
 **Verification:** 51 focused tests and Agent TypeScript passed. Recovered, moved-focus, and failed-read fixture cases each checked two saved reads and no model, tool, or restart.
+
+## Prompt 3176: Browser project profile Retry keeps keyboard focus usable
+
+**Status:** Verified on main (ed6b40a02f2011c892651b47f15ece0a08474cc9). Not deployed.
+
+**Prompt:** When retrying the projects list, keep keyboard focus in the pending status, then return it to Retry or the list as appropriate. Do not steal focus after the user moves elsewhere.
+
+**Verification:** 58 tests and Browser TypeScript passed again on the updated source. Three exact old failures; no extra read on double click and no profile created. No native acceptance.
+
+## Prompt 3177: Canvas keeps viewers on the current slide until Skip is confirmed
+
+**Status:** Verified on main (665728668d6c0669ca7113083b381304187e014a). Not deployed.
+
+**Prompt:** Hold the presenter’s last confirmed deck and slide while a Skip write is pending or queued. Prevent competing toggles on the same frame; advance viewers only after confirmation and keep ordinary Exit.
+
+**Verification:** 78 offline follow and navigation tests and Canvas TypeScript passed. Fixture checked held, queued, accepted, and refused operations. No installed or process-restart result.
+
+## Prompt 3178: Team Board blocker picker waits for finished text composition
+
+**Status:** Verified on main (cc9aec8cb090b66d6e0d6cb58d64673027305b1d). Not deployed.
+
+**Prompt:** Block stale or interim blocker selection during input-method composition. Resume exact search on composition completion, keep transport unchanged, and do not let an older request clear the new search.
+
+**Verification:** 165 focused tests and Team Board TypeScript passed; one opt-in skipped. Same-turn and rendered interim selections reproduced unwanted adds before the fix. No native IME check.
