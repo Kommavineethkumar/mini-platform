@@ -267,6 +267,48 @@ describe("Past chats on the bot's profile", () => {
     expect(document.querySelector(".mini-sheet")).not.toBeNull();
   });
 
+  it("distinguishes an unavailable archived branch reply from content no longer kept", async () => {
+    const { c, id, mini } = await setup();
+    await chatted(c, id);
+    const main = await c.store.getRun("r1");
+    if (!main) throw new Error("Missing fixture's saved reply");
+    const branchId = "different-archived-reply";
+    await c.store.saveRun({ ...main, id: branchId, segments: [{ type: "text", text: "Another branch's saved fixture response." }] });
+    await c.store.modifyConversation(id, (cur) => {
+      cur.branches = [
+        { id: "primary", label: "Primary", createdAt: 1, updatedAt: 10, items: cur.items, history: [] },
+        { id: "alternate", label: "Alternate", createdAt: 2, updatedAt: 11, history: [],
+          items: [
+            { kind: "user", id: "different-question", at: 5, text: "Alternate fixture question." },
+            { kind: "run", id: "different-item", at: 10, runId: branchId },
+          ] },
+      ];
+    });
+    const archived = await c.startBotFresh(id);
+    expect(await c.store.getRun(branchId)).toMatchObject({ id: branchId, conversationId: id });
+    await profile(c, id);
+    const open = vi.spyOn(c, "readBotPastChat");
+    const getRun = vi.spyOn(c.store, "getRun");
+    const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+    await click(labelled("Read " + QUESTION));
+    const reader = () => document.querySelector('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
+    const branch = reader()?.querySelector("select");
+    if (!branch) throw new Error("Missing archived branch picker");
+    await act(() => { branch.value = "alternate"; branch.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(reader()?.querySelector(".msg-user")?.textContent).toBe("Alternate fixture question.");
+    expect(reader()?.querySelector(".msg-agent")).toBeNull();
+    expect(open).toHaveBeenCalledExactlyOnceWith(id, archived.id);
+    expect(getRun).toHaveBeenCalledExactlyOnceWith("r1");
+    expect(tool).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+    expect(reader()?.querySelector(".bot-past-ended")?.textContent).toBe("This reply is unavailable in this past chat.");
+
+    await act(() => { branch.value = "primary"; branch.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
+    expect(getRun).toHaveBeenCalledExactlyOnceWith("r1");
+  });
+
   it("says how a turn ended when it left no words or its record is gone", async () => {
     const { c, id } = await setup();
     await chatted(c, id);
