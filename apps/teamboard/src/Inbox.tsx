@@ -448,7 +448,13 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   onRead: (id: string, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
-  const [items, setItems] = useState<ChatMessage[]>([]);
+  const [items, paintItems] = useState<ChatMessage[]>([]);
+  const held = useRef<ChatMessage[]>([]);
+  // An older page must merge with messages received since the last render too.
+  const updateItems = useCallback((update: (current: ChatMessage[]) => ChatMessage[]) => {
+    held.current = update(held.current);
+    paintItems(held.current);
+  }, []);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
@@ -468,9 +474,9 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     let live = true;
     const h = msgs.open(cid);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]); setOlder(false); setOlderError(""); olderPaused.current = false;
+    setStatus("loading"); setError(""); updateItems(() => []); setOlder(false); setOlderError(""); olderPaused.current = false;
     const offs = [
-      h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
+      h.subscribe("message", (m) => updateItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
     ];
     void (async () => {
@@ -481,16 +487,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
         learn(c.names);
         setConv(c);
         setReadSeq(readSeqOf(c, me));
-        setItems((l) => page.reduce(upsert, l));
+        updateItems((l) => page.reduce(upsert, l));
         setMore(oldestSeq(page) > 1 && Number.isFinite(oldestSeq(page)));
         setStatus("ready");
       } catch (e) { if (live) { setError(say(e)); setStatus("error"); } }
     })();
     return () => { live = false; handle.current = null; for (const off of offs) off(); h.close(); };
-  }, [cid, msgs, attempt]);
+  }, [cid, msgs, attempt, updateItems]);
 
-  const held = useRef<ChatMessage[]>([]);
-  held.current = items;
   const loadOlder = async () => {
     const h = handle.current;
     if (!h || olderFlight.current?.handle === h) return;
@@ -506,8 +510,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
       const r = mergeOlder(held.current, page, oldestSeq(held.current));
       olderPaused.current = false;
       setOlderError("");
-      held.current = r.list;
-      setItems(r.list);
+      updateItems(() => r.list);
       setMore(r.more);
       requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
     } catch (e) {
@@ -553,7 +556,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
-      if (handle.current === h) setItems((l) => upsert(l, m));
+      if (handle.current === h) updateItems((l) => upsert(l, m));
       return true;
     } catch (e) { if (handle.current === h) mini.ui.toast(say(e)); return false; }
   };

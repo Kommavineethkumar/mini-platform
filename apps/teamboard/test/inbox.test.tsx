@@ -828,6 +828,52 @@ it("keeps the next earlier Inbox page after repeated clicks on a pending page", 
   }
 });
 
+it.each(["live first", "history first"] as const)("keeps the teammate message when earlier history settles in the same turn: %s", async order => {
+  seedTeam();
+  const cid = "c1";
+  const history = Array.from({ length: 95 }, (_, n) => msg(cid, n + 1, PRIYA, `Fixture message ${n + 1}`));
+  fake.hist[cid] = history;
+  const live = msg(cid, 96, PRIYA, "The new review is ready");
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  let release = () => {};
+  const page = new Promise<typeof history>(resolve => { release = () => resolve(history.slice(0, 45)); });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return { ...handle, history: (since, limit) => {
+      if (id !== cid || since === undefined || (limit ?? 0) <= 1) return handle.history(since, limit);
+      earlier(since, limit);
+      return page;
+    } };
+  });
+  const messageIds = () => [...host.querySelectorAll(".tb-in-item")].map(row => row.getAttribute("data-id"));
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    expect(messageIds()).toEqual(history.slice(-50).map(row => row.id));
+    const draft = need(host.querySelector<HTMLTextAreaElement>(".tb-in-thread textarea"));
+    await type(draft, "My unsent review notes");
+    await click(btn("Show earlier messages"));
+    expect(earlier).toHaveBeenCalledExactlyOnceWith(0, 45);
+    await act(async () => {
+      if (order === "live first") sdk.emitMsg(cid, live);
+      release();
+      await page;
+      if (order === "history first") sdk.emitMsg(cid, live);
+    });
+    await flush();
+    expect(host.querySelector(`[data-id="${live.id}"] .tb-in-body`)?.textContent).toBe(live.body);
+    expect(messageIds()).toEqual([...history, live].map(row => row.id));
+    expect(btn("Show earlier messages")).toBeUndefined();
+    expect(draft.value).toBe("My unsent review notes");
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
 it.each(["keep the next draft", "ignore repeated submit"] as const)("protects Inbox send state: %s", async scenario => {
   seedTeam();
   const open = sdk.mini.messages.open;
