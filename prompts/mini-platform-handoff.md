@@ -24380,3 +24380,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not offer restore until the saved Composer draft is verified. Check the latest input text when the user deliberately restores so same-turn typing is not treated as empty. Restore into an actually empty draft without sending anything.
 
 **Verification:** Two old rendered cases treated unread or newly typed text as empty. All 36 focused Composer tests and scoped TypeScript passed. No provider or native activity.
+
+## Prompt 2851: Keep a private Canvas Inspect comment when a teammate moves its shape
+
+**Status:** Verified on main (9c901a6507d4cd44369dec6563ba748a26e3e33e). Not deployed.
+
+**Prompt:** When a teammate moves a shape to a different frame, keep its original private unsent Inspect comment available to copy without moving or posting it. Do not expose a pending submission as an unsent draft; restore normal editing if the shape returns.
+
+**Verification:** Old two-editor fixture hid the original draft. All 40 focused rendered tests and scoped TypeScript passed; zero comment writes. No native or deployed check.
