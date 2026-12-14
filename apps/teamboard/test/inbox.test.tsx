@@ -1145,3 +1145,37 @@ it("preserves same-head mail previews on failure and refreshes newer heads witho
     expect(fake.created).toEqual([]);
   } finally { summaries.mockRestore(); }
 });
+
+it.each([{ cursor: 1, unread: 3 }, { cursor: 3, unread: 1 }])(
+  "keeps a teammate's newer message when an older conversation list finishes with reader cursor $cursor",
+  async ({ cursor, unread }) => {
+    seedTeam();
+    const cid = "c1";
+    const latest = msg(cid, 4, PRIYA, "The rollout review is ready", 8_000);
+    const first = need(fake.convs[0]);
+    const historical = [{ ...first, title: "design reviews", mine: [{ address: ME, readSeq: cursor, unread: 3 - cursor }] },
+      need(fake.convs[2])];
+    const read = vi.spyOn(sdk.mini.messages, "conversations");
+    let settle = () => {};
+    const held = new Promise<typeof fake.convs>(resolve => { settle = () => resolve(historical); });
+    const row = () => need(rows().find(element => element.dataset.conversation === cid));
+    try {
+      await mount(TEAM);
+      await vi.waitFor(() => expect(row().textContent).toContain("Thoughts?"));
+      read.mockReturnValueOnce(held);
+      await emitHost("visibility", true);
+      expect(read).toHaveBeenCalledTimes(2);
+      await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: cid, seq: 4, message: latest } });
+      expect(row().textContent).toContain(latest.body);
+      expect(row().getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => { settle(); await held; });
+      await vi.waitFor(() => expect(row().textContent).toContain("design reviews"));
+      expect.soft(row().textContent).toContain(latest.body);
+      expect.soft(row().getAttribute("aria-label")).toContain(`${unread} unread`);
+      expect(rows().find(element => element.dataset.conversation === "c2")).toBeUndefined();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { settle(); read.mockRestore(); }
+  },
+);

@@ -192,8 +192,23 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       if (listRead.current !== ticket) return;
       setConvs(previous => {
         const last = new Map((mail.rows ?? previous).filter(c => c.kind === "mail").map(c => [c.id, c.last]));
+        const alreadyShown = new Map(previous.map(c => [c.id, c]));
         return list.map(c => {
           const preview = (c as MailItem).last ?? last.get(c.id);
+          const held = alreadyShown.get(c.id);
+          // Use the returned rows and members, but do not roll back a newer live message for that same conversation.
+          if (held && held.head > c.head && held.org === c.org && held.kind === c.kind &&
+              held.scope.kind === c.scope.kind && held.scope.id === c.scope.id &&
+              (held.scope.kind !== "project" || (c.scope.kind === "project" && c.scope.workspaceId === held.scope.workspaceId))) {
+            const mine = c.mine.map(reader => {
+              const known = held.mine.find(other => other.address === reader.address);
+              if (!known) return reader;
+              if (known.readSeq >= reader.readSeq) return known;
+              return { ...reader, unread: Math.max(0, known.unread - (reader.readSeq - known.readSeq)) };
+            });
+            const newest = [held.last, preview].find(item => item?.seq === held.head);
+            return { ...c, head: held.head, lastAt: held.lastAt, mine, unread: Math.max(0, ...mine.map(row => row.unread)), last: newest };
+          }
           // A mailbox response or cached excerpt can lag the conversation's confirmed head.
           return { ...c, last: preview?.seq === c.head ? preview : undefined };
         }).sort(byRecent);
