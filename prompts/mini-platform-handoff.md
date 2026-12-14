@@ -22200,3 +22200,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only show a successful personal Move to Trash after its exact confirmation. If the existing reply is false or missing, keep the note and its editor, say the move couldn’t be confirmed, and neither fabricate Undo nor retry automatically. Leave team behavior untouched.
 
 **Verification:** Both old-code reply cases removed the note from the editor. All 56 focused offline tests and Notes TypeScript passed, including the existing successful Move and Undo. No real deletion, native test or deployment.
+
+## Prompt 2579: Label newly started Browser downloads before byte counts arrive
+
+**Status:** Verified on main (4982bac8bf3553285a756362119da249b5da4e83). Not deployed.
+
+**Prompt:** Show Downloading when a transfer is started but has received no bytes and its total is unknown. Keep meaningful byte counts, progress and transfer controls unchanged.
+
+**Verification:** Both old rendered cases showed only 0 B. 75 offline tests and full Browser TypeScript passed; one Host opt-in skipped. No real transfers, native tests or deployment.
