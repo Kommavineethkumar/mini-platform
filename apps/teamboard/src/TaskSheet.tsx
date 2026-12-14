@@ -887,7 +887,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
                 <Button size="sm" icon="check" aria-pressed={decision} disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
-                <Button size="sm" onClick={() => editDraft(() => setNotes(applyDecisionTemplate))} disabled={!decision || saving}>Insert decision template</Button>
+                <Button size="sm" disabled={!decision || saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
+                  if (!composingTaskText.current.has("notes")) setNotes(applyDecisionTemplate);
+                })}>Insert decision template</Button>
               </div>
             )}
             {reviewDate && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}

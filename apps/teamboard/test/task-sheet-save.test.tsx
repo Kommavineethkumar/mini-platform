@@ -1108,6 +1108,45 @@ it("waits for the labels input method before staging a Decision label", async ()
   expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });
 });
 
+it("waits for composed Notes before inserting a decision template", async () => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, labels: ["Docs", "Decision"] };
+  await fx.show(first);
+  const notes = fx.notes();
+  const insert = must(button("Insert decision template"));
+  const calls = portal.request.mock.calls.length;
+  expect(insert.disabled).toBe(false);
+  await act(() => {
+    notes.focus();
+    notes.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    editTaskText(notes, "せっけい");
+    insert.click();
+  });
+  expect.soft(notes.value).toBe("せっけい");
+  expect.soft(insert.disabled).toBe(true);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(portal.request).toHaveBeenCalledTimes(calls);
+
+  const finished = "設計レビュー";
+  await act(() => {
+    notes.value = finished;
+    notes.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(notes.value).toBe(finished);
+  expect(insert.disabled).toBe(false);
+  await act(() => { insert.click(); insert.click(); });
+  expect(notes.value.startsWith(`${finished}\n\n## Context`)).toBe(true);
+  expect(notes.value.match(/^## Context$/gm)).toHaveLength(1);
+  expect(notes.value.match(/^## Review date$/gm)).toHaveLength(1);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(portal.request).toHaveBeenCalledTimes(calls);
+
+  const reviewedNotes = notes.value;
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: reviewedNotes, base: first });
+  expect(fx.current().notes).toBe(reviewedNotes);
+});
+
 it.each([
   { receipt: "stale", wanted: "Keep the new release checklist", confirmed: false },
   { receipt: "different task", wanted: "Keep the new release checklist", confirmed: false },
