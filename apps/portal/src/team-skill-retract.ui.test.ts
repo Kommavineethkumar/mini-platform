@@ -6,7 +6,8 @@ import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Shared } from "./sections/Shared";
 
-const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]) }));
+const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]),
+  versions: vi.fn(async (): Promise<{ version: number; description: string; publishedAt: number }[]> => []), read: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: fx.base, role: "admin", nav: { params: { tab: "skills" } },
   me: { user: { id: "viewer" } }, org: { id: "org", name: "Fixture", workspaces: [] },
@@ -14,7 +15,8 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   scopedSkills: fx.list,
-  scopedSkillVersions: async () => [],
+  scopedSkillVersions: fx.versions,
+  scopedSkill: fx.read,
   retractScopedSkill: fx.retract,
 }));
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")]
@@ -85,5 +87,54 @@ it("keeps a current team skills filter clearable when the refreshed list becomes
     root.remove();
     setAccount("");
     fx.list.mockClear();
+  }
+});
+
+
+it("keeps a historical skill body and Copy tied to the exact selected version", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const skill = (version: number, body: string) => ({ name: "release-guide", version, body, publishedAt: 1, description: "Fixture" });
+  const first = skill(1, "Exact first instructions");
+  const second = skill(2, "Exact second instructions");
+  let finish!: (v: typeof first) => void;
+  const held = new Promise<typeof first>(resolve => { finish = resolve; });
+  fx.list.mockClear().mockResolvedValueOnce([skill(3, "Exact current instructions")]);
+  fx.versions.mockReset().mockResolvedValue([3, 2, 1].map(version => ({ version, description: `Revision ${version}`, publishedAt: 1 })));
+  fx.read.mockReset().mockResolvedValueOnce(first).mockReturnValueOnce(held).mockResolvedValueOnce(second);
+  setAccount(fx.base);
+  const pick = (version: number) => {
+    const row = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Versions"] button')].find(b => b.textContent?.startsWith(`v${version}`));
+    if (!row) throw new Error(`Missing history row ${version}`);
+    return act(() => row.click());
+  };
+  try {
+    await act(() => render(h(Shared, {}), root));
+    const skillRow = () => [...root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn")].find(b => b.textContent?.includes("release-guide"));
+    await vi.waitFor(() => expect(skillRow()).toBeDefined());
+    await act(() => skillRow()?.click());
+    await vi.waitFor(() => expect(root.querySelectorAll('[aria-label="Versions"] button')).toHaveLength(3));
+    await pick(1);
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Instructions, version 1"]')?.textContent).toBe(first.body));
+    await pick(2);
+    expect(root.textContent, "Skill history must not label an earlier body as the pending version").not.toContain(first.body);
+    expect(button("Copy")).toBeUndefined();
+    await act(() => finish(first));
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return the selected skill version."));
+    expect(root.textContent).not.toContain(first.body);
+    expect(button("Copy")).toBeUndefined();
+    await act(() => need("Try again").click());
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Instructions, version 2"]')?.textContent).toBe(second.body));
+    expect(button("Copy")).toBeDefined();
+    expect(fx.read.mock.calls).toEqual([[ "org", { kind: "org" }, "release-guide", 1 ],
+      [ "org", { kind: "org" }, "release-guide", 2 ], [ "org", { kind: "org" }, "release-guide", 2 ]]);
+    expect(fx.retract).not.toHaveBeenCalled();
+  } finally {
+    finish(first);
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    fx.list.mockClear();
+    fx.versions.mockReset().mockResolvedValue([]);
+    fx.read.mockReset();
   }
 });

@@ -448,8 +448,15 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
   const publisher = canPublishScoped(scope, s.role, s.org);
   const seesVersions = scope.kind === "org" ? canSeeSkillVersions(s.role) : publisher;
   const versions = useResource(() => api.scopedSkillVersions(org, scope, skill.name), [org, skill.name, skill.version], !seesVersions);
-  const old = useResource(() => api.scopedSkill(org, scope, skill.name, version), [org, skill.name, version], version === skill.version);
-  const shown = version === skill.version ? skill : old.data;
+  const old = useResource(async () => {
+    const selected = await api.scopedSkill(org, scope, skill.name, version);
+    if (selected?.name !== skill.name || selected.version !== version) {
+      throw new Error("Portal did not return the selected skill version.");
+    }
+    return selected;
+  }, [org, scope.kind, scope.kind === "org" ? "" : scope.id, skill.name, version], version === skill.version);
+  const shown = version === skill.version ? skill :
+    !old.loading && !old.error && old.data?.name === skill.name && old.data.version === version ? old.data : undefined;
   const where = skillScopeLabel(scope, s.org);
   const canRetract = canRetractScoped(scope, s.role, s.org);
   const scopeId = scope.kind === "org" ? "" : scope.id;
@@ -484,7 +491,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
         ["Applies to", <Pill kind={scope.kind === "org" ? "neutral" : "progress"}>{where}</Pill>],
         ["Version", <span class="num">v{version}{version === skill.version ? " (current)" : ""}</span>],
         ["Published", shown ? `${fmtTime(shown.publishedAt)} by ${shown.publishedBy?.name ?? "someone"}` : "…"],
-        ["Size", <span class="num">{fmtBytes(shown?.bytes ?? 0)}</span>],
+        ["Size", <span class="num">{shown ? fmtBytes(shown.bytes ?? utf8Bytes(shown.body)) : "…"}</span>],
       ]} />
       {version !== skill.version && <Note icon="history">You are reading an older version. Agents use v{skill.version}.</Note>}
       {old.error && version !== skill.version ? <ErrorState error={old.error} onRetry={old.reload} /> : !shown ? <LoadingRows rows={4} /> : <pre class="mono portal-pre" aria-label={`Instructions, version ${version}`}>{shown.body}</pre>}
