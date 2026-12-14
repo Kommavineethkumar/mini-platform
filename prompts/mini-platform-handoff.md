@@ -27262,3 +27262,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a current same-folder refresh reports a missing workspace folder while editing, use the existing exact read-only Retry route. Keep the draft and editor in place. Retire the action on a workspace change and leave normal navigation/discard behavior intact.
 
 **Verification:** Two intended missing-Retry failures; 34 synthetic tests and scoped Files TypeScript passed. No actual package, remote service or workspace data used.
+
+## Prompt 3210: Keep staged Portal App Settings when changing scope
+
+**Status:** Verified on main (1beaafc84cf257f104562f5e002bde124dcf2445). Not deployed.
+
+**Prompt:** Protect exact staged edits when a person deliberately tries to switch level or workspace/project selector. Require explicit Save or Discard; don't write or read the other scope prematurely. Keep externally retired scopes and already-sent saves unchanged.
+
+**Verification:** Old same-turn switch discarded draft; 22 rendered tests passed, one opt-in skipped, scoped TypeScript passed. No real settings changed.
+
+## Prompt 3211: Show pending status when reloading the current handoff step
+
+**Status:** Verified on main (fb08f57f86e766edb54ca6f3387ce28b14fc995a). Not deployed.
+
+**Prompt:** During an explicit current-step Reload, replace any earlier read error with checking status. Preserve the earlier exact attempt outcome, show the new step only after current confirmation, and restore failure wording only if this request fails. Do not write or rerun the handoff.
+
+**Verification:** Two old stale-alert failures reproduced; 48 rendered Handoff tests and scoped Agent TypeScript passed. No live handoff, run or model.
+
+## Prompt 3212: Retry the Browser Agent storage inventory without exposing values
+
+**Status:** Verified on main (d51b00e910253b79ea43d6c5790623ea982cb8b3). Not deployed.
+
+**Prompt:** A failed Site information read should offer an explicit Retry for the current workspace scope only. Block duplicate reads while pending, keep values collapsed, and ignore late completions after workspace changes. Do not write or alter permissions.
+
+**Verification:** Two old missing Retry failures; 39 focused tests and scoped TypeScript passed. Synthetic reads only, no actual inventory or permissions used.
