@@ -26040,3 +26040,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Read the current context pin form text at submission, allow one pending Pin per exact context, and do not clear a newer draft when the previous save acknowledges. Keep scope and capability unchanged.
 
 **Verification:** Old regression showed stale text or duplicate submit. Seven focused offline tests and independent Agent TypeScript passed. No live model or provider.
+
+## Prompt 3058: Rediscover suggested workspace apps after onboarding
+
+**Status:** Proposed, not implemented.
+
+**Why:** `ui/shell/src/pages/common/JoinApps.tsx:154–182` marks the one-time workspace suggestion as offered when it shows the toast. If a teammate dismisses or misses it, Library Apps has no way to return to it. Library already checks which catalog reply belongs to the current context (`ui/shell/src/pages/library/index.tsx:56–71`), and Host decorates offers using workspace template suggestions (`crates/mini-host/src/updates.rs:639–665`). The decoration matches package ID alone and does not prove an offer is from the active Portal. This complements #2949, which reports suggestions that have no confirmed offer in the existing onboarding review.
+
+**Prompt:** Add a durable Suggested for this workspace entry in Library Apps. Reuse the existing current catalog read and offer/source metadata. Only display a suggested offer when its exact Portal/workspace provenance can be established; if the existing metadata is insufficient, leave that row unconfirmed rather than widening the match. Exclude unresolved built-ins from this first slice. Respect the ordinary Library search and offer detail flow. Opening the list reviews only, with no install, launch, extra read, version pinning, trust change, or activation.
+
+**Acceptance:** In a synthetic reopened session with the toast already marked offered, A can find the eligible suggested offer. A same-package offer from another Portal and an unrelated app are excluded. Switching workspace hides A's suggestions immediately; failed, stale, or offline catalog rows never appear as current suggestions. Existing app detail and Get checks still apply, and opening the section causes no write or extra request.
