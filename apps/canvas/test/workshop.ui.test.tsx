@@ -1565,6 +1565,36 @@ describe("a facilitated workshop", () => {
     expect(workshop.log).toHaveLength(writes);
   });
 
+  it("reviews closing an unpublished Workshop decision form without losing or sharing its edits", async () => {
+    const net = relay();
+    const { a, b, board } = await startWorkshop(net);
+    const idea = "An onboarding checklist";
+    await b.addIdea(idea);
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual([idea]));
+    await b.click(`Vote for: ${idea}`);
+    await a.click("Close voting");
+    const title = () => a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]');
+    const owner = () => a.host.querySelector<HTMLSelectElement>('select[aria-label="Follow-up 1 owner"]');
+    await a.type('input[aria-label="Follow-up 1 title"]', "Keep this private follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    await a.click("Close workshop");
+    expect(a.onClose).not.toHaveBeenCalled();
+    expect(a.text()).toContain("Close without keeping your decision draft?");
+    const stale = must(a.button("Discard decision draft and close"));
+    await a.click("Keep workshop open");
+    await act(() => stale.click());
+    expect(a.onClose).not.toHaveBeenCalled();
+    expect(title()?.value).toBe("Keep this private follow-up");
+    expect(owner()?.value).toBe(ben.id);
+    await a.click("Close workshop");
+    await a.click("Discard decision draft and close");
+    expect(a.onClose).toHaveBeenCalledTimes(1);
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(board.tasks).toEqual([]);
+  });
+
   it("takes two teammates from private ideas to a published decision with assigned tasks, in the list view", async () => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
@@ -2050,6 +2080,7 @@ describe("a facilitated workshop", () => {
       await a.click("Publish decision and tasks");
       expect(checks).toBe(1);
       await a.click("Close workshop");
+      await a.click("Discard decision draft and close");
       await act(async () => { confirm(); await held; });
       await tick(40);
       expect(board.tasks).toEqual([]);

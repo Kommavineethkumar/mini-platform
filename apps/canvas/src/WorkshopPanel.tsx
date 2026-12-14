@@ -49,6 +49,7 @@ export const canStart = (room: WorkshopRoom | null) => !!room && room.capabiliti
 export const canFacilitate = (room: WorkshopRoom | null, session: Session | null, me: Person) =>
   canStart(room) && !!session && session.facilitator.id === me.id;
 
+type DecisionCloseDraft = { room: WorkshopRoom; session: string };
 export function WorkshopPanel(p: WorkshopProps) {
   return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
 }
@@ -86,9 +87,11 @@ function WorkshopPane(p: WorkshopProps) {
   const closed = useRef(false);
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
+  const unfinishedDecision = useRef<DecisionCloseDraft>();
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
-  type CloseReview = { room: WorkshopRoom; session: string; field: HTMLTextAreaElement; text: string };
+  type CloseReview = { room: WorkshopRoom; session: string } &
+    ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft });
   const [closeReview, showCloseReview] = useState<CloseReview>();
   const closeIntent = useRef<CloseReview>();
   const clearCloseReview = () => { closeIntent.current = undefined; showCloseReview(undefined); };
@@ -97,17 +100,27 @@ function WorkshopPane(p: WorkshopProps) {
     closed.current = true;
     p.onClose();
   };
+  const currentDecisionDraft = () => {
+    const draft = unfinishedDecision.current;
+    if (!draft || room !== draft.room || session?.id !== draft.session || session.stage !== "decide") return undefined;
+    const row = room.get(sessionId(session.facilitator.id));
+    if (!row || (!row.pending && ownSession(row)?.publication?.state === "publishing")) return undefined;
+    return draft;
+  };
   const closeWorkshop = () => {
-    const field = unfinishedIdea.current;
-    if (!room || !session || !isOpen() || !field?.isConnected || !field.value.trim()) { closeNow(); return; }
-    const review = { room, session: session.id, field, text: field.value };
+    if (!room || !session || !isOpen()) { closeNow(); return; }
+    const decision = currentDecisionDraft(), field = unfinishedIdea.current;
+    const review: CloseReview | undefined = decision ? { room, session: session.id, kind: "decision", draft: decision }
+      : field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value } : undefined;
+    if (!review) { closeNow(); return; }
     closeIntent.current = review;
     showCloseReview(review);
   };
   const reviewCurrent = (review: CloseReview) => isOpen() && closeIntent.current === review &&
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
-    readSession(review.room.entries())?.id === review.session && unfinishedIdea.current === review.field &&
-    review.field.isConnected && review.field.value === review.text;
+    readSession(review.room.entries())?.id === review.session &&
+    (review.kind === "decision" ? currentDecisionDraft() === review.draft
+      : unfinishedIdea.current === review.field && review.field.isConnected && review.field.value === review.text);
   useLayoutEffect(() => {
     if (closeReview && !reviewCurrent(closeReview)) clearCloseReview();
   });
@@ -162,12 +175,13 @@ function WorkshopPane(p: WorkshopProps) {
         </span>
       </header>
       {closeReview && (
-        <Dialog alert title="Close without keeping your idea?" onClose={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}
+        <Dialog alert title={closeReview.kind === "decision" ? "Close without keeping your decision draft?" : "Close without keeping your idea?"} onClose={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}
           footer={<>
             <Button onClick={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}>Keep workshop open</Button>
-            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>Discard idea and close</Button>
+            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>{closeReview.kind === "decision" ? "Discard decision draft and close" : "Discard idea and close"}</Button>
           </>}>
-          <p>Closing discards this text from the Workshop panel. It won’t submit an idea.</p>
+          <p>{closeReview.kind === "decision" ? "Closing drops your unpublished decision and follow-up edits."
+            : "Closing discards this text from the Workshop panel. It won’t submit an idea."}</p>
         </Dialog>
       )}
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
@@ -202,7 +216,7 @@ function WorkshopPane(p: WorkshopProps) {
                   <SavedBallot isOpen={isOpen} session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
-                ? <Decide isOpen={isOpen} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
+                ? <Decide isOpen={() => isOpen() && !closeIntent.current} unfinishedDecision={unfinishedDecision} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && (waitingForPublication
                 ? <p class="chat-note" role="status">Waiting for Portal to confirm this workshop’s publication.</p>
@@ -771,7 +785,7 @@ interface FollowUpRow { title: string; assignee: string; due: string }
 const blankRow = (): FollowUpRow => ({ title: "", assignee: "", due: "" });
 
 /** The facilitator's last step: pick the decision, name its owners, publish. A started publication can be retried. */
-function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
+function Decide(p: { isOpen(): boolean; unfinishedDecision: { current: DecisionCloseDraft | undefined }; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const results = s.results ?? [];
   const saved = s.decision;
@@ -824,12 +838,20 @@ function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me
 
   const sending = useRef(false);
   const draftRevision = useRef(0);
+  const ownDraft = useRef<DecisionCloseDraft>();
+  useLayoutEffect(() => () => {
+    if (p.unfinishedDecision.current === ownDraft.current) p.unfinishedDecision.current = undefined;
+  }, [p.unfinishedDecision, p.room, s.id]);
+  const markDraft = () => {
+    draftRevision.current++;
+    p.unfinishedDecision.current = ownDraft.current = { room: p.room, session: s.id };
+  };
   const composingDraft = useRef(false);
   const freezing = useRef(false);
   const [freezingDraft, setFreezingDraft] = useState(false);
   const editDraft = (edit: () => void) => {
     if (freezing.current) return;
-    draftRevision.current++;
+    markDraft();
     edit();
   };
   const reviewKey = (value: Decision) => JSON.stringify([
@@ -949,7 +971,7 @@ function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me
     <section class="wk-section" aria-labelledby="wk-decide">
       <h3 id="wk-decide">Decision</h3>
       <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}
-        onCompositionStart={() => { composingDraft.current = true; draftRevision.current++; }}
+        onCompositionStart={() => { composingDraft.current = true; markDraft(); }}
         onCompositionEnd={() => { composingDraft.current = false; }}>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
