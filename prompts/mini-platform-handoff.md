@@ -26846,3 +26846,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent Cancel review from erasing the exact draft while Launch is awaiting confirmation. Restore ordinary Cancel after settlement or refusal; do not turn draft cancellation into a stop-run action.
 
 **Verification:** 37 focused Agent tests and TypeScript passed. Held synthetic launch covered same-turn click and direct controller; no draft removal or competing send while pending. No live model call.
+
+## Prompt 3158: Browser bookmark import preserves deliberate subfolder choices
+
+**Status:** Verified on main (533ebd1a3afd759c13dabd1707194f3eec6c7618). Not deployed.
+
+**Prompt:** A temporarily unchecked parent must not let stale child checkboxes invert saved inclusion or exclusion before repaint. Rechecking the parent should restore exact prior subfolder choices.
+
+**Verification:** 173 focused tests and Browser TypeScript passed. Both inclusion and exclusion reproduced old wrong final item lists. No actual bookmarks imported.
+
+## Prompt 3159: Canvas Workshop preserves a private draft if another pane publishes
+
+**Status:** Verified on main (de42d50b48011805f20c29925e200f4472d0d9b0). Not deployed.
+
+**Prompt:** Keep a copy of an alternate unfinished decision in its original pane and workshop when a different decision is published elsewhere. Do not reveal the draft to teammates, replay publication, or keep the matching published draft.
+
+**Verification:** 104 Workshop tests passed, five skipped, plus Canvas TypeScript. Offline two-pane fixture confirmed the original loss and no extra writes; final proof completed after Mac reconnected.
