@@ -429,6 +429,7 @@ export class ReaderSession {
     if (stale()) return this.state;
     let savedPage = 1;
     let rotation: Rotation = 0;
+    let positionKnown = false;
     this.rotationKnown = false;
     const saveTo = this.saveTo;
     if (this.state.path && saveTo) {
@@ -437,24 +438,28 @@ export class ReaderSession {
       try {
         const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
+        positionKnown = true;
         this.rotationKnown = true;
         if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
       } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
       if (stale()) return this.state;
       if (pending && this.stamp && pending.pages === doc.numPages
           && pending.stamp.size === this.stamp.size && pending.stamp.mtime === this.stamp.mtime) {
+        positionKnown = true;
         savedPage = pending.page;
         if (pending.rotation !== undefined) { rotation = pending.rotation; this.rotationKnown = true; }
       }
     }
     if (stale()) return this.state;
     // A page requested while the parse or library lookup was pending wins over the saved position.
-    const start = this.requestedPage ?? savedPage;
+    const requested = this.requestedPage;
+    const start = requested ?? savedPage;
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
     this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
-    if (this.state.path) this.scheduleSave(0);
+    // A fallback page after a failed read is not a new reading position.
+    if (this.state.path && (positionKnown || requested !== undefined)) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);
     return this.state;
   }
