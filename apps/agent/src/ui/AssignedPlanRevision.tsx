@@ -71,6 +71,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
   const [decision,setDecision] = useState<Decision>();
   const [ready,setReady] = useState(false);
   const [readFailed,setReadFailed] = useState(false);
+  const [checkingRecords,setCheckingRecords] = useState(false);
   const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState("");
   const active = useRef(true);
@@ -101,7 +102,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
   const readChecks = async () => {
     if (!canStart() || lock.current) return;
     lock.current = true;
-    setReadFailed(false); setStatus("");
+    setCheckingRecords(true); setReadFailed(false); setStatus("");
     try {
       const key = await address();
       if (!here()) return;
@@ -113,6 +114,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
       if (here()) { setStatus("Mini could not read the private revision check."); setReadFailed(true); }
     } finally {
       lock.current = false;
+      if (active.current) setCheckingRecords(false);
     }
   };
   useEffect(() => {
@@ -335,7 +337,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
   };
 
   return <section aria-label={parent ? "Private version 3 draft" : "Private plan revision"}>
-    {status && <p role="status">{status}</p>}
+    {checkingRecords && here() ? <p role="status">Checking private revision records…</p> : status && <p role="status">{status}</p>}
     {readFailed && <Button size="sm" onClick={() => void readChecks()}>Retry private revision check</Button>}
     {published && <>
       <p role="status">{parent ? "Version 3 published for fresh review. The card did not move." :

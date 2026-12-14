@@ -266,9 +266,13 @@ it("retries private revision records without saving or publishing", async () => 
   const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
   f.journal.set(`${address}:publication`, publication);
   const original = f.mini.kv.get;
-  let failed = false;
+  let publicationReads = 0;
+  let finish!: (value: typeof publication) => void;
   const read = vi.fn(((k: string) => {
-    if (k === `${address}:publication` && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
+    if (k === `${address}:publication`) {
+      if (++publicationReads === 1) return Promise.reject(new Error("Unavailable"));
+      return new Promise<typeof publication>(resolve => { finish = resolve; });
+    }
     return original(k);
   }) as typeof original);
   f.mini.kv.get = read as typeof original;
@@ -278,7 +282,17 @@ it("retries private revision records without saving or publishing", async () => 
   expect(button("Write revised plan")?.disabled).toBe(true);
   const retry = need(button("Retry private revision check"), "retry");
   await act(() => { retry.click(); retry.click(); });
+  try {
+    await vi.waitFor(() => expect(publicationReads).toBe(2));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking private revision records…");
+    expect(root.textContent).not.toContain("Mini could not read the private revision check.");
+    expect(button("Write revised plan")?.disabled).toBe(true);
+    expect(button("Check revision publication")).toBeUndefined();
+  } finally {
+    await act(async () => { finish(publication); });
+  }
   await vi.waitFor(() => expect(button("Check revision publication")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Checking private revision records…");
   expect(read.mock.calls.filter(([k]) => k === `${address}:publication`)).toHaveLength(2);
   expect(f.journal.get(`${address}:publication`)).toEqual(publication);
   expect(portal).not.toHaveBeenCalled();
