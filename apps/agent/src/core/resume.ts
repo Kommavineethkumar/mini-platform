@@ -423,7 +423,12 @@ async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePo
   // Preserve the observed work, without treating an incomplete stream as a model answer.
   const steps = [...run.steps.slice(0, point.stepIndex), ...observed];
   const segments = run.segments.slice(0, point.segmentIndex);
-  for (const step of reports) segments.push({ type: "step", stepId: step.id });
+  // A Customs stop is the loop's own row, not provider output. The loop deduplicates it by its saved step.
+  const markers = new Set(run.segments.slice(point.segmentIndex).flatMap(s => s.type === "step" ? [s.stepId] : []));
+  for (const step of observed) {
+    const border = step.kind === "model" && step.action === "customs" && step.status === "ok" && step.customs && markers.has(step.id);
+    if (step.kind === "agent" || border) segments.push({ type: "step", stepId: step.id });
+  }
   segments.push({ type: "notice", kind: "info", text: "The earlier provider turn had an unknown outcome. You reviewed it and chose to retry." });
   const resume = { ...point, stepIndex: steps.length, segmentIndex: segments.length };
   delete resume.providerAttempt;

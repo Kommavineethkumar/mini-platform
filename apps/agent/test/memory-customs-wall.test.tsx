@@ -8,6 +8,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryEngine, customsAsk, customsNote, recall, files as memoryFiles, stopFor, wordMatch, type MemoryContext, type Who } from "../src/core/memory";
 import { contentSet } from "../src/core/memory/text";
+import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
+import { AgentStore, K, MemoryKv } from "../src/core/store";
 import { runTurn } from "../src/core/loop";
 import type { Run, Step } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
@@ -107,6 +109,42 @@ describe("a run in Room A asking about Room B's note", () => {
     expect(JSON.stringify(stops[0])).not.toContain("9% off");
     // The stop is the loop's own note, not a model turn: the thread shows it as a step row.
     expect(groupSegments(r.run).some((g) => g.kind === "steps" && g.steps.includes(stops[0]!))).toBe(true);
+  });
+
+  it.each([true, false])("restores only a saved Customs row on reviewed provider retry (row saved: %s)", async (saved) => {
+    const p = platform([]);
+    const { birchId } = await seed(p);
+    const disk = new MemoryKv();
+    p.script = [() => {
+      disk.data = structuredClone(p.store.data); // Reload at dispatch, before the provider sends any reply.
+      return [text("Not saved."), done()];
+    }, [text("Reviewed."), done()]];
+    const { run } = await runTurn(p, { text: "What was Birch's last quote?", options: opts(inAtlas) });
+    p.store = disk;
+    const store = new AgentStore(disk);
+    const [interrupted] = await findInterruptedRuns(store, Date.now() + OWNER_TIMEOUT_MS + 1);
+    expect(interrupted.id).toBe(run.id);
+    expect(interrupted.resume?.providerAttempt?.state).toBe("dispatched");
+    const stop = interrupted.steps.find(s => s.customs?.itemId === birchId);
+    if (!stop || !interrupted.resume) throw new Error("Expected a persisted Customs stop and checkpoint");
+    expect(stop).toMatchObject({ kind: "model", action: "customs" });
+    const marker = { type: "step", stepId: stop.id };
+    expect(interrupted.segments).toContainEqual(marker);
+    if (!saved) interrupted.segments = interrupted.segments.filter(s => s.type !== "step" || s.stepId !== stop.id);
+    interrupted.segments.push({ type: "text", text: "Unfinished stream" });
+    await disk.set(K.run(run.id), interrupted);
+
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    const { run: resumed } = await resumeRun(p, run.id);
+    expect(p.asked.map(q => q.task)).toEqual([run.id]);
+    expect(resumed).toMatchObject({ id: run.id, status: "done", resume: { generation: interrupted.resume.generation + 1 } });
+    expect(p.requests).toHaveLength(2);
+    expect(p.invocations).toHaveLength(0);
+    expect(sent(p)).not.toContain("9% off");
+    expect(resumed.steps.filter(s => s.customs)).toEqual([stop]);
+    expect(JSON.stringify(resumed.segments)).not.toContain("Unfinished stream");
+    const rows = groupSegments(resumed).flatMap(g => g.kind === "steps" ? g.steps : []);
+    expect(rows.filter(s => s.customs)).toEqual(saved ? [stop] : []);
   });
 
   it("gets the customs note from a recall, and the recall's step carries the stop (not folded into a batch of reads)", async () => {
