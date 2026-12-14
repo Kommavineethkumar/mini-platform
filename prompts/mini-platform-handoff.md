@@ -26686,3 +26686,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the page field owns focus, return it to the open document after valid Enter or Escape. Leave an invalid or composing field alone and never steal focus that already moved. Next-page keyboard shortcuts should work from the document.
 
 **Verification:** Two old rendered cases left focus on the body. 160 focused tests and independent Reader TypeScript passed. No native test.
+
+## Prompt 3138: Portal Import Project recovers reviewed teammate choices
+
+**Status:** Verified on main (ca7ce3b8cd6127133e7cee9dc492cf0b5d81ab02). Not deployed.
+
+**Prompt:** After a local read fails, restore explicit Leave behind and still-available mappings only for the exact reviewed export and identities. Reset mappings when a different export is chosen.
+
+**Verification:** 19 focused tests and scoped TypeScript passed again on the updated shared dependency; latest source closure verified. No actual import, permission change, or native acceptance.
+
+## Prompt 3139: Agent saved answer-share check progress
+
+**Status:** Verified on main (1f0f29e1a731fa88c94b821e2bcb3c467aa20f1d). Not deployed.
+
+**Prompt:** When Check Portal rereads the exact saved share receipt, show the pending check separately from the previous unconfirmed result without resending the answer.
+
+**Verification:** 11 focused source-rendered tests and scoped TypeScript passed. Held retry verified one outstanding check, no resend or extra verification call. No live Portal or native acceptance.
+
+## Prompt 3140: Browser bulk Reopen preserves unreadable closed history
+
+**Status:** Verified on main (1dc57dbd5bded2d98418e2622dc1864dd1866b1a). Not deployed.
+
+**Prompt:** Select and consume the eligible session tabs from one complete history read. If unreadable, leave the stored list unchanged and report that reopen could not be confirmed. Keep single Undo behavior unchanged.
+
+**Verification:** 103 focused tests and Browser TypeScript passed. Malformed and unavailable reads preserved exact fixture bytes; retry with a complete history reopened only eligible entries. No native testing.
