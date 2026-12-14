@@ -613,6 +613,47 @@ it("keeps the current private Work edit readable while the same report cannot be
   expect(workAct).not.toHaveBeenCalled();
 });
 
+it.each(["review", "complete editing"] as const)("recovers an interrupted report composition without accidentally posting it (%s)", async outcome => {
+  const report = task();
+  const { root, workAct, recover } = page(report, "Saved report");
+  const box = () => must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"));
+  const retired = box();
+  const draft = "My unsent correction 確認";
+  await act(() => {
+    retired.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    retired.value = draft;
+    retired.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  recover(report);
+  expect(root.querySelector<HTMLTextAreaElement>("#work-report-t1-private-unavailable")?.value).toBe(draft);
+  expect(button(root, "Post report")).toBeUndefined();
+  recover(report, "Saved report");
+  expect(box()).not.toBe(retired);
+  expect(box().value).toBe(draft);
+  const post = must(button(root, "Post report"));
+  expect(post.disabled).toBe(true);
+  expect(root.textContent).toContain("Typing was interrupted. Review the draft before posting.");
+  await act(() => { retired.dispatchEvent(new Event("compositionend", { bubbles: true })); post.click(); });
+  expect(workAct).not.toHaveBeenCalled();
+  expect(post.disabled).toBe(true);
+
+  const visible = outcome === "review" ? draft : "My unsent correction 確認済み";
+  if (outcome === "review") {
+    await act(() => { must(button(root, "Keep this draft")).click(); });
+  } else {
+    await act(() => {
+      box().dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      box().value = visible;
+      box().dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+  }
+  expect(box().value).toBe(visible);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(post.disabled).toBe(false);
+  await act(() => { post.click(); });
+  expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", visible, { run: "run_1", hash: "x" });
+});
+
 it("sends one reviewed report when Post is clicked twice before repaint", async () => {
   const { root, workAct } = page(task(), "Reviewed report");
   const post = button(root, "Post report")!;
