@@ -29,10 +29,10 @@ function Group({ title, sub, label, children }: { title: string; sub?: string; l
 }
 
 function Usage({ s }: { s: UiState }) {
-  const { days, totals } = s.tasks;
+  const { days, totals, readError } = s.tasks;
   const today = days.length - 1;
   return (
-    <Group title="Last 7 days" label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
+    <Group title={readError ? "Last loaded 7-day usage" : "Last 7 days"} label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <Bars values={days.map((d) => d.runs)} width={280} height={54} highlight={today} />
       <div style={{ display: "flex", gap: "var(--sp-05)", width: 280 }} aria-hidden="true">
@@ -235,6 +235,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   // Loaded when it opens, then kept in step by events (no timer of its own while nothing changes).
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
+  const totalsStatus = t.readError ? "Current task totals unavailable" : !t.loaded ? "Checking task totals…" : undefined;
   const going = t.runs.filter(live);
   const interrupted = t.runs.filter((r) => r.status === "interrupted");
   const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
@@ -252,8 +253,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          <span class="muted" style={{ fontSize: 12.5 }} title={`Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            Running {going.length} · queued {t.queueReadError ? `${queued} here, shared count unavailable` : waiting}{t.loaded ? ` · 7-day use ${sevenDayUse(t.days)}%` : ""}
+          <span class="muted" style={{ fontSize: 12.5 }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
+            {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
           </span>
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
@@ -275,7 +276,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
-              {going.length === 0 && shownQueued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
+              {!t.readError && going.length === 0 && shownQueued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
               {going.map(runRow)}
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (
