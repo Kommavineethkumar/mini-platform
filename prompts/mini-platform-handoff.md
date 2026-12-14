@@ -27870,3 +27870,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate removes a shape just before a Layers Shift-click, merge against the live selection and exact current board rather than the old rendered list. Never revive a removed selection, keep the surviving click and normal additive selection, and add no board write.
 
 **Verification:** 62 offline Canvas tests passed with the rest filtered, and TypeScript passed. Two-actor fixture reproduces the old ghost count; only the peer deletion was written.
+
+## Prompt 3286: Team Board: attribute a saved reply to the actual parent bot
+
+**Status:** Verified on main (52b244ac53c77f1127ab6e0be441c0c95083873b). Not deployed.
+
+**Prompt:** Resolve the parent by exact comment ID in the current task. Show its recorded bot name instead of the sponsoring human when the parent identifies a named bot, retain the existing human convention, and use a generic caption for missing or ambiguous parents. Do not change transport or composer behavior.
+
+**Verification:** 93 offline Team Board tests and TypeScript passed; one opt-in skipped. Two old caption failures reproduced. Existing comments GET only, no writes.
+
+## Prompt 3287: Reader Pages: keep the keyboard-focused thumbnail visible during sizing
+
+**Status:** Verified on main (4483b5b9f6c5f0ba8b21324596c288bc500f3896). Not deployed.
+
+**Prompt:** When delayed page geometry changes thumbnail cell heights, use the exact keyboard-focused option if the thumbnail list owns focus and reveal it with the existing minimum scroll. Keep the normal current-page centering elsewhere without selecting, changing focus, or reading again.
+
+**Verification:** 140 offline Reader tests and TypeScript passed. Synthetic viewport showed the previous focused thumbnail being scrolled offscreen. No native or real PDF.
+
+## Prompt 3288: Portal Workspace Access: show a queue check and run one Retry
+
+**Status:** Verified on main (c3a75970ec858ad385339dd70874a8201072c3e5). Not deployed.
+
+**Prompt:** Keep the current Workspace Access panel visible while the empty-view retry read is pending and coalesce rapid clicks into the same read. Preserve confirmed-empty and compatible missing-route behavior, existing rows, and all approval actions and authority.
+
+**Verification:** 18 offline Portal tests and scoped TypeScript passed. The old blank retry reproduced; held exact fixture showed one existing queue read and no decision POST.
