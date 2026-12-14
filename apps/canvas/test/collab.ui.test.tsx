@@ -3910,6 +3910,60 @@ describe("Comments on frames", () => {
     expect(opens).not.toHaveBeenCalled();
   });
 
+  it("keeps each private in-memory reply when ordinary Comments navigation hides its thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "First feedback from Asha", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Second feedback from Asha", 2));
+    const c = await mount(teamScope("member")); // No device draft store in this host.
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const opens = vi.spyOn(c.collab, "room");
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const frame = async (n: number) => {
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
+    };
+    const type = async (value: string) => {
+      const editor = must(field("Reply to Asha"));
+      await act(() => { editor.value = value; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    const first = "  Private first reply\nwith exact spacing.  ";
+    const second = "A separate private reply for the second frame";
+    await frame(1);
+    await openReply();
+    await type(first);
+    await click(button("All comments"));
+    await frame(2);
+    await openReply();
+    expect(field("Reply to Asha")?.value).toBe("");
+    await type(second);
+    await click(button("All comments"));
+    await frame(1);
+    await openReply();
+    expect(field("Reply to Asha")?.value).toBe(first);
+    await click(button("All comments"));
+    await frame(2);
+    await openReply();
+    expect(field("Reply to Asha")?.value).toBe(second);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+    expect(opens).not.toHaveBeenCalled();
+    expect(notes.entries().map(e => e.value.text)).toEqual(["First feedback from Asha", "Second feedback from Asha"]);
+    await act(() => {
+      const feedback = net.room(FEEDBACK_ROOM);
+      if (!("replace" in feedback) || typeof feedback.replace !== "function") throw new Error("Feedback fixture cannot replace its replica");
+      feedback.replace();
+    });
+    await waitFor(() => expect(field("Reply to Asha")?.value).toBe(""));
+    await click(button("All comments"));
+    await frame(1);
+    await openReply();
+    expect(field("Reply to Asha")?.value).toBe("");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+    expect(opens).not.toHaveBeenCalled();
+  });
+
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);
