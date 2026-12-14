@@ -631,6 +631,65 @@ it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared d
   expect(fx.request).toHaveBeenCalledTimes(requestCount);
 });
 
+it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared event draft from %s", async trigger => {
+  const { net, peer, moved, saved } = await setup();
+  await act(() => { button("Cancel").click(); button("New event").click(); });
+  const title = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
+  const note = draft();
+  const rawTitle = "  Teammate design review  ";
+  const rawNote = "  Please bring the open decisions.  ";
+  await act(() => {
+    title.value = rawTitle;
+    title.dispatchEvent(new Event("input", { bubbles:true }));
+    note.value = rawNote;
+    note.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  await act(async () => { await peer.update("first", moved, { ifSeq: saved.seq }); });
+  const revision = peer.get("first")?.seq;
+  const requestCount = fx.request.mock.calls.length;
+  const dismiss = () => {
+    if (trigger === "Escape") note.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+    else if (trigger === "backdrop") root.querySelector<HTMLElement>(".mini-scrim")!.click();
+    else root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+  };
+  await act(() => { note.focus(); dismiss(); });
+  expect(draft(), "passive dismissal keeps the exact new event draft").toBe(note);
+  expect(root.textContent).toContain("Discard unsaved changes to this event?");
+  expect(document.activeElement).toBe(button("Keep editing"));
+  expect(title.value).toBe(rawTitle);
+  expect(note.value).toBe(rawNote);
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+
+  const stale = button("Discard draft");
+  await act(() => { button("Keep editing").click(); stale.click(); });
+  expect(draft()).toBe(note);
+  expect(document.activeElement).toBe(note);
+  expect(title.value).toBe(rawTitle);
+  expect(note.value).toBe(rawNote);
+  await act(dismiss);
+  await act(() => button("Discard draft").click());
+  expect(draft()).toBeNull();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+  expect(peer.get("first")).toMatchObject({ seq:revision, value:moved });
+  expect(fx.request).toHaveBeenCalledTimes(requestCount);
+});
+
+it("still closes a clean new team event passively or a dirty one by explicit Cancel", async () => {
+  const { net } = await setup();
+  await act(() => { button("Cancel").click(); button("New event").click(); });
+  await act(() => root.querySelector<HTMLElement>(".mini-scrim")!.click());
+  expect(draft()).toBeNull();
+  await act(() => button("New event").click());
+  await act(() => {
+    draft().value = "Unsaved details";
+    draft().dispatchEvent(new Event("input", { bubbles:true }));
+    button("Cancel").click();
+  });
+  expect(draft()).toBeNull();
+  expect(button("Discard draft")).toBeUndefined();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
 it.each(["clean backdrop", "explicit Cancel"] as const)("still closes a shared event via %s with no write", async kind => {
   const { net } = await setup();
   if (kind === "clean backdrop") {

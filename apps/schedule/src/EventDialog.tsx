@@ -39,6 +39,8 @@ export interface EventDialogProps {
   selectedOccurrence?: Span | "unavailable";
   /** The existing event is stored in the shared calendar rather than on this device. */
   sharedEvent?: boolean;
+  /** An unsent new event opened for the shared calendar also needs passive discard review. */
+  protectNewDraft?: boolean;
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
   preserveProjectClockDates?: boolean;
   /** A queued comparison or a refusal leaves the dialog open. */
@@ -56,7 +58,7 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -75,7 +77,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const [discard, setDiscard] = useState<{ field: HTMLElement | null }>();
   const currentDiscard = useRef<typeof discard>();
   const protectDismiss = useRef(false);
-  protectDismiss.current = !!sharedEvent && !readOnly;
+  protectDismiss.current = !!(sharedEvent || protectNewDraft) && !readOnly;
   const reviewingDeletion = useRef(false);
   const focusedReview = useRef(false);
   const setDeleteReview = (open: boolean) => {
