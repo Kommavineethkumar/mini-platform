@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Checkpoint } from "./core";
+import { checkpointNameShown } from "./checkpointName";
 
 /** An ask as the SDK hands it over (`mini.bar.onFill`). */
 export interface FillAsk { action: string; fields: readonly string[] }
@@ -57,7 +58,8 @@ export function filesFill(ask: FillAsk, ctx: FilesFillContext): FillAnswer | nul
   if (CHECKPOINT_ACTIONS.has(ask.action) && ask.fields.includes("id")) {
     const cp = ctx.inspected ? ctx.checkpoints.find((c) => c.id === ctx.inspected) : undefined;
     if (!cp || HIDDEN.test(cp.id) || !cp.id.trim()) return null;
-    const label = cp.label.trim() && !HIDDEN.test(cp.label) ? short(cp.label.trim(), NAME_MAX) : baseName(cp.path) || "Checkpoint";
+    // The name is drawn with a card or routing number masked before it is cut (checkpointName.ts); the value is the id.
+    const label = cp.label.trim() && !HIDDEN.test(cp.label) ? short(checkpointNameShown(cp.label.trim()), NAME_MAX) : baseName(cp.path) || "Checkpoint";
     return { id: { value: cp.id, label: short(`“${label}”, the checkpoint open to compare`, LABEL_MAX) } };
   }
   return null;

@@ -65,7 +65,7 @@ describe("Make a stack, from a pulled thread", () => {
     expect(stackBtn()).toBeNull();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
     expect(must(stackBtn(), "stack button").textContent).toBe("Stack 3 tabs");
-    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Make a stack of 3 tabs from this thread");
+    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Stack 3 tabs from this thread");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 

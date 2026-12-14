@@ -3,6 +3,8 @@
 // (`rowWords`, `sameRowWords`), so the countdown's tick and a decision arriving no longer draw every row; its dates come from a kept
 // formatter (`clock`); and as a list is first shown it fills after its first paint (../common/rowFill.ts `useRowFill`, as the Trust
 // ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
+// Round two hundred and ninety-eight: each read is merged into the requests the page holds (`mergeRequests`), so a request it showed
+// stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ApprovalRequest } from "@mini/types";
@@ -30,7 +32,7 @@ import { RequestStainPlaces } from "./RequestStainPlaces";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -48,7 +50,13 @@ export function RequestsPage(props: PageProps) {
   const offline = connection.value !== "online";
   useEffect(() => visibleInterval(() => void list.reload(), offline ? 3_000 : 20_000), [offline]);
 
-  const all = list.data ?? [];
+  // Round two hundred and ninety-eight: what the page holds, each read merged into it by id; a read the page has merged already, or
+  // none yet, changes nothing.
+  const held = useRef<{ read?: ApprovalRequest[]; all: ApprovalRequest[] }>({ all: [] });
+  if (list.data && list.data !== held.current.read) {
+    held.current = { read: list.data, all: mergeRequests(held.current.all, list.data, pendingRequests.peek()) };
+  }
+  const all = held.current.all;
   const names = appNames(apps.data);
   const pending = waiting(all);
   // The countdown clock: every second while there is something to count down, and not while the window is hidden.

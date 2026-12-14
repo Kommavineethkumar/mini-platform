@@ -264,6 +264,37 @@ export interface Group { heading: string; items: ApprovalRequest[] }
 
 export const waiting = (rs: ApprovalRequest[]) => rs.filter((r) => r.status === "pending").sort((a, b) => a.expiresAt - b.expiresAt);
 
+/** Round two hundred and ninety-eight: the most requests one read of the page brings, the host's own default for its read. */
+export const REQUESTS_READ_MAX = 200;
+
+/**
+ * Round two hundred and ninety-eight: the requests the page holds after a read, so a request it showed is not lost when newer ones
+ * push it out of the host's newest `max` (as round two hundred and ninety-five did for Activity). Every request the read brings is
+ * taken from the read, in the read's place (its status may have changed); a held request the read does not bring is kept, with its
+ * very object, only where the read came back full and the request is no newer than the read's oldest, so it lies past what one read
+ * reaches. A read that is not full is the whole list, so it is taken as it is (a request the host no longer has is gone), and a held
+ * request newer than the read's oldest that the read lacks is gone from the host too. A held waiting request past the read is kept
+ * only while the shell's own read of what waits (`waitingNow`) still lists it, and as that read has it; one no longer waiting there
+ * leaves, since its decision was not read. Newest first, each request once; the read itself back when nothing held is kept.
+ */
+export function mergeRequests(held: readonly ApprovalRequest[] | undefined, read: ApprovalRequest[], waitingNow: readonly ApprovalRequest[] = [], max = REQUESTS_READ_MAX): ApprovalRequest[] {
+  if (!held?.length || read.length < max) return read;
+  const ids = new Set<string>();
+  let oldest = Infinity;
+  for (const r of read) { ids.add(r.id); if (r.createdAt < oldest) oldest = r.createdAt; }
+  let still: Map<string, ApprovalRequest> | undefined;
+  const kept: ApprovalRequest[] = [];
+  for (const r of held) {
+    if (ids.has(r.id) || r.createdAt > oldest) continue;
+    ids.add(r.id);
+    if (r.status !== "pending") { kept.push(r); continue; }
+    still ??= new Map(waitingNow.map((w) => [w.id, w]));
+    const w = still.get(r.id);
+    if (w?.status === "pending") kept.push(w);
+  }
+  return kept.length ? [...read, ...kept.sort((a, b) => b.createdAt - a.createdAt)] : read;
+}
+
 export function decidedGroups(rs: ApprovalRequest[], now = Date.now()): Group[] {
   const done = rs.filter((r) => r.status !== "pending").sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt));
   const groups: Group[] = [];

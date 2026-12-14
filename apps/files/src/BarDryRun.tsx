@@ -6,6 +6,7 @@
 // row moved, the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { checkpointNameShown } from "./checkpointName";
 import { dryUndo, filesDryRun, MAX_BOOKMARKS, type DryAsk, type DryChange, type FilesDryContext, type FilesDryRun } from "./barPreview";
 
 /** The part of `mini.bar` Files uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
@@ -45,7 +46,8 @@ function caption(run: FilesDryRun): string {
       if (run.state === "new") return `“${name(run.path)}” would be created`;
       if (run.state === "change") return `“${name(run.path)}” would change`;
       return `“${name(run.path)}” would be ${run.state === "unseen" ? "written" : "replaced"}`;
-    case "restore": return run.path ? `“${name(run.path)}” would go back to “${run.label}”` : "Files lists no checkpoint with that id here";
+    // The run holds the name as Files keeps it; the caption draws it with a card or routing number masked (checkpointName.ts).
+    case "restore": return run.path ? `“${name(run.path)}” would go back to “${checkpointNameShown(run.label ?? "")}”` : "Files lists no checkpoint with that id here";
     case "checkpoint": return run.state === "folder" ? `“${name(run.path)}” is a folder` : `A checkpoint of “${name(run.path)}” would be kept`;
     case "bookmark":
       if (run.state === "already") return `“${name(run.path)}” is already bookmarked`;

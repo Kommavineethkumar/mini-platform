@@ -58,6 +58,16 @@ export const besideWords = (rows: readonly SbEntry[]): string => listed(besidePa
 
 /** The button's words: "Stack 4 tabs", or "Stack 3 tabs and a note" ("Stack 3 tabs, a note and a chat") when notes or chats come along. */
 export const stackLabel = (p: KinStackPlan) => `Stack ${listed([`${p.tabs.length} tabs`, ...besideParts(p.beside ?? [])])}`;
+/** The palette row's title, and how the thread's button's name starts: "Stack 3 tabs from this thread". */
+export const kinStackTitle = (p: KinStackPlan): string => `${stackLabel(p)} from this thread`;
+/**
+ * Round two hundred and ninety-seven: the thread's button's name and tooltip, one phrase. It starts with the words the button
+ * shows (`stackLabel`), so a person who speaks them presses it (WCAG 2.5.3), then says where notes and chats go: "Stack 3
+ * tabs and a note from this thread: the tabs in one stack, with a note beside them". It was "Make a stack of 3 tabs from this
+ * thread and open a note beside them", with the tooltip "Put 3 Browser tabs from this thread in one stack, with a note beside them".
+ */
+export const kinStackWords = (p: KinStackPlan): string =>
+  `${kinStackTitle(p)}${p.beside?.length ? `: the tabs in one stack, with ${besideWords(p.beside)} beside them` : ""}`;
 
 /** The Browser's answer, read strictly: the new group's id and the tab ids it holds. */
 function answer(v: unknown): { groupId: string; ids: string[] } | null {
@@ -110,8 +120,9 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
   const along = shown.length ? `, with ${besideWords(shown)} beside them` : "";
   const words = `Stacked ${made.ids.length} tabs from this thread${along}.${stay}`;
   announce(words);
+  // Round two hundred and ninety-four: quiet, since the status line has just said the same words (said once, not twice).
   toast(words, {
-    action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
+    action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true, quiet: true,
     onAction: () => {
       // The panes first, and only while the columns are still the ones this press made: an Undo never steps back a later change.
       const panes = beside !== null && undoBesideStack(beside);

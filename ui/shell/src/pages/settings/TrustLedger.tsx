@@ -68,6 +68,8 @@
 // Round two hundred and eighty-six: while the rest are still to be drawn, the keyboard entering the list, Tab in it, the browser's
 // find keys and printing draw them all at once first (`drawAllNow`), so the browser's own find and Tab past the first rows reach
 // every line; the listeners last only while the ledger is open and filling.
+// Round two hundred and ninety-eight: `trust.changed` reads every line again; a line the read left as it was keeps its object
+// (`keepHeld`), so only the rows whose lines changed are drawn again. The ledger does not page, so no line it showed is lost.
 import "./trustLedger.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -79,6 +81,7 @@ import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
+import { keepHeld } from "../common/keepHeld";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
@@ -348,9 +351,12 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();
   const forAppKey = forApp ? `${forApp.id}\n${forApp.actions.map((x) => x.id).join(",")}` : "";
+  // Round two hundred and ninety-eight: a read of the lines again (`trust.changed`) keeps the object held for each line it left as it
+  // was (`keepHeld`), so a row (`LedgerRow`, compared by its line) is drawn again only when its own line changed, not for every read.
+  const heldLines = useRef<TrustLine[] | undefined>(undefined);
   const all = useMemo(() => {
     const every = trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf);
-    return forApp ? appLedgerLines(every, forApp) : every;
+    return (heldLines.current = keepHeld(heldLines.current, forApp ? appLedgerLines(every, forApp) : every));
   }, [trust.data, rules, struck, forAppKey]);
   // Last used needs the host's counts; an older host's lines built from rules have none, so its ledger keeps Ends soonest.
   const sortBy: LedgerSort = sort === "used" && !fromHost ? "expiry" : sort;

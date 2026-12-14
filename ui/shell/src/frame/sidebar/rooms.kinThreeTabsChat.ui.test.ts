@@ -105,12 +105,12 @@ describe("Open 3 side by side from a chat with three tabs of one Browser view", 
     press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
     const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-three"));
     expect(btn.textContent).toBe("Open 3 side by side");
-    const names = must(btn.getAttribute("aria-label")).replace(/^Open | side by side$/g, "");
+    const names = must(btn.getAttribute("aria-label")).replace(/^Open 3 side by side from this thread: /, "");
     const shown = names.replace(" and ", ", ").split(", ");
     expect(shown[0]).toBe("Ring buffers chat");
     expect(shown.slice(1).sort()).toEqual(["Durable queues", "Ring buffers"]);
     const [, left] = shown;
-    expect(btn.title).toBe(`Open ${names} side by side. ${left} moves to a new Browser pane. Queue intro stays in its Browser pane, ${WHY}`);
+    expect(btn.title).toBe(`Open 3 side by side from this thread: ${names}. ${left} moves to a new Browser pane. Queue intro stays in its Browser pane, ${WHY}`);
   });
 
   it("the palette's plan and second line say the same", () => {

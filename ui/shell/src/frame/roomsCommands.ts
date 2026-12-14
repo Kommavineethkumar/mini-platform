@@ -4,12 +4,12 @@ import { driftShown, driftSortPref, setDriftSort } from "../state/driftStore";
 import { labKin } from "../state/labs";
 import type { LooseThread } from "../state/kinLoose";
 import type { KinStackPlan } from "../state/kinStack";
-import { frontEntryOf, kinGraph, kinName, kinThreadListed, type KinRelative } from "../state/rooms";
+import { besideOrder, frontEntryOf, kinGraph, kinName, kinThreadListed, type KinRelative } from "../state/rooms";
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, leaveRoom, roomEntries, roomLayoutEntries, rooms, roomsFlat, roomsState, saveAsRoom, setKinAll, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow, notNowLoose } from "./sidebar/kinLoose";
-import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
+import { kinStackTitle, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesideOthers, kinBesideWords, kinWindowWords, kinBesidePlan, openKinBeside, openKinBesidePlan, showTabWindow, stayWords, tabAwayOf, type KinBesidePlan } from "./sidebar/kinBeside";
 import { foundPageMenu, foundPageOf, foundPagesOf, foundPageTab } from "./sidebar/kinFoundPage";
 import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
@@ -17,7 +17,7 @@ import { foundNoteMenu, foundNotesOf, foundNoteWords } from "./sidebar/kinFoundN
 import { foundChatOf, openFoundChat, type FoundChat } from "./sidebar/kinFoundChat";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
 import { askKinKeptAtOpen, askKinThereAtOpen, canOpenNote, canReopen, kinReopenWords, knownInTrash, knownNotKept, knownNotThere, openKinNote, reopenKin } from "./sidebar/kinReopen";
-import { threeNames } from "../state/kinThree";
+import { sideBySideTitle, threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
@@ -88,7 +88,7 @@ export function kinBesideTarget(): KinBesidePlan | null {
   return f ? kinBesidePlan(f.entry, f.list) : null;
 }
 /** The palette row's title for a plan, by how many rows it puts side by side. */
-export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? `Open ${p.rows.length} side by side from this thread` : "Open this thread side by side");
+export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? sideBySideTitle(p.rows.length) : "Open this thread side by side");
 /**
  * Its second line: the rows by name, left first, as the toast will say them, and (round one hundred and fourteen) a tab the
  * three would have taken that is in another window (round one hundred and forty-seven: that window named when the shell can
@@ -132,11 +132,15 @@ export function kinBesidePaletteCommands(): PaletteRow[] {
   if (!t) return [];
   return t.list.map((r) => {
     const name = kinBesideName(r);
+    // Round two hundred and ninety-four: the second line names the two it puts side by side, left first, in the words of the
+    // row "Open 2 side by side from this thread" (`kinBesideSub`) and of the toast the press shows ("Retry plan and Back
+    // pressure side by side."); it was "Something related to what is in front, in a pane beside it, with Undo".
+    const pair = besideOrder(t.entry, r);
     return {
       // Round two hundred and eighty-eight: the verb, then the relative's name, then where, as "Open Old plan in Notes" and the
       // thread's own button ("Open Retry plan beside Back pressure") say it; it was "Open beside: Retry plan". Round two hundred
       // and ninety-one: one phrase for the thread's button and this row (kinBeside.ts `kinBesideWords`).
-      name, title: kinBesideWords(kinName(r)), sub: "Something related to what is in front, in a pane beside it, with Undo",
+      name, title: kinBesideWords(kinName(r)), sub: pair ? kinBesideSub({ kind: "two", rel: r, rows: pair }) : kinBesideSub(null),
       keywords: ["kin", "related", "beside", "side by side", "split", "pane", "thread", ...kinName(r).toLowerCase().split(/\s+/).filter(Boolean)],
       icon: "beside", available: () => !!besideTargets()?.list.some((x) => kinBesideName(x) === name),
     };
@@ -655,7 +659,7 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.kinHide", title: "Hide related", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "related tabs", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
   { name: "rooms.kinAll", get title() { const t = kinAllTarget(); return t ? `Show all ${t.whole} related on this thread` : "Show all related on this thread"; }, sub: "List the whole thread in the sidebar, not only the nearest", keywords: ["kin", "related", "thread", "show all", "all", "more", "whole", "expand", "list"], icon: "branch", available: () => kinAllTarget()?.all === false },
   { name: "rooms.kinFewer", title: "Show fewer related on this thread", sub: "List only the nearest related in the sidebar again", keywords: ["kin", "related", "thread", "show fewer", "fewer", "less", "collapse", "list"], icon: "branch", available: () => kinAllTarget()?.all === true },
-  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
+  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? kinStackTitle(p) : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
   { name: "rooms.kinBeside", get title() { return kinBesideTitle(kinBesideTarget()); }, get sub() { return kinBesideSub(kinBesideTarget()); }, keywords: ["kin", "related", "side by side", "beside", "split", "panes", "thread", "chat", "note", "terminal", "rooms"], icon: "beside", available: () => kinBesideTarget() !== null },
   { name: "rooms.kinChat", get title() { return kinChatTarget()?.chat.title ?? "Open the chat this came from"; }, get sub() { const t = kinChatTarget(); return t ? `${t.chat.name}, in the Agent` : "The Agent chat whose run found, made or started what is in front"; }, get keywords() { return kinChatKeywords(); }, icon: "agent", available: () => kinChatTarget() !== null },
   { name: "rooms.allTabs", title: "All tabs of every room", sub: "Every room's tabs in one list in the sidebar, newest first", keywords: ["all tabs", "every tab", "flatten", "flat", "rooms", "list", "newest"], icon: "list", available: () => sidebarLayout.value === "rooms" && rooms.value.length > 0 && !roomsFlat.value },

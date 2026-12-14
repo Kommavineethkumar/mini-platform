@@ -129,11 +129,11 @@ describe("Open 3 side by side with three tabs of one Browser view", () => {
     press(must(rowOf("t1", B).querySelector(".sb-r")), "k");
     const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-three"));
     expect(btn.textContent).toBe("Open 3 side by side");
-    const names = must(btn.getAttribute("aria-label")).replace(/^Open | side by side$/g, "");
+    const names = must(btn.getAttribute("aria-label")).replace(/^Open 3 side by side from this thread: /, "");
     const [x, y, z] = names.replace(" and ", ", ").split(", ");
     expect([x, y, z].sort()).toEqual(["Durable queues", "Queue intro", "Ring buffers"]);
     // The two further left move; the spoken name stays short.
-    expect(btn.title).toBe(`Open ${names} side by side. ${x} and ${y} move to new Browser panes`);
+    expect(btn.title).toBe(`Open 3 side by side from this thread: ${names}. ${x} and ${y} move to new Browser panes`);
   });
 
   it("moves the two tabs further left to two new Browser views, keeps the third in its pane, and says so", async () => {

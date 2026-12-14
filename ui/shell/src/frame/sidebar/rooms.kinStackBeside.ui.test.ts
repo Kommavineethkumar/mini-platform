@@ -79,7 +79,7 @@ describe("Stack a thread with its notes and chats beside it", () => {
     draw();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
     expect(must(stackBtn(), "stack button").textContent).toBe("Stack 3 tabs, a note and a chat");
-    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Make a stack of 3 tabs from this thread and open a note and a chat beside them");
+    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Stack 3 tabs, a note and a chat from this thread: the tabs in one stack, with a note and a chat beside them");
     expect(paletteRow().title).toBe("Stack 3 tabs, a note and a chat from this thread");
     sidebarEntries.value = ROWS.filter((e) => e !== CHAT);
     expect(paletteRow().title).toBe("Stack 3 tabs and a note from this thread");
