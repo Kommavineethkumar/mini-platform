@@ -44,9 +44,9 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
-  const recover = (next: WorkTask, body: string) => {
+  const recover = (next: WorkTask, body?: string) => {
     const row = s.work!.bots[0]!;
-    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
+    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: body === undefined ? {} : { [next.id]: body } }] } };
     act(() => render(<WorkView c={c} s={nextState} />, root));
   };
   const replaceBot = () => {
@@ -587,6 +587,30 @@ it("keeps both private Work report edits across consecutive review replacements"
   expect(workAct).not.toHaveBeenCalled();
   await act(async () => { must(button(root, "Post report"), "post C").click(); });
   expect(workAct.mock.calls).toEqual([["post", "t1", "Report C", { run: "run_2", hash: "y" }]]);
+});
+
+it("keeps the current private Work edit readable while the same report cannot be read", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Saved report");
+  const box = () => must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"));
+  await act(() => {
+    box().value = "My unsent correction";
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  recover(original);
+  const draft = must(root.querySelector<HTMLTextAreaElement>("#work-report-t1-private-unavailable"), "private recovery draft");
+  expect(draft.value).toBe("My unsent correction");
+  expect(draft.readOnly).toBe(true);
+  expect(button(root, "Post report")).toBeUndefined();
+  expect(button(root, "Turn down")?.disabled).toBe(true);
+  expect(workAct).not.toHaveBeenCalled();
+
+  recover(original, "Saved report");
+  expect(root.querySelector("#work-report-t1-private-unavailable")).toBeNull();
+  expect(box().readOnly).toBe(false);
+  expect(box().value).toBe("My unsent correction");
+  expect(workAct).not.toHaveBeenCalled();
 });
 
 it("sends one reviewed report when Post is clicked twice before repaint", async () => {

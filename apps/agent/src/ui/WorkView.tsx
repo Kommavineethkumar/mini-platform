@@ -292,6 +292,7 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
   const w = t.work;
   const id = `work-report-${t.id}`;
   const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
+  const unreadableDraft = w?.state === "waiting_owner" && heldDecision && revision && held === undefined && editing?.key === key ? editing : undefined;
   activePost.current = showReport && !previousEdit ? key : undefined;
   const editReport = (text: string) => {
     if (activePost.current === key && !running.current) setEditing(text === held ? null : { key, text });
@@ -307,6 +308,10 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
             onCompositionEnd={e => { if (composing.current === key) { composing.current = undefined; editReport(e.currentTarget.value); } }} />
         </span>
       )}
+      {unreadableDraft && <span class="ag-work-report">
+        <label for={`${id}-private-unavailable`}>Your unsent edits (saved report unavailable)</label>
+        <textarea id={`${id}-private-unavailable`} class="inp" rows={3} readOnly value={unreadableDraft.text} />
+      </span>}
       {privateDrafts.map((old, i) => {
         const label = i === 0 ? `${id}-private` : `${id}-private-${i}`;
         return <span class="ag-work-report" key={old.key}>
