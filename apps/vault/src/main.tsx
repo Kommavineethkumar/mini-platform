@@ -5,7 +5,7 @@ import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { entropy, filterItems, generatePassphrase, generatePassword, groups, passphraseEntropy, strength, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
-import { copyText } from "./clipboard";
+import { clearCopied, copyText } from "./clipboard";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -286,7 +286,7 @@ export function App() {
     let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { request.current++; setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
+    const leave = () => { clearCopied(); request.current++; setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
     const back = () => void refresh();
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
@@ -304,7 +304,9 @@ export function App() {
     if (wasVisible) void refresh();
     const onVisibility = () => { docVisible = document.visibilityState !== "hidden"; syncVisibility(); };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); };
+    // A parked frame's timers may be throttled, so a pending clear is done before the page goes away.
+    window.addEventListener("pagehide", clearCopied);
+    return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", clearCopied); };
   }, []);
 
   async function copyAndReport(text: string): Promise<boolean> {

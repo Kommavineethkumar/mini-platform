@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/main";
+import { copyText } from "../src/clipboard";
 
 const mock = vi.hoisted(() => ({
   locked: false,
@@ -137,6 +138,21 @@ it("reads the vault again when the person returns to the app, so a lock made els
   expect(host.textContent).not.toContain("Work");
   await act(async () => mock.handlers.visibility(true)); await flush();
   expect(host.textContent).toContain("Vault locked");
+});
+
+it("clears a copied secret from the clipboard when the view is hidden", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  try {
+    await act(async () => render(<App />, host)); await flush();
+    await copyText("123456");
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await act(async () => mock.handlers.visibility(false)); await flush();
+    expect(writeText).toHaveBeenLastCalledWith("");
+    expect(writeText).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("shows the live TOTP ring, refreshes at rollover, then auto-hides by two periods", async () => {
