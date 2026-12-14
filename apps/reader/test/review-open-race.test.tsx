@@ -656,6 +656,37 @@ const checkEarlierCalls = () => {
   expect(fx.historyKv?.compareExchange).not.toHaveBeenCalled();
 };
 
+
+it.each(["current project", "different project"] as const)("returns to a private draft on the already-open PDF only for its %s", async scope => {
+  await withEarlierReview(async () => {
+    const draft = historyDraft();
+    await act(() => {
+      draft.value = "Private wording from page two";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true })); });
+    expect(pageNumber()).toBe("1");
+    expect(draft.readOnly).toBe(true);
+    const back = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Return to draft page");
+    if (!back) throw new Error("No exact draft page control in this review");
+    // This is still the visual state of the old pane, but a change of project precedes the delayed click.
+    if (scope === "different project") fx.context.project = "other-fixture-project";
+    // A temporary Portal outage must not prevent local movement inside the same PDF.
+    fx.request.mockRejectedValue(new Error("Fixture Portal unavailable"));
+    await act(async () => { back.click(); });
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.freshRequest).not.toHaveBeenCalled();
+    expect(fx.actions).not.toHaveBeenCalled();
+    expect(fx.historyKv?.compareExchange).not.toHaveBeenCalled();
+    expect(pageNumber()).toBe(scope === "current project" ? "2" : "1");
+    expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 3 of 3");
+    expect(historyDraft()).toBe(draft);
+    expect(draft.value).toBe("Private wording from page two");
+    expect(draft.readOnly).toBe(scope === "different project");
+    if (scope === "current project") expect(back.isConnected).toBe(false);
+  });
+});
+
 it("opens an exact uncommented earlier PDF from a clean review, without any request for disclosure or sending", async () => {
   await withEarlierReview(async () => {
     earlierReplies();

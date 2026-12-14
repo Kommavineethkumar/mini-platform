@@ -42,6 +42,8 @@ export interface ReviewPanelProps {
   projects: () => Promise<ProjectChoice[]>;
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
+  /** Local return for the already-open draft and verified PDF; other review opens use onOpen. */
+  onDraftPage?: (ref: ReviewRef, hash: string) => void;
   earlierRevisions?: EarlierRevisions;
   onGoto: (note: Note) => void;
   matchingPage?: { forNote(note: Note): number | undefined; go(note: Note, page: number): void };
@@ -286,6 +288,11 @@ function ReviewPane(p: ReviewPanelProps) {
     } finally { if (earlierRead.current === request) earlierRead.current = undefined; }
   };
   const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
+  const returnToDraftPage = (ref: ReviewRef, hash: string) => {
+    if (!currentNavigation()) return;
+    if (p.onDraftPage) p.onDraftPage(ref, hash);
+    else p.onOpen(ref);
+  };
   const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const matching = p.matchingPage;
   const safeMatch = matching && {
@@ -679,7 +686,8 @@ function ReviewPane(p: ReviewPanelProps) {
           </li>)}</ul>
         </details>}
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} matchingPage={safeMatch} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
+          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onDraftPage={returnToDraftPage} onGoto={goToNote}
+            matchingPage={safeMatch} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}
             compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} replyCleanup={pending => confirmedReplyChecks.current.has(pending.requestId)}
@@ -766,7 +774,7 @@ function ReviewPane(p: ReviewPanelProps) {
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
-  draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
+  draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void; onDraftPage: NonNullable<ReviewPanelProps["onDraftPage"]>;
   keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
@@ -803,7 +811,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
         {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
-        {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onOpen(draft.ref)}>Return to draft page</LinkButton>}
+        {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onDraftPage(draft.ref, p.meta.sha256)}>Return to draft page</LinkButton>}
         {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
         {!draft && !passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}

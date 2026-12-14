@@ -819,14 +819,30 @@ export function App() {
     setReview(current => current && current.view === activeReview?.view && current.inexact ? { ...current, inexact: null } : current);
   };
 
+  const placeReviewReference = (ref: ReviewRef, generation: number) => {
+    const at = locate(session.state.model, ref);
+    blockTarget.current = at.blockId ?? null;
+    session.goto(at.page);
+    setReview((r) => r?.generation === generation
+      ? { ...r, inexact: at.exact ? null : { page: at.page, reason: at.reason ?? "no_text" } }
+      : r);
+  };
+  const draftPageContext = activeContext();
+  const draftPageVisit = reviewVisit.current;
+  const returnToDraftPage = (ref: ReviewRef, hash: string) => {
+    const opened = activeReview, doc = session.state;
+    // This draft already belongs to the PDF in front of us. Do not reopen it or replace its composer.
+    if (!opened || doc.status !== "ready" || doc.path || doc.generation !== opened.generation ||
+        reviewToolsNow.current !== visibleReviewTools || reviewVisit.current !== draftPageVisit ||
+        commentsContextVisit.current !== reviewToolbarContextVisit || !sameWorkspace(draftPageContext, activeContext()) ||
+        opened.account !== draftPageContext?.account || opened.workspace !== draftPageContext?.workspace ||
+        ref.reviewId !== opened.view.review.id || ref.revision !== opened.revision || hash !== opened.verifiedHash ||
+        !Number.isSafeInteger(ref.page) || ref.page < 1 || ref.page > doc.pages) return;
+    placeReviewReference(ref, opened.generation);
+  };
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
-      const at = locate(session.state.model, n.reference);
-      blockTarget.current = at.blockId ?? null;
-      session.goto(at.page);
-      setReview((r) => r?.generation === activeReview.generation
-        ? { ...r, inexact: at.exact ? null : { page: at.page, reason: at.reason ?? "no_text" } }
-        : r);
+      placeReviewReference(n.reference, activeReview.generation);
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => {
@@ -1287,7 +1303,8 @@ export function App() {
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
-          projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
+          projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)}
+          onDraftPage={activeReview?.verifiedHash ? returnToDraftPage : undefined} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => closeReviewTools(visibleReviewTools)} />
       ) : (
         <aside ref={reviewToolsFallback} class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
