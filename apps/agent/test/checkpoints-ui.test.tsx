@@ -798,6 +798,42 @@ it("retries an unavailable Agent file undo preview without restoring anything", 
   }
 });
 
+it.each(["success", "failure", "outside"] as const)("keeps a Quick Undo check retry off the write control (%s)", async outcome => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  let release = () => {};
+  const firstFailure: RestoreFilesResult = { restored: 0, errors: ["Synthetic file check unavailable"], steps: [] };
+  const next: RestoreFilesResult = outcome === "failure" ? firstFailure
+    : { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt", action: "editor.write.v1" }] };
+  const held = new Promise<typeof next>(resolve => { release = () => resolve(next); });
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => {
+    if (!opts?.dryRun) throw new Error("This fixture must not restore files.");
+    return firstFailure;
+  }).mockResolvedValueOnce(firstFailure).mockReturnValueOnce(held);
+  const c = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const cp = { id: "quick-undo-focus", runId: "fixture", label: "One fixture", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const button = (name: string) => must([...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, el));
+    await act(() => button("Undo").click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Synthetic file check unavailable"));
+    const retry = button("Retry file check");
+    const keep = button("Keep changes");
+    try {
+      await act(() => { retry.focus(); retry.click(); retry.click(); });
+      expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+      expect(el.textContent).toContain("Checking the files");
+      expect(button("Yes, undo").disabled).toBe(true);
+      expect(document.activeElement).toBe(keep);
+      if (outcome === "outside") outside.focus();
+    } finally { await act(async () => { release(); await held; }); }
+    expect(button("Yes, undo").disabled).toBe(outcome === "failure");
+    expect(document.activeElement).toBe(outcome === "outside" ? outside : keep);
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+  } finally { await act(() => render(null, el)); el.remove(); outside.remove(); }
+});
+
 it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %s", async stop => {
   const { c } = await setup();
   const addCheckpoint = vi.spyOn(c, "addCheckpoint");
