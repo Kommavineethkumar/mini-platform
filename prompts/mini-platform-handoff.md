@@ -27382,3 +27382,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When focused Retry is temporarily removed, move focus to the current shelf's persistent Hide control. On refusal, return to Retry only if that anchor still owns focus. Do not affect initial reads, newer focus, or download actions.
 
 **Verification:** Three baseline focus losses reproduced; 38 scoped tests and Browser TypeScript passed. No writes or download opens.
+
+## Prompt 3225: Keep a queued Canvas reply draft until its exact receipt
+
+**Status:** Verified on main (34bd2bb56c3f2844a07dc00583b51c6d8af71b0f). Not deployed.
+
+**Prompt:** In the memory-only reply fallback, keep the exact draft and one-send lock while delivery is queued or uncertain. Clear only the original draft on a matching numbered receipt; preserve newer typing and unlock on explicit refusal. Use the existing subscription, no automatic send or extra storage.
+
+**Verification:** Five baseline failures reproduced; 111 selected offline Comments tests and Canvas TypeScript passed. No real replies sent.
+
+## Prompt 3226: Team Board labels verified template sources, not inferred ownership
+
+**Status:** Verified on main (9e837140edfc923f7b98f0ea5397be28c168e101). Not deployed.
+
+**Prompt:** Use Built-in or Organisation template only when the returned source flag explicitly confirms it. Leave unknown provenance unlabelled. Do not change selection, Apply or save behavior or look up authors.
+
+**Verification:** Three intended old source-label failures; four no-write tests and scoped TS passed. No template applied or saved.
+
+## Prompt 3227: Reader ignores results from the previous Find query
+
+**Status:** Verified on main (a4bdc99c64ef03bfd74629762118e4527d37cfa3). Not deployed.
+
+**Prompt:** Require the current ready PDF generation, exact live Find field and completed active query when selecting a result. Old rows must not navigate or close the sidebar. Fresh results remain usable in page and reflow views.
+
+**Verification:** Two baseline stale-close failures, 124 rendered Reader tests and scoped TypeScript passed. No real PDFs or app deployment.
