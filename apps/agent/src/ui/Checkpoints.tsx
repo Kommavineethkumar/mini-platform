@@ -88,6 +88,26 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   }, [scope]);
   const busy = otherBusy || forgetting === scope;
   const input = useRef<HTMLInputElement>(null);
+  const pickerRoot = useRef<HTMLElement>(null);
+  const namingForm = useRef<HTMLFormElement>(null);
+  const returnNameFocus = useRef<{ from: Element; scope: object }>();
+  const dismissNaming = (clearName = false) => {
+    const form = namingForm.current;
+    const from = form?.ownerDocument.activeElement;
+    returnNameFocus.current = from && form?.contains(from) ? { from, scope } : undefined;
+    setNaming(false);
+    if (clearName) setName("");
+  };
+  useLayoutEffect(() => {
+    if (naming) return;
+    const request = returnNameFocus.current;
+    returnNameFocus.current = undefined;
+    if (!request || request.scope !== scope || active.current !== scope || c.state.conv?.id !== conv.id) return;
+    const doc = request.from.ownerDocument;
+    if (doc.activeElement === request.from || (!request.from.isConnected && doc.activeElement === doc.body)) {
+      pickerRoot.current?.querySelector<HTMLButtonElement>("button.ag-cp-name-trigger:not(:disabled)")?.focus();
+    }
+  }, [naming, scope, c, conv.id]);
   const choose = (next: Target | null) => { shown.current = next; setPick(next); };
   // A pick whose message is gone (a rewind, another branch) or a run starting closes the preview.
   useEffect(() => {
@@ -138,7 +158,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || composingName.current) return;
     e.preventDefault();
     e.stopPropagation();
-    if (naming) setNaming(false);
+    if (naming) dismissNaming();
     else if (pick) choose(null);
     else close();
   };
@@ -172,26 +192,26 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   );
 
   return (
-    <section class="ag-cp" aria-label="Checkpoints and rewind" onKeyDown={onKeyDown}>
+    <section ref={pickerRoot} class="ag-cp" aria-label="Checkpoints and rewind" onKeyDown={onKeyDown}>
       <div class="ag-cp-head">
         <b>Rewind</b>
         <span class="muted">Pick a turn to go back to</span>
         <span style={{ flex: 1 }} />
         {!naming && (
-          <Button size="sm" kind="ghost" icon="flag" disabled={locked || busy || !conv.items.length}
+          <Button class="ag-cp-name-trigger" size="sm" kind="ghost" icon="flag" disabled={locked || busy || !conv.items.length}
             title={locked ? WAIT : !conv.items.length ? "Send a first message, then add a checkpoint." : "Name the point this chat is at now, so you can rewind to it later"}
             onClick={() => { setNote(""); setNaming(true); }}>Add a checkpoint</Button>
         )}
         <Button size="sm" kind="ghost" onClick={close} title="Close (Escape); nothing was changed">Close</Button>
       </div>
       {naming && (
-        <form class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <form ref={namingForm} class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <input ref={input} class="inp" type="text" aria-label="Checkpoint name" maxLength={MARK_LABEL_MAX} placeholder={defaultMarkLabel(conv)}
             value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)}
             onCompositionStart={() => { if (namingOpen.current) composingName.current = true; }}
             onCompositionEnd={(e) => { if (namingOpen.current) { setName(e.currentTarget.value); composingName.current = false; } }} />
           <Button size="sm" kind="primary" type="submit" disabled={busy || locked}>{busy ? "Adding…" : "Add"}</Button>
-          <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setNaming(false); setName(""); }}>Cancel</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => dismissNaming(true)}>Cancel</Button>
         </form>
       )}
       {undo?.kind === "ready" && (
