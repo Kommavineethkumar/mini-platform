@@ -444,6 +444,42 @@ describe("refining a diagram on the board", () => {
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["Ready?", "Ship it", "Start"]);
   });
 
+
+  it("does not apply node removal over a teammate connector added while the flowchart response was held", async () => {
+    await seeded();
+    await command("Refine diagram");
+    await typeInto(field("What to change"), "Remove Ship");
+    const run = held();
+    let suggestion = "";
+    call.mockImplementationOnce((req: Req, opts: Opts) => {
+      const text = shown(req.messages[0]?.content ?? "");
+      const ship = need(/(\w+)\[\s*"?Ship/.exec(text), "the Ship node")[1];
+      suggestion = text.split("\n").filter(line => !line.includes(ship)).join("\n");
+      return run.stream(req, opts);
+    });
+    await click(button("Refine", need(panel(), "the panel")));
+    await vi.waitFor(() => expect(run.signal()).toBeTruthy());
+    const live = need(await opened.get("canvas"), "the board's room");
+    const ship = need(live.entries().find(e => (e.value as AnyShape).text === "Ship"), "Ship");
+    const start = need(live.entries().find(e => (e.value as AnyShape).text === "Start"), "Start");
+    const line = need((await lines())[0], "diagram connector");
+    const peerLink = "teammate:1";
+    // Simulate a teammate's change through the exact rendered room; no model or Portal is called.
+    await act(async () => { await live.update(peerLink, { ...line, text: "New peer connector",
+      from: { shape: start.id, side: "auto" }, to: { shape: ship.id, side: "auto" },
+    } as AnyShape); });
+    const ids = live.entries().map(e => e.id).sort();
+    await act(() => run.settle(suggestion));
+    await vi.waitFor(() => expect(button("Apply", need(panel(), "the panel"))).toBeTruthy());
+    const apply = button("Apply", need(panel(), "the panel"));
+    await click(apply);
+    expect(live.entries().map(e => e.id).sort(), "Refine must not erase any of the teammate's work").toEqual(ids);
+    expect(live.get(peerLink)?.value).toMatchObject({ text: "New peer connector" });
+    expect(apply.disabled).toBe(true);
+    expect(alertText()).toMatch(/connector.*changed on the board/i);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(action).not.toHaveBeenCalled();
+  });
   it("suggests children for one selected shape and adds them under it", async () => {
     const r = await room("canvas");
     await r.batch([{ op: "set", id: "me1:1", value: rect({ text: "Launch", x: 300, y: 200, w: 120, h: 60 }) }]);

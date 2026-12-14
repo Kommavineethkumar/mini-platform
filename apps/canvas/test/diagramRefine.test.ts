@@ -114,6 +114,25 @@ describe("the refine diff", () => {
     expect(out.changes).toMatchObject({ kept: 3, removed: 1 });
   });
 
+
+  it.each([true, false])("keeps a teammate connector added after the diagram was read (on removed node: %s)", attachedToRemoved => {
+    const { doc, base } = board();
+    const [fix] = shapeOf(doc, "Fix"), [ship] = shapeOf(doc, "Ship"), [start] = shapeOf(doc, "Start");
+    const linked = "teammate:1" as ShapeId;
+    const theirs = applied(doc, [{ op: "create", id: linked, shape: {
+      ...lines(doc)[0]!, text: "New peer connector",
+      from: { shape: start, side: "auto" }, to: { shape: attachedToRemoved ? fix : ship, side: "auto" },
+    } }]);
+    const answer = edited(base, text => text.split("\n").filter(line => !line.includes("Fix") && !/\bn4\b/.test(line)).join("\n"));
+    expect(changedSince(base, theirs)).toBe(0); // None of the previously shown rows changed.
+    const result = refine(base, theirs, answer);
+    if (attachedToRemoved) expect(result).toMatchObject({ ok: false, reason: "changed" });
+    else {
+      const next = applied(theirs, ok(result).ops);
+      expect(next.has(fix)).toBe(false);
+      expect(next.get(linked)).toEqual(theirs.get(linked));
+    }
+  });
   it("adds, removes and relabels edges between kept nodes without touching the nodes", () => {
     const { doc, base } = board();
     const [a, , c, d] = base.graph.nodes.map((n) => n.id);

@@ -35,6 +35,8 @@ export interface RefineBase {
   lines: ShapeId[];
   /** Each of those shapes and connectors as it was, less where it sits. */
   stamp: Map<ShapeId, string>;
+  /** Attached connectors that a node removal might delete, even if outside the Mermaid selection. */
+  attachmentStamp: Map<ShapeId, string>;
   skipped: Skipped;
 }
 
@@ -76,8 +78,13 @@ export function refineBase(doc: Doc, tree: Tree, ids: readonly ShapeId[]): Refin
   const paired = lines.length === graph.edges.length;
   const stamp = new Map<ShapeId, string>();
   for (const id of [...shapes.values(), ...(paired ? lines : [])]) { const s = doc.get(id); if (s) stamp.set(id, stampOf(s)); }
+  const attachmentStamp = new Map<ShapeId, string>();
+  for (const { id } of removeOps(doc, tree, [...shapes.values()])) {
+    const s = doc.get(id);
+    if (isConnector(s)) attachmentStamp.set(id, stampOf(s));
+  }
   const seen = back.ok && back.value.nodes.length === graph.nodes.length && back.value.edges.length === graph.edges.length ? back.value : graph;
-  return { graph: paired ? graph : { ...graph, edges: [] }, text, seen: paired ? seen : { ...seen, edges: [] }, shapes, lines: paired ? lines : [], stamp, skipped };
+  return { graph: paired ? graph : { ...graph, edges: [] }, text, seen: paired ? seen : { ...seen, edges: [] }, shapes, lines: paired ? lines : [], stamp, attachmentStamp, skipped };
 }
 
 /** What a refine does to the board, counted. */
@@ -125,7 +132,17 @@ export function refineOps(base: RefineBase, next: Graph, target: RefineTarget): 
     return { ok: false, reason: "changed", message: `${moved === 1 ? "A shape of this diagram was" : `${moved} shapes of this diagram were`} changed on the board while the request was out, so nothing was replaced. Ask again to refine the diagram as it is now.` };
   }
   const { doc, tree } = target;
-  const changes: Changes = { kept: 0, added: 0, removed: 0, relabelled: 0, reshaped: 0, linesAdded: 0, linesRemoved: 0, linesChanged: 0 };
+  const nextIds = new Set(next.nodes.map((n) => n.id));
+  const gone = [...base.shapes].filter(([name]) => !nextIds.has(name)).map(([, id]) => id);
+  const deletes = new Set<ShapeId>(removeOps(doc, tree, gone).map((op) => op.id));
+  // Deleting a node also deletes its current attachments, which can include work added after the ask.
+  for (const id of deletes) {
+    const s = doc.get(id);
+    if (isConnector(s) && base.attachmentStamp.get(id) !== stampOf(s)) {
+      return { ok: false, reason: "changed", message: "A connector on a shape this refinement would remove was added or changed on the board. Nothing was replaced. Ask again to refine the current diagram." };
+    }
+  }
+  const changes: Changes = { kept: 0, added: 0, removed: gone.length, relabelled: 0, reshaped: 0, linesAdded: 0, linesRemoved: 0, linesChanged: 0 };
 
   // The new graph laid out on an empty board, for the size and relative place of what is new. Groups are left out, so
   // every box is in one space.
@@ -137,13 +154,9 @@ export function refineOps(base: RefineBase, next: Graph, target: RefineTarget): 
   for (const op of laid.ops) if (op.op === "create") sketch.set(op.id, op.shape);
   const sketchBox = (name: string): BoxShape | undefined => { const id = laid.nodes.get(name); const s = id ? sketch.get(id) : undefined; return isBox(s) ? s : undefined; };
 
-  const nextIds = new Set(next.nodes.map((n) => n.id));
   const seenNode = new Map(base.seen.nodes.map((n) => [n.id, n]));
   const real = new Map<string, ShapeId>();
   for (const n of next.nodes) { const id = base.shapes.get(n.id); if (id) real.set(n.id, id); }
-  const gone = [...base.shapes].filter(([name]) => !nextIds.has(name)).map(([, id]) => id);
-  const deletes = new Set<ShapeId>(removeOps(doc, tree, gone).map((op) => op.id));
-  changes.removed = gone.length;
 
   const updates: DocOp[] = [], creates: DocOp[] = [];
   // Kept nodes: the label and the outline, when the answer changed them.
