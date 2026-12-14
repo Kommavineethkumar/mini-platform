@@ -3,7 +3,7 @@
 // does not run. There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { forkPreview, type ForkPreview } from "../core/branch";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -83,6 +83,8 @@ export interface MessageMenuProps {
 
 type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string };
 
+let latestMenuCopy = 0;
+
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
 export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
@@ -90,6 +92,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { currentOpen.current = null; }, []);
+  const copyView = useMemo(() => ({}), [c, itemId, what, text]);
+  const visibleCopyView = useRef<object>();
+  useLayoutEffect(() => {
+    visibleCopyView.current = copyView;
+    return () => { visibleCopyView.current = undefined; };
+  }, [copyView]);
   const close = () => {
     if (currentOpen.current !== open) return;
     const back = open?.anchor;
@@ -118,9 +126,14 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
   }, [open?.kind, !!open]);
   const copy = async () => {
-    const copying = copyText(text);
+    if (!open || currentOpen.current !== open || visibleCopyView.current !== copyView) return;
+    const chat = c.state.conv?.id;
+    const attempt = ++latestMenuCopy;
+    const current = () => visibleCopyView.current === copyView && latestMenuCopy === attempt && c.state.conv?.id === chat;
+    const copying = copyText(text, current).catch(() => false);
     close();
     const ok = await copying;
+    if (!current()) return;
     if (ok) toast(c, what === "answer" ? "Answer copied" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };

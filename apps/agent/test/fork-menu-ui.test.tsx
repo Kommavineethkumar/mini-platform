@@ -237,6 +237,41 @@ describe("The ⋯ menu on a message and an answer", () => {
     }
   });
 
+  it.each(["leave chat", "copy a newer item", "keep current item"] as const)("only falls back to copy a current chat menu item (%s)", async (scenario) => {
+    const { c, toasts, failures, sent } = await setup();
+    await seed(c, chat());
+    await show(c);
+    let rejectFirst!: (cause: Error) => void;
+    const pending = new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+    const write = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+    const fallback = vi.fn(() => true);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    try {
+      await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
+      await click(btn("Copy"));
+      expect(write).toHaveBeenCalledExactlyOnceWith("3 vendors over budget.");
+      if (scenario === "leave chat") await act(() => render(null, root));
+      if (scenario === "copy a newer item") {
+        await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+        await click(btn("Copy"));
+        await vi.waitFor(() => expect(toasts).toEqual(["Message copied"]));
+      }
+      await act(async () => { rejectFirst(new Error("Fixture clipboard rejected the first write")); await pending.catch(() => {}); });
+      await settle();
+      expect(fallback).toHaveBeenCalledTimes(scenario === "keep current item" ? 1 : 0);
+      expect(toasts).toEqual(scenario === "copy a newer item" ? ["Message copied"] : scenario === "keep current item" ? ["Answer copied"] : []);
+      expect(failures).toEqual([]);
+      expect(sent).toEqual([]);
+    } finally {
+      rejectFirst(new Error("Fixture finished"));
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+      if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("a copy that could not reach the clipboard says so as a failure, not with the success check", async () => {
     const { c, toasts, failures } = await setup();
     await seed(c, chat());
