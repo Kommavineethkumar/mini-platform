@@ -57,6 +57,51 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("uses the confirmed private reply write when a subsequent device read would fail", async () => {
+    const { c, request } = client();
+    const kv = draftDevice();
+    const hash = "a".repeat(64);
+    const originalGet = kv.get.bind(kv);
+    const originalExchange = kv.compareExchange.bind(kv);
+    const replyKey = "reader.saved-reply-drafts.v1:acct";
+    let confirmedWrite = false;
+    let readsAfterWrite = 0;
+    kv.get = async <T,>(key: string, workspace?: string) => {
+      if (key === replyKey && confirmedWrite && ++readsAfterWrite === 1) throw new Error("Temporary device read failure");
+      return originalGet<T>(key, workspace);
+    };
+    const write = vi.spyOn(kv, "compareExchange").mockImplementation(async (...args) => {
+      const result = await originalExchange(...args);
+      if (args[0] === replyKey && result) confirmedWrite = true;
+      return result;
+    });
+    const note: Note = { id:"note_1", revision:1, contentHash:hash, body:"Original question", author:meta.createdBy, createdAt:1,
+      anchor:{kind:"page", page:2, quote:null, prefix:null, suffix:null}, outdated:false,
+      onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
+      reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
+    const show = () => act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+    await show();
+    const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    await type(field(), "Reply for later, not for Portal");
+    await press("Keep reply draft");
+    await vi.waitFor(() => expect(confirmedWrite).toBe(true));
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+    expect(field().value).toBe("");
+    expect(readsAfterWrite).toBe(0);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+
+    // A later restore still verifies the exact saved row with a fresh read.
+    await press("Restore saved reply");
+    expect(field().value).toBe("");
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe("Reply for later, not for Portal"));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("recovers saved reply drafts after a failed device read without posting or autosaving", async () => {
     const { c, request } = client();
     const kv = draftDevice();

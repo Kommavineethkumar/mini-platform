@@ -350,9 +350,7 @@ function ReviewPane(p: ReviewPanelProps) {
         || !body.trim() || savedReply(note) || !mayEditReply(note.id)) return;
     keepingLocalDraft.current = true;
     try {
-      await savedReplyStorage.keep({ ...replyAnchor(note), body });
-      if (!scopeCurrent() || !visibleKey.current) return;
-      const rows = await savedReplyStorage.list();
+      const rows = await savedReplyStorage.keep({ ...replyAnchor(note), body });
       if (!scopeCurrent() || !visibleKey.current) return;
       setSavedReplies(rows);
       setReplies(previous => {

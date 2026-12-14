@@ -50,7 +50,9 @@ export function savedReplyStore(kv: DraftKv, account: string, workspace: string)
       const before = await read(), rows = before ?? [];
       if (rows.some(row => matchesReplyDraft(row, draft))) throw new Error("A draft for this comment is already saved here.");
       if (rows.length >= MAX_PENDING_REPLIES) throw new Error("Remove a saved reply before keeping another.");
-      await replace(before, [...rows, { ...draft, id: crypto.randomUUID() }]);
+      const next = [...rows, { ...draft, id: crypto.randomUUID() }];
+      await replace(before, next);
+      return next;
     },
     async remove(draft: SavedReply) {
       const before = await read();
