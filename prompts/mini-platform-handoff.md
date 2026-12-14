@@ -25576,3 +25576,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the fallback new comment send tied to the exact board scope and frame across navigation. Returning to the sending frame should show its pending state; only its unchanged draft clears when the send completes. Do not leak the draft to another frame.
 
 **Verification:** A held synthetic teammate relay recorded two posts on old code and one with the fix. 170 collaboration tests and Canvas TypeScript passed; three opt-ins skipped. No real board messages.
+
+## Prompt 3000: Team Board stops following an unconfirmed session when replacing a room
+
+**Status:** Verified on main (f661287538d838765157e2b5b0ffbcf0143b61b1). Not deployed.
+
+**Prompt:** When the room handle changes, keep the current card and stop following unless the exact teammate session is already present. Do not navigate on a later reappearance without explicit refollow. Preserve an already-confirmed session.
+
+**Verification:** Old code unexpectedly jumped to a later teammate task. 150 offline tests and Team Board TypeScript passed; three opt-ins skipped. No live room operations.
+
+## Prompt 3001: Files offers Retry when a folder response contains incomplete entries
+
+**Status:** Verified on main (d92d6355fc9460ae2671d720367372fb5859df98). Not deployed.
+
+**Prompt:** Validate a folder response before adopting its rows or opening a preview. Require complete paths, known kinds, and valid nonnegative sizes. Keep valid empty results valid and preserve the prior trusted view during quiet refresh.
+
+**Verification:** Two old incomplete-row cases failed. All 172 focused offline tests and Files TypeScript passed. No real folder changes or native run.
