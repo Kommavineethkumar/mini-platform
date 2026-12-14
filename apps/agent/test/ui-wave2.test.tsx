@@ -4196,6 +4196,38 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     expect(row("profile:notes")).not.toMatch(/Superseded|Retracted|v\d/);
   });
 
+  it("leaves only the exact versionless saved skill row unconfirmed", async () => {
+    const { version: _version, ...versionless } = live("triage", 2);
+    const earlier = { ...recorded[0]!, id: "team:acme:agenda", name: "agenda" };
+    const newer = { ...recorded[0]!, id: "team:acme:brief", name: "brief" };
+    const { c, mini, skillCalls, invoked } = await setup({
+      skills: [versionless, live("style", 4, "workspace", "ws_1"), live("agenda", 1), live("brief", 3)],
+    });
+    const model = vi.spyOn(mini, "capStream");
+    const before = skillCalls.length;
+    const original = { workspace: "ws_1", project: "p_a" };
+    await c.store.saveRun(run("versionless_skill", { skills: [...recorded, earlier, newer], skillsContext: original }));
+    await act(() => render(<RunView c={c} runId="versionless_skill" />, root));
+    const list = () => need(root.querySelector('[aria-label="Skills used"]'), "skill receipt");
+    const row = (id: string) => need(list().querySelector('[data-skill="' + id + '"]'), id).textContent;
+    // Wait for both the saved receipt and its latest metadata to be presented.
+    await vi.waitFor(() => expect(row(newer.id)).toContain("Superseded"));
+    expect(skillCalls.slice(before)).toEqual([original]);
+    expect(invoked).toEqual([]);
+    expect(model).not.toHaveBeenCalled();
+    expect(btn("Retry skill versions")).toBeUndefined();
+    expect(row(recorded[1]!.id)).toContain("Retracted"); // exact ID absent
+    expect(row(earlier.id)).toContain("Retracted"); // exact ID known, but at an earlier version
+    expect(row(recorded[2]!.id)).toContain("v4");
+    expect(row(recorded[2]!.id)).not.toMatch(/Can't check|Retracted|Superseded/);
+    expect(row(newer.id)).toContain("v2");
+    expect(row(newer.id)).not.toContain("v3");
+    expect(row(recorded[0]!.id)).toContain("v2");
+    expect(row(recorded[0]!.id)).toContain("Can't check");
+    expect(row(recorded[0]!.id)).not.toContain("Retracted");
+    expect(list().textContent?.match(/Can't check/g)).toEqual(["Can't check"]);
+  });
+
   it.each(["unavailable", "malformed"] as const)("does not mark a skill retracted when the saved run list is %s", async (fault) => {
     const { c, mini } = await setup();
     const original = { workspace: "ws_1", project: "p_a" };
