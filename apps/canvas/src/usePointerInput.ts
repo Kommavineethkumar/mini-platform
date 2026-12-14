@@ -2,7 +2,7 @@
 // machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
-import { isBox, isKnown, removeOps, textOf, topLevel, type BoxKind, type Rect, type ShapeId } from "./model";
+import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -48,6 +48,7 @@ export interface PointerHost {
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
   connect(e: Extract<Effect, { type: "connect" }>): void;
+  connectorChanged?(): void;
   mind: ReturnType<typeof useMindMap>;
 }
 
@@ -138,6 +139,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "resize": resizeTo(e.id, e.rect, e.final); break;
     }
   };
+  const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
@@ -150,6 +152,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     });
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    const reviewedEnd = connectorStart.current;
+    if (before.kind !== "connecting" && r.mode.kind === "connecting") {
+      const { id, end } = r.mode, line = id === null ? undefined : layout.doc.get(id);
+      connectorStart.current = id && isConnector(line)
+        ? { room: roomRef.current, id, end, parent: line.parent.id, value: line[end] } : null;
+    } else if (r.mode.kind !== "connecting") connectorStart.current = null;
     if (r.mode.kind === "idle" || r.mode.kind === "editingText") activePointer.current = null;
     if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
     if (before.kind !== "editingText" && r.mode.kind === "editingText") {
@@ -161,7 +169,18 @@ export function usePointerInput(host: PointerHost): PointerApi {
       textStart.current = null;
       setEditing(null);
     }
-    for (const e of r.effects) apply(e);
+    for (const e of r.effects) {
+      if (e.type === "connect" && e.id) {
+        if (!reviewedEnd || reviewedEnd.room !== roomRef.current || reviewedEnd.id !== e.id || reviewedEnd.end !== e.end) continue;
+        const line = store.current.doc.get(e.id);
+        if (!isConnector(line)) continue;
+        if (line.parent.id !== reviewedEnd.parent || !sameEnd(line[e.end], reviewedEnd.value)) {
+          hostRef.current.connectorChanged?.();
+          continue;
+        }
+      }
+      apply(e);
+    }
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
     if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
     invalidate();

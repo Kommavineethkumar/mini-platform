@@ -51,7 +51,7 @@ import { LINK_GONE, linkParams } from "../src/links";
 import { openCanvasChannel } from "../src/chat";
 import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
-import type { BoxShape as Shape } from "../src/model";
+import type { BoxShape as Shape, Connector } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
 import { VERSIONS_ROOM, validVersion, type Version } from "../src/nextVersion";
 import { WORKSHOP_ROOM, newSession, sessionId, validEntry, type WorkshopEntry } from "../src/workshop";
@@ -283,6 +283,43 @@ describe("Canvas in a team workspace", () => {
     expect(net.log.length).toBe(before + 4);
   });
 
+
+  it.each([true, false])("preserves a teammate connector edit received during a tip drag (same tip: %s)", async sameTip => {
+    const asha = await teammate();
+    const [a, b, c] = ["asha1:1", "asha1:2", "asha1:3"] as const;
+    for (const [i, id] of [a, b, c].entries()) {
+      await asha.update(id, rect({ x: i * 200, parent: { id: "root", pos: ["A", "B", "C"][i]! } }));
+    }
+    await mount(teamScope("member"));
+    await key("l");
+    await drag([50, 50], [250, 50]);
+    const line = must(asha.entries().find(e => e.value.kind === "connector"), "connected line");
+    expect(line.value).toMatchObject({ from: { shape: a }, to: { shape: b } });
+    expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+
+    await pointer("pointerdown", 200, 50);
+    await pointer("pointermove", 180, 155);
+    const current = line.value as Connector;
+    const theirs: Connector = sameTip ? { ...current, to: { shape: c, side: "auto" } } : { ...current, stroke: "danger" };
+    const before = net.log.length;
+    await act(async () => { await asha.update(line.id, theirs, { ifSeq: line.seq }); });
+    await tick();
+    await pointer("pointerup", 210, 175);
+    await tick(100);
+    if (sameTip) {
+      expect(asha.get(line.id)?.value, "releasing the old handle must not undo the teammate's destination").toEqual(theirs);
+      expect(net.log).toHaveLength(before + 1);
+      expect(host.textContent).toContain("Someone moved this connector end. Drag it again from its current position.");
+      await drag([400, 50], [250, 195]);
+      await waitFor(() => expect(asha.get(line.id)?.value).toMatchObject({ to: { x: 250, y: 195 } }));
+      expect(net.log).toHaveLength(before + 2);
+      await key("z", { ctrlKey: true });
+      await waitFor(() => expect(asha.get(line.id)?.value).toEqual(theirs));
+    } else {
+      expect(asha.get(line.id)?.value).toMatchObject({ stroke: "danger", to: { x: 210, y: 175 } });
+      expect(net.log).toHaveLength(before + 2);
+    }
+  });
   it("a drawn rectangle reaches a teammate, and theirs shows up here", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ x: 300, y: 0 }), ifSeq: 0 }]);
