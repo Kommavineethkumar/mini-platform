@@ -26260,3 +26260,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Scope unfinished goal composition to its tab and article. Restore only that tab’s last completed goal and do not block Rewrite on another tab. Do not add provider calls or send anything automatically.
 
 **Verification:** Old fixture disabled the second tab’s Rewrite. 68 focused offline tests across four suites and independent Browser TypeScript passed.
+
+## Prompt 3085: Canvas keeps a private title if a teammate starts Workshop first
+
+**Status:** Verified on main (ba5c5c7572c994283d6513dac824b302f15f6dcd). Not deployed.
+
+**Prompt:** Keep exact local unsent title copyable when a teammate’s Workshop hides the starter input. Confirm discard before closing, allow Keep, and do not auto-start or modify the teammate’s session.
+
+**Verification:** Old rendered fixture lost access to the title. Five scoped collaboration cases and 103 Workshop tests passed (5 opted out); independent Canvas TypeScript passed. Synthetic only.
+
+## Prompt 3086: Team Board keeps shared Notes editable without exact save confirmation
+
+**Status:** Verified on main (357be5420097a7c2d453e63f39ac1734986d1856). Not deployed.
+
+**Prompt:** Confirm ordinary Notes save only for the same task and board and exact expected text after Portal’s trailing whitespace handling. Preserve leading indentation and valid clear; keep unconfirmed draft editable without retrying automatically.
+
+**Verification:** Four false-close regressions failed on baseline. 117 focused offline tests and independent Team Board TypeScript passed (one opted out). No live writes.
