@@ -22240,3 +22240,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show separate states for no latest run, missing exact latest memory details, and a confirmed empty Notebook list. Only highlight the recorded IDs for the exact latest run, not an older one. Leave storage, reads and the existing toggle behavior unchanged.
 
 **Verification:** Four intended baseline failures; six focused offline checks and full Agent TypeScript passed. Nine unrelated cases not selected. No actual memory or provider operations, native test or deployment.
+
+## Prompt 2584: Confirm personal Notes Unpin only for the exact note
+
+**Status:** Verified on main (ea18555c552c5f853c1830067b46a4742515a385). Not deployed.
+
+**Prompt:** For sidebar Unpin, confirm success and update the current list only if the reply is for the same personal note and says it is unpinned. Treat mismatches, missing confirmation and obsolete scopes as not confirmed, without rereading or retrying automatically. Leave team behavior unchanged.
+
+**Verification:** Two receipt regressions failed on baseline. 73 focused offline tests and Notes TypeScript passed, including a scope switch and exact success. No real records/actions, native test or deployment.
