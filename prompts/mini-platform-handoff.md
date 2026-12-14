@@ -23216,3 +23216,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show an in-pane unconfirmed result for an interrupted run’s Resume or Discard only while that exact run opening remains current, without adding retries or changing recovery behavior.
 
 **Verification:** Two old-source cases were silent. All 47 focused offline Run Details tests and Agent TypeScript passed. The mocked read failed before dispatch; no model, tool, storage write, or native behavior exercised.
+
+## Prompt 2706: Team Board: preserve a milestone draft when its linked task goes away
+
+**Status:** Verified on main (aaddf2baf2a536c819e047c9b40e8469a5cd25ab). Not deployed.
+
+**Prompt:** Before discarding a milestone draft to open a linked task, check that the same board still shows the exact task linked; preserve the draft and explain why if it no longer does.
+
+**Verification:** Two regressions failed on the old source. All 63 focused offline tests and Team Board TypeScript passed. Same-ID rename still opens once, same-title replacement never opens without a fresh choice. No extra application reads/writes or native collaboration tested.
