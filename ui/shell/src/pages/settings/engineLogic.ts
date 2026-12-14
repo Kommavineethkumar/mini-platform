@@ -242,17 +242,56 @@ export function onboardingCards(list: EngineInfo[], platform: Platform): EngineC
 export const CARRIES_OVER = ["Open tabs", "History", "Bookmarks", "Saved passwords", "Cookies"] as const;
 export const MAY_NOT_CARRY = ["Site storage: what sites keep on this computer (local storage, IndexedDB, offline data)"] as const;
 
-export interface SwitchCopy { title: string; lead: string; carries: readonly string[]; mayNot: readonly string[]; warning: string; confirm: string }
+/** The id the host gives the CEF way of browsing (`CEF_ENGINE_ID` in crates/mini-host/src/engines/mod.rs). */
+export const CEF_ENGINE = "cef";
+/** True for a change to or from the CEF way: the only changes where the host has something to say about sign-ins. */
+export const involvesCef = (from: { id?: string } | undefined, to: { id?: string }): boolean => from?.id !== to.id && (from?.id === CEF_ENGINE || to.id === CEF_ENGINE);
+/** Always true, so it cannot go stale: a change only affects new tabs. */
+export const OPEN_TABS_LINE = "Tabs that are already open keep browsing the way they do now.";
 
+/** The parts of an engine the result line reads; `id` lets it tell the CEF way. */
+export type EngineRef = Pick<EngineInfo, "builtIn" | "family" | "label"> & { id?: string };
+
+export interface SwitchCopy {
+  title: string; lead: string; carries: readonly string[]; mayNot: readonly string[]; confirm: string; keep: string;
+  /** The name of the dialog for a screen reader. */
+  label: string;
+  /** The sign-out sentence for a change between the other engines. Absent for the CEF way: the host says what happens to sign-ins in its answer. */
+  warning?: string;
+  /** Lines that are always true for this change. */
+  notes: readonly string[];
+}
+
+/**
+ * What the confirm step says. A change to or from the CEF way writes no sentence about cookies or sign-ins here (the host does not
+ * carry them yet, and will one day): `switchResultLine` and `switchWarnings` show what the host answers, so no copy goes stale. That
+ * change also does not name the way (the name is the owner's decision D7).
+ */
 export function switchCopy(from: EngineInfo | undefined, to: EngineInfo): SwitchCopy {
   const name = shortName(to);
+  if (involvesCef(from, to)) {
+    return {
+      title: "Change how Mini browses?",
+      label: "Change how Mini browses",
+      lead: "New tabs will browse the new way.",
+      // Not "Open tabs" (the note below says they stay as they are) and not "Cookies" (the host says what happens to sign-ins).
+      carries: CARRIES_OVER.filter((t) => t !== "Cookies" && t !== "Open tabs"),
+      mayNot: MAY_NOT_CARRY,
+      notes: [OPEN_TABS_LINE],
+      confirm: "Change how Mini browses",
+      keep: "Keep as it is",
+    };
+  }
   return {
     title: `Switch to ${name}?`,
+    label: "Switch engine",
     lead: `New tabs will use ${name}. Running tabs${from ? ` in ${shortName(from)}` : ""} keep their current engine.`,
     carries: CARRIES_OVER,
     mayNot: MAY_NOT_CARRY,
     warning: "Some sites may sign you out. Cookies are carried across, but site storage is not, so a few sites will ask you to sign in again.",
+    notes: [],
     confirm: `Switch to ${name}`,
+    keep: "Cancel",
   };
 }
 
@@ -269,8 +308,9 @@ const listWords = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(
  * missing, never guessed. `migrate` false (no cookies were asked for) says so instead of "no cookies moved".
  * "Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local storage, IndexedDB, service workers and cache."
  */
-export function switchResultLine(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">, migrate = true): string {
-  const head = `${to ? `Switched to ${shortName(to)}` : "Engine switched"}.`;
+export function switchResultLine(r: SwitchResult | undefined, to?: EngineRef, migrate = true, from?: { id?: string }): string {
+  // A change to or from the CEF way does not name it (decision D7), and "Chromium" would be wrong for it.
+  const head = to && involvesCef(from, to) ? "Switched." : `${to ? `Switched to ${shortName(to)}` : "Engine switched"}.`;
   const moved = count(r?.cookies?.moved);
   const skipped = count(r?.cookies?.skipped);
   let cookies: string;
@@ -286,8 +326,20 @@ export function switchResultLine(r: SwitchResult | undefined, to?: Pick<EngineIn
   return `${head} ${cookies}${storage}`;
 }
 
-/** Warnings the host adds to a switch, joined for display. */
-export const switchWarnings = (r?: SwitchResult) => (r?.warnings ?? []).filter((w) => typeof w === "string" && w.trim());
+/** Warnings the host adds to a switch: trimmed, and each said once. */
+export function switchWarnings(r?: SwitchResult): string[] {
+  const w: unknown = r?.warnings;
+  const list = Array.isArray(w) ? w : [];
+  return [...new Set(list.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()))];
+}
+
+/** The persistent note after a switch: the result line, then each host warning once. With no warnings it is the result line alone. */
+export const switchOutcome = (r: SwitchResult | undefined, to?: EngineRef, migrate = true, from?: { id?: string }): string =>
+  [switchResultLine(r, to, migrate, from), ...switchWarnings(r)].join(" ");
+
+/** The toast after a switch. A change to or from the CEF way does not name an engine (decision D7). */
+export const switchToast = (from: { id?: string } | undefined, to: EngineInfo): string =>
+  involvesCef(from, to) ? `Mini now browses the new way. ${OPEN_TABS_LINE}` : `Default engine is now ${shortName(to)}. Open tabs keep their engine.`;
 
 // ---------------------------------------------------------------- remember "switch me when the download finishes"
 

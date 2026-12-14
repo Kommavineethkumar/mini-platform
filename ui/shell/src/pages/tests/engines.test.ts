@@ -3,8 +3,8 @@ import type { EngineInfo, EngineProgress, SwitchResult } from "../../api/client"
 import { api, mergeCatalogEngines, normalizeEngines } from "../../api/client";
 import { createEngineBus, createSwitchWatcher, type EngineEvent } from "../settings/engineLive";
 import {
-  PENDING_KEY, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, featureSummary, kindOf, loadPending, onboardingCards, pickLabel, pickPlan, platformOf,
-  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, startProblem, switchCopy, switchResultLine, switchWarnings,
+  OPEN_TABS_LINE, PENDING_KEY, applyProgress, involvesCef, currentEngineId, engineStatus, engineTitle, featureRows, featureSummary, kindOf, loadPending, onboardingCards, pickLabel, pickPlan, platformOf,
+  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, startProblem, switchCopy, switchOutcome, switchResultLine, switchToast, switchWarnings,
 } from "../settings/engineLogic";
 
 const MB = 1024 * 1024;
@@ -161,6 +161,74 @@ describe("switching copy", () => {
   });
 });
 
+describe("changing how Mini browses to or from the CEF way (C7)", () => {
+  const cef = (o: Partial<EngineInfo> = {}): EngineInfo => chromium({ id: "cef", label: "CEF", downloaded: true, ...o });
+  const none = (): SwitchResult => ({ cookies: { moved: 0, skipped: 0 }, notMoved: [], warnings: [] });
+  const HOST = "Sign-ins are not carried over yet.";
+
+  it("applies only when exactly one side is the CEF way", () => {
+    expect(involvesCef(system(), cef())).toBe(true);
+    expect(involvesCef(cef(), system())).toBe(true);
+    expect(involvesCef(cef(), chromium())).toBe(true);
+    expect(involvesCef(chromium(), cef())).toBe(true);
+    expect(involvesCef(undefined, cef())).toBe(true);
+    expect(involvesCef(cef(), cef())).toBe(false);
+    expect(involvesCef(system(), chromium())).toBe(false);
+    expect(involvesCef(chromium(), system())).toBe(false);
+    expect(involvesCef(system(), webkit())).toBe(false);
+  });
+  it("adds the open-tabs line for a change to or from CEF, and not for the others", () => {
+    expect(switchCopy(system(), cef()).notes).toEqual([OPEN_TABS_LINE]);
+    expect(switchCopy(cef(), system()).notes).toEqual([OPEN_TABS_LINE]);
+    expect(switchCopy(system(), chromium({ downloaded: true })).notes).toEqual([]);
+    expect(switchCopy(chromium(), system()).notes).toEqual([]);
+    expect(OPEN_TABS_LINE).toBe("Tabs that are already open keep browsing the way they do now.");
+  });
+  it("writes no sentence about sign-ins or cookies of its own for CEF", () => {
+    for (const c of [switchCopy(system(), cef()), switchCopy(cef(), system())]) {
+      const all = [c.title, c.label, c.lead, c.confirm, c.keep, c.warning ?? "", ...c.notes, ...c.carries, ...c.mayNot].join(" | ");
+      expect(c.warning).toBeUndefined();
+      expect(all).not.toMatch(/sign|cookie/i);
+      expect(all).not.toMatch(/engine|chromium|cef/i);
+      expect(c.confirm).toBe("Change how Mini browses");
+      expect(c.label).toBe("Change how Mini browses");
+      expect(c.carries).not.toContain("Open tabs");
+      expect(c.keep).toBe("Keep as it is");
+    }
+  });
+  it("keeps the existing copy and Cancel button for the other changes", () => {
+    const c = switchCopy(system(), chromium({ downloaded: true }));
+    expect(c.keep).toBe("Cancel");
+    expect(c.warning).toMatch(/Some sites may sign you out/);
+    expect(c.carries).toContain("Cookies");
+    expect(c.label).toBe("Switch engine");
+  });
+  it("shows each host warning once, trimmed, and nothing when the list is empty", () => {
+    expect(switchWarnings({ ...none(), warnings: [HOST, ` ${HOST} `, HOST, "Another."] })).toEqual([HOST, "Another."]);
+    expect(switchWarnings(none())).toEqual([]);
+    expect(switchWarnings(undefined)).toEqual([]);
+    expect(switchWarnings({ ...none(), warnings: undefined } as unknown as SwitchResult)).toEqual([]);
+    expect(switchWarnings({ ...none(), warnings: "no" } as unknown as SwitchResult)).toEqual([]);
+  });
+  it("puts the host's warnings after the result line, once, and no sign-in sentence of its own", () => {
+    const line = switchOutcome({ ...none(), warnings: [HOST, HOST] }, cef(), true, system());
+    expect(line).toBe(`Switched. No cookies moved; none skipped. ${HOST}`);
+    expect(line.split(HOST)).toHaveLength(2);
+    const empty = switchOutcome(none(), cef(), true, system());
+    expect(empty).toBe(switchResultLine(none(), cef(), true, system()));
+    expect(empty).not.toMatch(/sign-in/i);
+  });
+  it("names no engine after a change to or from CEF, and keeps the names for the others", () => {
+    expect(switchResultLine(none(), cef(), true, system())).toMatch(/^Switched\. /);
+    expect(switchResultLine(none(), cef())).toMatch(/^Switched\. /);
+    expect(switchResultLine(none(), system(), false, cef())).toMatch(/^Switched\. /);
+    expect(switchResultLine(none(), chromium(), true, system())).toMatch(/^Switched to Chromium\. /);
+    expect(switchToast(system(), cef())).toBe(`Mini now browses the new way. ${OPEN_TABS_LINE}`);
+    expect(switchToast(cef(), system())).not.toMatch(/engine|chromium/i);
+    expect(switchToast(system(), chromium())).toBe("Default engine is now Chromium. Open tabs keep their engine.");
+  });
+});
+
 // ---------------------------------------------------------------- live events and the switch watcher
 
 function memory() {
@@ -220,6 +288,18 @@ describe("switch when ready", () => {
     expect(String(s.toast.mock.calls[0]?.[0])).toMatch(/cookies? moved|Moved \d+ cookies?/);
     expect(s.storage.m.has(PENDING_KEY)).toBe(false);
     expect(s.off).toHaveBeenCalled();
+  });
+
+  it("shows the host's warnings once in the toast when the switch was to the CEF way", async () => {
+    const HOST = "Sign-ins are not carried over yet.";
+    const s = setup([system(), chromium({ id: "cef", label: "CEF", downloaded: true })]);
+    s.switchEngine.mockResolvedValueOnce({ ...result, warnings: [HOST, HOST] });
+    s.w.arm("cef");
+    s.emit({ type: "engine.progress", id: "cef", phase: "ready" });
+    await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
+    const text = String(s.toast.mock.calls[0]?.[0]);
+    expect(text.split(HOST)).toHaveLength(2);
+    expect(text).toMatch(/^Chromium is ready\. Switched\. /);
   });
 
   it("gives up with a plain message when the download fails", () => {
