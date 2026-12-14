@@ -24548,3 +24548,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a page is unchecked before the next repaint, retain the final typed note in this review only. Restore it only when the exact same page and excerpt are selected again. Keep unchecked pages out of the preview and do not send anything.
 
 **Verification:** Rendered same-turn input and uncheck loses the final detail on original code; fixed dialog restores it for the same excerpt only, leaving changed excerpts blank. 57 focused tests and TypeScript passed. No deployed or native verification.
+
+## Prompt 2872: Files: retry the renamed folder without discarding an open edit
+
+**Status:** Verified on main (ab02910f97396d2658766157e16e3854e3f9d0c8). Not deployed.
+
+**Prompt:** If an exact confirmed folder rename moves the displayed directory but the destination listing fails, keep the moved directory identity, retire obsolete rows, and let Retry read it without discarding the open file draft.
+
+**Verification:** Rendered fake Files worker moves a folder and rejects its first destination list. The original asks to discard; fixed path keeps the same textarea and wording, reads the renamed folder once, and leaves saved bytes unchanged. 212 focused tests and TypeScript passed. No live file operations.
+
+## Prompt 2873: Portal: show who was never attempted when an invitation batch stops
+
+**Status:** Verified on main (441845fc4b79e1fa6024a61c87e8a88c35bbebe3). Not deployed.
+
+**Prompt:** After an interrupted invitation batch, distinguish recipients for whom no request was sent from issued or uncertain invitations. Show the exact unattempted recipients inside the current dialog only, with no retry, journal changes, or extra storage.
+
+**Verification:** Rendered three-recipient batch confirms one synthetic request, stops before the next, and names only the two untouched recipients. Address/secret bytes remain absent from saved batch storage. All 23 focused tests and TypeScript passed; no real invites or deployment.
+
+## Prompt 2874: Agent Shared Playbooks: retry the exact results page without restarting the search
+
+**Status:** Verified on main (16f777b98f6de576dbbf995afb6f97cfe8d3854e). Not deployed.
+
+**Prompt:** When a later Shared Playbooks results page fails, allow a single-flight Retry using the same active query, filter and cursor. Preserve the page history so Previous still goes to the immediately preceding page.
+
+**Verification:** Rendered third-page regression uses one exact mocked GET despite consecutive Retry activations, keeps the search and returns to page two on Previous. 15 focused tests and TypeScript passed. No real Portal, model, send, or native verification.
