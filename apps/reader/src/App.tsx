@@ -147,9 +147,10 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number }>();
-  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration;
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number; reviewRetry?: { generation: number; activate: () => void } }>();
+  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration ?? noticeEntry?.reviewRetry?.generation;
   const notice = noticeGeneration !== undefined && noticeGeneration !== s.generation ? "" : noticeEntry?.text ?? "";
+  const retryReview = notice ? noticeEntry?.reviewRetry?.activate : undefined;
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -662,6 +663,7 @@ export function App() {
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
     const contextVisit = commentsContextVisit.current;
+    const context = activeContext();
     const request = Symbol();
     pendingReview.current = request;
     const { account, workspace, org, project } = mini.context ?? {};
@@ -695,7 +697,14 @@ export function App() {
       session.goto(at.page);
       if (!at.exact || at.reason) setReview((r) => (r ? { ...r, inexact: { page: at.page, reason: at.reason ?? "no_text" } } : r));
       say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
-    } catch (e) { if (current()) setNotice(explainReview(e)); }
+    } catch (e) {
+      if (!current()) return;
+      const text = explainReview(e);
+      if (prepared) { setNotice(text); return; }
+      setNoticeEntry({ text, reviewRetry: { generation, activate: () => {
+        if (current() && commentsContextVisit.current === contextVisit && sameWorkspace(context, activeContext())) void openReview(ref);
+      } } });
+    }
   }
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
@@ -1191,7 +1200,7 @@ export function App() {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
       return <Empty key={seed?.generation} initialPath={seed?.text} recent={recent} recentLoading={recentLoading}
-        onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()}
+        onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
@@ -1403,7 +1412,7 @@ export function App() {
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
           )}
-          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
         </div>
       )}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
@@ -1421,7 +1430,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void; onRetryReview?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1446,7 +1455,7 @@ export function Empty({ recent, recentLoading, initialPath = "", notice, onPick,
             placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
-      {notice && <p class="err-line" role="alert">{notice}</p>}
+      {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>

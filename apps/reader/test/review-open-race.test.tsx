@@ -861,6 +861,42 @@ async function mountWithSlowFirst(openLatest = true) {
   return { resolve, reject };
 }
 
+it.each(["same workspace", "different workspace"] as const)("retries the exact review link after a temporary opening failure only in its %s", async scope => {
+  const failed = "Review link temporarily unavailable";
+  const attempt = await mountWithSlowFirst(false);
+  await act(async () => attempt.reject(new Error(failed)));
+  await vi.waitFor(() => expect(host.textContent).toContain(failed));
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry opening review");
+  expect(retry).toBeDefined();
+  const before = fx.request.mock.calls.length;
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("This retry must be read-only");
+    if (path === "/me") return { orgs: [] };
+    if (path === "/document-reviews/review") return view;
+    if (path === "/document-reviews/review/revisions/1?pdf=1") return olderReviewed;
+    throw new Error("Unexpected retry route " + path);
+  });
+  if (scope === "different workspace") {
+    const previous = fx.context.workspace;
+    try {
+      fx.context.workspace = "other-fixture-workspace";
+      await act(() => { retry?.click(); });
+      expect(fx.request.mock.calls).toHaveLength(before);
+    } finally { fx.context.workspace = previous; }
+    return;
+  }
+  await act(() => { retry?.click(); retry?.click(); });
+  await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"));
+  expect(pageNumber()).toBe("1");
+  expect(host.textContent).not.toContain(failed);
+  const resumed = fx.request.mock.calls.slice(before);
+  expect(resumed.every(([, method]) => method === "GET")).toBe(true);
+  expect(resumed.filter(([, , path]) => path !== "/me").map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/document-reviews/review/revisions/1?pdf=1"], ["GET", "/document-reviews/review"],
+  ]);
+  expect(fx.freshRequest).not.toHaveBeenCalled();
+});
+
 it("lands on a new workspace PDF's requested page when already in reading view", async () => {
   const pane = () => host.querySelector<HTMLElement>("main.stage");
   const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
