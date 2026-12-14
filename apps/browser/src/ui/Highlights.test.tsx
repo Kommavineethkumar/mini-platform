@@ -865,6 +865,29 @@ describe("recolouring a highlight from the keyboard", () => {
     expect(document.activeElement).toBe(quote());
   });
 
+  it("steps colour once for a held shortcut and once for a fresh press", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+    const passage = quote();
+    passage.focus();
+    await act(() => {
+      for (const repeat of [false, true, true]) {
+        const event = new KeyboardEvent("keydown", { key: "c", repeat, bubbles: true, cancelable: true });
+        passage.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      }
+    });
+    await settle();
+    const savedColor = () => (kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items[0]?.color;
+    expect(savedColor()).toBe("blue");
+    expect(status()).toBe("Blue highlight");
+    expect(document.activeElement).toBe(passage);
+
+    await key(quote(), "c");
+    expect(savedColor()).toBe("pink");
+    expect(status()).toBe("Pink highlight");
+  });
+
   it("other keys do nothing, and Enter still jumps to the passage", async () => {
     await show({ url: article.url, title: article.title });
     select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");

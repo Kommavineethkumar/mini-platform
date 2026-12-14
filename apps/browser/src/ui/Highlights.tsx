@@ -427,6 +427,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     if (!colorForKey(h.color, e)) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return;
     const { key, shiftKey } = e;
     void recolorHighlightWithKey({ ...where, private: page.private }, h.id, { key, shiftKey })
       .then((result) => {
