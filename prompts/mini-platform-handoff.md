@@ -28238,3 +28238,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a deliberate local Edit question in draft action for the exact failed or stopped Side Question. Restore the full wording only into an empty, non-composing editor with current input checked synchronously. Never overwrite a follow-up, automatically retry, or submit; the existing Ask remains explicit.
 
 **Verification:** Two old-source cases lacked recovery. Candidate passed all 16 focused offline Side Question tests and Agent TypeScript. Only one fake original ask per case; no provider run, native test, or deployment.
+
+## Prompt 3332: Browser keeps keyboard focus after a successful kept-text retry
+
+**Status:** Verified on main (dbbf1979ab76f3ecf8b8d2edeadbb419b0dccf11). Not deployed.
+
+**Prompt:** If the exact kept-text Retry still owns focus when the check succeeds, hand it to the inert recovered summary without adding a Tab stop or focusing a destructive action. Do not reclaim newer focus. Leave existing failed, empty and ordinary read-only behaviors unchanged.
+
+**Verification:** Old rendered fixture reproduced the focus loss; outside focus control passed. All 36 focused offline tests and Browser TypeScript passed. No native test or deployment.
+
+## Prompt 3333: Canvas Workshop keeps unfinished ideas private when voting opens
+
+**Status:** Verified on main (5e341bc6bd3078150f2c64e1ce37fc4b8772084e). Not deployed.
+
+**Prompt:** Before Add idea writes anything, check the current exact Workshop session is still collecting. If the facilitator has already opened voting, the previously visible button must not save or share the unfinished idea. Keep the exact text copyable; ordinary collecting, offline cached status and already saved ideas are unchanged.
+
+**Verification:** Old synthetic two-teammate test attempted a local CAS after confirmed stage replacement. Candidate passed 80 offline Workshop tests and Canvas TypeScript, with five opt-ins skipped. No actual room writes, native test or deployment.
