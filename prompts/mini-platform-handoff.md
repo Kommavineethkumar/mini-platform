@@ -26000,3 +26000,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use one pending Share handoff for the exact page in the current pane when More and the hosted menu fire together. Keep a deliberate same-page retry possible after the pending request settles. Do not change destination, privacy rules, or other panes.
 
 **Verification:** Old UI sent two synthetic intents. Four focused tests passed, broader 146 passed on retry after an unrelated Typeset timeout, and Browser TypeScript passed. No real share or native check.
+
+## Prompt 3053: Canvas reconnect links wait for the active dialog
+
+**Status:** Verified on main (dd245e068f14d0eed5098ec2038d0031744bb457). Not deployed.
+
+**Prompt:** When a reconnect makes a pending teammate link ready, respect any dialog that opened since arrival. Keep the draft unchanged; after the dialog closes, resolve the exact linked shape once without shared writes or extra board reads.
+
+**Verification:** Old board jumped during the Workshop title discard dialog. Six scoped collaboration tests and 85 navigation tests passed, plus independent Canvas TypeScript. No live or installed board.
+
+## Prompt 3054: Team Board remembers the latest Table sort through rapid actions
+
+**Status:** Verified on main (ff04ae048f870c37549290fd3ed724b5e192d200). Not deployed.
+
+**Prompt:** Use the current per-board preference snapshot for rapid sort changes and switching view. Preserve the prior merge with loading preferences and hidden custom fields. Do not write to shared task or Portal state.
+
+**Verification:** Three intended failures reproduced on old code. All 124 focused offline tests and independent Team Board TypeScript passed (2 opt-ins skipped).
+
+## Prompt 3055: Reader explains when a saved private reply changed before Restore
+
+**Status:** Verified on main (27294f58b4be98e2b2d2a7d2097852b1aae92b8d). Not deployed.
+
+**Prompt:** Recheck the exact saved ID, body, and anchor when Restore is clicked. If another view removed or replaced it, keep the editor unchanged and explain. A fresh Restore can select the newly shown draft without posting.
+
+**Verification:** Both stale cases failed on old code. 90 focused offline tests passed (2 opt-ins skipped), independent Reader TypeScript passed. Restore caused no write or Portal call.
