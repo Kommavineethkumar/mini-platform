@@ -28438,3 +28438,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the confirmed rendered takeover removes the exact still-focused Take over control, hand focus to the inert You have control status. Do not steal newer outside focus or another tab’s focus, and never move focus to Stop or Hand back. No changes to control execution, permissions or requests.
 
 **Verification:** Two original rendered focus cases failed and two newer focus controls passed. Candidate passed all 23 focused offline tests and Browser TypeScript. No actual Agent use, native test or deployment.
+
+## Prompt 3357: Canvas Chat protects live text from a saved draft restore
+
+**Status:** Verified on main (a8e916af9cce7f20353767b22796d0561da2d397). Not deployed.
+
+**Prompt:** Use saved draft should restore only into the exact current, mounted, genuinely empty Canvas Chat composer. Protect active text composition and live text not yet staged. Refusal must not overwrite text or move focus; valid empty restore still works without sending anything.
+
+**Verification:** Three old-source same-turn cases overwrote the live composer. Candidate passed 41 focused offline Chat tests and Canvas TypeScript. No actual room data, live/native testing or deployment.
+
+## Prompt 3358: Protect composing Team Board Notes from decision templates
+
+**Status:** Verified on main (e54c582d91c9ad7a470d061a3bf601a17b523c65). Not deployed.
+
+**Prompt:** If you change Task Sheet decision templates, preserve the exact Notes composition even before the interface repaints. After composition completes, let one deliberate insert preserve the final text and follow the normal explicit Save flow.
+
+**Verification:** Red on same-turn insertion; 83 offline task-sheet checks and full Team Board type-check passed (one opt-in skipped). No live or native verification.
