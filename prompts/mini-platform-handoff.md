@@ -22840,3 +22840,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Return focus to the saved section only if the person is still in that editor. Leave newer focus or another editor alone; saving and queue behavior stay unchanged.
 
 **Verification:** One intended lost-focus failure; 83 active offline tests and Notes TypeScript passed, four opt-ins skipped. Verified two synthetic peers, not a real shared Brief.
+
+## Prompt 2659: Agent Run Details announces a pending retry
+
+**Status:** Verified on main (0edda24456dd8c738258b581322d8ce30970787b). Not deployed.
+
+**Prompt:** When checking an unavailable saved Agent run again, announce the pending read and prevent duplicate retries; restore details or let the user retry again without restarting the run.
+
+**Verification:** Two targeted failures before the fix; 43 offline Run Details and Activity tests passed, Agent TypeScript passed. Exactly one retry; no run, tool, or model activation. No native or live-provider claim.
