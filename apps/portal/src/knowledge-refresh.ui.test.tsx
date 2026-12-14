@@ -377,3 +377,41 @@ it("hides previous Knowledge hits as soon as the query changes, before the next 
     expect(fx.readEntry).not.toHaveBeenCalled();
   } finally { finish(hits("beta")); }
 });
+
+it.each(["nested","root"] as const)("opens only the current Knowledge entry's containing folder on request (%s)", async depth => {
+  const file = depth === "nested" ? "team/release/acceptance.md" : "acceptance.md";
+  const parent = "team/release";
+  const stamp = { commit:"fixture", syncedAt:Date.now() };
+  const api = await import("./portal");
+  const readTree = vi.spyOn(api, "knowledgeTree").mockImplementation(async (_org, path) =>
+    normTree({ connected:true, path, folders:[], entries:path === parent ? [entry(`${parent}/pilot-guide.md`,1)] : [], stamp }));
+  const session = await import("./session");
+  const use = vi.spyOn(session, "useSession").mockReturnValue({
+    account:fx.account, org:{ id:"org-1", name:"Halcyon Works" }, role:fx.role, isOperator:false,
+    nav:{ section:"knowledge", params:{ entry:file } },
+  } as never);
+  fx.readEntry.mockResolvedValue({ entry:normEntry({ entry:{ ...entry(file,1), text:"Exact shared acceptance note." } }), stamp });
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await act(() => render(h(Knowledge, null), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Exact shared acceptance note."));
+    expect(readTree.mock.calls).toEqual([["org-1",""]]);
+    expect(button("Back")).toBeDefined();
+    const open = button("Open containing folder");
+    if (depth === "root") {
+      expect(open).toBeUndefined();
+      return;
+    }
+    if (!open) throw new Error("Missing explicit containing-folder action");
+    await act(() => open.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("pilot-guide.md"));
+    expect(root.textContent).not.toContain("Exact shared acceptance note.");
+    expect(readTree.mock.calls).toEqual([["org-1",""], ["org-1",parent]]);
+    expect(fx.readEntry.mock.calls).toEqual([["org-1",file]]);
+    expect(root.querySelector('[aria-label="Folder"] [aria-current="page"]')?.textContent).toBe("Release");
+  } finally {
+    await act(() => render(null, root));
+    use.mockRestore();
+    readTree.mockRestore();
+  }
+});

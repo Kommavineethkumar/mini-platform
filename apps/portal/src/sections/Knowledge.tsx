@@ -248,6 +248,9 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                   {entryTags(entry).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
                 </div>
               </div>
+              {parentPath(entry.path) && <div>
+                <Button icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
+              </div>}
               {entry.kind === "link" && entry.url && (
                 <div style={{ overflowWrap: "anywhere" }}>
                   {link ? <a href={link} target="_blank" rel="noopener noreferrer">{link}</a> : <span class="mono">{entry.url}</span>}
