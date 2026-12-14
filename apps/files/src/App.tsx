@@ -813,7 +813,8 @@ export function App() {
       }
       await openFile(target.path, true);
       if (!current(view + 1, list)) return;
-      await loadCheckpointList(target.path, () => current(view + 1, list + 1));
+      // The restore is confirmed; the optional history refresh has its own loading and Retry states.
+      void loadCheckpointList(target.path, () => current(view + 1, list + 1));
       if (current(view + 1, list + 1)) mini.ui.toast("Checkpoint restored");
     } catch (e) {
       closeSpentConfirmation();

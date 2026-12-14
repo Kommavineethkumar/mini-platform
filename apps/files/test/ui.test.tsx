@@ -2449,6 +2449,41 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
 });
 
+it("acknowledges the confirmed Files restore before the checkpoint list refresh finishes", async () => {
+  let fail!: (reason: Error) => void;
+  const refresh = new Promise<Awaited<ReturnType<typeof apiMocks.checkpoints>>>((_resolve, reject) => { fail = reject; });
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS })
+    .mockReturnValueOnce(refresh)
+    .mockResolvedValueOnce({ checkpoints: CPS });
+  const listStart = apiMocks.checkpoints.mock.calls.length;
+  const restoreStart = apiMocks.restore.mock.calls.length;
+  await mount();
+  await act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click());
+  const press = async (label: string) => {
+    const button = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    await vi.waitFor(() => expect(button()?.disabled, label).toBe(false));
+    await act(() => button()?.click());
+  };
+  const restored = () => sdkMocks.toast.mock.calls.filter(([message]) => message === "Checkpoint restored");
+  sdkMocks.toast.mockClear();
+  try {
+    await press("Restore");
+    await press("Restore file");
+    await vi.waitFor(() => expect(host.textContent).toContain("Reading checkpoints…"));
+    expect(apiMocks.restore.mock.calls.slice(restoreStart)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    expect(restored()).toHaveLength(1);
+  } finally {
+    await act(async () => { fail(new Error("Temporary checkpoint list failure")); await refresh.catch(() => {}); });
+  }
+  await vi.waitFor(() => expect(host.textContent).toContain("Temporary checkpoint list failure"));
+  await press("Retry checkpoints");
+  await vi.waitFor(() => expect(host.querySelector(".checkpoint-main")).not.toBeNull());
+  expect(apiMocks.checkpoints.mock.calls.slice(listStart)).toEqual([["README.md"], ["README.md"], ["README.md"]]);
+  expect(apiMocks.restore.mock.calls.slice(restoreStart)).toHaveLength(1);
+  expect(restored()).toHaveLength(1);
+});
+
 it.each([
   { restored: false, path: "README.md", checkpointId: "cp_a" },
   { restored: true, path: "README.md", checkpointId: "cp_other" },
