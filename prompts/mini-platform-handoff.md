@@ -25640,3 +25640,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When text extraction has completed with no selectable text, the Reading shortcut should explain why it cannot switch and leave the exact page and preference unchanged. Keep the shortcut back to Pages and partial-extraction behavior.
 
 **Verification:** Old shortcut entered Reading mode on a completed image-only PDF. All 143 offline tests and Reader TypeScript passed. No native or deployed check.
+
+## Prompt 3008: Portal does not present stale empty rollout results during refresh
+
+**Status:** Verified on main (67f9bb6fd862b16b9d23a1bf404e84c8372fe319). Not deployed.
+
+**Prompt:** Do not reuse cached empty or unsupported labels while a rollout refresh is pending or has failed. Show the current result after deliberate Retry. Keep nonempty prior evidence, existing copy, and mutations unchanged.
+
+**Verification:** Two old rendered cases showed stale results instead of loading or failure. 39 offline tests and Portal TypeScript passed; one opt-in skipped, mocked GETs only.
+
+## Prompt 3009: Agent stops stale chat copy fallbacks from replacing a newer copy
+
+**Status:** Verified on main (06f3bf406c60224d0287fefd9316d36fcabf55c3). Not deployed.
+
+**Prompt:** Allow delayed clipboard fallback and feedback only for the latest copy on the same visible originating chat item. Keep ordinary current fallback working and do not claim to recall writes already issued.
+
+**Verification:** Two old regressions attempted obsolete fallbacks. Six focused offline tests and Agent TypeScript passed; 13 cases outside filter. No native clipboard or provider test.
+
+## Prompt 3010: Browser cancels a pending page pop-out if its exact source document is replaced
+
+**Status:** Verified on main (9e72faeedcdaf09b87438593ca9e5e3080c081b3). Not deployed.
+
+**Prompt:** Retire an unfinished element pick after navigation or same-address reload. Do not open a stale window or run follow-up work on the replacement; preserve deliberate fresh picks and existing tab close behavior.
+
+**Verification:** Old code opened a window after both ordinary navigation and same-address reload. 104 focused offline tests and Browser TypeScript passed. No native windows opened.
