@@ -56,7 +56,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
-        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.slice(0, -1)); }}>Newer revisions</Button>}
+        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer revisions</Button>}
         {!res.error && !res.loading && next != null && (
           <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older revisions</Button>
         )}

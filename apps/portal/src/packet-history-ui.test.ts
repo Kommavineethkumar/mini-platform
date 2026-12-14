@@ -245,6 +245,35 @@ it("opens an exact older snapshot and never offers to open an unavailable one", 
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
+it("returns just one newer packet page when Newer revisions is clicked twice before repaint", async () => {
+  const original = fixtureRequest();
+  fx.request.mockImplementation(async (...args) => args[2] === history
+    ? { packetId: packet, revisions: [item(6, true), item(4, true)], nextBefore: 4 }
+    : args[2] === `${history}?before=4`
+      ? { packetId: packet, revisions: [item(3, true), item(2, true)], nextBefore: 2 }
+      : original(...args));
+  const onOpen = vi.fn();
+  await act(() => render(h(PacketHistory, { account: "reader-account", project: "project",
+    lineage: { packetId: packet, revision: 5 }, opened: "snap_5", onOpen }), root));
+  await waitText("Open revision 6");
+  await click("Older revisions");
+  await waitText("Open revision 3");
+  await click("Older revisions");
+  await waitText("Open revision 1");
+
+  const newer = need(button("Newer revisions"), "Newer revisions");
+  await act(async () => { newer.click(); newer.click(); });
+  await waitText("Open revision 3");
+  expect(button("Open revision 6")).toBeUndefined();
+  await click("Newer revisions");
+  await waitText("Open revision 6");
+  expect(button("Newer revisions")).toBeUndefined();
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+    ["GET", history], ["GET", `${history}?before=4`], ["GET", `${history}?before=2`],
+  ]);
+});
+
 it("keeps focused packet paging at the history heading without moving later focus", async () => {
   const original = fixtureRequest();
   let release!: (page: unknown) => void;
