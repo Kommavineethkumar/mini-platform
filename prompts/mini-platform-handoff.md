@@ -23168,3 +23168,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Complete only the inventory-refresh criterion of #200: keep the last known apps visible while refreshing or if the Host inventory read fails. Offer a scoped retry and show empty only after confirmation. Cold boot and other remaining criteria are separate.
 
 **Verification:** Three intended failures before the fix; all three new cases and full Shell TypeScript passed. Wider suite: 85 passed, one opt-in skipped, and the same preexisting catalogue call-count failure before and after. No install or update action.
+
+## Prompt 2700: Agent Porthole shows only the current step’s screenshot as live
+
+**Status:** Verified on main (3f5a8f4e48b46dbcf096eaf743a82ac3c5aed2dd). Not deployed.
+
+**Prompt:** If the newest retained screenshot belongs to an earlier step, show the current location sketch instead of labeling the image as current. Keep expressly pinned history pictures and existing capture behavior.
+
+**Verification:** Two intended failures and 23 passing controls before the fix; 25 offline Porthole tests and Agent TypeScript passed. Synthetic frames only; no native or live capture validation.
