@@ -207,6 +207,75 @@ it("only shares the finalized title with teammates after text composition ends",
   } finally { await act(() => render(null, root)); root.remove(); }
 });
 
+it.each([
+  ["unflagged Escape", "clean Escape"],
+  ["header Close", "explicit Cancel"],
+  ["backdrop", "deliberate Share"],
+] as const)("keeps an actively composing snapshot title on %s", async (dismiss, done) => {
+  const titleText = "共同レビュー";
+  const request = vi.fn().mockResolvedValue({ snapshot: {
+    id: "snap_fixture", title: titleText, kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } });
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn(() => render(null, root));
+  try {
+    await act(() => render(<ShareDialog api={boardApi({ request }, ctx)} board={board} scope={{ workspaceId: "workspace" }}
+      filter={{ who: "everyone", query: "", quick: [], field: null }} total={0} shown={[]} view="board" onClose={close} />, root));
+    const dlg = required(root.querySelector('[role="dialog"]'));
+    const title = required(dlg.querySelector<HTMLInputElement>('input[type="text"]'));
+    const notes = required(dlg.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    const button = (name: string) => required([...dlg.querySelectorAll("button")].find(e => e.textContent?.trim() === name));
+    const escape = () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      title.dispatchEvent(event);
+      return event;
+    };
+    let key: KeyboardEvent | undefined;
+    await act(() => {
+      notes.checked = false;
+      notes.dispatchEvent(new Event("change", { bubbles: true }));
+      title.focus();
+      title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      title.value = "きょうどう";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      if (dismiss === "unflagged Escape") key = escape();
+      else if (dismiss === "header Close") required(dlg.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      else required(dlg.previousElementSibling as HTMLElement | null).click();
+    });
+    expect.soft(root.contains(title), "passive dismissal must keep the composing field mounted").toBe(true);
+    expect.soft(close).not.toHaveBeenCalled();
+    if (key) expect.soft(key.defaultPrevented).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    if (!root.contains(title)) return;
+    expect(title.value).toBe("きょうどう");
+    expect(notes.checked).toBe(false);
+    if (done === "explicit Cancel") {
+      await act(() => button("Cancel").click());
+    } else {
+      await act(() => {
+        title.value = titleText;
+        title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+      expect(title.value).toBe(titleText);
+      if (done === "clean Escape") await act(() => { escape(); });
+      else {
+        const share = button("Share snapshot");
+        await act(async () => { share.click(); share.click(); });
+      }
+    }
+    expect(close).toHaveBeenCalledOnce();
+    expect(root.contains(title)).toBe(false);
+    if (done === "deliberate Share") {
+      expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots", expect.objectContaining({ title: titleText }));
+    } else {
+      expect(request).not.toHaveBeenCalled();
+    }
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
 it.each(["missing snapshot", "incomplete metadata", "exact metadata"] as const)("checks the board snapshot acknowledgement: %s", async outcome => {
   toast.mockClear();
   const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace", project: "fixture/project" };
