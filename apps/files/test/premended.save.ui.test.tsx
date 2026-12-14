@@ -338,10 +338,76 @@ describe("a failed save in Files", () => {
     } else {
       expect(sdk.toast).not.toHaveBeenCalled();
       expect(root.textContent).toContain("Files could not confirm this copy");
-      expect(button("Create copy")).toBeTruthy();
+      expect(button("Check copy")).toBeTruthy();
       expect(apiMocks.list.mock.calls).toHaveLength(lists);
     }
   });
+
+  it.each(["matching", "copy timed out", "different", "wrong path", "read failure", "workspace switched"] as const)(
+    "checks the exact unconfirmed Files copy without creating it again: %s", async outcome => {
+      act(() => premended.setPremended(true));
+      apiMocks.create.mockClear();
+      apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
+      const draft = "# Préparation";
+      const disk = outcome === "different" ? "# Other text" : draft;
+      const size = new TextEncoder().encode(disk).byteLength;
+      await editAndSave(draft);
+      const editor = root.querySelector("textarea");
+      await press("Save a copy");
+      const name = must(root.querySelector<HTMLInputElement>('input[aria-label="Name"]'), "the Name box");
+      await act(() => { name.value = "draft.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+      if (outcome === "copy timed out") apiMocks.create.mockRejectedValueOnce(coded("timeout", "Fixture copy reply lost"));
+      else apiMocks.create.mockResolvedValueOnce({ path: "draft.md", bytes: 1 });
+      const readCount = apiMocks.read.mock.calls.length, listCount = apiMocks.list.mock.calls.length;
+      await press("Create copy");
+      expect(apiMocks.read).toHaveBeenCalledTimes(readCount);
+      expect(button("Create copy")).toBeNull();
+      const check = must(button("Check copy"), "the read-only Check copy action");
+      const reply = {
+        path: outcome === "wrong path" ? "other.md" : "draft.md", size,
+        preview: { kind: "markdown", content: disk, size },
+        revision: contentHash(disk),
+      };
+      let finish!: (value: typeof reply) => void;
+      let reject!: (error: Error) => void;
+      apiMocks.read.mockImplementationOnce(() => new Promise((resolve, fail) => { finish = resolve; reject = fail; }));
+      await act(() => { check.click(); check.click(); });
+      expect(apiMocks.read.mock.calls.slice(readCount)).toEqual([["draft.md", { trackRecent: false }]]);
+      if (outcome === "workspace switched") sdk.context.workspace = "ws-other";
+      try {
+        await act(async () => {
+          if (outcome === "read failure") reject(coded("timeout", "Fixture unavailable"));
+          else finish(reply);
+        });
+        const match = "The checked copy matches the text you submitted.";
+        if (outcome === "matching" || outcome === "copy timed out") expect(root.textContent).toContain(match);
+        else expect(root.textContent).not.toContain(match);
+        if (outcome === "different") expect(root.textContent).toContain("The destination contains different text.");
+        if (outcome === "wrong path" || outcome === "read failure") expect(root.textContent).toContain("Files still could not verify the copy.");
+        expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("draft.md", draft);
+        expect(apiMocks.list).toHaveBeenCalledTimes(listCount);
+        expect(root.querySelector("textarea")).toBe(editor);
+        expect(root.querySelector("textarea")?.value).toBe(draft);
+        expect(name.value).toBe("draft.md");
+        expect(sdk.toast).not.toHaveBeenCalled();
+
+        if (outcome === "matching") {
+          const staleCheck = must(button("Check copy"));
+          await act(() => {
+            name.value = "another.md";
+            name.dispatchEvent(new Event("input", { bubbles: true }));
+            staleCheck.click();
+          });
+          expect(apiMocks.create).toHaveBeenCalledTimes(1);
+          expect(apiMocks.read).toHaveBeenCalledTimes(readCount + 1);
+          expect(button("Create copy")).toBeTruthy();
+          expect(root.textContent).not.toContain(match);
+          await act(() => { name.value = "draft.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+          expect(button("Check copy")).toBeTruthy();
+        }
+      } finally { sdk.context.workspace = "ws-pm"; }
+    }
+  );
 
   it("retries the current folder after creating a draft copy without interrupting the original editor", async () => {
     act(() => premended.setPremended(true));
