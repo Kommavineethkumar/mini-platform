@@ -724,6 +724,35 @@ describe("gathered across your reading", () => {
     expect(toasts).toContain("That passage isn't on the page any more.");
   });
 
+  it.each(["opening Reader", "another view’s earlier save"] as const)(
+    "keeps the newer cross-view highlight after a slow read from %s", async why => {
+      const earlier = { [article.url]: kept(article.url, article.title, [{ id: "older-snapshot", text: "I went to the woods" }], 1) };
+      const newer = { [article.url]: kept(article.url, article.title, [{ id: "latest-saved", text: "Our life is frittered", note: "Keep the newer thought" }], 2) };
+      let release!: (value: typeof earlier) => void;
+      const held = new Promise<typeof earlier>(resolve => { release = resolve; });
+      const notify = () => must(listeners.get("storage.changed"), "The storage listener")({
+        appId: "dev.mini.browser", workspace: "w1", key: KV.highlights,
+      });
+      if (why !== "opening Reader") await show({ url: article.url, title: article.title });
+      const read = vi.spyOn(kv, "get").mockReturnValueOnce(held);
+      try {
+        if (why === "opening Reader") await show({ url: article.url, title: article.title });
+        else await act(notify);
+        expect(read).toHaveBeenCalledWith(KV.highlights);
+        kv.m.set(KV.highlights, newer);
+        await act(notify); await settle();
+        expect(root.querySelector('mark[data-hl="latest-saved"]')).not.toBeNull();
+        expect(root.textContent).toContain("Keep the newer thought");
+
+        await act(async () => { release(earlier); await held; });
+        expect(root.querySelector('mark[data-hl="latest-saved"]')).not.toBeNull();
+        expect(root.querySelector('mark[data-hl="older-snapshot"]')).toBeNull();
+        expect(root.textContent).toContain("Keep the newer thought");
+        expect(kv.m.get(KV.highlights)).toEqual(newer);
+      } finally { release(earlier); read.mockRestore(); }
+    },
+  );
+
   it("shows marks another Browser view made, without reopening Reader", async () => {
     await show({ url: article.url, title: article.title });
     kv.m.set(KV.highlights, { ...(kv.m.get(KV.highlights) as object), [article.url]: kept(article.url, article.title, [{ id: "x1", text: "I went to the woods" }], 60) });
