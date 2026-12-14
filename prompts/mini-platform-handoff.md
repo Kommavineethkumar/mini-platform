@@ -24844,3 +24844,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the exact inline rename editor mounted outside the search results while its bookmark exists and the draft is active. Don’t undo the search, steal its focus, send another write, or prevent explicit Discard.
 
 **Verification:** Rendered fixture filters out a bookmark during a pending rename and verifies exact text remains visible after an unconfirmed reply. Other results still filter; one synthetic write only, and explicit Discard works. 183 focused tests and TypeScript passed.
+
+## Prompt 2909: Reader: don’t treat dragged text or links as a PDF file
+
+**Status:** Verified on main (d00816ca3062a17189c661a09902627b562718ba). Not deployed.
+
+**Prompt:** Show the file drop overlay only when a drag actually carries files, and leave text or link drags alone without consuming the event. An actual PDF still goes through the existing open and validation flow.
+
+**Verification:** Synthetic DOM drag coverage validates plain text and link drags, file-enabled overlay, overlay clearing and mocked PDF open. All 138 focused tests and Reader TypeScript passed. No native system drag verification.
+
+## Prompt 2910: Retry an unavailable Portal listing comparison
+
+**Status:** Verified on main (11563269111b4457345695dfbc9177f93a3e096b). Not deployed.
+
+**Prompt:** When manifest comparison fails during listing approval, mark the comparison unverified and let reviewers retry the same package version without discarding their reason or advancing approval.
+
+**Verification:** Old implementation failed because Retry was absent; 9 candidate tests and Portal TypeScript passed. Synthetic review only; no live listing or deployment.
+
+## Prompt 2911: Keep refreshed Agent Review findings visible
+
+**Status:** Verified on main (a8b0a2f413b75538d9f0c50bebc0f77f0cc696c2). Not deployed.
+
+**Prompt:** Retire a selected severity when the current report no longer contains it. Do not silently revive the obsolete filter when that severity returns. Keep manual refiltering available.
+
+**Verification:** Old fixture recovered only 1 of 6 findings; all 8 focused rendered tests and Agent TypeScript passed on candidate. No live provider or native test.
