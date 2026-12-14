@@ -167,6 +167,32 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
   });
 
+  it.each(["fresh Escape", "Cancel button"] as const)("leaves unflagged Escape to the composing Print page range: %s", async exit => {
+    await type("2-3");
+    const input = field(), original = dialog();
+    input.focus();
+    await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(escape); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(escape.defaultPrevented).toBe(false);
+    expect(dialog()).toBe(original);
+    expect(document.activeElement).toBe(input);
+    expect(onPrint).not.toHaveBeenCalled();
+
+    if (exit === "fresh Escape") {
+      await act(() => {
+        input.value = "4-5";
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(input.value).toBe("4-5");
+      await key("Escape", input);
+    } else await click(button("Cancel"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onPrint).not.toHaveBeenCalled();
+  });
+
   it("does not print an interim numeric IME candidate on a footer click", async () => {
     await type("2");
     const input = field();
