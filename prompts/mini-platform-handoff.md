@@ -25012,3 +25012,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If another view removes the saved review comment, keep the unsaved text visible in the same scoped Changes view until discard or close. Do not recreate or send the original or store the draft across sessions.
 
 **Verification:** Original hid the draft when the saved item disappeared. 39 rendered tests and Agent TypeScript passed; no live or native verification.
+
+## Prompt 2930: Skip Canvas version receipts when the original comment was removed
+
+**Status:** Verified on main (9875d2194622d6a8bc61ab5a6fe4c18207b0bad9). Not deployed.
+
+**Prompt:** Before each automatic receipt for a placed review version, recheck the exact original thread on the same board. Skip removed threads and keep valid sibling receipts without re-placing the version.
+
+**Verification:** Scripted two-teammate renderer reproduced a dangling reply during a held history write. 234 candidate tests and Canvas TypeScript passed; three opt-ins skipped.
+
+## Prompt 2931: Keep unsent Team Board conflict choices across proposal refresh
+
+**Status:** Verified on main (d1b0112b3f461e0484f26edac83c0785bd61568e). Not deployed.
+
+**Prompt:** On successful refresh retire the active preview and stop Apply. Restore private choices only after an explicit fresh compare of the same ordered pair, writable visit and exact full comparison.
+
+**Verification:** Baseline lost a choice on normal successful refresh. 55 candidate tests and TypeScript passed, including changed text, duplicated ID and scope controls. No native or deployed verification.
+
+## Prompt 2932: Confirm Files checkpoint restore without waiting for history
+
+**Status:** Verified on main (164be18b088a51ad78ee3a5e8e4ce0de596f8625). Not deployed.
+
+**Prompt:** After the exact successful restore updates its file preview, show confirmation without waiting for optional history refresh. A failed history refresh can be retried without writing the file again.
+
+**Verification:** Original kept confirmation hidden while the history list was pending. All 162 rendered and disposable-disk tests, plus TypeScript, passed. No native test.
