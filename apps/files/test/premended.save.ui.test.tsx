@@ -280,9 +280,18 @@ describe("a failed save in Files", () => {
     const name = root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
     await act(() => { name.value = "draft-copy.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     apiMocks.create.mockResolvedValueOnce({ path: "draft-copy.md", bytes: new TextEncoder().encode(draft).byteLength });
-    apiMocks.list.mockRejectedValueOnce(new Error("Temporary folder listing failure"));
-    await press("Create copy");
-    expect(sdk.toast).toHaveBeenCalledWith("Saved a copy as draft-copy.md");
+    let fail!: (error: Error) => void;
+    const refreshing = new Promise<never>((_resolve, reject) => { fail = reject; });
+    apiMocks.list.mockReturnValueOnce(refreshing);
+    try {
+      await press("Create copy");
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("draft-copy.md", draft);
+      expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Saved a copy as draft-copy.md");
+      expect(root.textContent).not.toContain("Temporary folder listing failure");
+      expect(root.querySelector("textarea")).toBe(editor);
+    } finally {
+      await act(async () => { fail(new Error("Temporary folder listing failure")); await refreshing.catch(() => {}); });
+    }
     expect(root.textContent).toContain("Temporary folder listing failure");
     const before = apiMocks.list.mock.calls.length;
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["README.md", "draft-copy.md"].map(path => ({

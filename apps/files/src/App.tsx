@@ -907,9 +907,9 @@ export function App() {
           return;
         }
         setNameDialog(null);
-        if (workspace !== mini.context?.workspace) return;
-        if (path === folder && originalView === previewRequest.current) await loadFolder(folder, true);
-        if (workspace === mini.context?.workspace) mini.ui.toast(`Saved a copy as ${name}`);
+        if (!mounted.current || workspace !== mini.context?.workspace) return;
+        mini.ui.toast(`Saved a copy as ${name}`);
+        if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);
       } else {
         const workspace = nameDialog.workspace;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
