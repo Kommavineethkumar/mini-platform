@@ -132,6 +132,51 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     await settle();
     expect(toasts.value.filter((t) => /template|suggests/.test(t.text))).toHaveLength(1);
   });
+
+  it.each(["old toast", "open review"] as const)("retires onboarding suggestions when the teammate switches workspace: %s", async mode => {
+    onboarded.value = true;
+    root.ownerDocument.body.append(root);
+    await mount(h(JoinAppsMount, {}));
+    template(["dev.mini.agent"], ["dev.mini.notes"]);
+    await settle();
+    const firstToast = toasts.value.find(t => t.action === "Review");
+    expect(firstToast?.onAction).toBeDefined();
+    if (mode === "open review") {
+      firstToast?.onAction?.();
+      await settle();
+      await click("Add Notes");
+      expect(text()).toContain("Who is this for?");
+    }
+    const tree = contexts.peek()!;
+    const dest = "acct_1/art";
+    host.catalog = [entry("dev.mini.sketch", "Sketch", true)];
+    contexts.value = {
+      ...tree, active: { ...tree.active, workspace: dest },
+      accounts: tree.accounts.map(account => ({ ...account, orgs: account.orgs.map(org => ({ ...org,
+        workspaces: [...org.workspaces, { id: "art", name: "Art", role: "member", projects: [] }],
+      })) })),
+    };
+    await settle();
+    firstToast?.onAction?.();
+    await settle();
+    expect(text(), "old onboarding offer must close before switching workspaces").not.toContain("Apps from Acme");
+    expect(text()).not.toContain("Who is this for?");
+    expect(button("Add Notes")).toBeUndefined();
+    expect(button("Add Sketch")).toBeUndefined();
+    expect(host.installs).toHaveLength(0);
+
+    handleEvent({ type: "catalog.changed", at: 2, workspace: dest, installed: [], suggested: [{ packageId: "dev.mini.sketch", required: false }] });
+    await settle();
+    const currentToast = [...toasts.value].reverse().find(t => t.action === "Review");
+    expect(currentToast).toBeDefined();
+    expect(currentToast).not.toBe(firstToast);
+    currentToast?.onAction?.();
+    await settle();
+    expect(button("Add Sketch")).toBeDefined();
+    expect(button("Add Notes")).toBeUndefined();
+    expect(host.installs).toHaveLength(0);
+  });
+
 });
 
 describe("before accepting (ACC-03)", () => {

@@ -3,7 +3,7 @@
 // opens the usual install flow with its scope and permission prompts), and "Sidebar updated: N apps added".
 // Shown in first run's Managed step, and outside first run once per workspace, from a toast, when the host reports that
 // it applied the template (state/orgJoinStore.ts). Model in state/orgJoin.ts.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, InstalledApp } from "@mini/types";
 import { Button, Dialog, ErrorNote, Icon, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -31,21 +31,41 @@ export function orgOf(tree: ContextsTree | null | undefined, workspace: string):
   return f?.orgName && sameWorkspace(tree?.active.workspace, workspace) ? { name: f.orgName, role: f.orgRole } : undefined;
 }
 
+function joinContext(tree: ContextsTree | null | undefined, workspace: string): string | undefined {
+  const active = tree?.active;
+  if (!workspace || active?.workspace !== workspace || !active.account || !active.org) return;
+  const account = tree?.accounts.find(row => row.id === active.account);
+  if (account?.status !== "online" || !account.user.id) return;
+  return JSON.stringify([active.account, account.user.id, active.org, workspace]);
+}
+
 /** The joined line, the template line, the suggested apps and the sidebar count, for one workspace. */
 export function JoinResult({ workspace }: { workspace: string }) {
+  const scope = joinContext(contexts.value, workspace);
+  return scope ? <ScopedJoinResult key={scope} workspace={workspace} scope={scope} />
+    : <p role="status">Open the joined workspace to review its apps.</p>;
+}
+
+function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: string }) {
+  const current = () => joinContext(contexts.peek(), workspace) === scope;
   const result = resultFor(templateResults.value, workspace);
   const [waiting, setWaiting] = useState(true);
   useEffect(() => { const t = setTimeout(() => setWaiting(false), TEMPLATE_WAIT_MS); return () => clearTimeout(t); }, [workspace]);
   useEffect(() => { if (result) markOffered(workspace); }, [workspace, !!result]);
   const org = orgOf(contexts.value, workspace);
   const joined = joinedLine(org?.name, org?.role);
-  const catalog = useLoad(() => api.catalog() as Promise<SuggestableEntry[]>, [catalogVersion.value, workspace]);
+  const catalog = useLoad(async () => {
+    if (!current()) throw new Error("The joined workspace is no longer active.");
+    const rows = await api.catalog() as SuggestableEntry[];
+    if (!current()) throw new Error("The joined workspace is no longer active.");
+    return rows;
+  }, [catalogVersion.value, workspace]);
   const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? catalog.data?.find((e) => e.packageId === id)?.name ?? id;
   return (
     <div class="join-result" data-join-result style={{ display: "grid", gap: "var(--sp-2)" }}>
       {joined && <p style={{ margin: 0 }}>{joined}</p>}
       <p role="status" style={{ margin: 0 }} data-template-line>{templateLine(result, nameOf, waiting)}</p>
-      <SuggestedApps workspace={workspace} catalog={catalog.data ?? []} loading={catalog.loading && !catalog.data} error={catalog.error}
+      <SuggestedApps workspace={workspace} current={current} catalog={catalog.data ?? []} loading={catalog.loading && !catalog.data} error={catalog.error}
         fromEvent={result?.suggested ?? []} templateInstalled={result?.installed ?? []} nameOf={nameOf} />
     </div>
   );
@@ -53,7 +73,7 @@ export function JoinResult({ workspace }: { workspace: string }) {
 
 /** Suggested apps beside the required ones: Add opens the install flow for that app; Skip (the default) adds nothing. */
 export function SuggestedApps(p: {
-  workspace: string; catalog: SuggestableEntry[]; loading?: boolean; error?: string; fromEvent: readonly string[];
+  workspace: string; current: () => boolean; catalog: SuggestableEntry[]; loading?: boolean; error?: string; fromEvent: readonly string[];
   templateInstalled: readonly string[]; nameOf: (id: string) => string;
 }) {
   const [choices, setChoices] = useState<Record<string, SuggestChoice>>({});
@@ -65,6 +85,7 @@ export function SuggestedApps(p: {
   const rows = suggestedApps(p.catalog.map((e) => (mine.has(e.packageId) ? { ...e, installed: false } : e)), installedIds, p.fromEvent);
   const set = (id: string, c: SuggestChoice) => setChoices((x) => ({ ...x, [id]: c }));
   const done = (e: SuggestableEntry, app?: InstalledApp) => {
+    if (!p.current()) return;
     set(e.packageId, app ? "added" : "skip");
     setAdding(undefined);
     if (app) void refreshApps();
@@ -91,7 +112,7 @@ export function SuggestedApps(p: {
                     : (
                       <fieldset aria-label={`${e.name}: add or skip`} style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none", border: "none", margin: 0, padding: 0, minWidth: 0 }}>
                         <Button size="sm" kind={c === "skip" ? "primary" : ""} pressed={c === "skip"} disabled={!!adding} onClick={() => set(e.packageId, "skip")} label={`Skip ${e.name}`}>Skip</Button>
-                        <Button size="sm" pressed={false} disabled={!!adding} onClick={() => { set(e.packageId, "adding"); setAdding(e); }} label={`Add ${e.name}`}>Add</Button>
+                        <Button size="sm" pressed={false} disabled={!!adding} onClick={() => { if (p.current()) { set(e.packageId, "adding"); setAdding(e); } }} label={`Add ${e.name}`}>Add</Button>
                       </fieldset>
                     )}
                 </li>
@@ -100,9 +121,9 @@ export function SuggestedApps(p: {
           </ul>
         )}
       <div role="status" data-sidebar-summary style={{ fontSize: "var(--fs-sm)" }}>{sidebarSummary(p.templateInstalled, added, p.nameOf)}</div>
-      {adding && (
+      {adding && p.current() && (
         <InstallFlow target={{ source: installSource(adding), name: adding.name, icon: adding.icon, category: adding.category }} tree={contexts.value ?? undefined}
-          onDone={(app) => done(adding, app)} onClose={() => done(adding)} toast={(t) => toast(t)} />
+          onDone={(app) => done(adding, app)} onClose={() => done(adding)} toast={(t) => { if (p.current()) toast(t); }} />
       )}
     </section>
   );
@@ -129,14 +150,28 @@ export function JoinAppsMount() {
   const result = resultFor(templateResults.value, ws);
   // The main window says it; a pop-out window shows the same workspace and would say it twice.
   const done = onboarded.value && !isRuntimeWindow;
+  const scope = joinContext(contexts.value, ws);
+  const offer = useRef({ scope });
+  if (offer.current.scope !== scope) offer.current = { scope };
+  const activeOffer = offer.current;
+  const openedOffer = useRef<typeof activeOffer>();
+  const opened = joinAppsFor.value;
+  const show = opened === ws && !!scope && openedOffer.current === activeOffer;
+  useLayoutEffect(() => {
+    if (opened && !show && joinAppsFor.peek() === opened) joinAppsFor.value = null;
+  }, [opened, show]);
   useEffect(() => {
-    if (!done || !ws || !result || wasOffered(ws)) return;
+    if (!done || !scope || !result || wasOffered(ws)) return;
     const missing = result.suggested.filter((id) => !appById.peek().has(id));
     if (!result.installed.length && !missing.length) return;
     markOffered(ws);
     const name = (id: string) => appById.peek().get(id)?.manifest.name ?? id;
     const line = result.installed.length ? templateLine(result, name, false) : "Your organisation suggests apps for this workspace.";
-    toast(line, missing.length ? { icon: "grid", action: "Review", onAction: () => { joinAppsFor.value = ws; } } : { icon: "check" });
-  }, [ws, result?.at, done]);
-  return joinAppsFor.value && !isRuntimeWindow ? <JoinAppsDialog key={joinAppsFor.value} workspace={joinAppsFor.value} /> : null;
+    toast(line, missing.length ? { icon: "grid", action: "Review", onAction: () => {
+      if (offer.current !== activeOffer || joinContext(contexts.peek(), ws) !== scope) return;
+      openedOffer.current = activeOffer;
+      joinAppsFor.value = ws;
+    } } : { icon: "check" });
+  }, [ws, result?.at, done, scope]);
+  return show && !isRuntimeWindow ? <JoinAppsDialog key={scope} workspace={ws} /> : null;
 }
