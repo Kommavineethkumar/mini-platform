@@ -23796,3 +23796,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a new link navigation is approved, retire the previous file’s history and any pending reads so they never cover the replacement file. Keep the existing unsaved draft decision and only reopen Rewind if the link asks for it.
 
 **Verification:** Two old cases left previous history loaded or loading over the new file. 159 focused offline tests and Files TypeScript passed. No real files or native deployment.
+
+## Prompt 2778: Portal: continue a bounded search for an older linked message
+
+**Status:** Verified on main (1ec5b79f536827a0d7feea301178ec0ff1f57405). Not deployed.
+
+**Prompt:** When a linked-message search reaches the page limit, distinguish unchecked history from confirmed absence. Let the reader continue the exact search with one bounded read-only action and no message send.
+
+**Verification:** Old code said a real linked message was gone at the search limit. 44 focused tests and Portal TypeScript passed; one opt-in skipped. The synthetic history found the message on one more read with a duplicate click ignored. Not deployed.
+
+## Prompt 2779: Canvas and Team Board test: discover a published Workshop task from My Tasks
+
+**Status:** Verified on main (314c5b68820795fd0cf8c68d5ce1aa10caa1aae9). Not deployed.
+
+**Prompt:** Publish one Workshop follow-up, then open its assigned card from My Tasks in a different workspace without handing the UI a task ID. Move it to Doing once and verify the facilitator sees the change while a same-title assignment stays untouched.
+
+**Verification:** A disposable loopback Portal rehearsal passed using both source-rendered apps and simulated Canvas collaboration transport. Seven focused offline controls, opt-in rehearsal, scoped Canvas and Team Board TypeScript passed. Known compatible backend bytes, exact build-source provenance unknown. Test only; not native, installed, or deployed.
