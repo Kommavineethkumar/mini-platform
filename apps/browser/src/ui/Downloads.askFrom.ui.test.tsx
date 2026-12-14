@@ -13,7 +13,7 @@ import { applyDownload, canRetry, statusLine, storable, type Download } from "..
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const kvSet = vi.fn(async (..._a: unknown[]) => {});
 const tabsState = signal<{ tabs: { id: string; url: string; private: boolean; agent: boolean }[] }>({ tabs: [] });
-const pagesState = signal<Record<string, { wvId?: string; loading: boolean }>>({});
+const pagesState = signal<Record<string, { wvId?: string; loading: boolean; loadStart?: number; loadCompletion?: number }>>({});
 const navigate = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ navigated: true }));
 const control = vi.fn(async (..._a: unknown[]) => {});
 const pageLeftBy = vi.fn((..._a: unknown[]) => {});
@@ -356,6 +356,32 @@ describe("Try again on a failed download", () => {
     expect(control).toHaveBeenCalledTimes(1);
     expect(control).toHaveBeenCalledWith("t1", "stop");
   });
+
+  it.each(["another address", "a newer load", "a newer completed visit"] as const)(
+    "does not stop %s when the old download retry is refused", async next => {
+      const gate = hold();
+      const failed = failedRow("a.zip");
+      const before = { ...onPage, loadStart: 10, loadCompletion: 1 };
+      pagesState.value = { t1: before };
+      live.downloads.value = [failed];
+      navigate.mockReturnValueOnce(gate.done);
+      await mount();
+      await press(buttons()[0]);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        if (next === "another address") tabsState.value = { tabs: [{ ...onTab, url: "https://docs.example/new-work" }] };
+        pagesState.value = { t1: { ...before, loading: true,
+          loadStart: next === "a newer load" ? 11 : 10,
+          loadCompletion: next === "a newer completed visit" ? 2 : 1,
+        } };
+        gate.fail(new Error("synthetic retry refused"));
+        await gate.done.catch(() => {});
+      });
+      expect(control).not.toHaveBeenCalled();
+      expect(live.downloads.peek()).toEqual([failed]);
+      expect(navigate).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("does not call the engine, or stop a page, when the row cannot be retried", async () => {
     const a = failedRow("a.zip");

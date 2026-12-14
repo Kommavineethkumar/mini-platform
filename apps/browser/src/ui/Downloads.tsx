@@ -150,9 +150,15 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     // The Browser sends the page on, not the page itself: said right before the engine is told, as pages.ts does for its own moves.
     void retryDownload(d, tab, page, tabId ? () => pageLeftBy(tabId, "browser") : undefined).then(result => {
       if (result !== "started" && restore && dismissFocus.current === restore) dismissFocus.current = undefined;
-      // A refused request can leave the page marked as loading with nothing to finish it: stop that, only for the same page.
-      const now = tabId ? pages.peek()[tabId] : undefined;
-      if (result === "refused" && tabId && page?.wvId && now?.wvId === page.wvId && now.loading) void control(tabId, "stop").catch(() => {});
+      // A refused retry can leave a stale loading flag. Never stop a different visit in the reused webview.
+      if (result !== "refused" || !tabId || !tab || !page?.wvId) return;
+      const currentTab = tabs.peek().tabs.find(t => t.id === tabId);
+      const currentPage = pages.peek()[tabId];
+      if (currentTab?.url === tab.url && currentTab.openedAt === tab.openedAt && currentTab.profile === tab.profile &&
+          currentTab.private === tab.private && currentTab.agent === tab.agent && currentPage?.wvId === page.wvId &&
+          currentPage.loading && currentPage.loadStart === page.loadStart && currentPage.loadCompletion === page.loadCompletion) {
+        void control(tabId, "stop").catch(() => {});
+      }
     });
   };
   const clearFrom = (event: MouseEvent) => {
