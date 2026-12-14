@@ -1437,7 +1437,7 @@ export function App() {
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
       {printOpen && printFor && <PrintDialog key={printFor.visit} page={s.page} pages={s.pages} state={print.state}
         onPrint={(pages) => { if (currentPrintOpening()) print.start(pages); }} onCancel={closePrint} onClose={closePrint}
-        onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset}
+        onSaveCopy={() => { if (currentPrintOpening()) { closePrint(); copy.start(); } }} onRetry={print.reset}
         loading={<Dialog title="Print" width={420} onClose={cancelPrintOpening}
           footer={<Button kind="ghost" onClick={cancelPrintOpening}>Cancel</Button>}>
           <p role="status">Opening print options…</p>

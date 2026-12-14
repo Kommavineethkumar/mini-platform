@@ -13,6 +13,7 @@ import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
 import { buildModel } from "../src/reading/model";
+import * as printEngine from "../src/view/print";
 
 type ViewCommand = { name: string; args?: unknown };
 const h = vi.hoisted(() => ({
@@ -324,6 +325,47 @@ it("does not prepare print pages from a Reader dialog retired by a replacement P
   } finally {
     systemPrint.mockRestore();
     await act(() => { reader.doc = originalDoc; reader.state = originalState; reader.observe(149); });
+  }
+});
+
+it("does not read or download a retry copy from a Print dialog retired by a replacement PDF", async () => {
+  const reader = session(), originalState = reader.state;
+  const copied = new Uint8Array([37, 80, 68, 70, 45, 49]);
+  const bytes = vi.spyOn(reader, "bytes").mockResolvedValue(copied);
+  const print = vi.spyOn(printEngine, "printPages").mockResolvedValue("unavailable");
+  const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
+  const button = (label: string) => vi.waitFor(() => {
+    const target = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+    if (!target) throw new Error(`Missing ${label} in Print dialog`);
+    return target;
+  });
+  const openFallback = async () => {
+    await act(() => { key("p", { ctrlKey: true }); });
+    const submit = await button("Print");
+    await act(() => submit.click());
+    return button("Save a copy");
+  };
+  try {
+    const retired = await openFallback();
+    await act(() => {
+      reader.state = { ...originalState, generation:originalState.generation + 1, name:"replacement.pdf", title:"Replacement" };
+      reader.observe(83);
+      retired.click();
+    });
+    expect(bytes).not.toHaveBeenCalled();
+    expect(h.download).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("main")?.getAttribute("aria-label")).toBe("Replacement, pages");
+
+    const current = await openFallback();
+    await act(() => { current.click(); current.click(); });
+    expect(bytes).toHaveBeenCalledTimes(1);
+    expect(h.download).toHaveBeenCalledExactlyOnceWith(copied, "replacement.pdf");
+    expect(dialog()).toBeNull();
+  } finally {
+    bytes.mockRestore();
+    print.mockRestore();
+    await act(() => { reader.state = originalState; reader.observe(149); });
   }
 });
 
