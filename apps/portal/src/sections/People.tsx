@@ -158,7 +158,7 @@ export function People() {
               {!q && people.length > 1 && !people.some((p) => p.managerUserId) && (
                 <Note>Nobody reports to anyone yet. {s.isAdmin ? "Open a person to set their manager." : "An admin sets who reports to whom."}</Note>
               )}
-              <OrgChart roots={chart} q={dq} meId={s.me.user.id} onOpen={(p) => setOpenId(p.userId)} />
+              <OrgChart roots={chart} q={q} meId={s.me.user.id} onOpen={(p) => setOpenId(p.userId)} />
             </>
           )}
         </Async>

@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 import type { Person } from "./types";
 
-const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false, members: vi.fn() }));
+const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false, members: vi.fn(), directory: vi.fn(async () => [] as Person[]) }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   members: calls.members,
-  people: async () => [],
+  people: calls.directory,
   patchMember: async (_o: string, user: string, body: unknown) => {
     calls.patch.push({ user, body });
     if (calls.fail) throw calls.fail;
@@ -268,6 +268,46 @@ it("does not present previous People list matches under a changed search", async
     expect(calls.staffing).toEqual([]);
   } finally {
     await act(async () => { finishBeta(); render(null, root); });
+    calls.members.mockReset();
+  }
+});
+
+it("uses the current local Org Chart filter before any debounced member-list read", async () => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "acct", role: "member", isAdmin: false, org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "dee", name: "Dee" }, orgs: [] }, people: [],
+    nav: { section: "people", params: {} }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  calls.directory.mockClear().mockResolvedValueOnce(people);
+  calls.members.mockReset().mockResolvedValue([]);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
+    await act(() => button(/^Org chart$/).click());
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Org chart"]')?.textContent).toContain("Cal"));
+    const chart = () => root.querySelector('[aria-label="Org chart"]')?.textContent;
+    const field = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!field) throw new Error("Missing chart search");
+    const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => button(/^Hide the .* under Amy$/).click());
+    expect(chart()).not.toContain("Cal");
+    await act(() => type("Cal"));
+    expect(chart()).toContain("Cal");
+    expect(chart()).toContain("Bea");
+    expect(chart()).not.toContain("Dee");
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }]]);
+    await act(() => type("Nobody like this"));
+    expect(root.textContent).toContain("Nobody matches");
+    await act(() => type(""));
+    expect(chart()).toContain("Dee");
+    expect(chart()).not.toContain("Cal");
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    expect(calls.patch).toEqual([]);
+    expect(calls.staffing).toEqual([]);
+  } finally {
+    await act(() => render(null, root));
+    calls.directory.mockClear();
     calls.members.mockReset();
   }
 });
