@@ -456,7 +456,8 @@ export function App() {
       const original = roomRef.current;
       if (original) rememberLabel(original, boardEpoch.current, text, reason);
     },
-    commitLabel: (id, text) => {
+    commitText: (id, patch, extend) => {
+      const { text } = patch;
       const original = roomRef.current, epoch = boardEpoch.current, edit = edits.current;
       if (!original || !edit) return;
       const keep = () => {
@@ -464,7 +465,7 @@ export function App() {
           rememberLabel(original, epoch, text, "unconfirmed");
         }
       };
-      void edit.commitConfirmed([{ op: "update", id, patch: { text } }])
+      void edit.commitConfirmed([{ op: "update", id, patch }], extend)
         .then(result => { if (result !== "confirmed") keep(); }, keep);
     },
   });

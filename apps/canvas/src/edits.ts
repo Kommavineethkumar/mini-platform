@@ -191,8 +191,8 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     return start(ops, extend);
   }
   function commit(ops: DocOp[], extend = false) { return !!begin(ops, extend); }
-  async function commitConfirmed(ops: DocOp[]): Promise<EditConfirmation> {
-    const saving = begin(ops, false);
+  async function commitConfirmed(ops: DocOp[], extend = false): Promise<EditConfirmation> {
+    const saving = begin(ops, extend);
     if (!saving) return "not-started";
     return await saving ? "confirmed" : "unconfirmed";
   }

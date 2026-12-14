@@ -51,7 +51,7 @@ import { LINK_GONE, linkParams } from "../src/links";
 import { openCanvasChannel } from "../src/chat";
 import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
-import type { BoxShape as Shape, Connector } from "../src/model";
+import { isBox, type BoxShape as Shape, type Connector } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
 import { VERSIONS_ROOM, validVersion, type Version } from "../src/nextVersion";
 import { WORKSHOP_ROOM, newSession, sessionId, validEntry, type WorkshopEntry } from "../src/workshop";
@@ -760,10 +760,10 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDelete + 1);
   });
 
-  it("keeps a submitted Canvas label after a teammate change refuses the in-flight write", async () => {
+  it.each(["rect", "text"] as const)("keeps submitted Canvas %s text after a teammate refuses the in-flight write", async (kind) => {
     const asha = await teammate();
     const id = "asha1:1";
-    const shape = rect({ text: "Original shared label" });
+    const shape = rect({ kind, text: "Original shared label" });
     await asha.update(id, shape);
     let release!: () => void, writes = 0;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -792,6 +792,7 @@ describe("Canvas in a team workspace", () => {
       });
       await waitFor(() => expect(writes).toBe(1));
       expect(editor()).toBeNull();
+      expect(host.querySelector('textarea[aria-label="Your unsaved shape text"]')).toBeNull();
       expect(asha.get(id)?.value.text).toBe("Original shared label");
       await act(async () => { await asha.update(id, { ...shape, text: "Teammate's newer confirmed label" }); });
       const afterPeer = net.log.length;
@@ -806,6 +807,29 @@ describe("Canvas in a team workspace", () => {
       expect(net.log).toHaveLength(afterPeer);
       expect(writes).toBe(1);
     } finally { release(); }
+  });
+
+  it("confirms a new multiline text shape without a recovery copy and keeps one shared undo step", async () => {
+    const asha = await teammate();
+    await mount(teamScope("member"));
+    await click(tab("Text"));
+    await pointer("pointerdown", 80, 60); await pointer("pointerup", 80, 60);
+    await waitFor(() => expect(asha.entries()).toHaveLength(1));
+    const entry = must(asha.entries()[0], "fresh blank text shape");
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new text editor");
+    const text = "First line\nSecond line\nThird line";
+    await act(() => {
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new FocusEvent("blur"));
+    });
+    await waitFor(() => expect(asha.get(entry.id)?.value.text).toBe(text));
+    const grown = must(asha.get(entry.id)).value;
+    if (!isBox(grown) || !isBox(entry.value) || grown.kind !== "text" || entry.value.kind !== "text") throw new Error("expected a text shape");
+    expect(grown.h).toBeGreaterThan(entry.value.h);
+    expect(host.querySelector('textarea[aria-label="Your unsaved shape text"]')).toBeNull();
+    await key("z", { metaKey: true });
+    await waitFor(() => expect(asha.get(entry.id)).toBeUndefined());
   });
 
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
