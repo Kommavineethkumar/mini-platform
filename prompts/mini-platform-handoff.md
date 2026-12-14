@@ -25800,3 +25800,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When another view saved a different preparation, preserve the exact local instruction as a private read-only copy. Do not duplicate identical text or require discarding the saved step to retrieve the local wording. No added calls or changes to Start/Discard.
 
 **Verification:** Old rendered case lost the private copy. Five focused offline tests and Agent TypeScript passed; 39 outside filter. No live provider or native check.
+
+## Prompt 3028: Browser keeps only one recovery pending per failed document
+
+**Status:** Verified on main (4d85062507ec8156dbffa100c07581a7366c6306). Not deployed.
+
+**Prompt:** While Built-in recovery is pending on the exact failed document, prevent repeated Built-in or competing Try again requests. A genuinely new document failure remains independently retryable.
+
+**Verification:** Two old rendered cases queued extra recovery handlers. All 127 offline tests and Browser TypeScript passed. No live engine, browser or native validation.
+
+## Prompt 3029: Canvas flowchart review protects a teammate's newly added connector
+
+**Status:** Verified on main (bbcb8200d0f5f6eeef0a6a8081520be62b10b973). Not deployed.
+
+**Prompt:** Before an explicit Apply, recheck only connectors that would be deleted with removed nodes. If an affected connector is new or changed, preserve it and require fresh human review. Unrelated additions should not block unchanged reviewed removals.
+
+**Verification:** Old unit and synthetic rendered cases removed a newly attached peer connector. All 55 focused tests and Canvas TypeScript passed. No repeat model call, real board write or native test.
+
+## Prompt 3030: Team Board does not insert a mention into unfinished comment composition
+
+**Status:** Verified on main (cc818a2e389ccc45ec594fafcc4062d485665855). Not deployed.
+
+**Prompt:** Disable Mention teammate while input composition is active, including stale same-turn events. A new deliberate selection after composition may insert the address into the finished comment. Preserve existing Post and reply behavior.
+
+**Verification:** Old synthetic case inserted an address into unfinished text. 108 offline tests and Team Board TypeScript passed, with two opt-ins skipped. No real send.
