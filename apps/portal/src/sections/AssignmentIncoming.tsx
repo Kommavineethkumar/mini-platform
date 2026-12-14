@@ -32,6 +32,19 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
   }, []);
   const value = offer.state === "offered" ? verified ?? offer : offer;
   const windowEnded = value.state === "offered" && endedAt === value.expiresAt;
+  const endReview = (expiresAt: number) => { setReviewing(undefined); setEndedAt(expiresAt); };
+  useLayoutEffect(() => {
+    if (hidden || value.state !== "offered" || !Number.isFinite(value.expiresAt)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkDeadline = () => {
+      if (!active()) return;
+      const remaining = value.expiresAt - Date.now();
+      if (remaining <= 0) endReview(value.expiresAt);
+      else timer = setTimeout(checkDeadline, Math.min(remaining, 2_147_483_647));
+    };
+    checkDeadline();
+    return () => { if (timer !== undefined) clearTimeout(timer); };
+  }, [hidden, value.state, value.expiresAt]);
   const act = async (request?: typeof reviewing) => {
     const decision = request?.decision;
     const allowed = decision === "accept" && !outgoing ||
@@ -39,8 +52,7 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
     if (!active() || hidden || writing.current || (decision
       ? !allowed || review.current !== request || value.state !== "offered" || !!uncertain : !uncertain)) return;
     if (decision && value.expiresAt <= Date.now()) {
-      setReviewing(undefined);
-      setEndedAt(value.expiresAt);
+      endReview(value.expiresAt);
       return;
     }
     writing.current = true;

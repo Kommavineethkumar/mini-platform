@@ -103,6 +103,35 @@ it("does not send a work-order handoff acceptance after the reviewed offer deadl
   } finally { now.mockRestore(); }
 });
 
+it.each(["acceptance","withdrawal"] as const)("closes an open work-order handoff review at its deadline (%s)", async decision => {
+  const { AssignmentIncoming } = await import("./sections/AssignmentIncoming");
+  const control = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  vi.useFakeTimers();
+  try {
+    setAccount("fixture");
+    const expiresAt = Date.now() + 500;
+    const offer = { id:"timer-offer", workOrderId:"fixture-order", nomineeId:"fixture-nominee",
+      proposedBy:"fixture-lead", state:"offered" as const, expiresAt };
+    const outgoing = decision === "withdrawal";
+    const start = outgoing ? "Review withdrawal" : "Review incoming handoff";
+    const confirm = `Confirm handoff ${decision}`;
+    await act(() => render(h(AssignmentIncoming, { account:"fixture", offer, outgoing, allowDismiss:true }), root));
+    await act(() => need(control(start), "work-order review button").click());
+    const oldConfirm = need(control(confirm), "work-order confirmation");
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(control(confirm)).toBe(oldConfirm);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(root.textContent, "Work-order review closes when its own deadline passes").toContain("The response window ended.");
+    expect(control(confirm)).toBeUndefined();
+    expect(control(start)).toBeUndefined();
+    await act(() => oldConfirm.click());
+    expect(fx.request).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    vi.useRealTimers();
+  }
+});
+
 it("discards the earlier selected order’s response after opening another timeline", async () => {
   let finish!: (data: unknown) => void;
   const delayed = new Promise(resolve => { finish = resolve; });
