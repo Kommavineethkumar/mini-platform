@@ -47,3 +47,38 @@ it("lets people retry an unavailable project-link check without claiming access 
     milestones.mockReset();
   }
 });
+
+it.each([false, true])("keeps one explicit Home notice retry visible while pending (saved row: %s)", async hasKnown => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const notice = { id: "notice-1", scopeKind: "project", scopeId: "project-1", scopeName: "Fixture project" };
+  let finish!: (rows: (typeof notice)[]) => void;
+  const held = new Promise<(typeof notice)[]>(resolve => { finish = resolve; });
+  if (hasKnown) read.mockResolvedValueOnce([notice]);
+  read.mockRejectedValueOnce(new Error("Fixture notice outage")).mockReturnValueOnce(held);
+  try {
+    await act(() => render(h(AccessNotices, {}), root));
+    if (hasKnown) {
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture project"));
+      await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+    }
+    const retry = await vi.waitFor(() => {
+      const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry access notices");
+      expect(found).toBeDefined();
+      return found!;
+    });
+    const before = read.mock.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking access notices…");
+    expect(read).toHaveBeenCalledTimes(before + 1);
+    if (hasKnown) expect(root.textContent).toContain("Fixture project");
+    else expect(root.textContent).not.toContain("Fixture project");
+    await act(async () => { finish([]); await held; });
+    await vi.waitFor(() => expect(root.textContent).toBe(""));
+    expect(read).toHaveBeenCalledTimes(before + 1);
+  } finally {
+    finish([]);
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+  }
+});

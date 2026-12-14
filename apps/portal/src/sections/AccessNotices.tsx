@@ -84,7 +84,7 @@ export function NoticeRow({ n, onChanged }: { n: AccessNotice; onChanged: () => 
 /** This person's notices, reloaded when membership changes. A portal without them gives none. */
 export function useAccessNotices() {
   const res = useResource(api.accessNotices, [], false, ["members", "tree"]);
-  return { list: res.data ?? [], error: res.error, reload: () => void res.reload() };
+  return { list: res.data ?? [], error: res.error, reload: res.reload };
 }
 
 /** Rows for the project list: each lost project or workspace as an `<li>`. */
@@ -95,10 +95,26 @@ export function NoticeItems({ list, onChanged }: { list: AccessNotice[]; onChang
 /** Projects and workspaces this person lost and cannot see now (Home). Nothing is shown when there are none. */
 export function AccessNotices() {
   const { list, error, reload } = useAccessNotices();
-  if (!list.length && !error) return null;
+  const checking = useRef(false);
+  const [showChecking, setShowChecking] = useState(false);
+  const account = useRef(api.getAccount()).current;
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const retry = async () => {
+    if (!mounted.current || account !== api.getAccount() || checking.current) return;
+    checking.current = true;
+    setShowChecking(true);
+    try { await reload(); }
+    finally {
+      checking.current = false;
+      if (mounted.current) setShowChecking(false);
+    }
+  };
+  if (!list.length && !error && !showChecking) return null;
   return (
     <Section title="Access you no longer have" sub="Open one to ask to be let back in, or dismiss it.">
-      {error && <Note icon="warn">Could not check access notices. <LinkButton onClick={reload}>Retry access notices</LinkButton></Note>}
+      {showChecking ? <p role="status">Checking access notices…</p>
+        : error && <Note icon="warn">Could not check access notices. <LinkButton onClick={retry}>Retry access notices</LinkButton></Note>}
       {list.length > 0 && <ul class="portal-list" aria-label="Access you no longer have">
         <NoticeItems list={list} onChanged={reload} />
       </ul>}
