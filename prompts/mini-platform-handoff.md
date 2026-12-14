@@ -23032,3 +23032,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an organization does not return a listings array, keep confirmed listings from other organizations and offer read-only retry. Confirmed empty lists still show normally.
 
 **Verification:** Three intended failures and a passing empty-list control before the fix. 49 offline Library tests and full Shell TypeScript passed. No Portal service or listing publish.
+
+## Prompt 2683: Bot Profile and Studio distinguish unreadable from missing
+
+**Status:** Verified on main (5b87b2321658efb07bdaf2cbd4c41382e26a17e2). Not deployed.
+
+**Prompt:** Offer read-only Retry for the selected bot when the local read fails. Show missing only after confirmation, and ignore late responses after another bot opens.
+
+**Verification:** Four intended failures before the fix; 27 offline Profile and Studio tests plus Agent TypeScript passed. No settings changes, action or provider calls.
