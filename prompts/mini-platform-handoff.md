@@ -22680,3 +22680,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If Retry history had focus when it disappears, move focus to the History heading. Leave Search or other existing focus in place.
 
 **Verification:** One intended failure, 173 offline tests and Browser TypeScript passed after reproof on changed Browser dependencies. No native screen-reader or keyboard test.
+
+## Prompt 2639: Team Board keeps unsent custom-field changes on incidental close
+
+**Status:** Verified on main (0954e4c8d751218df72b7a75108a4487fa161529). Not deployed.
+
+**Prompt:** Keep typed names and option edits on Escape, backdrop or header Close. Let Done or Add field keep the edit locally and explicit Cancel discard it, without changing outer save or permissions.
+
+**Verification:** Four intended failures; 69 offline tests and Team Board TypeScript passed. No real settings changed or native IME tested.
