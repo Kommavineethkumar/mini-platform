@@ -20,7 +20,7 @@ import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, 
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
-import type { ActiveReview, EarlierRevisions, ProjectChoice } from "./ReviewPanel";
+import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, verifiedRevisionBytes, type Note, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
@@ -58,7 +58,15 @@ const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m
 const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
 const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
 const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
-const ReviewPanel = lazyPanel(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+type ReviewTools = {
+  source: "document" | "link";
+  ownsDocument: () => boolean;
+  context: ReturnType<typeof activeContext>;
+  contextVisit: number;
+  Panel?: ComponentType<ReviewPanelProps>;
+  failed?: true;
+};
+let loadedReviewPanel: ReviewTools["Panel"];
 
 const session = new ReaderSession();
 
@@ -150,7 +158,9 @@ export function App() {
   const savingToNotes = notesPending.current === s.generation;
   const [announce, setAnnounce] = useState<{ text: string; position?: PageCue }>();
   const [dragging, setDragging] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewTools, paintReviewTools] = useState<ReviewTools>();
+  const reviewToolsNow = useRef<ReviewTools>();
+  const reviewToolsFallback = useRef<HTMLElement>(null);
   const reviewVisit = useRef(0);
   const commentsContextVisit = useRef(0);
   const typedOpening = useRef<TypedPdfPath>();
@@ -602,6 +612,44 @@ export function App() {
   useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
+  const setReviewTools = (next?: ReviewTools) => {
+    reviewToolsNow.current = next;
+    paintReviewTools(next);
+  };
+  const currentReviewTools = (opening: ReviewTools) => reviewToolsNow.current === opening &&
+    opening.contextVisit === commentsContextVisit.current && sameWorkspace(opening.context, activeContext()) && opening.ownsDocument();
+  const releaseReviewToolsFocus = () => {
+    const pane = reviewToolsFallback.current;
+    if (pane?.contains(pane.ownerDocument.activeElement)) {
+      (rootRef.current?.querySelector<HTMLElement>('button[aria-label="More"]') ?? scroller.current)?.focus({ preventScroll: true });
+    }
+  };
+  function openReviewTools(source: ReviewTools["source"], ownsDocument: () => boolean) {
+    const prior = reviewToolsNow.current;
+    // A loaded panel already owns its draft and context handling. The scope here fences only a pending module load.
+    if (prior?.Panel || !ownsDocument() || (prior?.source === source && !prior.failed && currentReviewTools(prior))) return;
+    const opening: ReviewTools = { source, ownsDocument, context: activeContext(), contextVisit: commentsContextVisit.current, Panel: loadedReviewPanel };
+    if (prior?.failed) releaseReviewToolsFocus();
+    setReviewTools(opening);
+    if (opening.Panel) return;
+    void import("./ReviewPanel").then(module => {
+      if (!currentReviewTools(opening)) return;
+      loadedReviewPanel = module.ReviewPanel;
+      releaseReviewToolsFocus();
+      setReviewTools({ ...opening, Panel: loadedReviewPanel });
+    }, () => {
+      if (currentReviewTools(opening)) setReviewTools({ ...opening, failed: true });
+    });
+  }
+  const closeReviewTools = (opening: ReviewTools) => {
+    if (reviewToolsNow.current !== opening) return;
+    releaseReviewToolsFocus();
+    reviewVisit.current++;
+    setReviewTools();
+  };
+  const visibleReviewTools = reviewTools && (reviewTools.Panel || currentReviewTools(reviewTools)) ? reviewTools : undefined;
+  const ReviewPanel = visibleReviewTools?.Panel;
+  const reviewToolbarContextVisit = commentsContextVisit.current;
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
@@ -615,7 +663,7 @@ export function App() {
       && (!prepared || (reviewVisit.current === visit && commentsContextVisit.current === contextVisit &&
         mini.context?.org === org && mini.context?.project === project));
     const client = reviewClient();
-    setReviewOpen(true);
+    openReviewTools("link", current);
     setNotice("");
     if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
     try {
@@ -1215,7 +1263,11 @@ export function App() {
           <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
-          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          <button type="button" role="menuitem" onClick={() => {
+            if (menuVisit.current !== reviewedMenuVisit) return;
+            setPopover("");
+            openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
+          }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
             setPopover(""); setReview(null); session.close();
@@ -1229,15 +1281,36 @@ export function App() {
               onHit={(h) => { pf.pick(h); narrowClose(); }} />
           : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
-      {reviewOpen && (
+      {visibleReviewTools && (ReviewPanel ? (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
-          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
-      )}
+          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => closeReviewTools(visibleReviewTools)} />
+      ) : (
+        <aside ref={reviewToolsFallback} class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
+          onKeyDown={e => {
+            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) closeReviewTools(visibleReviewTools);
+          }}>
+          <div class="side-head">
+            <h2 class="review-title">Review</h2>
+            <button type="button" class="tool plain" aria-label="Close review" onClick={() => closeReviewTools(visibleReviewTools)}><Icon name="x" size={14} /></button>
+          </div>
+          <div class="side-body">
+            {visibleReviewTools.failed ? <>
+              <p class="note-status" role="alert">Couldn’t open the review panel.</p>
+              <Button size="sm" onClick={() => {
+                if (currentReviewTools(visibleReviewTools)) openReviewTools(visibleReviewTools.source, visibleReviewTools.ownsDocument);
+              }}>Try again</Button>
+            </> : <p class="note-status" role="status">Opening review…</p>}
+          </div>
+        </aside>
+      ))}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={readProps?.gen === s.generation ? readProps.value : null}

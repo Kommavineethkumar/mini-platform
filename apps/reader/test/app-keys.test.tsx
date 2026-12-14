@@ -6,6 +6,7 @@ import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { LifecycleInfo } from "@mini/sdk";
+import type { Context } from "@mini/types";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
@@ -17,6 +18,8 @@ type ViewCommand = { name: string; args?: unknown };
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
   lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
+  context: undefined as Context | undefined,
+  contextListeners: new Set<() => void>(),
   commands: new Set<(command: ViewCommand) => void>(),
   download: vi.fn((_bytes: Uint8Array, _name: string) => true),
   saved: [] as Partial<Prefs>[],
@@ -37,11 +40,16 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@mini/sdk", () => ({
   mini: {
-    theme: "light", view: { params: {}, slot: "full-page" },
+    theme: "light", view: { params: {}, slot: "full-page" }, get context() { return h.context; },
     on: (name: string, cb: (info: LifecycleInfo | ViewCommand) => void) => {
       if (name === "command") {
         h.commands.add(cb);
         return () => { h.commands.delete(cb); };
+      }
+      if (name === "context") {
+        const listener = () => cb({ name: "fixture context changed" });
+        h.contextListeners.add(listener);
+        return () => { h.contextListeners.delete(listener); };
       }
       if (name !== "lifecycle") return () => {};
       h.lifecycle = cb;
@@ -117,6 +125,7 @@ const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 beforeEach(async () => {
   h.saved.length = 0; h.jumps.length = 0; h.points.length = 0; h.reports.length = 0; h.toasts.length = 0;
   h.send = async () => ({ ok: true });
+  h.context = undefined;
   h.download.mockReset().mockReturnValue(true);
   await act(async () => { render(<App />, host); });
   session().goto(150);
@@ -375,6 +384,115 @@ it.each(["cancel", "escape", "replacement", "current"] as const)(
       reader.state = original;
       openPath.mockRestore();
       readBytes.mockRestore();
+    }
+  },
+);
+
+it.each(["cancel", "workspace changed", "different PDF", "retry"] as const)(
+  "keeps Reader usable until the Review panel opens (%s)",
+  async outcome => {
+    const reader = session(), original = reader.state, originalDoc = reader.doc;
+    const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("Unexpected PDF open"));
+    const openBytes = vi.spyOn(reader, "openBytes").mockRejectedValue(new Error("Unexpected PDF byte open"));
+    const send = vi.fn(async () => ({ ok: true }));
+    h.send = send;
+    type ToolModule = typeof import("../src/ReviewPanel");
+    let finish!: (module: ToolModule) => void, fail!: (reason: Error) => void;
+    const held = new Promise<ToolModule>((resolve, reject) => { finish = resolve; fail = reject; });
+    const load = vi.fn(() => held);
+    vi.doMock("../src/ReviewPanel", load);
+    const failure = new Error("Private fixture review module details");
+    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
+    const moreButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+    const pane = () => host.querySelector<HTMLElement>('aside[aria-label="Review"]');
+    const changeWorkspace = (workspace: string) => act(() => {
+      h.context = { workspace } as Context;
+      for (const listener of h.contextListeners) listener();
+    });
+    const show = async () => {
+      moreButton().focus();
+      await act(() => { moreButton().click(); });
+      const open = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find(button => button.textContent === "Share for review…");
+      if (!open) throw new Error("Missing Reader review menu action");
+      await act(() => { open.click(); });
+    };
+
+    try {
+      await changeWorkspace("workspace-one");
+      await show();
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      const building = pane()?.querySelector('[role="status"]')?.textContent;
+      expect(building).toBe("Opening review…");
+      expect(pane()?.getAttribute("aria-modal")).toBeNull();
+      stage().focus();
+      await pressAll("n");
+      expect(reader.state.page).toBe(original.page + 1);
+      const active = pane()?.querySelector<HTMLButtonElement>('button[aria-label="Close review"]');
+
+      if (outcome === "cancel") {
+        if (!active) throw new Error("Missing Close on pending review panel");
+        active.focus();
+        await act(() => { active.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+        expect(pane()).toBeNull();
+        expect(document.activeElement).toBe(moreButton());
+      } else if (outcome === "workspace changed") {
+        await changeWorkspace("workspace-two");
+        expect(pane()).toBeNull();
+      } else if (outcome === "different PDF") {
+        await act(() => {
+          reader.doc = {} as PdfDocument;
+          reader.state = { ...original, title: "New fixture", generation: original.generation + 1 };
+          reader.goto(83);
+        });
+        expect(pane()).toBeNull();
+      }
+
+      if (outcome === "workspace changed") {
+        const actual = await vi.importActual<ToolModule>("../src/ReviewPanel");
+        await act(async () => { finish(actual); await vi.dynamicImportSettled(); });
+        await changeWorkspace("workspace-one"); // Going back still isn't a fresh opening.
+        expect(pane()).toBeNull();
+      } else {
+        await act(async () => { fail(failure); await vi.dynamicImportSettled(); });
+      }
+      expect(host.textContent).not.toContain(failure.message);
+
+      if (outcome === "retry") {
+        expect(pane()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t open the review panel.");
+        let complete!: (module: ToolModule) => void;
+        const next = vi.fn(() => new Promise<ToolModule>(resolve => { complete = resolve; }));
+        vi.doUnmock("../src/ReviewPanel");
+        vi.doMock("../src/ReviewPanel", next);
+        const retry = [...(pane()?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Try again");
+        if (!retry) throw new Error("Missing Review retry");
+        retry.focus();
+        await act(() => { retry.click(); retry.click(); });
+        await vi.waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+        expect(document.activeElement).toBe(moreButton());
+        expect(pane()?.querySelector('[role="status"]')?.textContent).toBe("Opening review…");
+        const actual = await vi.importActual<ToolModule>("../src/ReviewPanel");
+        await act(async () => { complete(actual); await vi.dynamicImportSettled(); });
+        await vi.waitFor(() => expect(pane()?.textContent).toContain("Reviews need this workspace to be connected"));
+        expect(pane()?.querySelector('[role="alert"]')).toBeNull();
+      } else {
+        expect(pane()).toBeNull();
+        expect(host.textContent).not.toContain("Couldn’t open the review panel.");
+      }
+      const replacement = outcome === "different PDF";
+      expect(reader.doc === originalDoc).toBe(!replacement);
+      expect(reader.state.page).toBe(replacement ? 83 : original.page + 1);
+      expect(stage().querySelector(".pages")).not.toBeNull();
+      expect(openPath).not.toHaveBeenCalled();
+      expect(openBytes).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      fail(failure);
+      vi.doUnmock("../src/ReviewPanel");
+      reader.doc = originalDoc;
+      reader.state = original;
+      openPath.mockRestore();
+      openBytes.mockRestore();
     }
   },
 );
