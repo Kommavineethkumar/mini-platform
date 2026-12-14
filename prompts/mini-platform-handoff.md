@@ -28070,3 +28070,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For the exact selected Portfolio snapshot and API scope, show that shared commitments are being checked or could not be confirmed instead of implying there are zero. Keep previously visible commitments visible; restore the existing empty message on confirmed zero. Preserve scope, lead controls, request behavior and Retry; do not add writes.
 
 **Verification:** Two old-source offline cases failed on stale empty wording. Both synthetic Portfolio suites passed, 48 tests total, and Team Board TypeScript passed. Live opt-in removed for this run; no native test or deployment.
+
+## Prompt 3311: Reader preserves an unsent review draft after comments become unavailable
+
+**Status:** Verified on main (85664506d54b93d5e1a00ecf9d7ee32789f172ac). Not deployed.
+
+**Prompt:** If the current eligible Reader Review refresh can no longer show shared comments, keep them hidden and do not permit a send. Closing the exact current opening still asks before discarding a private unsent draft. Keep editing preserves it privately until an eligible successful refresh; explicit discard closes. Do not change shared navigation, permissions, or writes.
+
+**Verification:** Old exact-open fixture failed both denied-close draft choices. Candidate passed 144 focused offline Reader tests and Reader TypeScript; two opt-ins skipped. No actual Portal account, native test, or deployment.
+
+## Prompt 3312: Portal Messages preserves newer scrolling while loading earlier messages
+
+**Status:** Verified on main (bef62ed864a929ac14b87b56a232827e9af69ac6). Not deployed.
+
+**Prompt:** Keep the normal scroll anchor after earlier messages are prepended, but do not overwrite newer scrolling or a newer adjustment while the scheduled frame waits. Apply compensation only to the current conversation handle and log element. Leave paging and message transport unchanged.
+
+**Verification:** Old rendered fixture moved the reader from the newer position. Candidate passed both anchor cases, all 54 offline Messages UI tests in scope and scoped Portal TypeScript. One opt-in skip; no native/live deployment or test.
+
+## Prompt 3313: Agent keeps keyboard focus while checking saved checkpoint revocation
+
+**Status:** Verified on main (8857748b9bc6df9d1d829586d1502a65a5eec3bd). Not deployed.
+
+**Prompt:** Keep the saved checkpoint’s read-only revocation check keyboard-focusable while pending and retryable after an unconfirmed result. Move focus to the exact terminal status only if the same check still owns it. Preserve single-flight, context guards and zero share or revocation writes.
+
+**Verification:** Two regressions failed on old UI; all five focused offline tests and Agent TypeScript passed. No live network, native app test, or deployment.
