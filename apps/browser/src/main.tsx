@@ -134,6 +134,12 @@ async function start() {
   }
 }
 
+function isBrowserFocusHint(value: unknown): value is { instance: string; at: number } {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    "instance" in value && typeof value.instance === "string" && !!value.instance.trim() &&
+    "at" in value && typeof value.at === "number" && Number.isFinite(value.at);
+}
+
 /** Retry only the read that decides whether this is the first Browser pane. Never run boot after an unconfirmed check. */
 function hasOtherMain(root: HTMLElement, signal: AbortSignal): Promise<boolean> {
   const { account, workspace, project } = mini.context;
@@ -141,7 +147,7 @@ function hasOtherMain(root: HTMLElement, signal: AbortSignal): Promise<boolean> 
   const current = () => root.isConnected && viewInstance() === instance && mini.context.account === account
     && mini.context.workspace === workspace && mini.context.project === project;
   return new Promise((resolve, reject) => {
-    let reading = false, retired = false, retryOffered = false;
+    let reading = false, retired = false, retryOffered = false, malformedHint = false;
     const finish = (done: () => void) => {
       if (retired) return;
       retired = true;
@@ -163,9 +169,16 @@ function hasOtherMain(root: HTMLElement, signal: AbortSignal): Promise<boolean> 
       reading = true;
       if (retryOffered) showRetry(true);
       try {
-        // Keep the original read. The SDK does not cache rejected reads.
-        const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
+        // The SDK doesn't cache rejected reads, but an incomplete fulfilled reply can have been cached.
+        if (malformedHint) mini.kv.invalidate?.(KV.focus);
+        const f = await mini.kv.get<unknown>(KV.focus);
         if (!current()) { cancel(); return; }
+        if (f !== undefined && !isBrowserFocusHint(f)) {
+          malformedHint = true;
+          retryOffered = true;
+          showRetry(false);
+          return;
+        }
         finish(() => resolve(!!f && Date.now() - f.at < 15_000 && f.instance !== instance));
       } catch (e) {
         if (retired) return;
