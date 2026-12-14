@@ -69,7 +69,7 @@ type ReplyDrafts = {
   replyCleanup: (pending: PendingReply) => boolean;
   retryReplyCleanup: (pending: PendingReply) => void;
   savedReply: (note: Note) => SavedReply | undefined;
-  keepReply: ((note: Note) => void) | undefined;
+  keepReply: ((note: Note, body: string) => void) | undefined;
   restoreReply: (note: Note) => void;
   removeReply: (note: Note) => void;
 };
@@ -344,8 +344,7 @@ function ReviewPane(p: ReviewPanelProps) {
     });
   };
 
-  const keepReply = (note: Note) => run(async () => {
-    const body = getReply(note.id);
+  const keepReply = (note: Note, body: string) => run(async () => {
     if (!savedReplyStorage || !savedReplyReady || !scopeCurrent() || visibleKey.current !== key
         || !body.trim() || savedReply(note) || !mayEditReply(note.id)) return;
     keepingLocalDraft.current = true;
@@ -883,7 +882,12 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
                 onClick={() => p.restoreReply(n)}>Restore saved reply</button>
               <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
             </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
-              onClick={e => { if (!p.compositionIn(e.currentTarget.closest("li"))) p.keepReply?.(n); }}>Keep reply draft</button>)}
+              onClick={e => {
+                const row = e.currentTarget.closest("li");
+                const field = row?.querySelector<HTMLInputElement>('input[name="reply"]');
+                // The latest paste or clear may precede the reply state's next render.
+                if (field?.isConnected && !field.readOnly && !p.compositionIn(row) && field.value.trim()) p.keepReply?.(n, field.value);
+              }}>Keep reply draft</button>)}
             {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
           </li>
         );

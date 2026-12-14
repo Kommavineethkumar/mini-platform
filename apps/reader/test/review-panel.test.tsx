@@ -1340,6 +1340,45 @@ describe("review panel", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it.each(["final paste", "cleared", "interim composition"] as const)("keeps only the live Reader reply at the exact Keep activation: %s", async action => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_live_keep", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const { c, request } = client();
+    const kv = draftDevice();
+    const keep = vi.spyOn(kv, "compareExchange");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="test-workspace"
+      active={active({ view:{ ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] } })} selection={() => ""} />, host));
+    const reply = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    await vi.waitFor(() => expect(reply.readOnly).toBe(false));
+    await type(reply, "Earlier text");
+    const button = must(control("Keep reply draft"));
+    const latest = action === "final paste" ? "Exactly the final privately kept reply" : action === "cleared" ? "" : "途中";
+    await act(async () => {
+      if (action === "interim composition") reply.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      reply.value = latest;
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    if (action === "final paste") {
+      await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
+      expect(keep).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(keep.mock.calls[0]?.[2])).toContain(latest);
+      expect(reply.value).toBe("");
+      await press("Restore saved reply");
+      await vi.waitFor(() => expect(reply.value).toBe(latest));
+    } else {
+      expect(keep).not.toHaveBeenCalled();
+      expect(control("Restore saved reply")).toBeUndefined();
+      expect(reply.value).toBe(latest);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("keeps an unsent reply privately and restores it only to the original review and comment", async () => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_saved", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
