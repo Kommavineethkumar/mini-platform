@@ -53,10 +53,10 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     catch (e) { if (live.current) setError(toPortalError(e).message); }
     finally { locked.current = false; if (live.current) setBusy(false); }
   }
-  async function open() {
+  async function open(explicitCheck = false) {
     selectedNow.current = "";
     setResult(undefined); setChoices(undefined); setPreview(undefined); setSelected("");
-    const saved = receipt(await (readOnly ? api.checkAttachedPartnerResult(account, org, requestId)
+    const saved = receipt(await (readOnly || explicitCheck ? api.checkAttachedPartnerResult(account, org, requestId)
       : api.attachedPartnerResult(account, org, requestId)));
     if (!live.current) return;
     if (saved || readOnly) { setResult(saved); return; }
@@ -187,7 +187,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
       </Section>}
     </> : <p role="status">No live shares you created for this partner are available.</p>)}
     {pending && <Button disabled={busy} onClick={() => void action(() => check(pending))}>Check that the result was attached</Button>}
-    {result === undefined && !pending && !busy && <Button onClick={() => void action(open)}>Retry attachment lookup</Button>}
+    {result === undefined && !pending && !busy && <Button onClick={() => void action(() => open(true))}>Retry attachment lookup</Button>}
     <Button onClick={() => { live.current = false; close(); }}>Close result attachment</Button>
   </Section>;
 }

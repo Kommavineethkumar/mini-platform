@@ -1195,3 +1195,31 @@ it("dismisses a team's private partner draft discard review when changing organi
     ["author", "DELETE", `/orgs/next-org/partner-work-orders/drafts/${id}`, undefined],
   ]);
 });
+
+it("retries the exact partner attachment lookup after an unusable cached reply", async () => {
+  const id = "attachment-retry";
+  const path = `/orgs/${org}/partner-work-orders/proposals/${id}/result`;
+  const agreement = { revision:2, digest:"a".repeat(64) };
+  request.mockImplementation(async (_account, method, url) => {
+    expect(method).toBe("GET");
+    if (url.endsWith("/drafts")) return { drafts:[], next:null };
+    if (url.endsWith("/proposals")) return { proposals:[{ ...historyRow, requestId:id, accepted:true }], next:null };
+    if (url === path) return { requestId:id }; // Temporarily unusable successful reply is cached below the component.
+    throw new Error("Unexpected partner attachment fixture route");
+  });
+  freshRequest.mockResolvedValue({ requestId:id, result: { agreement, resultDigest:"b".repeat(64), shareId:"current-share",
+    attachedAt:20, available:true, accepted:false, workStarted:false,
+    artifact:{ title:"Current agreed artifact", kind:"note", recipient, expiresAt:9_000_000_000_000 } } });
+  await show();
+  await click("Review result attachment");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the exact result receipt"));
+  expect(freshRequest).not.toHaveBeenCalled();
+  await click("Retry attachment lookup");
+  expect(freshRequest, "Explicit attachment retry must make a fresh exact GET").toHaveBeenCalledExactlyOnceWith(
+    "GET", `/api/v1/portal/author${path}`, undefined, { cache:"no-store" });
+  await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 2."));
+  expect(shown()).toContain("Current agreed artifact");
+  expect(button("Retry attachment lookup")).toBeUndefined();
+  expect(request.mock.calls.filter(([, , p]) => p === path)).toHaveLength(1);
+  expect(request.mock.calls.some(([, method]) => method !== "GET")).toBe(false);
+});
