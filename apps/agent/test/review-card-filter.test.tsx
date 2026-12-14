@@ -127,6 +127,26 @@ describe("review count chips", () => {
     expect(root.querySelector('[aria-label="Ask for the fix: Unchecked null"]')).not.toBeNull();
   });
 
+  it.each(["chip", "show all", "outside", "empty"] as const)("keeps focus predictable when the selected severity disappears: %s", async where => {
+    const outside = document.body.appendChild(document.createElement("input"));
+    try {
+      await act(() => render(<ReviewCard review={review} />, root));
+      const critical = chip("1 critical");
+      await act(() => critical.click());
+      const all = root.querySelector<HTMLButtonElement>(".review-show-all")!;
+      const from = where === "outside" ? outside : where === "show all" ? all : critical;
+      from.focus();
+      expect(document.activeElement).toBe(from);
+      const findings = where === "empty" ? [] : review.findings.filter(f => f.severity !== "critical");
+      await act(() => render(<ReviewCard review={{ ...review, findings }} />, root));
+      expect(root.querySelector(".review-show-all")).toBeNull();
+      expect(titles()).toHaveLength(findings.length);
+      expect(chips().every(b => b.getAttribute("aria-pressed") === "false")).toBe(true);
+      expect(document.activeElement).toBe(where === "empty" ? root.querySelector(".review-card")
+        : where === "outside" ? outside : chip("2 warnings"));
+    } finally { outside.remove(); }
+  });
+
   it("retires a severity filter instead of reviving it when the severity comes back", async () => {
     await act(() => render(<ReviewCard review={review} />, root));
     await act(() => chip("1 critical").click());

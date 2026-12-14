@@ -299,12 +299,21 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   // The chip pressed, if any: only that severity's findings show. A severity no longer in the report shows them all.
   const [picked, setPicked] = useState<Severity | null>(null);
   const filter = picked && counts.some((x) => x.sev === picked) ? picked : null;
-  useLayoutEffect(() => {
-    if (picked && !filter) setPicked(null);
-  }, [picked, filter]);
-  const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
+  const reviewRegion = useRef<HTMLElement>(null);
   // The row's arrow keys, on the chips' own keydown as it bubbles (the row itself is not a control).
   const countsRow = useRef<HTMLDivElement>(null);
+  const beforeRemoval = picked && !filter ? countsRow.current : null;
+  const focused = beforeRemoval?.ownerDocument.activeElement;
+  const retiringControl = focused && beforeRemoval?.contains(focused) &&
+    focused.matches("button.review-count[aria-pressed=true], button.review-show-all") ? focused : undefined;
+  useLayoutEffect(() => {
+    if (!picked || filter) return;
+    if (retiringControl && !retiringControl.isConnected && retiringControl.ownerDocument.activeElement === retiringControl.ownerDocument.body) {
+      (countsRow.current?.querySelector<HTMLButtonElement>("button.review-count:not(:disabled)") ?? reviewRegion.current)?.focus({ preventScroll: true });
+    }
+    setPicked(null);
+  }, [picked, filter, retiringControl]);
+  const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
   const showAll = (event: MouseEvent) => {
     const row = countsRow.current;
     // Only return focus when the control we are removing currently owns it.
@@ -320,7 +329,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
     return () => row.removeEventListener("keydown", chipKeys);
   }, [hasCounts]);
   return (
-    <section class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
+    <section ref={reviewRegion} tabIndex={-1} class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
       <div style={headRow}>
         <Icon name="search" size={14} color="var(--agent)" style={{ marginTop: "var(--sp-05)", flex: "none" }} />
         <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> · {review.target}</span>}</div>
