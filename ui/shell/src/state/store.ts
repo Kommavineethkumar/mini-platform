@@ -1160,7 +1160,9 @@ export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode);
   commit(r.layout, r.closed);
 }
-export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to)); }
+/** A swap must not put the displaced view in a slot it does not declare. */
+const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
+export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
 export function setLayout(next: ShellLayout) { commit(next); }
 
 // ---- Layout undo (state/layoutHistory.ts). Only arrangement changes record; resizes, opens and closes do not.
@@ -1258,7 +1260,7 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
 /** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
-export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
+export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value, canHold), [], id); }
 export function swapItems(i: number, j: number) { recordLayout(); commit(swapColumns(layout.value, i, j)); }
 /** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
 export function presetLayout(p: Preset) {

@@ -179,8 +179,11 @@ export function setMode(l: ShellLayout, mode: Mode): Change {
   return { layout: packSlots(base, slots, mode), id: null, closed: drop };
 }
 
-/** Move a view to another slot / column. Whatever is in the target is swapped into the source's place. */
-export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayout {
+/**
+ * Move a view to another slot / column. Whatever is in the target is swapped into the source's place.
+ * When `holds` is given and the displaced view cannot be shown in the source's slot, nothing moves.
+ */
+export function moveView(l: ShellLayout, id: string, to: MoveTarget, holds?: (item: ViewItem, slot: ItemSlot) => boolean): ShellLayout {
   const src = findItem(l, id);
   if (!src) return l;
   const cols = columns(l);
@@ -201,6 +204,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayou
     const next = [...slots];
     next[j] = moved;
     if (occupant) {
+      if (holds && !holds(occupant, src.slot)) return l;
       // src takes occupant's column; occupant takes src's old slot.
       const back: ViewItem = stripCol({ ...occupant, slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined });
       const base = { ...l, items: l.items.map((i) => (i === src ? back : i)).filter((i) => i !== occupant) };
@@ -213,6 +217,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayou
   // Target is dock or sidebar panel.
   if (src.slot === to.slot) return l;
   const occupant = l.items.find((i) => i.slot === to.slot);
+  if (occupant && holds && !holds(occupant, src.slot)) return l;
   const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? (occupant?.size ?? DEFAULT_DOCK) : undefined });
   if (!occupant) return { ...l, items: l.items.map((i) => (i === src ? moved : i)) };
   const back: ViewItem = { ...occupant, ...(src.slot === "pane" && src.col !== undefined ? { col: src.col } : {}), slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined };
@@ -443,7 +448,7 @@ const withColumns = (l: ShellLayout, cols: ViewItem[], mode: Mode = l.mode): She
  * Reorder: put `id` at column `index`, shifting the others. From the dock or the sidebar panel it becomes a column
  * when one is free (fewer columns than `maxCols`), else it swaps with the nearest column.
  */
-export function insertView(l: ShellLayout, id: string, index: number, maxCols: Mode): ShellLayout {
+export function insertView(l: ShellLayout, id: string, index: number, maxCols: Mode, holds?: (item: ViewItem, slot: ItemSlot) => boolean): ShellLayout {
   const src = findItem(l, id);
   if (!src || !Number.isFinite(index)) return l;
   const cols = columns(l);
@@ -455,7 +460,7 @@ export function insertView(l: ShellLayout, id: string, index: number, maxCols: M
     order.splice(at, 0, src);
     return withColumns(l, order);
   }
-  if (cols.length >= Math.min(3, maxCols)) return moveView(l, id, { slot: "pane", index: Math.max(0, Math.min(cols.length - 1, index)) });
+  if (cols.length >= Math.min(3, maxCols)) return moveView(l, id, { slot: "pane", index: Math.max(0, Math.min(cols.length - 1, index)) }, holds);
   const set = cols.some((c) => typeof c.size === "number" && c.size > 0);
   const moved: ViewItem = stripCol({ ...src, slot: "pane", size: set ? average(weights(cols)) : undefined });
   const order = [...cols];

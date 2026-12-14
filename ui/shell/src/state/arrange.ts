@@ -3,7 +3,7 @@
 // and announcement cannot drift apart. Everything it needs from the window comes through `ArrangeEnv`.
 import {
   DEFAULT_DOCK, MIN_DOCK, MIN_PANE, applyWidths, clampDock, columnDetents, columnSlots, columns, detentPositions, dockOf, findItem, insertView, moveView, resizePair, setDockHeight,
-  type DetentPoint, type Mode, type MoveTarget, type ShellLayout, type ViewItem,
+  type DetentPoint, type ItemSlot, type Mode, type MoveTarget, type ShellLayout, type ViewItem,
 } from "./layout";
 
 export type ArrangeAction =
@@ -117,6 +117,14 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
     return dir > 0 ? pts.find((p) => p.px > cur + 1) : [...pts].reverse().find((p) => p.px < cur - 1);
   };
 
+  const holds = (i: ViewItem, s: ItemSlot) => env.slots(i).includes(s);
+  const slotWord = (s: ItemSlot) => (s === "pane" ? "pane" : s === "dock" ? "dock" : "sidebar panel");
+  /** A refusal when the view a move onto `target` would push out of the way cannot be shown where `item` is now. */
+  function stuck(verb: string, l: ShellLayout, item: ViewItem, target: MoveTarget) {
+    const occupant = target.slot === "pane" ? columnSlots(l, l.mode)[Math.max(0, Math.min(target.index, l.mode - 1))] : l.items.find((i) => i.slot === target.slot);
+    return occupant && item.slot !== target.slot && !holds(occupant, item.slot) ? no(`Cannot ${verb}: ${name(occupant)} cannot be shown in the ${slotWord(item.slot)}.`) : undefined;
+  }
+
   function can(a: ArrangeAction, itemId: string): { ok: true } | { ok: false; reason: string } {
     const l = env.layout(), item = findItem(l, itemId), cols = columns(l);
     const max = Math.min(3, env.maxCols()) as Mode;
@@ -140,10 +148,15 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
         if (item.slot === "dock") return no(`Cannot split: ${name(item)} is already stacked.`);
         if (!slots.includes("dock")) return no(`Cannot split: ${name(item)} cannot be docked.`);
         if (item.slot === "pane" && cols.length < 2) return no("Cannot split: only one pane is open.");
-        return yes;
+        return stuck("split", l, item, { slot: "dock" }) ?? yes;
       case "movePane": {
         if (a.dir === "down") return can({ kind: "split", axis: "row" }, itemId);
-        if (a.dir === "up") return item.slot !== "dock" ? no(`Cannot move up: ${name(item)} is not docked.`) : slots.includes("pane") ? yes : no(`Cannot move up: ${name(item)} cannot be shown in a pane.`);
+        if (a.dir === "up") {
+          if (item.slot !== "dock") return no(`Cannot move up: ${name(item)} is not docked.`);
+          if (!slots.includes("pane")) return no(`Cannot move up: ${name(item)} cannot be shown in a pane.`);
+          // With every column taken, moving up swaps with the last one.
+          return (cols.length >= max ? stuck("move up", l, item, { slot: "pane", index: cols.length - 1 }) : undefined) ?? yes;
+        }
         if (item.slot !== "pane") return no(`Cannot move ${a.dir}: ${name(item)} is not in a column.`);
         const n = Math.min(l.mode, max) as Mode;
         const i = columnSlots(l, n).indexOf(item);
@@ -151,7 +164,7 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
       }
       case "moveTo":
         if (!slots.includes(a.target.slot)) return no(`Cannot move: ${name(item)} cannot be shown there.`);
-        return moveView(l, itemId, a.target) === l ? no(`Cannot move: ${name(item)} is already there.`) : yes;
+        return stuck("move", l, item, a.target) ?? (moveView(l, itemId, a.target, holds) === l ? no(`Cannot move: ${name(item)} is already there.`) : yes);
       case "detach": return env.detach ? yes : no("Cannot detach: this window cannot open new windows.");
       case "merge": return !env.merge ? no("Cannot merge: there is no other window.") : a.into ? yes : no("Cannot merge: choose a window.");
     }
@@ -197,7 +210,7 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
           const now = env.layout();
           return { ok: true, announce: `${name(it)} opened ${where(now, id)}`, focus: findItem(now, id) ? { itemId: id } : stay };
         }
-        const next = insertView(l, itemId, a.side === "left" ? 0 : columns(l).length, env.maxCols());
+        const next = insertView(l, itemId, a.side === "left" ? 0 : columns(l).length, env.maxCols(), holds);
         return done(next, `${name(it)} moved ${where(next, itemId)}`);
       }
       case "split":
@@ -207,11 +220,11 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
         const it = item!;
         const dir = a.kind === "split" ? "down" : a.dir;
         if (dir === "down") {
-          const next = moveView(l, itemId, { slot: "dock" });
+          const next = moveView(l, itemId, { slot: "dock" }, holds);
           return done(next, `${name(it)} stacked below ${name(columns(next)[0])}.`);
         }
         if (dir === "up") {
-          const next = insertView(l, itemId, columns(l).length, env.maxCols());
+          const next = insertView(l, itemId, columns(l).length, env.maxCols(), holds);
           return done(next, `${name(it)} moved ${where(next, itemId)}`);
         }
         const n = Math.min(l.mode, Math.min(3, env.maxCols())) as Mode;
@@ -220,7 +233,7 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
         return done(next, `${name(it)} moved ${where(next, itemId)}`);
       }
       case "moveTo": {
-        const next = moveView(l, itemId, a.target);
+        const next = moveView(l, itemId, a.target, holds);
         const it = item!;
         return done(next, a.target.slot === "dock" ? `${name(it)} stacked below ${name(columns(next)[0])}.` : a.target.slot === "sidebar-panel" ? `${name(it)} moved to the sidebar panel.` : `${name(it)} moved ${where(next, itemId)}`);
       }

@@ -103,6 +103,23 @@ describe("moving panes", () => {
     expect(ops.can({ kind: "moveTo", target: { slot: "dock" } }, "a1")).toEqual({ ok: false, reason: "Cannot move: a cannot be shown there." });
     expect(ops.can({ kind: "split", axis: "row" }, "a1")).toEqual({ ok: false, reason: "Cannot split: a cannot be docked." });
   });
+  it("will not swap a view into a slot it does not declare", () => {
+    const layout: ShellLayout = { mode: 2, items: [item("a"), item("b"), item("c", "sidebar-panel")] };
+    const { s, ops } = setup(layout, { slots: (i) => (i.appId === "c" ? ["pane", "dock", "sidebar-panel"] : ["pane"]) });
+    const move = { kind: "moveTo", target: { slot: "pane", index: 1 } } as const;
+    expect(ops.can(move, "c1")).toEqual({ ok: false, reason: "Cannot move: b cannot be shown in the sidebar panel." });
+    expect(ops.run(move, "c1").ok).toBe(false);
+    expect(s.layout).toBe(layout);
+  });
+  it("also refuses stacking or moving up when the displaced view cannot take the other place", () => {
+    const docked: ShellLayout = { mode: 2, items: [item("a"), item("b"), item("d", "dock")] };
+    const full = setup(docked, { slots: (i) => (i.appId === "b" ? ["pane"] : ["pane", "dock"]), maxCols: () => 2 });
+    expect(full.ops.can({ kind: "movePane", dir: "up" }, "d1")).toEqual({ ok: false, reason: "Cannot move up: b cannot be shown in the dock." });
+    expect(full.ops.run({ kind: "movePane", dir: "up" }, "d1").ok).toBe(false);
+    expect(full.s.layout).toBe(docked);
+    const stack = setup(docked, { slots: (i) => (i.appId === "d" ? ["dock"] : ["pane", "dock"]) });
+    expect(stack.ops.can({ kind: "split", axis: "row" }, "a1")).toEqual({ ok: false, reason: "Cannot split: d cannot be shown in the pane." });
+  });
   it("answers for a view that is gone", () => {
     const { ops } = setup(two());
     expect(ops.run({ kind: "movePane", dir: "left" }, "zz")).toEqual({ ok: false, announce: "That view is not open any more.", focus: null });

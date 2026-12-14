@@ -36,6 +36,9 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const act = (a: ArrangeAction) => run(() => { arrange(a, item.id); });
   const why = (a: ArrangeAction) => { const c = arrangeOps.can(a, item.id); return c.ok ? undefined : c.reason; };
   const left: ArrangeAction = { kind: "movePane", dir: "left" }, right: ArrangeAction = { kind: "movePane", dir: "right" };
+  const toPaneAct = { kind: "moveTo", target: { slot: "pane", index: cols.length } } as const;
+  const toDockAct = { kind: "moveTo", target: { slot: "dock" } } as const;
+  const toSideAct = { kind: "moveTo", target: { slot: "sidebar-panel" } } as const;
   const peers = peerWindows.value;
   const split = item.slot === "pane" && Math.min(l.mode, maxPanes.value) > 1;
   const toPane = item.slot !== "pane" && slots.includes("pane");
@@ -67,12 +70,12 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           <MenuItem icon="right" disabled={!!why(right)} sub={why(right)} onClick={act(right)}>Move right</MenuItem>
         </>
       )}
-      {toPane && <MenuItem icon="columns" onClick={run(() => moveItem(item.id, { slot: "pane", index: columns(layout.value).length }))}>Move to a pane</MenuItem>}
-      {toDock && <MenuItem icon="dock" onClick={run(() => moveItem(item.id, { slot: "dock" }))}>Dock at the bottom</MenuItem>}
+      {toPane && <MenuItem icon="columns" disabled={!!why(toPaneAct)} sub={why(toPaneAct)} onClick={run(() => moveItem(item.id, toPaneAct.target))}>Move to a pane</MenuItem>}
+      {toDock && <MenuItem icon="dock" disabled={!!why(toDockAct)} sub={why(toDockAct)} onClick={run(() => moveItem(item.id, toDockAct.target))}>Dock at the bottom</MenuItem>}
       {span && (
         <MenuItem icon="dock" onClick={run(() => dockSpan(l.dockSpan === "all" ? "first" : "all"))}>{l.dockSpan === "all" ? "Dock under the first column" : "Dock under all columns"}</MenuItem>
       )}
-      {toSide && <MenuItem icon="sidepanel" onClick={run(() => moveItem(item.id, { slot: "sidebar-panel" }))}>Show in sidebar panel</MenuItem>}
+      {toSide && <MenuItem icon="sidepanel" disabled={!!why(toSideAct)} sub={why(toSideAct)} onClick={run(() => moveItem(item.id, toSideAct.target))}>Show in sidebar panel</MenuItem>}
       <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
       {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{VIEW_MENU_MORE}</MenuItem> : (
         <>

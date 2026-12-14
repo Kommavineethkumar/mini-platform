@@ -125,6 +125,23 @@ describe("moveView", () => {
     const l = three();
     expect(moveView(l, "zzz", { slot: "dock" })).toBe(l);
   });
+  it("refuses a swap that would put the displaced view in a slot it cannot take", () => {
+    const holds = (i: { appId: string }, s: string) => !(i.appId === "b" && s !== "pane");
+    const full = open(open(emptyLayout(2), "a").layout, "b").layout;
+    const withPanel = open(full, "s", { slot: "sidebar-panel" }).layout;
+    expect(moveView(withPanel, "s1", { slot: "pane", index: 1 })).not.toBe(withPanel);
+    expect(moveView(withPanel, "s1", { slot: "pane", index: 1 }, holds)).toBe(withPanel);
+    const withDock = open(full, "d", { slot: "dock" }).layout;
+    expect(moveView(withDock, "d1", { slot: "pane", index: 1 }, holds)).toBe(withDock);
+  });
+  it("refuses to swap with an occupied dock or sidebar panel that cannot take the mover's slot", () => {
+    const holds = (i: { appId: string }, s: string) => !(i.appId === "t" && s !== "dock");
+    const docked = open(open(emptyLayout(2), "a").layout, "t", { slot: "dock" }).layout;
+    expect(moveView(docked, "a1", { slot: "dock" })).not.toBe(docked);
+    expect(moveView(docked, "a1", { slot: "dock" }, holds)).toBe(docked);
+    const both = open(docked, "s", { slot: "sidebar-panel" }).layout;
+    expect(moveView(both, "s1", { slot: "dock" }, holds)).toBe(both);
+  });
 });
 
 describe("resize", () => {
@@ -284,6 +301,10 @@ describe("drop targets and reorder", () => {
     expect(columns(r)).toHaveLength(2);
     expect(colIds(r)).toContain("d1");
     expect(r.items).toHaveLength(3);
+  });
+  it("leaves a full row alone when the column it would swap out cannot be docked", () => {
+    const l = lay(2, it_("a"), it_("b"), it_("d", "dock", { size: 220 }));
+    expect(insertView(l, "d1", 1, 2, (i) => i.appId !== "b")).toBe(l);
   });
   it("swaps two columns with their sizes", () => {
     const l = lay(2, it_("a", "pane", { size: 2 }), it_("b", "pane", { size: 1 }));
