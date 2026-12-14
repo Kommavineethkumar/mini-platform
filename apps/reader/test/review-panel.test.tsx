@@ -582,6 +582,40 @@ describe("review panel", () => {
     expect(control("Restore saved draft")).toBeUndefined();
   });
 
+  it("offers a newly kept comment draft even if a follow-up device read would fail", async () => {
+    const hash = "a".repeat(64);
+    const updated = active({ view: { ...view, revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] } });
+    const request = vi.fn(async (_a: string, _method: string, _path: string) =>
+      ({ revision: updated.view.revisions[0], textLayer: true, pages: updated.pages }));
+    const c = new ReviewClient({request} as unknown as PortalApi, "acct");
+    const device = draftDevice();
+    const read = vi.spyOn(device, "get");
+    const swap = device.compareExchange;
+    const write = vi.spyOn(device, "compareExchange").mockImplementationOnce(async (...args) => {
+      const confirmed = await swap(...args);
+      if (confirmed) read.mockRejectedValueOnce(new Error("Synthetic next device read unavailable"));
+      return confirmed;
+    });
+    await act(() => render(<ReviewPanel {...base} client={c} active={updated} selection={() => "two percent"}
+      draftKv={device} draftWorkspace="workspace" />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const body = "A note to finish tomorrow.";
+    await type(field, body);
+    await vi.waitFor(() => expect(control("Keep draft on device")?.disabled).toBe(false));
+    const reads = read.mock.calls.length;
+    await press("Keep draft on device");
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    expect(control("Restore saved draft")?.disabled).toBe(false);
+    expect(read.mock.calls).toHaveLength(reads + 1);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+    read.mockRestore();
+    await press("Restore saved draft");
+    await vi.waitFor(() => expect(field.value).toBe(body));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET"]);
+  });
+
   it("keeps newer comment text when the earlier private draft save finishes", async () => {
     const { c, request } = client();
     const hash = "a".repeat(64);

@@ -498,7 +498,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const saveLocal = (d: OpenDraft) => run(async () => {
     if (!storage || !meta || !scopeCurrent() || saved) return;
     const { ref, body, passage } = d;
-    await storage.keep(meta.sha256, { ref, body, passage });
+    const rows = await storage.keep(meta.sha256, { ref, body, passage });
     if (!scopeCurrent() || !visibleKey.current) return;
     setDrafts(previous => {
       if (previous[key] !== d) return previous;
@@ -506,8 +506,7 @@ function ReviewPane(p: ReviewPanelProps) {
       delete next[key];
       return next;
     });
-    const rows = await storage.list();
-    if (scopeCurrent() && visibleKey.current) setStored(rows);
+    setStored(rows);
   });
   const restore = () => run(async () => {
     const current = () => scopeCurrent() && currentNavigation();
