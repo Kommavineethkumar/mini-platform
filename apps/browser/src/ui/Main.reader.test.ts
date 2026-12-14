@@ -127,6 +127,32 @@ it.each([true, false])("settles the Browser Reader's startup appearance without 
   }
 });
 
+it.each([
+  ["Ctrl+Shift+R", { key: "R", ctrlKey: true, shiftKey: true }],
+  ["Cmd+Shift+R", { key: "R", metaKey: true, shiftKey: true }],
+  ["Cmd+Option+R", { key: "®", metaKey: true, altKey: true }],
+] as const)("toggles Reader once per %s press, not on held repeats", async (_label, keys) => {
+  const request = pending();
+  const press = (repeat: boolean) => act(async () => {
+    const event = new KeyboardEvent("keydown", { ...keys, code: "KeyR", repeat, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+  await press(false);
+  expect(fetchArticle).toHaveBeenCalledWith(tabId);
+  expect(button("Leave reader mode")).not.toBeNull();
+  await press(true);
+  expect(button("Leave reader mode"), "holding the shortcut must not cancel the pending Reader").not.toBeNull();
+  await act(async () => { request.finish(result("Reader stays open")); });
+  await articleVisible("Reader stays open");
+  await press(true);
+  expect(root.textContent).toContain("Reader stays open");
+  expect(fetchArticle).toHaveBeenCalledTimes(1);
+  await press(false);
+  expect(button("Reader mode")).not.toBeNull();
+  expect(root.textContent).not.toContain("Reader stays open");
+});
+
 it("does not bring Reader back after the person closes it, even while extraction is pending", async () => {
   const old = pending();
   await click("Reader mode");
