@@ -23772,3 +23772,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm a new card in the intended board and column with the submitted title before clearing Quick Add. A stale or empty response keeps the draft and tells the person to check the board before trying again. Never resend automatically.
 
 **Verification:** Four old rendered cases either cleared input incorrectly or gave no explanation. 92 offline tests and strict TypeScript passed; two live opt-ins skipped. Not deployed or native-tested.
+
+## Prompt 2775: Canvas: wait for Board History Copy confirmation
+
+**Status:** Verified on main (e7fb83f32dd38d192aa0579da394c37cb368cfc4). Not deployed.
+
+**Prompt:** Keep History open and do not report success or offer an immediate repeat while the shared copy is pending or unconfirmed. On exact confirmation select the copied shapes and preserve Undo.
+
+**Verification:** Queued and confirmed cases both announced success before the relay confirmed on old code. All 103 History tests and Canvas TypeScript passed, including two simulated teammates and Undo. Not native or deployed.
+
+## Prompt 2776: Agent: put keyboard focus in the current report editor
+
+**Status:** Verified on main (26ecc0a007405328b74959124317827babe5c667). Not deployed.
+
+**Prompt:** Review current report should focus the exact replacement report editor if the Review button had focus. Leave prior private text private, do not post or start anything, and do not steal focus elsewhere.
+
+**Verification:** Old code let keyboard focus fall through when Review disappeared. 39 focused Work tests and TypeScript passed. Synthetic UI only; no native, provider or deployment test.
+
+## Prompt 2777: Files: close the previous Rewind panel when a file link opens
+
+**Status:** Verified on main (379257939fe394c02ff5b0603cdc2106c51d6cc9). Not deployed.
+
+**Prompt:** After a new link navigation is approved, retire the previous file’s history and any pending reads so they never cover the replacement file. Keep the existing unsaved draft decision and only reopen Rewind if the link asks for it.
+
+**Verification:** Two old cases left previous history loaded or loading over the new file. 159 focused offline tests and Files TypeScript passed. No real files or native deployment.
