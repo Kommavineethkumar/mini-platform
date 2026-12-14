@@ -28630,3 +28630,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An unexpected local Rewrite preparation failure should return the current allowed run to its exact original goal, mode and on-device choice with a retryable notice. Do not restart automatically, surface stale errors from prior runs, or change the usual model fallback.
 
 **Verification:** Old UI stayed on a spinner. Candidate passed 71 offline tests and Browser TypeScript with synthetic local rejection and no real provider or browser session.
+
+## Prompt 3381: Prevent stale Canvas outline clipboard fallbacks
+
+**Status:** Verified on main (99e463183bf601ea4b87dae7f51ddd85807d5a62). Not deployed.
+
+**Prompt:** A delayed Copy as outline response can fall back or report feedback only for the latest attempt on the exact readable board. Preserve viewer and offline-readable export. Do not claim cancellation or reordering of native writes already handed off.
+
+**Verification:** Two old synthetic cases ran stale fallbacks; current fallback control passed. All 26 offline focused tests and Canvas TypeScript passed. No real clipboard or native run.
+
+## Prompt 3382: Remove unavailable task evidence from Team Board decision drafts
+
+**Status:** Verified on main (9210dd043fe25e916f349df6be46037550eb00ad). Not deployed.
+
+**Prompt:** When a selected task disappears from the current Board, leave a generic exact removal control in the decision draft. Never show held metadata or automatically remove evidence or select a same-title task. Preserve other choices and the existing deliberate Suggest path.
+
+**Verification:** Old draft had no removal control. All 59 focused offline checks and Team Board TypeScript passed; no real data or service requests.
+
+## Prompt 3383: Reject the wrong numbered Reader revision before opening it
+
+**Status:** Verified on main (16136e5582625703f112a39f71dc73e98091a7b2). Not deployed.
+
+**Prompt:** A numbered incoming review link must not open returned PDF bytes if the response revision differs from the requested number. Preserve the visible PDF or idle view and leave a deliberate exact read-only Retry that can open the requested revision and page. Leave permissions and other routes unchanged.
+
+**Verification:** Two old-source cases opened the wrong PDF. Candidate passed 163 offline tests and Reader TypeScript, two opt-ins skipped. Synthetic data only.
