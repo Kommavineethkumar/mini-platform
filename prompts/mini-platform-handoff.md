@@ -27430,3 +27430,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the exact reviewed profile against current inventory when a rendered option is activated by click, Enter or number shortcut. Ignore removed options without selecting a substitute or leaving the picker. Keep fresh explicit selection working.
 
 **Verification:** All three old stale activation failures reproduced; 83 scoped tests and Browser TypeScript passed. Fake inventory only.
+
+## Prompt 3231: Canvas Workshop refuses a stale discard of a changed idea
+
+**Status:** Verified on main (b8a4cc580130598cdbe2a739477206d9ae7c8d51). Not deployed.
+
+**Prompt:** For post-vote bulk Discard, recheck each exact reviewed private idea, including whether delivery is uncertain. If it changed, keep it and refresh the displayed status. Preserve unrelated ideas and allow freshly reviewed explicit Discard. Do not write to the shared workshop.
+
+**Verification:** Old stale button erased the only copy; 105 offline Workshop tests and Canvas TS passed, five opt-in tests skipped. Zero shared writes.
