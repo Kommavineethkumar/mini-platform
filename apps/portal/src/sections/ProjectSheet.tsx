@@ -289,6 +289,8 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
 function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
   const [draft, paintDraft] = useState({ health: row.health, title: "", body: "" });
   const latestDraft = useRef(draft);
+  const openingHealth = useRef(draft.health).current;
+  const [dismissBlocked, setDismissBlocked] = useState(false);
   const edit = (next: Partial<typeof draft>) => {
     latestDraft.current = { ...latestDraft.current, ...next };
     paintDraft(latestDraft.current);
@@ -312,7 +314,16 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const errors = updateErrors({ health, title, body });
-  const dismiss = () => { if (!posting.current) onClose(); };
+  const cancel = () => { if (!posting.current) onClose(); };
+  const dismiss = () => {
+    if (!active.current || posting.current || composition.current) return;
+    const { health, title, body } = latestDraft.current;
+    if (health !== openingHealth || title !== "" || body !== "") {
+      setDismissBlocked(true);
+      return;
+    }
+    cancel();
+  };
   const checkRecent = async () => {
     if (posting.current || !confirmation) return;
     posting.current = true;
@@ -357,7 +368,8 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
 
   return (
     <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
-      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={cancel}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
+      {dismissBlocked && <p role="status">Unsaved check-in. Keep editing or use Cancel to discard it.</p>}
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
