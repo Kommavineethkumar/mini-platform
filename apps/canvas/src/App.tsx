@@ -289,7 +289,7 @@ export function App() {
   // Live board (liveboard.ts): the Agent's plan for a task, drawn as a frame on the team board, and people's edits to it sent back.
   const liveboard = useLiveboard(collab, team && !copyBoard && rs.status !== "loading" ? room : null, {
     board: () => store.current.doc,
-    commit: (ops) => commit(ops),
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
     link: (frame) => encodeLink([frame], null, placeOf(contextNow())),

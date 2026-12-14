@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
+import type { EditConfirmation } from "./edits";
 import {
   APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent,
   planApply, readFrames, readResolves, stamp, taskKey, taskOfKey, unsent, validDoc, validEntry,
@@ -20,9 +21,6 @@ export type LiveboardRoom = CollabRoom<LiveEntry, never>;
 
 /** How long a board is left quiet before it is read for edits: a person typing is one edit, not one per key. */
 export const QUIET_MS = 1200;
-/** How long a write waits for the room to number it before its entry is kept with the numbers it has. */
-export const CONFIRM_MS = 5000;
-export const CONFIRM_POLL_MS = 40;
 /** A delivery that failed is tried again after this long, this many times; the next apply tries again after that. */
 export const RETRY_MS = 10_000;
 export const RETRIES = 3;
@@ -51,8 +49,8 @@ export function useLiveboardRoom(collab: MiniCollab | undefined, canvas: CanvasR
 export interface LiveboardHost {
   /** The board as it is drawn. */
   board: () => Doc;
-  /** One undoable change on the board; false when nothing could be written. */
-  commit: (ops: DocOp[]) => boolean;
+  /** One undoable change; confirms the exact requested writes, not an optimistic room snapshot. */
+  commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
   nextId: () => ShapeId;
   /** The workspace and project this board belongs to. */
   place: () => { workspace: string; project: string | null } | null;
@@ -153,22 +151,6 @@ export class LiveboardEngine {
     catch { return false; /* refused or offline: the board is still right, and the next look reads it again */ }
   }
 
-  /**
-   * Resolves when the room has numbered these writes, this Apply has retired, or after `CONFIRM_MS`. The board's room
-   * does not announce a write that only became numbered, so it is asked every `CONFIRM_POLL_MS` as well.
-   */
-  private confirmed(ids: ReadonlySet<ShapeId>, current: () => boolean): Promise<void> {
-    const open = () => current() && [...ids].some((id) => this.canvas.get(id)?.pending);
-    if (!open()) return Promise.resolve();
-    return new Promise((done) => {
-      const end = () => { clearTimeout(timer); clearInterval(poll); off(); done(); };
-      const check = () => { if (!open()) end(); };
-      const off = this.canvas.subscribe("change", check);
-      const poll = setInterval(check, CONFIRM_POLL_MS);
-      const timer = setTimeout(end, CONFIRM_MS);
-    });
-  }
-
   private canApply(): boolean {
     return !this.closed && this.canvas.status !== "closed" && this.room.status !== "closed" && !this.canvas.readOnly && !this.room.readOnly;
   }
@@ -192,9 +174,9 @@ export class LiveboardEngine {
       const others = new Map(this.tasks().filter(([t]) => t !== task));
       const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now() });
       if (!plan.ok) return { applied: false };
-      if (plan.ops.length && !host.commit(plan.ops)) return { applied: false };
+      // A refused or incomplete change may stop looking pending without ever reaching the whole board.
+      if (plan.ops.length && await host.commitConfirmed(plan.ops) !== "confirmed") return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
-      await this.confirmed(touched, current);
       if (!current()) return { applied: false };
       const entry = stamp(plan.entry, touched, this.host().board(), this.info);
       if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };

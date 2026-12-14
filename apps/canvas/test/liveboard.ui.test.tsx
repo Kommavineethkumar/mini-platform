@@ -180,6 +180,34 @@ describe("the live board in the app", () => {
     expect(sent()).toHaveLength(1);
   });
 
+
+  it.each([false, true])("does not report Agent Liveboard applied until the teammate-visible write is confirmed (partial: %s)", async partial => {
+    const asha = await hers();
+    const teammateShape = "asha1:1" as ShapeId;
+    await act(async () => {
+      await asha.board.update(teammateShape, { kind: "rect", parent: { id: "root", pos: "V" },
+        x: 10, y: 15, w: 120, h: 70, rot: 0, fill: "neutral", stroke: "neutral", text: "Teammate's own work" });
+    });
+    await tick();
+    const before = net.log.length;
+    net.refuseAfter(partial ? 1 : 0); // The incoming plan may get a frame but none of its steps.
+    const failed = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(failed, "a refused or partial room write must not acknowledge Apply").toEqual({ applied: false });
+    expect(asha.entry()).toBeUndefined();
+    expect(net.room(LIVEBOARD_ROOM).log).toHaveLength(0);
+    expect(net.log).toHaveLength(before + Number(partial));
+    expect(asha.text(teammateShape)).toBe("Teammate's own work");
+    expect([...el.querySelectorAll(".peer-cursor .peer-tag")].some(tag => tag.textContent?.endsWith("Agent"))).toBe(false);
+    expect(sent()).toEqual([]);
+    if (partial) return; // Keep the confirmed portion for the normal check/undo path, not an automatic retry.
+
+    net.refuseAfter(Infinity);
+    const fresh = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(fresh.applied).toBe(true);
+    expect(asha.entry()?.frame[0]).toBe(fresh.frame);
+    expect(asha.board.entries().filter(row => row.value.kind === "frame")).toHaveLength(1);
+    expect(asha.text(teammateShape)).toBe("Teammate's own work");
+  });
   it("does not draw an Agent update onto the copy opened while the team's board caught up", async () => {
     expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() })).applied).toBe(true);
     const asha = await hers(), books = liveBooks;

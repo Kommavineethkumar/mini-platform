@@ -110,12 +110,15 @@ beforeEach(async () => {
   const board = () => readRoom(canvas).doc;
   const host: LiveboardHost = {
     board,
-    commit: (ops: DocOp[]) => {
+    commitConfirmed: async (ops: DocOp[]) => {
       const before = board();
       let after: Doc = before;
       for (const o of ops) after = applyOp(after, o);
-      void canvas.batch(roomOps(before, after, ops.map((o) => o.id)));
-      return true;
+      const writes = roomOps(before, after, ops.map((o) => o.id));
+      const receipts = new Set<number>();
+      try { await canvas.batch(writes, { onApplied: index => { receipts.add(index); } }); }
+      catch { return "unconfirmed"; }
+      return writes.length && receipts.size === writes.length ? "confirmed" : "unconfirmed";
     },
     nextId: () => `${client}:${++n}` as ShapeId,
     place: () => ({ workspace: "ws_1", project: null }),
