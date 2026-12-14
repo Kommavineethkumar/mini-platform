@@ -99,6 +99,29 @@ describe("a column edge", () => {
     expect(saved).toEqual([{ lookListWidth: width + 32 }]);
   });
 
+  it.each(["pointerup", "pointercancel"] as const)("keeps an Agent resize with its starting pointer across another %s", async (foreignEnd) => {
+    const width = LOOK_COLUMNS.list.default;
+    await act(() => render(<ColumnResizer mini={mini} col="list" />, root));
+    const edge = root.querySelector<HTMLElement>(".ag-resizer")!;
+    const pointer = (type: string, pointerId: number, clientX: number) => act(() => {
+      edge.dispatchEvent(new PointerEvent(type, { clientX, pointerId, pointerType: "touch", button: 0, bubbles: true }));
+    });
+    await pointer("pointerdown", 1, 100);
+    await pointer("pointermove", 1, 132);
+    expect(html.style.getPropertyValue("--ag-list-w")).toBe(`${width + 32}px`);
+    await pointer("pointerdown", 2, 250);
+    await pointer("pointermove", 2, 300);
+    await pointer(foreignEnd, 2, 300);
+    expect(edge.classList.contains("dragging")).toBe(true);
+    expect(html.style.getPropertyValue("--ag-list-w")).toBe(`${width + 32}px`);
+    expect(saved).toEqual([]);
+
+    await pointer("pointermove", 1, 148);
+    await pointer("pointerup", 1, 148);
+    expect(edge.classList.contains("dragging")).toBe(false);
+    expect(saved).toEqual([{ lookListWidth: width + 48 }]);
+  });
+
   it("steps with the arrow keys, stops at its range, and resets on a double-click", async () => {
     await act(() => { render(<ColumnResizer mini={mini} col="list" />, root); });
     const edge = root.querySelector(".ag-resizer") as HTMLElement;

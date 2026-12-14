@@ -77,12 +77,12 @@ export function ColumnResizer({ mini, col }: { mini: LookMini; col: LookColumn }
   const width = col === "list" ? look.listWidth : look.inspectorWidth;
   // The list grows towards the chat: rightwards when it is on the left. The inspector sits on the other side.
   const dir = (col === "list") === (look.side === "left") ? 1 : -1;
-  const drag = useRef<{ x: number; from: number; now: number } | null>(null);
+  const drag = useRef<{ pointerId: number; x: number; from: number; now: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const save = (w: number) => saveLook(mini, { [spec.key]: clampColumn(col, w) });
   const end = (e: PointerEvent, commit: boolean) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     drag.current = null;
     setDragging(false);
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
@@ -96,13 +96,13 @@ export function ColumnResizer({ mini, col }: { mini: LookMini; col: LookColumn }
       aria-label={col === "list" ? "Resize chat list" : "Resize inspector"} aria-valuemin={spec.min} aria-valuemax={spec.max} aria-valuenow={width}
       title="Drag to resize. Double-click to reset."
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || drag.current) return;
         e.preventDefault();
         (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-        drag.current = { x: e.clientX, from: width, now: width };
+        drag.current = { pointerId: e.pointerId, x: e.clientX, from: width, now: width };
         setDragging(true);
       }}
-      onPointerMove={(e) => { const d = drag.current; if (d) d.now = previewColumn(col, d.from + (e.clientX - d.x) * dir); }}
+      onPointerMove={(e) => { const d = drag.current; if (d?.pointerId === e.pointerId) d.now = previewColumn(col, d.from + (e.clientX - d.x) * dir); }}
       onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)}
       onDblClick={() => save(spec.default)}
       onKeyDown={(e) => {
