@@ -664,9 +664,11 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
 }
 
 /** Restore keyboard focus after switching tabs, Find, or a page dialog. */
-export function focusSurface(wvId: string | undefined) {
+export function focusSurface(wvId: string | undefined, opts: { passive?: boolean } = {}) {
   if (!wvId) return;
   const active = document.activeElement;
+  // Attaching a page is not a request to leave an active Browser control, even when it is not an editor.
+  if (opts.passive && active && active !== document.body && !active.matches(".eng-ime")) return;
   if (active?.matches("input, textarea:not(.eng-ime), [contenteditable=true]")) return;
   const surface = [...document.querySelectorAll<HTMLElement>(".eng-surface")].find((el) => el.dataset.wv === wvId);
   surface?.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });

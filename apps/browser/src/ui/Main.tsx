@@ -926,7 +926,7 @@ export function Main() {
   const pageDialog = waiting.find((p) => p.kind === "dialog");
   const fileAsk = waiting.find((p) => p.kind === "file");
   // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
-  useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
+  useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId, { passive: true }); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";

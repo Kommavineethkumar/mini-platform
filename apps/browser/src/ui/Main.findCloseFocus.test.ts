@@ -52,6 +52,23 @@ afterEach(() => {
   pages.value = {};
 });
 
+it.each(["toolbar button", "previous page"] as const)("a late page attachment preserves the current keyboard focus owner (%s)", async where => {
+  const button = root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  if (!button) throw new Error("Missing Browser toolbar control");
+  const newer = document.body.appendChild(document.createElement("div"));
+  newer.className = "eng-surface";
+  newer.dataset.wv = "new-synthetic-surface";
+  const newInput = newer.appendChild(document.createElement("textarea"));
+  newInput.className = "eng-ime";
+  const oldFocus = where === "toolbar button" ? button : pageInput;
+  try {
+    oldFocus.focus();
+    expect(document.activeElement === oldFocus).toBe(true);
+    await act(() => { pages.value = { [source.id]: { wvId: newer.dataset.wv, loading: false, loadStart: 2, loadCompletion: 2 } }; });
+    expect(document.activeElement === (where === "toolbar button" ? button : newInput)).toBe(true);
+  } finally { newer.remove(); }
+});
+
 it.each(["Next match", "Previous match"] as const)("keeps the focused %s button when its Browser Find result arrives", async (label) => {
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
   const input = field();

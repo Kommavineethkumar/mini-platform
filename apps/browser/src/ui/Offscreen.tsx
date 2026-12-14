@@ -44,7 +44,7 @@ const OffscreenPage = memo(function OffscreenPage({ wvId, tabId, label, shown, i
     const b = bindInput(s, canvas.current, ta.current, interactive);
     return () => { b.unbind(); attachCanvas(wvId, null); };
   }, [wvId, interactive, shown]);
-  useEffect(() => { if (shown && interactive) focusSurface(wvId); }, [wvId, shown, interactive]);
+  useEffect(() => { if (shown && interactive) focusSurface(wvId, { passive: true }); }, [wvId, shown, interactive]);
   const contextSequence = useRef(0);
   useEffect(() => () => { contextSequence.current++; }, [wvId, shown, interactive]);
   const contextMenu = async (e: MouseEvent) => {
