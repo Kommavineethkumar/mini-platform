@@ -745,7 +745,9 @@ it("keeps current workshop ideas private and intact when the panel closes before
   const swap = vi.spyOn(b.kv, "compareExchange");
   const remove = must(b.button(`Remove draft: ${idea}`), "old Remove");
   const add = must(b.button("Add idea"), "old Add");
-  await act(async () => { must(b.button("Close workshop"), "close").click(); remove.click(); add.click(); });
+  await b.click("Close workshop");
+  const confirm = must(b.button("Discard idea and close"), "confirm close");
+  await act(async () => { confirm.click(); remove.click(); add.click(); });
   await tick();
   expect(await b.kv.get(key)).toEqual(original);
   expect(swap).not.toHaveBeenCalled();
@@ -1318,13 +1320,13 @@ describe("a facilitated workshop", () => {
     expect(entries).toHaveLength(2);
   });
 
-  it("protects the copy-only unfinished idea on an explicit Workshop Close", async () => {
+  it.each(["collecting", "voting"] as const)("protects an unfinished idea on an explicit Workshop Close while %s", async (stage) => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
     const text = "  Keep this unfinished idea\n  exactly  ";
-    const selector = 'textarea[aria-label="Unsaved idea text"]';
+    const selector = stage === "collecting" ? "textarea[name=idea]" : 'textarea[aria-label="Unsaved idea text"]';
     await b.type("textarea[name=idea]", text);
-    await a.click("Open review and vote");
+    if (stage === "voting") await a.click("Open review and vote");
     const field = () => b.host.querySelector<HTMLTextAreaElement>(selector);
     await vi.waitFor(() => expect(field()?.value).toBe(text));
     const update = vi.spyOn(b.room, "update");
