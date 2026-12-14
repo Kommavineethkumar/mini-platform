@@ -118,6 +118,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
 
   const member = members?.find(m => m.userId === (reviewing?.to ?? draft.to));
   const text = reviewing?.text ?? draft.text;
+  const rosterCurrent = members === currentMembers.current;
   const ready = (candidate: Draft) => members === currentMembers.current && !!members?.some(m => m.userId === candidate.to) &&
     candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
@@ -166,11 +167,10 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         </>
       ) : (
         <>
-          {members.length ? (
-            <Select label="Project teammate" value={draft.to} disabled={busy || members !== currentMembers.current} onChange={to => changeDraft({}, to)}
+          {!rosterCurrent ? (busy && <p role="status">Checking for project teammates…</p>) : members.length ? (
+            <Select label="Project teammate" value={draft.to} disabled={busy} onChange={to => changeDraft({}, to)}
               options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
-          ) : <p role="status">{busy ? "Checking for project teammates…" : error ? "No eligible teammates were found in the last completed check."
-            : "There is no other member or manager in this project to receive the offer."}</p>}
+          ) : <p role="status">There is no other member or manager in this project to receive the offer.</p>}
           <Button size="sm" disabled={busy || isComposing} onClick={checkMembers}>Check teammates again</Button>
           {(members.length > 0 || Object.values(text).some(Boolean)) && <>
             <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
