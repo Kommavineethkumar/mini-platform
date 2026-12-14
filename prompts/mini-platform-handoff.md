@@ -27606,3 +27606,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat Back with typed or composing feedback as an explicit local discard decision. Keep the exact draft and review unless the reviewer chooses Discard, retire stale discard after Keep editing, and return keyboard focus to the exact list row for clean or confirmed Back. Do not add any Portal read, write, or send.
 
 **Verification:** 28 offline Portal Goal Review tests and TypeScript passed. Both typed and composing loss reproduced before the fix. No live or native surface tested.
+
+## Prompt 3253: Agent Composer: preserve newer drafts after a failed chat attachment
+
+**Status:** Verified on main (4c01cf4857d5a593ce99ea0ab773bd126dc42835). Not deployed.
+
+**Prompt:** Only restore the picked chat mention if its exact draft visit and edit revision are still active and no composition is underway. A newer draft with identical words counts as new. Retired visits must not show stale failure notices; keep ordinary untouched retry wording without changing attachment behavior.
+
+**Verification:** 65 offline Agent Composer tests and TypeScript passed. Three regressions reproduced before the fix, including IME and retired-context notices. No live attachment or provider claim.
+
+## Prompt 3254: Browser sidebar: keep newer picks after copying links
+
+**Status:** Verified on main (d0366d2b435ea76aed1b128f4c8e41bdbfbe17ef). Not deployed.
+
+**Prompt:** An earlier Copy links completion should clear only the unchanged original selection. Preserve later selections even if the same rows were deliberately picked again. Keep the original copied text, one clipboard action and its feedback; failures still preserve choices.
+
+**Verification:** 42 offline tests and scoped Shell TypeScript passed. Both fake-clipboard races failed before the fix. Full Shell TypeScript and native clipboard were not verified.
+
+## Prompt 3255: Canvas History: recheck a reviewed moment before restoring after backup
+
+**Status:** Verified on main (ee54ee419c8fcb0416fc41c68c3cd7a17c461c05). Not deployed.
+
+**Prompt:** Before any shared board mutation, confirm the exact reviewed history moment still exists in the already confirmed timeline and still represents the same contents after the safety backup. If retention retired it, stop and explain; allow an unrelated metadata rewrite or compaction that preserves the contents. Do not issue extra reads or replay writes.
+
+**Verification:** 141 offline tests and Canvas TypeScript passed. A two-actor fixture confirms the old path overwrote a teammate’s shape after retention; the corrected path made zero board mutations. No native or live coverage.
