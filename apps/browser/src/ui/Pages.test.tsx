@@ -1939,16 +1939,19 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(saved().items).toMatchObject([{ id: "b1", folder: null }, { id: "b2", folder: "f2" }]);
   });
 
-  it("renames a folder, and refuses a name another folder has", async () => {
+  it("keeps the folder rename editable when another folder has that name", async () => {
     await seed();
     await act(() => must(byLabel("Rename folder Travel"), "rename").click());
-    let field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
     await typeIn(field, "work");
     await key_(field, "Enter");
     await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("A folder with that name already exists."));
     expect(saved().folders[0].name).toBe("Travel");
-    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
-    field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    expect(saved().folders[1].name).toBe("Work");
+    expect(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]')).toBe(field);
+    expect(field.value).toBe("work");
+    expect(field.readOnly).toBe(false);
+    expect(document.activeElement).toBe(field);
     await typeIn(field, "Trips");
     await key_(field, "Enter");
     await vi.waitFor(() => expect(saved().folders[0].name).toBe("Trips"));

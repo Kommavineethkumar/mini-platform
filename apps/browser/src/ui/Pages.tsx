@@ -6,7 +6,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
-import { RenameField } from "./RenameField";
+import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
@@ -861,7 +861,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
   useEffect(() => { if (lookOn) void lookUpTileChanges(shownItems.map((x) => x.url), viewer); }, [itemsUrlKey, lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
-  const rename = async (r: Renamed, undoing = false, draft?: RenameDraft): Promise<"unconfirmed" | void> => {
+  const rename = async (r: Renamed, undoing = false, draft?: RenameDraft): Promise<RenameResult> => {
     if (draft && !currentRename(draft)) return;
     if (undoing) setRenaming(null);
     setFolderProblem("");
@@ -877,8 +877,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
         if (changedAgain) return state;
         return r.kind === "bookmark" ? bm.rename(state, r.id, r.to) : bm.renameFolder(state, r.id, r.to);
       });
+      const now = nameIn(next);
       if (draft) {
         if (!currentRename(draft)) return;
+        if (r.kind === "folder" && !changedAgain && now !== undefined && now !== r.to) return "duplicate-folder";
         setRenaming(null);
       }
       if (changedAgain) {
@@ -886,7 +888,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
         setFolderProblem(`That ${r.kind} was renamed again. Kept its current name.`);
         return;
       }
-      const now = nameIn(next);
       if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
       setRenamed(undoing ? null : r);
