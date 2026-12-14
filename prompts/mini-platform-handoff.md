@@ -24812,3 +24812,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add should use the latest text before the next repaint. If the person just cleared it, do not add the earlier text. Preserve anything else typed after the save begins without changing the note type or scope.
 
 **Verification:** Rendered same-turn add tests verify exact latest wording and no save after clearing; existing pending-add control keeps newer typing. All 29 focused tests and TypeScript passed. No real memory or provider writes.
+
+## Prompt 2905: Portal invitations: keep known-unsent requests distinct when reopening a batch
+
+**Status:** Verified on main (933915fb3c30ac828f2d6fed913e86037e3cf027). Not deployed.
+
+**Prompt:** If the original sending view knows a per-recipient verification stopped before create was ever called, release only that exact journal reservation while the scope is still current. Keep ambiguous or actually attempted sends check-only; don’t resend or store recipient addresses or codes.
+
+**Verification:** Rendered three-recipient case opens, confirms the first synthetic POST, fails before the second, then unmounts and reopens. Reopened batch shows one confirmed and two not attempted; lost-response control remains check-only. All 25 focused tests and TypeScript passed, no real invites.
