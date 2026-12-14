@@ -93,7 +93,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const next = typeof value === "string" ? value : value(currentText.current.notes);
     currentText.current.notes = next; paintNotes(next);
   };
-  const [column, setColumn] = useState(task.column);
+  const [column, paintColumn] = useState(task.column);
+  const currentColumn = useRef(column);
+  const columnReview = useRef(column);
+  const columnBase = columnReview.current;
+  const setColumn = (value: string) => { currentColumn.current = value; paintColumn(value); };
   const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
   const moveReason = reviewMoveReason(data.board, task.column, column, meId, completionAuthority);
@@ -118,7 +122,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
     currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due &&
-    currentLabels.current === labels && currentMilestone.current === milestoneId;
+    currentLabels.current === labels && currentMilestone.current === milestoneId && currentColumn.current === column;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -208,7 +212,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       dueReview.current = incomingDue;
       setDue(incomingDue);
     }
-  }, [sheet, task, title, notes, due, unfinishedTaskText, saving, data.board.personal]);
+    if (currentColumn.current === columnReview.current && task.column !== columnReview.current) {
+      columnReview.current = task.column;
+      setColumn(task.column);
+    }
+  }, [sheet, task, title, notes, due, column, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -358,7 +366,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const p: TaskPatch = {};
     if (title.trim() !== titleBase) p.title = title.trim();
     if (notes.trimEnd() !== notesBase) p.notes = notes;
-    if (column !== baseTask.column) p.column = column;
+    if (column !== columnBase) p.column = column;
     const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
     if (a !== undefined && assigneeInValue(a) !== assigneeValue(baseTask)) {
       p.assignee = a;
@@ -373,12 +381,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
-  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due">) => {
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
     const due = change.due === undefined ? baseTask.due : dueBase || null;
-    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due ? baseTask : { ...baseTask, title, notes, due };
+    const column = change.column === undefined ? baseTask.column : columnBase;
+    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column
+      ? baseTask : { ...baseTask, title, notes, due, column };
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);

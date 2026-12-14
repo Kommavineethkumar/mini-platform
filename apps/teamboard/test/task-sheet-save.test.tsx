@@ -611,9 +611,12 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [])
     if (patch.notes !== undefined && patch.base?.notes !== current.notes && patch.notes !== current.notes) {
       throw new Error("A teammate changed notes. Review the latest task before saving.");
     }
-    const { title, notes, due, labels, milestoneId } = patch;
-    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due,
-      labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
+    if (patch.column !== undefined && patch.base?.column !== current.column && patch.column !== current.column) {
+      throw new Error("A teammate changed column. Review the latest task before saving.");
+    }
+    const { title, notes, column, due, labels, milestoneId } = patch;
+    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, column: column ?? current.column,
+      due: due === undefined ? current.due : due, labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
     return current;
   });
   const api = {
@@ -1057,3 +1060,58 @@ it.each([
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
+
+it("follows the confirmed teammate Status in a writable Task Sheet without saving a move", async () => {
+  const fx = await sharedTitleFixture();
+  const opened = { ...fx.first, column: "todo" };
+  await fx.show(opened);
+  const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+  expect(status.value).toBe("todo");
+  await act(() => editTaskText(fx.notes(), "Keep my release checklist"));
+  await fx.show({ ...opened, column: "doing", updatedAt: 11 });
+  expect(root.querySelector("#ts-col")).toBe(status);
+  expect(status.value).toBe("doing");
+  expect(fx.notes().value).toBe("Keep my release checklist");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledTimes(1);
+  const patch = must(fx.updateTask.mock.calls[0])[1];
+  expect(patch.notes).toBe("Keep my release checklist");
+  expect(patch).not.toHaveProperty("column");
+  expect(fx.current().column).toBe("doing");
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it.each(["unchanged after viewing", "moved again by a teammate"] as const)(
+  "saves a writable Task Sheet Status draft against the last confirmed status: %s", async mode => {
+    const fx = await sharedTitleFixture();
+    const opened = { ...fx.first, column: "todo" };
+    await fx.show(opened);
+    const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+    await fx.show({ ...opened, column: "doing", updatedAt: 11 });
+    await act(() => {
+      status.value = "done";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    if (mode === "moved again by a teammate") await fx.show({ ...opened, column: "todo", updatedAt: 12 });
+    expect(status.value).toBe("done");
+    expect(fx.updateTask).not.toHaveBeenCalled();
+
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(opened.id, expect.objectContaining({
+      column: "done", base: expect.objectContaining({ column: "doing" }),
+    }));
+    if (mode === "moved again by a teammate") {
+      expect(fx.current().column).toBe("todo");
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(status.value).toBe("done");
+      expect(root.textContent).toContain("A teammate changed column.");
+    } else {
+      expect(fx.current().column).toBe("done");
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(fx.current());
+      expect(fx.closed).toHaveBeenCalledOnce();
+    }
+  },
+);
