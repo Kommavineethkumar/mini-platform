@@ -588,6 +588,32 @@ describe("the composer", () => {
       : ["send","c2",{ body:"確認済み" }]]);
   });
 
+  it.each(["earlier option","fresh Enter"] as const)("keeps the exact existing thread draft through a same-turn mention event (%s)", async action => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const enter = () => box.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
+    const sends = () => world.calls.filter(([name]) => name === "send");
+    if (action === "earlier option") await type(box, "old @c");
+    const earlier = root.querySelector('[role="option"]');
+    const draft = action === "earlier option" ? "Keep this new private text" : "Current @c";
+    await act(() => {
+      box.value = draft;
+      box.setSelectionRange(draft.length,draft.length);
+      box.dispatchEvent(new Event("input", { bubbles:true }));
+      if (action === "earlier option") earlier!.dispatchEvent(new MouseEvent("mousedown", { bubbles:true, cancelable:true }));
+      else enter();
+    });
+    expect(sends(), "The latest mention must not send or replace the current draft").toEqual([]);
+    expect(box.value, "The latest mention must not send or replace the current draft").toBe(
+      action === "earlier option" ? draft : "Current @Cal ");
+    if (action === "fresh Enter") {
+      await settle();
+      await act(() => { enter(); });
+      expect(sends()).toEqual([["send","c2",{ body:"Current @{user:cal}" }]]);
+    }
+  });
+
   it("shows a send that waits offline as pending", async () => {
     world.sendResult = (m) => ({ pending: true, clientId: "q9", conversation: "c2", from: me, body: m.body, at: Date.now() });
     await mount();

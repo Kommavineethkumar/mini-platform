@@ -659,7 +659,9 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const sending = useRef(false);
   const composing = useRef<HTMLInputElement | HTMLTextAreaElement>();
   const [unfinished, setUnfinished] = useState(false);
-  const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
+  const [query, showQuery] = useState<ReturnType<typeof mentionQuery>>(null);
+  const latestQuery = useRef<typeof query>(null);
+  const setQuery = (next: typeof query) => { latestQuery.current = next; showQuery(next); };
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -671,15 +673,17 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
   };
-  const pick = (p: Person) => {
+  const pick = (p: Person, expected: typeof query) => {
     const el = input.current;
-    if (!el || !query || composing.current) return;
+    if (!el || !expected || latestQuery.current !== expected || composing.current) return;
     const { draft, picked } = currentDraft.current;
     const caret = el.selectionStart ?? draft.length;
-    const next = `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`;
+    const actual = mentionQuery(el.value, caret);
+    if (el.value !== draft || actual?.start !== expected.start || actual.query !== expected.query) return;
+    const next = `${draft.slice(0, expected.start)}@${p.name} ${draft.slice(caret)}`;
     edit({ draft: next, picked: picked.some(person => person.address === p.address) ? picked : [...picked, p] });
     setQuery(null);
-    const at = query.start + p.name.length + 2;
+    const at = expected.start + p.name.length + 2;
     setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
   };
   const submit = async () => {
@@ -703,9 +707,15 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current) return;
     if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
-    if (options.length) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(options[active]!); return; }
+    const current = latestQuery.current;
+    const choices = current === query ? options : current ? suggest(people, current.query) : [];
+    if (choices.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); return; }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pick(choices[current === query ? active : 0] ?? choices[0]!, current);
+        return;
+      }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
@@ -737,7 +747,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
           {options.length > 0 && (
             <ul id={listId} class="msg-people" role="listbox" aria-label="People to mention">
               {options.map((p, i) => (
-                <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(p); }}>
+                <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(p, query); }}>
                   {p.name}{p.email && <span class="muted"> {p.email}</span>}
                 </li>
               ))}
