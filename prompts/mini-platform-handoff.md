@@ -27438,3 +27438,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For post-vote bulk Discard, recheck each exact reviewed private idea, including whether delivery is uncertain. If it changed, keep it and refresh the displayed status. Preserve unrelated ideas and allow freshly reviewed explicit Discard. Do not write to the shared workshop.
 
 **Verification:** Old stale button erased the only copy; 105 offline Workshop tests and Canvas TS passed, five opt-in tests skipped. Zero shared writes.
+
+## Prompt 3232: Team Board explains why a blocker is still visible after removal
+
+**Status:** Verified on main (ab3a9be0482134a81762e82a429deb2544d0943a). Not deployed.
+
+**Prompt:** If an exact earlier removal succeeds but a newer verified card in the same scope still contains that blocker ID, keep the newer state and explain it. Do not substitute a same-title neighbor, repeat removal, or infer current state from the old receipt.
+
+**Verification:** Old silence reproduced with same-title control; 205 offline tests and scoped TypeScript passed, two opt-ins skipped. No real blocker changed.
+
+## Prompt 3233: Files Compare with disk does not update Recent
+
+**Status:** Verified on main (e9347c19106fca6828fd5046ee9fce63f0afc0fe). Not deployed.
+
+**Prompt:** Make Compare and its Retry an exact same-file, read-only operation with the updated Files worker. Do not read or write Recent state, save the file, or create a checkpoint. Preserve ordinary preview history updates and existing access checks.
+
+**Verification:** Three old side-effect failures reproduced; 257 rendered and synthetic worker tests and Files TypeScript passed. Older installed workers may ignore the opt-out; no package or deployment tested.
+
+## Prompt 3234: Recover the Team Bot workspace list without changing the audience
+
+**Status:** Verified on main (7a0b17141eba8049e82190644aa76a3994b51581). Not deployed.
+
+**Prompt:** Offer an exact one-at-a-time read-only workspace Retry in the current New/Edit sheet, show checking and unavailable when applicable, preserve exact instructions and audience, and never broaden it or publish/run the bot.
+
+**Verification:** Two old missing-recovery failures reproduced; 15 synthetic Portal tests and scoped TypeScript passed. No bot was saved, published or run.
