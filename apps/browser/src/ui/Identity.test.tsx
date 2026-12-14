@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 
 import type { ProjectChoice } from "../portalShare";
 
-const context: { account?: string } = {};
+const context: { account?: string; workspace?: string } = {};
+const contextHandlers = new Set<() => void>();
+const notifyContext = () => { for (const handler of [...contextHandlers]) handler(); };
 const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
 const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
@@ -16,7 +18,10 @@ const chooseNewTabIdentity = vi.fn(async (_choice: unknown): Promise<{ others: n
 vi.mock("../profiles", () => ({ chooseNewTabIdentity, clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
-vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() } } }));
+vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() }, on: (name: string, callback: () => void) => {
+  if (name === "context") contextHandlers.add(callback);
+  return () => { contextHandlers.delete(callback); };
+} } }));
 vi.mock("../portalShare", () => ({ projectChoices }));
 const PS = await import("../profileState");
 const { quietToast } = await import("../live");
@@ -27,7 +32,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   PS.profiles.value = [{ key: "prj-acme", projectId: "prj_acme", name: "Acme launch", createdAt: 1 }, { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 }];
   PS.newTabIdentity.value = { kind: "personal" };
-  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account;
+  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account; delete context.workspace;
 });
 afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
@@ -295,6 +300,44 @@ describe("a project link with no profile here", () => {
     await act(() => button(/^Open in Personal$/).click());
     await vi.waitFor(() => expect(openIn).toHaveBeenCalledExactlyOnceWith("https://second.test/", { kind: "personal" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["before a choice", "during setup and back"] as const)("retires a project link review when its workspace changes %s", async (when) => {
+    context.workspace = "workspace-first";
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const url = "https://project-link.fixture.invalid/document";
+    const view = () => h(LinkAskDialog, { ask, url, onClose });
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? "")) as HTMLButtonElement;
+    let finish!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
+    const held = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { finish = resolve; });
+    const fixture = { key: "prj-new", projectId: "prj_new", name: "New", createdAt: 1 };
+    await show(view());
+    const make = button(/^Make a profile/), personal = button(/^Open in Personal$/);
+    try {
+      if (when !== "before a choice") {
+        ensureProfile.mockReturnValueOnce(held);
+        await act(() => { make.click(); });
+        expect(ensureProfile).toHaveBeenCalledOnce();
+      }
+      await act(() => {
+        context.workspace = "workspace-second"; notifyContext();
+        if (when === "during setup and back") { context.workspace = "workspace-first"; notifyContext(); }
+        personal.click(); make.click();
+      });
+      await act(async () => { finish(fixture); await held; });
+      expect(openIn).not.toHaveBeenCalled();
+      expect(ensureProfile).toHaveBeenCalledTimes(when === "before a choice" ? 0 : 1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("The workspace changed. Reopen the link to review where it should open.");
+      expect(button(/^Open in Personal$/)).toBeUndefined();
+      await act(() => { button(/^Close$/).click(); });
+      expect(onClose).toHaveBeenCalledOnce();
+      await show(null);
+      await show(view());
+      await act(() => { button(/^Open in Personal$/).click(); });
+      expect(openIn).toHaveBeenCalledExactlyOnceWith(url, { kind: "personal" });
+    } finally { finish(fixture); }
   });
 
   it("where profiles cannot be kept apart it offers Personal, said plainly, and no profile", async () => {
