@@ -986,6 +986,93 @@ describe("Checkpoints rewind", () => {
     apiMocks.write.mockClear();
   });
 
+  it.each(["composing", "clean"] as const)(
+    "handles a confirmed Files save while the current editor is %s",
+    async mode => {
+      const path = "README.md", another = "next.md";
+      const opened = "# Original fixture", submitted = "# First confirmed edit";
+      const marked = `${submitted} あ`, composed = `${submitted} あさ`;
+      const { ctx, files, calls } = fakeCtx({ [path]: opened, [another]: "Another fixture" });
+      const read = async (file: string) => worker["files.read.v1"]({ path: file }, ctx);
+      const write = async (file: string, content: string, expectedRevision: string) =>
+        worker["files.write.v1"]({ path: file, content, expectedRevision }, ctx);
+      const writes = () => calls.filter(call => call.capability === "host.fs" && call.op === "write").map(call => call.args.content);
+      const entry = (file: string) => ({ path: file, name: file, kind: "file", size: 19, mtime: 1, hidden: false, blocked: false });
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry(path), entry(another)] });
+      apiMocks.read.mockImplementationOnce(read);
+      apiMocks.write.mockClear();
+      sdkMocks.toast.mockClear();
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      apiMocks.write.mockImplementationOnce(async (file, text, expectedRevision) => {
+        await held;
+        return write(file, text, expectedRevision);
+      });
+      const settle = () => act(async () => { release(); await apiMocks.write.mock.results[0]?.value; });
+      const textarea = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]');
+
+      try {
+        await mount();
+        await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(opened));
+        await click(byText("Edit"));
+        const editor = textarea()!;
+        await type(editor, submitted);
+        await click(byText("Save file"));
+        expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith(path, submitted, contentHash(opened));
+        expect(writes()).toEqual([]);
+        const reads = apiMocks.read.mock.calls.length;
+
+        if (mode === "composing") await act(() => {
+          editor.focus();
+          editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          editor.value = marked;
+          editor.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "あ" }));
+          // The marked text has not sent an input event or become part of the app's stored draft.
+        });
+        await settle();
+        expect(files.get(path)?.content).toBe(submitted);
+        expect(writes()).toEqual([submitted]);
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+
+        if (mode === "clean") {
+          expect(textarea()).toBeNull();
+          expect(sdkMocks.toast).toHaveBeenLastCalledWith("Saved with a checkpoint");
+          return;
+        }
+
+        expect(textarea(), "the receipt must not remove the active composing editor").toBe(editor);
+        expect(document.activeElement).toBe(editor);
+        expect(editor.value, "a re-render must not write the submitted text over the IME's marked text").toBe(marked);
+        expect(sdkMocks.toast).toHaveBeenLastCalledWith("Earlier edit saved. Finish composing in the editor.");
+        await click(byText("Save file"));
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          editor.value = composed;
+          editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あさ" }));
+        });
+        expect(editor.value).toBe(composed);
+        await click([...host.querySelectorAll(".file-row")].find(row => row.querySelector(".file-name")?.textContent === another));
+        expect(host.textContent).toContain("Discard unsaved changes?");
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+        await click(byText("Keep editing"));
+        expect(textarea()).toBe(editor);
+        expect(files.get(path)?.content).toBe(submitted);
+
+        apiMocks.write.mockImplementationOnce(write);
+        await click(byText("Save file"));
+        await vi.waitFor(() => expect(textarea()).toBeNull());
+        expect(files.get(path)?.content).toBe(composed);
+        expect(writes()).toEqual([submitted, composed]);
+        expect(apiMocks.write.mock.calls).toEqual([
+          [path, submitted, contentHash(opened)], [path, composed, contentHash(submitted)],
+        ]);
+        expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      } finally { await settle(); }
+    },
+  );
+
   it.each(["success", "refusal"])("keeps an earlier file's late save %s out of the newly opened file", async outcome => {
     apiMocks.write.mockClear();
     let finish!: () => void;
