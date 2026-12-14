@@ -55,6 +55,7 @@ export function PacketCorrections(p: {
   const [choices, setChoices] = useState<Choices>();
   const [pendingFollow, setPendingFollow] = useState<PendingFollowUp>();
   const [followReady, setFollowReady] = useState(false);
+  const [followReadFailed, setFollowReadFailed] = useState(false);
   const [closeFollow, setCloseFollow] = useState<"available" | "review">();
 
   const alive = useRef(true);
@@ -132,12 +133,22 @@ export function PacketCorrections(p: {
       readingJournal.current = false;
     }
   };
+  const loadPrivateFollowUp = async () => {
+    if (sender || !workspace || !inScope() || readingJournal.current || followReady) return;
+    readingJournal.current = true;
+    try {
+      const saved = await readPendingFollow();
+      if (inScope()) { setPendingFollow(saved); setFollowReady(true); setFollowReadFailed(false); }
+    } catch {
+      if (inScope()) setFollowReadFailed(true);
+    } finally {
+      readingJournal.current = false;
+    }
+  };
   useEffect(() => {
     alive.current = true;
-    if (sender && workspace) void loadPrivateCorrection();
-    if (!sender && workspace) void readPendingFollow().then(saved => {
-      if (inScope()) { setPendingFollow(saved); setFollowReady(true); }
-    }).catch(() => { if (inScope()) setNotice("Mini could not load the private follow-up check."); });
+    if (sender) void loadPrivateCorrection();
+    else void loadPrivateFollowUp();
     const invalidate = (event: Event) => {
       const scopes = (event as CustomEvent<{ scopes?: string[] }>).detail?.scopes;
       if (scopes?.some(s => ["snapshots", "members", "tree", "policy"].includes(s))) {
@@ -146,7 +157,7 @@ export function PacketCorrections(p: {
     };
     const context = () => {
       if (!inScope()) {
-        generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined); setNote(""); setPending(undefined); setResponsePending(undefined); setJournalReady(false); setPendingFollow(undefined); setFollowReady(false);
+        generation.current++; setList(undefined); setFollowUp(undefined); setChoices(undefined); setCloseFollow(undefined); setPreview(undefined); setResponseChoice(undefined); setNote(""); setPending(undefined); setResponsePending(undefined); setJournalReady(false); setPendingFollow(undefined); setFollowReady(false); setFollowReadFailed(false);
       }
     };
     const expiry = p.expiresAt == null ? undefined : setTimeout(() => {
@@ -375,6 +386,9 @@ export function PacketCorrections(p: {
     </div>}
     {pending && <Button size="sm" disabled={busy} onClick={() => void act("check")}>Check saved correction</Button>}
     {responsePending && <Button size="sm" disabled={busy} onClick={() => void review("check")}>Check saved response</Button>}
+    {followReadFailed && <div><p role="status">Mini could not load the private follow-up check.</p>
+      <Button size="sm" onClick={() => void loadPrivateFollowUp()}>Retry private follow-up check</Button>
+    </div>}
     {pendingFollow && <Button size="sm" disabled={busy} onClick={() => void saveFollowUp("check")}>Check saved follow-up</Button>}
     {pendingFollow?.attemptId && closeFollow === "available" &&
       <Button size="sm" disabled={busy} onClick={() => setCloseFollow("review")}>Close pending follow-up</Button>}

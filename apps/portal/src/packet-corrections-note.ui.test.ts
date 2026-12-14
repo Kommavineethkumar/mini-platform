@@ -76,3 +76,32 @@ it("retries an unreadable private correction check without writing or calling Po
     get.mockReset().mockResolvedValue(undefined);
   }
 });
+
+it("lets the packet author retry the private follow-up journal without recording anything", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const saved = { id: "correction", target: { targetRevision: 2, targetSnapshotId: "next" },
+    attemptId: "f94e1cab-4085-4efd-923e-d1618b300b37" };
+  get.mockClear().mockRejectedValueOnce(new Error("Fixture local follow-up journal unavailable")).mockResolvedValueOnce(saved);
+  read.mockClear();
+  exchange.mockClear();
+  try {
+    await act(() => render(h(PacketCorrections, { scope, account: "fixture", person: "author", author: "author",
+      authorName: "Fixture author", title: "Fixture packet", onOpen: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not load the private follow-up check."));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry private follow-up check");
+    if (!retry) throw new Error("Missing local follow-up retry");
+    expect(root.textContent).not.toContain("Check saved follow-up");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Check saved follow-up"));
+    expect(root.textContent).not.toContain("Retry private follow-up check");
+    expect(root.textContent).not.toContain("Choose follow-up revision");
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1]).toEqual(get.mock.calls[0]);
+    expect(exchange).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    get.mockReset().mockResolvedValue(undefined);
+  }
+});
