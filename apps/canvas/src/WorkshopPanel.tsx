@@ -514,16 +514,16 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   // Use the frozen results to distinguish an included idea from a private copy after voting.
   return (<>
     {unfinished}
-    <section class="wk-section" aria-label="Your unshared ideas">
+    <section class="wk-section" aria-label={hasPending ? "Your ideas kept on this device" : "Your unshared ideas"}>
       <p class="chat-note" role="note">
         {hasPending ? "Some draft ideas were not included when voting closed. Mini could not confirm whether they reached the workshop."
           : `${plural(mine.length, "draft")} of yours ${mine.length === 1 ? "was" : "were"} not shared before voting closed.`}
         {" "}You can copy the text below from this device.
       </p>
-      <ul class="wk-list" aria-label="Ideas saved only on this device">
+      <ul class="wk-list" aria-label={hasPending ? "Ideas with copies on this device" : "Ideas saved only on this device"}>
         {mine.map((d, i) => <li key={d.id} class="wk-item">
           <label class="wk-field">
-            <span>Unshared idea {i + 1}</span>
+            <span>{d.waiting ? `Idea ${i + 1} (sharing unconfirmed)` : `Unshared idea ${i + 1}`}</span>
             <textarea class="inp" rows={2} value={d.text} readOnly />
           </label>
         </li>)}

@@ -1850,7 +1850,7 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.size).toBe(0);
   });
 
-  it("keeps drafts that missed the vote on the device, marked as too late, until their author discards them", async () => {
+  it.each([false, true])("labels a draft kept after voting according to whether sharing is unconfirmed (%s)", async waiting => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
     await a.addIdea("Sample project on first run");
@@ -1863,8 +1863,25 @@ describe("a facilitated workshop", () => {
     await tick(40);
     expect(sessionIn(net)!.results!.map((r) => r.text)).toEqual(["Sample project on first run"]);
     expect(ideasIn(net)).toEqual(["Sample project on first run"]);
-    expect(b.text()).toContain("1 draft of yours was not shared before voting closed");
-    await b.click("Discard");
+    let recovered = b;
+    if (waiting) {
+      await act(() => { render(null, b.host); b.room.close(); });
+      const key = draftKey(must(sessionIn(net)).id, b.room.scope.key, ben.id);
+      const saved = await b.kv.get(key) as { id: string; text: string; at: number }[];
+      await b.kv.set(key, saved.map(d => ({ ...d, waiting: true })));
+      recovered = await join(net, "member", ben, undefined, b.kv);
+    }
+    if (waiting) {
+      expect(recovered.text()).toContain("Mini could not confirm whether they reached the workshop");
+      expect(recovered.host.querySelector('[aria-label="Your unshared ideas"]')).toBeNull();
+      const list = must(recovered.host.querySelector('[aria-label="Ideas with copies on this device"]'));
+      expect(list.querySelector("label")?.textContent).toBe("Idea 1 (sharing unconfirmed)");
+      expect(list.querySelector("textarea")?.value).toBe("An onboarding checklist");
+    } else {
+      expect(recovered.text()).toContain("1 draft of yours was not shared before voting closed");
+      expect(recovered.host.querySelector<HTMLTextAreaElement>('[aria-label="Ideas saved only on this device"] textarea')?.value).toBe("An onboarding checklist");
+    }
+    await recovered.click("Discard");
     expect(b.kv.store.size).toBe(0);
   });
 
