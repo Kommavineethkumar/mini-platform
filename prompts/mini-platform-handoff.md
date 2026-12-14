@@ -22696,3 +22696,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep active composition in Notes. A fresh click after finishing opens precisely the completed text as an unsent draft; no automatic open, send or run.
 
 **Verification:** One intended early-open failure; 94 offline tests and Notes TypeScript passed. No live provider or native IME testing.
+
+## Prompt 2641: Agent Mail labels an in-progress saved-mail retry
+
+**Status:** Verified on main (4fdf8b3bcf741db4f83826cc53dd5d8fd5fc5bca). Not deployed.
+
+**Prompt:** While the existing read-only retry is pending, show Checking saved mail on the exact row instead of the previous error. Leave healthy rows, sends and read actions alone.
+
+**Verification:** Two intended pending-label failures; five focused offline tests and Agent TypeScript passed. No live mailbox, provider or new reads.
