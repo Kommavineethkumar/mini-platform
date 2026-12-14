@@ -24932,3 +24932,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the Inbox keep the exact badge through pending or refused read marks. Offer one manual retry for the displayed sequence and update only the confirmed reader and conversation.
 
 **Verification:** Both early-clear regressions failed before; 123 offline tests and Team Board TypeScript passed. Two opt-ins skipped; no installed or deployed coverage.
+
+## Prompt 2920: Retire stale Browser Walkthrough retries
+
+**Status:** Verified on main (c538905dd4b6ecfb3c9a4332b69fca67507cee28). Not deployed.
+
+**Prompt:** A failed presenter step should not display through a new step or unpause teammate Explore via an old Retry. Keep explicit Rejoin and Retry for the current step.
+
+**Verification:** Two renderer regressions reproduced on original; 121 tests and Browser TypeScript passed. One opt-in skipped; no native or deployed test.
+
+## Prompt 2921: Do not copy stale recovered Files edits after typing resumes
+
+**Status:** Verified on main (287ed7f9a1dfebcab416fa0bf43de0299d7449c8). Not deployed.
+
+**Prompt:** If a clipboard failure comes back after the Files draft changed, skip compatibility fallback and feedback rather than copying older text or disturbing selection. A fresh Copy action still uses current text.
+
+**Verification:** Old renderer invoked a delayed fallback for obsolete text. 169 candidate UI tests and Files TypeScript passed; an already issued OS clipboard write cannot be recalled.
+
+## Prompt 2922: Don’t tell newly joined Portal members their workspace is empty before checking
+
+**Status:** Verified on main (f8e29d9acafda1a1d366ebd3b0d5c1e85fe90327). Not deployed.
+
+**Prompt:** In Projects show pending or unavailable status instead of No projects for cached empty data. Same-workspace Retry should reveal the first project; keep confirmed empty and populated lists normal.
+
+**Verification:** Original renderer showed false empty. 45 focused tests and Portal TypeScript passed on the candidate. Synthetic reads only; no deployed Portal.
