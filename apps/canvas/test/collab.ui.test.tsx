@@ -3767,6 +3767,57 @@ describe("Comments on frames", () => {
       .toMatchObject([{ thread:original, text:"Submitted reply" }]);
   });
 
+  it("reveals an exact unsent fallback reply after another frame visit and teammate resolution", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const original = noteId("t"), neighbor = noteId("t");
+    await notes.update(original, newThread("asha1:1", ASHA, "Original discussion", 1), { ifSeq: 0 });
+    await notes.update(neighbor, newThread("asha1:1", ASHA, "Other discussion", 2), { ifSeq: 0 });
+    await mount(teamScope("member")); // No durable draft provider; this draft belongs to the mounted Comments room.
+    await tick(40);
+    await pickFrame(1);
+    await waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    await click(commentButton());
+    await tick(40);
+    const row = (text: string) => shownThreads().find(li => li.querySelector(".chat-body")?.textContent === text);
+    const control = (label: string) => [...(row("Original discussion")?.querySelectorAll("button, summary") ?? [])]
+      .find(el => el.textContent?.trim() === label) as HTMLElement | undefined;
+    await waitFor(() => expect(control("Reply")).toBeTruthy());
+    await click(must(control("Reply")));
+    const text = "  These exact notes are private.  ";
+    await waitFor(() => expect(field("Reply to Asha")).toBeTruthy());
+    const editor = must(field("Reply to Asha"), "reply input");
+    await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles:true })); });
+    await pickFrame(2);
+    expect(field("Reply to Asha")).toBeNull();
+
+    const relay = net.room(FEEDBACK_ROOM), writes = relay.log.length;
+    await act(async () => { await notes.patch(original, resolution(ASHA, 3), must(notes.get(original)).value); });
+    await pickFrame(1);
+    await waitFor(() => expect(row("Original discussion")?.textContent).toContain("Resolved by Asha"));
+    expect(control("Reply")).toBeUndefined();
+    expect(row("Other discussion")?.querySelector("summary")).toBeNull();
+    const disclosure = must(control("View unsent reply"), "recover the resolved thread’s private draft");
+    expect(disclosure.closest("details")?.open).toBe(false);
+    await click(disclosure);
+    expect(disclosure.closest("details")?.open).toBe(true);
+    const recovered = row("Original discussion")?.querySelector<HTMLTextAreaElement>("details textarea");
+    expect(recovered?.value).toBe(text);
+    expect(recovered?.readOnly).toBe(true);
+    expect(row("Original discussion")?.querySelector('button[type="submit"]')).toBeNull();
+    expect(relay.log).toHaveLength(writes + 1); // Only the teammate's resolution.
+
+    await act(async () => { await notes.patch(original, resolution(null, 4), must(notes.get(original)).value); });
+    await waitFor(() => expect(control("Reply")).toBeTruthy());
+    expect(control("View unsent reply")).toBeUndefined();
+    await click(must(control("Reply")));
+    expect(field("Reply to Asha")?.value).toBe(text);
+    expect(field("Reply to Asha")?.readOnly).toBe(false);
+    expect(relay.log).toHaveLength(writes + 2);
+    expect(notes.entries().filter(e => e.value.kind === "reply")).toEqual([]);
+  });
+
   it("keeps a delayed Canvas comment error off a different frame", async () => {
     const asha = await teammate();
     await twoFrames(asha);

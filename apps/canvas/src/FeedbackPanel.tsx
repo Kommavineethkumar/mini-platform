@@ -508,7 +508,7 @@ function ThreadItem(p: {
     closingFocus.current = null;
     const doc = row.current?.ownerDocument;
     if (!p.replying && from && doc && (!doc.activeElement || doc.activeElement === from || doc.activeElement === doc.body)) {
-      row.current?.querySelector<HTMLButtonElement>("button.fb-reply-trigger, button.fb-check-reply")?.focus({ preventScroll: true });
+      row.current?.querySelector<HTMLElement>(".fb-reply-trigger, .fb-check-reply")?.focus({ preventScroll: true });
     }
   }, [p.replying]);
   const draft = p.localDraft;
@@ -561,6 +561,14 @@ function ThreadItem(p: {
             else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });
           }}>{checkingCopy ? "Hide saved reply" : "Check saved reply"}</Button>}
         </div>
+      )}
+      {!editorKey && resolvedOnBoard && !p.replying && !p.localSending && draft.trim() && (
+        <details class="chat-note">
+          <summary class="fb-check-reply">View unsent reply</summary>
+          <label class="chat-input">Unsent reply to {name(v.value.author)}
+            <textarea class="inp" rows={2} value={draft} readOnly />
+          </label>
+        </details>
       )}
       {editorKey && localKey && p.localReply
         ? (showReply || showSavedReply || openedKey === editorKey) && <SavedFeedbackComposer key={editorKey} storageKey={localKey}
