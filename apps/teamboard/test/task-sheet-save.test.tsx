@@ -593,7 +593,7 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
-async function sharedTitleFixture() {
+async function sharedTitleFixture(writable = true) {
   const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const board = await seed.board();
   const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
@@ -608,12 +608,17 @@ async function sharedTitleFixture() {
     current = { ...current, title: title ?? current.title, notes: notes ?? current.notes };
     return current;
   });
-  const api = { ...seed, comments: vi.fn(async () => []), botMembers: vi.fn(async () => []), updateTask };
+  const api = {
+    ...seed, comments: vi.fn(async () => []), botMembers: vi.fn(async () => []), updateTask,
+    decision: async () => ({ decision: { taskId: current.id, title: current.title, workspaceId: current.workspaceId, projectId: current.projectId },
+      current: null, versions: [], reviewedWork: [], canSuggest: false }),
+  };
   const saved = vi.fn(), closed = vi.fn();
   document.body.append(root);
   const show = (next: Task = current) => {
     current = next;
-    const data = { ...board, board: { ...board.board, personal: false }, tasks: [current] };
+    const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
+      projectId: first.projectId }, can: { ...board.can, write: writable }, tasks: [current] };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
@@ -626,6 +631,32 @@ const editTaskText = (field: HTMLInputElement | HTMLTextAreaElement, value: stri
   field.value = value;
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
+
+it.each([
+  { change: "revises Notes", notes: "New instructions from the teammate\nReview date: 2026-12-10", due: "2026-12-10" },
+  { change: "clears Notes", notes: "", due: null },
+])("shows accepted Notes in the same view-only task when a teammate $change", async ({ notes, due }) => {
+  const fx = await sharedTitleFixture(false);
+  const old = { ...fx.first, notes: "Old instructions\nReview date: 2026-12-01", labels: ["Decision"] };
+  await fx.show(old);
+  const originalField = fx.notes();
+  expect(originalField.readOnly).toBe(true);
+  expect(originalField.value).toBe(old.notes);
+  expect(root.textContent).toContain("Review date 2026-12-01 has passed.");
+  expect(button("Save")).toBeUndefined();
+
+  await fx.show({ ...old, notes, updatedAt: old.updatedAt + 1 });
+  expect(fx.notes()).toBe(originalField);
+  expect(fx.notes().readOnly).toBe(true);
+  expect.soft(fx.notes().value).toBe(notes);
+  expect.soft(root.textContent).not.toContain("Review date 2026-12-01 has passed.");
+  if (due) expect.soft(root.textContent).toContain(`Review date ${due} has passed.`);
+  else expect(root.textContent).not.toContain("Revisit this decision.");
+  expect(button("Save")).toBeUndefined();
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+});
 
 it("shows the refreshed teammate title and blocker without resending them or losing unsaved notes", async () => {
   const fx = await sharedTitleFixture();
