@@ -128,7 +128,8 @@ export function App() {
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingText, setConflictingText] = useState<{ room: CanvasRoom; epoch: number; text: string } | null>(null);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string }[]>([]);
+  const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
@@ -433,7 +434,10 @@ export function App() {
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
     keepConflictingText: (text) => {
       const original = roomRef.current;
-      if (original) setConflictingText({ room: original, epoch: boardEpoch.current, text });
+      if (!original) return;
+      const epoch = boardEpoch.current, id = ++conflictId.current;
+      setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
+        { room: original, epoch, id, text }]);
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
@@ -840,12 +844,14 @@ export function App() {
     boardEpoch.current === queueEpoch && room.name === CANVAS_ROOM && queueComments.name === FEEDBACK_ROOM &&
     room.status === "live" && queueComments.status === "live" && room.capabilities.canRead && queueComments.capabilities.canRead &&
     reviewIdentity(room.scope) === queueScope && reviewIdentity(queueComments.scope) === queueScope && reviewIdentity(collab.scope()) === queueScope;
-  const textConflict = conflictingText && room && conflictingText.room === room && roomRef.current === room &&
-    conflictingText.epoch === boardEpoch.current && room.capabilities.canRead && (rs.status === "live" || rs.status === "offline")
-    ? { text: conflictingText.text, dismiss: () => setConflictingText(current => current === conflictingText ? null : current) }
-    : undefined;
+  const textConflicts = room && roomRef.current === room && room.capabilities.canRead &&
+    (rs.status === "live" || rs.status === "offline")
+    ? conflictingTexts.filter(copy => copy.room === room && copy.epoch === boardEpoch.current).map(copy => ({
+      id: copy.id, text: copy.text,
+      dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
+    })) : [];
   return (
-    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} textConflict={textConflict}
+    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
       }}

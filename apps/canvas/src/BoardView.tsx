@@ -170,7 +170,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
-  textConflict?: { text: string; dismiss(): void } | undefined;
+  textConflicts: readonly { id: number; text: string; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
   tool: Tool;
@@ -185,7 +185,7 @@ export interface BoardViewProps {
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflict } = p;
+  const { incomplete, setIncomplete, textConflicts } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -307,12 +307,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </details>
         </div>
       )}
-      {textConflict && (
-        <section class="cap-note" aria-label="Unsaved shape edit">
-          <p role="alert">Someone changed this shape’s text while you were editing. Your text was not added to the board.</p>
-          <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={textConflict.text} readOnly />
-          <Button size="sm" kind="ghost" onClick={textConflict.dismiss}>Dismiss unsaved text</Button>
-        </section>
+      {textConflicts.length > 0 && (
+        <div style={{ maxHeight: "35vh", overflowY: "auto" }}>
+          {textConflicts.map((copy, i) => (
+            <section key={copy.id} class="cap-note" aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
+              <p role="alert">Someone changed this shape’s text while you were editing. Your text was not added to the board.</p>
+              <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
+              <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
+            </section>
+          ))}
+        </div>
       )}
       {error && retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}
       {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (

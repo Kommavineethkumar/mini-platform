@@ -551,6 +551,52 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it("keeps both private on-canvas drafts when two teammates’ text edits conflict in succession", async () => {
+    const asha = await teammate();
+    const shapes = [
+      { id: "asha1:1", x: 60, text: "Original first label" },
+      { id: "asha1:2", x: 260, text: "Original second label" },
+    ];
+    for (const shape of shapes) await asha.update(shape.id, rect({ kind: "text", x: shape.x, y: 60, text: shape.text, fill: "none", stroke: "none" }));
+    let mine: CanvasRoom | undefined;
+    await mount(teamScope("member"), client => {
+      const open = client.collab.room.bind(client.collab);
+      client.collab.room = (async (name, opts) => {
+        const room = await open(name, opts);
+        if (name === "canvas") mine = room as unknown as CanvasRoom;
+        return room;
+      }) as MiniCollab["room"];
+    });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+    const copies = () => [...host.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')];
+    const first = "  First private words\nexactly  ", second = "Second private words";
+    for (const [index, shape] of shapes.entries()) {
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: shape.x + 80, clientY: 125, bubbles: true })); });
+      const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"));
+      await act(() => {
+        field.value = index ? second : first;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const current = must(asha.get(shape.id)), text = `Peer's revised label ${index + 1}`;
+      await act(async () => { await asha.update(shape.id, { ...current.value, text }, { ifSeq: current.seq }); });
+      await waitFor(() => expect(mine?.get(shape.id)?.value.text).toBe(text));
+      const beforeBlur = net.log.length;
+      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      expect(net.log).toHaveLength(beforeBlur);
+    }
+    expect(copies().map(field => field.value)).toEqual([first, second]);
+    expect(copies().every(field => field.readOnly)).toBe(true);
+    const beforeDismiss = net.log.length;
+    const firstDismiss = must(copies()[0]?.closest("section")?.querySelector("button"));
+    await click(firstDismiss);
+    expect(copies().map(field => field.value)).toEqual([second]);
+    await act(() => firstDismiss.click());
+    expect(copies().map(field => field.value)).toEqual([second]);
+    await act(() => net.replace());
+    await waitFor(() => expect(copies()).toEqual([]));
+    expect(net.log).toHaveLength(beforeDismiss);
+  });
+
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
     const asha = await teammate();
     await mount(teamScope("member"));
