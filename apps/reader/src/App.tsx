@@ -1027,6 +1027,11 @@ export function App() {
   };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
+  const changePlaceFromMenu = (action: () => Promise<void> | undefined) => {
+    if (!currentMenuPage()) return;
+    setPopover("");
+    void action();
+  };
   const sendToAgent = async () => {
     if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
@@ -1326,9 +1331,9 @@ export function App() {
           {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
             <Icon name="refresh" size={14} />Retry reading saved places
           </button>}
-          {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
-          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}
-          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.addPlace(); }}><Icon name="bookmark" size={14} />Keep another place here</button>}
+          {places.canPin && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.togglePin)}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
+          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
+          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place here</button>}
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>

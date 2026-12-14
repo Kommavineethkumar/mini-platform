@@ -143,6 +143,38 @@ beforeEach(async () => {
 });
 afterEach(async () => { endPlaceLight(true); gravityLab.set(false); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
 
+it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place here"])(
+  "does not change a PDF place from a dismissed Reader menu: %s", async label => {
+    await open("papers/paper.pdf");
+    await textRead();
+    if (label !== "Pin to the sidebar") {
+      await press("Pin to the sidebar");
+      await more();
+    }
+    stub.at = { page: 3, y: 0.5 };
+    const old = must(item(label));
+    const writes = () => kvHost.set.mock.calls.filter(([key]) => key === placesKey("ws-a"));
+    const start = writes().length;
+    const previous = structuredClone(kept());
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      old.click();
+    });
+    await flush();
+    expect(item(label)).toBeUndefined();
+    expect(writes()).toHaveLength(start);
+    expect(kept()).toEqual(previous);
+
+    await more();
+    const current = must(item(label));
+    await act(() => { old.click(); current.click(); current.click(); });
+    await vi.waitFor(() => expect(writes()).toHaveLength(start + 1));
+    await flush();
+    expect(writes()).toHaveLength(start + 1);
+    expect(kept()).not.toEqual(previous);
+  },
+);
+
 it("pins the open PDF with its spot, and goes back to the page, the point and the zoom from the sidebar", async () => {
   await open("papers/paper.pdf");
   await textRead();
