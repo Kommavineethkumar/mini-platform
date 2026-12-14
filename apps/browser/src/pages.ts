@@ -450,28 +450,38 @@ async function endUncommitted(tabId: string, txn: Transition | undefined) {
 }
 const transferPending = (id: string) => uncommitted.has(id) && pages.value[id]?.wvId !== uncommitted.get(id);
 
-/** Claim the right to place `tabId`'s page. False when another live Browser view already holds it. */
-function acquire(tabId: string): Promise<boolean> {
+type Placement = "acquired" | "elsewhere" | "unconfirmed";
+
+/** Only a live foreign entry justifies offering to move the page. A missing
+ * confirmation can also mean a concurrent cleanup or an unavailable store. */
+function acquire(tabId: string): Promise<Placement> {
   return serial(async () => {
     const me = viewInstance();
-    const o = await readOwners();
-    if (!canPlace(o, tabId, me, Date.now())) return false;
-    if (fencing === "on" && uncommitted.has(tabId)) {
-      // A take of this document is placing a replacement: only its own transaction entitles it. Once another take
-      // preempted it, the placement path must not make this view the holder behind the winner's back.
-      const rec = await readRecord(hostKv, tabId).catch(() => "corrupt" as const);
-      if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return false;
-    } else if (fencing === "on") {
-      // The record decides: a holder that is not live in the owners map may be replaced (fenced: if it runs again, its
-      // heartbeat sees it lost the tab); a live transaction of another view keeps the tab where it is.
-      const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
-        .catch((e) => (legacyHost(e) ? true : false));
-      if (!ok) return false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const o = await storedOwners();
+      if (!canPlace(o, tabId, me, Date.now())) return "elsewhere";
+      if (fencing === "on" && uncommitted.has(tabId)) {
+        // Only this document's transaction may place a replacement.
+        const rec = await readRecord(hostKv, tabId);
+        if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return "unconfirmed";
+      } else if (fencing === "on") {
+        // Recheck the fence even on retry. A concurrent take may have won.
+        const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
+          .catch((e) => legacyHost(e));
+        if (!ok) return "unconfirmed";
+      }
+      // A competing owner may have appeared since the first read or during a CAS retry.
+      const written = await updateOwners((cur) => {
+        const now = Date.now();
+        return canPlace(cur, tabId, me, now) ? claim(cur, tabId, me, now) : undefined;
+      });
+      if (written) await sleep(80);
+      const confirmed = ownerOf(await storedOwners(), tabId, Date.now());
+      if (confirmed === me) return "acquired";
+      if (confirmed) return "elsewhere";
+      if (!tabs.value.tabs.some((tab) => tab.id === tabId)) break;
     }
-    // Only this tab's entry changes; owners other views wrote meanwhile (this tab's included, checked below) stay.
-    await updateOwners((cur) => claim(cur, tabId, me, Date.now()));
-    await sleep(80);
-    return ownerOf(await readOwners(), tabId, Date.now()) === me;
+    return "unconfirmed";
   });
 }
 
@@ -600,9 +610,13 @@ export async function ownershipBeat() {
     const still = heldTabs().filter((id) => !fenced.has(id));
     const inFlightTransfer = (id: string) =>
       pendingCommits.get(id)?.kind === "transfer" || (pendingTransferOwners.has(id) && !held(id)) || transferPending(id);
+    // Between claiming a new tab and attaching its page, heldTabs() cannot
+    // see it yet. Preserve only claims already published by this view. Queued
+    // creates must never claim a tab before acquire() checks its owner record.
+    const opening = [...creating.keys()].filter((id) => o[id]?.instance === me && !fenced.has(id));
     const draft = heartbeat(
       o,
-      [...new Set([...still, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
+      [...new Set([...still, ...opening, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
       me,
       now,
       new Set(tabs.value.tabs.map((t) => t.id)),
@@ -1074,10 +1088,14 @@ export function ensurePage(tab: Tab): Promise<void> {
     if (mode.value === "unknown") await resolveMode();
     await enginesSettled();
     if (held(tab.id)) return;
-    if (!(await acquire(tab.id))) { setPage(tab.id, { elsewhere: true }); return; }
+    const placement = await acquire(tab.id).catch(() => "unconfirmed" as const);
+    if (held(tab.id) || !tabs.value.tabs.some((t) => t.id === tab.id)) return;
+    if (placement === "elsewhere") { setPage(tab.id, { elsewhere: true, failed: undefined }); return; }
+    if (placement === "unconfirmed") {
+      setPage(tab.id, { elsewhere: false, loading: false, failed: "Mini couldn’t confirm the tab’s location. Try again." });
+      return;
+    }
     if (pages.value[tab.id]?.elsewhere) setPage(tab.id, { elsewhere: false });
-    // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
-    if (held(tab.id)) return;
     const target = targetFor(tab);
     const ask = askFor(tab, target);
     if (ask) {
