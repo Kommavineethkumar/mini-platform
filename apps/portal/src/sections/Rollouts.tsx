@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
+import { toPortalError } from "../host";
 import { Async, EmptyState, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -24,6 +25,7 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
     <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation." />
     {canManage && <Button onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button>}
     {canManage && creation && <Create org={org} account={account} isCurrent={() => currentCreation.current === creation && api.getAccount() === account}
+      onChecked={res.set}
       onCreated={() => {
         if (!mounted.current || api.getAccount() !== account) return;
         if (currentCreation.current === creation) setCreation(null);
@@ -58,7 +60,9 @@ function pilotWorkspaceLabels(rows: Workspace[]): Map<string, string> {
   return labels;
 }
 
-function Create({ org, account, isCurrent, onCreated }: { org: string; account: string; isCurrent: () => boolean; onCreated: () => void }) {
+function Create({ org, account, isCurrent, onChecked, onCreated }: {
+  org: string; account: string; isCurrent: () => boolean; onChecked: (rows: api.Rollout[]) => void; onCreated: () => void;
+}) {
   const currentRoster = useRef<Set<string>>();
   const spaces = useResource(() => {
     currentRoster.current = undefined;
@@ -67,6 +71,8 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   const [draft, setDraft] = useState({ pkg: "", to: "", from: "", pilots: [] as string[], note: "" });
   const current = useRef(draft);
   const sending = useRef(false);
+  const uncertain = useRef<Parameters<typeof api.createRollout>[1]>();
+  const [status, setStatus] = useState("");
   const composing = useRef<"pkg" | "to" | "from" | "note">();
   const [unfinished, setUnfinished] = useState(false);
   const [busy, wrap] = useBusy();
@@ -77,7 +83,7 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   const missingPilot = confirmedPilots && pilots.some(id => !confirmedPilots.has(id));
   const canUsePilots = (ids: string[]) => !!confirmedPilots && ids.length > 0 && ids.every(id => confirmedPilots.has(id));
   const edit = (patch: Partial<typeof draft>) => {
-    if (sending.current) return;
+    if (sending.current || uncertain.current) return;
     current.current = { ...current.current, ...patch };
     setDraft(current.current);
   };
@@ -99,37 +105,84 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
     const pilots = current.current.pilots.filter(pilot => pilot !== id);
     edit({ pilots: checked ? [...pilots, id] : pilots });
   };
+  const checkStatus = async () => {
+    const submitted = uncertain.current;
+    if (!submitted || sending.current || !isCurrent()) return;
+    sending.current = true;
+    setStatus("Checking the current rollout list. Nothing will be resent.");
+    try {
+      await wrap(async () => {
+        try {
+          const rows = await api.checkAppRollouts(account, org);
+          if (!isCurrent()) return;
+          const pilotIds = JSON.stringify([...submitted.pilotWorkspaces].sort());
+          const same = rows.some(row => {
+            const initial = Array.isArray(row?.history) && row.history.find(entry => entry.stage === "pilot");
+            return !!initial && row.subject?.kind === submitted.subject.kind && row.subject.id === submitted.subject.id
+              && row.toVersion === submitted.toVersion && (row.fromVersion ?? undefined) === submitted.fromVersion
+              && (row.stage === "pilot" || row.stage === "paused")
+              && Array.isArray(row.pilots) && JSON.stringify(row.pilots.map(pilot => pilot.workspaceId).sort()) === pilotIds
+              && (initial.note ?? undefined) === submitted.note;
+          });
+          onChecked(rows);
+          setStatus(same
+            ? "A matching pilot is visible. This does not confirm which request created it."
+            : "No matching pilot was found. This does not confirm that your earlier request failed.");
+        } catch {
+          if (isCurrent()) setStatus("Could not check the rollout list. Nothing was resent.");
+        }
+      });
+    } finally { sending.current = false; }
+  };
   const submit = async () => {
-    if (sending.current || composing.current || !isCurrent()) return;
+    if (sending.current || uncertain.current || composing.current || !isCurrent()) return;
     const { pkg, to, from, pilots, note } = current.current;
     const roster = currentRoster.current;
     if (!pkg.trim() || !to.trim() || !roster || !pilots.length || !pilots.every(id => roster.has(id))) return;
+    const submitted = { subject: { kind: "app" as const, id: pkg.trim() }, toVersion: to.trim(),
+      ...(from.trim() ? { fromVersion: from.trim() } : {}), pilotWorkspaces: [...pilots], ...(note.trim() ? { note: note.trim() } : {}) };
     sending.current = true;
     try {
       await wrap(async () => {
-        if (await run({ done: "Rollout started" }, () => api.createRollout(org, { subject: { kind: "app", id: pkg.trim() }, toVersion: to.trim(), ...(from.trim() ? { fromVersion: from.trim() } : {}), pilotWorkspaces: pilots, ...(note.trim() ? { note: note.trim() } : {}) }))) onCreated();
+        const ok = await run({ done: "Rollout started" }, async () => {
+          try {
+            return await api.createRollout(org, submitted);
+          } catch (error) {
+            const failure = toPortalError(error);
+            if (isCurrent() && (!failure.status || failure.status === 408 || failure.status >= 500)) {
+              uncertain.current = submitted;
+              setStatus("Portal did not confirm this pilot start. Check the rollout status without resending.");
+            }
+            throw error;
+          }
+        });
+        if (ok) onCreated();
       });
     } finally { sending.current = false; }
   };
   return <Section title="Start an app rollout">
     <p>Use a published version listed for this organisation. Public versions cannot be staged. Without an earlier version, rollback is unavailable.</p>
-    <label {...textEntry("pkg")}>Package ID <input class="inp" value={pkg} readOnly={busy} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
-    <label {...textEntry("to")}>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
-    <label {...textEntry("from")}>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
+    <label {...textEntry("pkg")}>Package ID <input class="inp" value={pkg} readOnly={busy || !!status} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
+    <label {...textEntry("to")}>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy || !!status} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
+    <label {...textEntry("from")}>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy || !!status} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
     <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p>No workspaces available.</p>}>
       {(rows) => {
         const labels = pilotWorkspaceLabels(rows);
-        return <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {labels.get(w.id) ?? w.name}</label>)}</>;
+        return <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy || !!status} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {labels.get(w.id) ?? w.name}</label>)}</>;
       }}
     </Async></fieldset>
     {missingPilot && <div role="status">
       <p>A selected pilot workspace is no longer available. Choose the pilot workspaces again before starting.</p>
-      <Button size="sm" disabled={busy} onClick={() => { if (isCurrent()) edit({ pilots: [] }); }}>Reset pilot workspaces</Button>
+      <Button size="sm" disabled={busy || !!status} onClick={() => { if (isCurrent()) edit({ pilots: [] }); }}>Reset pilot workspaces</Button>
     </div>}
     <div {...textEntry("note")}>
-      <TextArea label="Note (optional)" value={note} disabled={busy} onInput={note => edit({ note })} />
+      <TextArea label="Note (optional)" value={note} disabled={busy || !!status} onInput={note => edit({ note })} />
     </div>
-    <Button kind="primary" disabled={busy || unfinished || !pkg.trim() || !to.trim() || !canUsePilots(pilots)} onClick={submit}>Start pilot</Button>
+    {status && <>
+      <p role="status">{status}</p>
+      <Button size="sm" disabled={busy} onClick={() => void checkStatus()}>Check rollout status</Button>
+    </>}
+    <Button kind="primary" disabled={busy || !!status || unfinished || !pkg.trim() || !to.trim() || !canUsePilots(pilots)} onClick={submit}>Start pilot</Button>
   </Section>;
 }
 

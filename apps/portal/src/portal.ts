@@ -1352,6 +1352,12 @@ export interface Rollout {
   readyToPromote: boolean; waitingOn: string[]; history: { stage: RolloutStage; by: string; at: number; note: string | null }[];
 }
 export const rollouts = async (o: string) => asList<Rollout>(await req("GET", `/orgs/${enc(o)}/rollouts`), "rollouts");
+/** A lost start reply needs a new read, rather than the existing rollout list cache. */
+export async function checkAppRollouts(targetAccount: string, org: string): Promise<Rollout[]> {
+  const response = await readForExplicitCheck<{ rollouts: Rollout[] }>(targetAccount, `/orgs/${enc(org)}/rollouts`);
+  if (!Array.isArray(response?.rollouts)) throw new Error("Portal did not return a rollout list.");
+  return response.rollouts;
+}
 export const createRollout = (o: string, body: { subject: { kind: "app"; id: string }; toVersion: string; fromVersion?: string; pilotWorkspaces: string[]; note?: string }) => req("POST", `/orgs/${enc(o)}/rollouts`, body);
 export const reportRolloutCheck = (id: string, body: { workspaceId: string; ok: boolean; note?: string }) => req("POST", `/rollouts/${enc(id)}/checks`, body);
 export const changeRolloutStage = (id: string, action: RolloutAction, note?: string) => req("POST", `/rollouts/${enc(id)}/${action}`, note ? { note } : {});

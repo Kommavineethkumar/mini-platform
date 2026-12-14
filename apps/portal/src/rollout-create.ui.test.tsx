@@ -95,6 +95,66 @@ it("waits for finished rollout text and starts only the exact version and note",
   }
 });
 
+it("checks an unconfirmed pilot start without sending it again or discarding the draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  setAccount("fixture");
+  const existing = { id: "pilot-rollout", subject: { kind: "app", id: "fixture.app" }, fromVersion: null,
+    toVersion: "2.0.0", stage: "pilot", pilots: [{ workspaceId: "other" }], history: [{ stage: "pilot", note: null }] };
+  let read = 0;
+  request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe("fixture");
+    if (method === "POST") throw { status: 503, message: "Synthetic start reply lost" };
+    expect(method).toBe("GET");
+    if (path.endsWith("/workspaces")) return { workspaces: [{ id: "pilot", name: "Pilot" }] };
+    if (++read === 1) return { rollouts: [] };
+    if (read === 2) throw { status: 503, message: "Synthetic check unavailable" };
+    if (read === 3) return { rollouts: [existing] };
+    return { rollouts: [{ ...existing, pilots: [{ workspaceId: "pilot" }] }] };
+  });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await act(() => render(<Rollouts />, root));
+    await act(() => button("Start a rollout")?.click());
+    const pilot = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLInputElement>("input[type=checkbox]");
+      if (!field) throw new Error("Missing pilot checkbox");
+      return field;
+    });
+    const [pkg, version] = root.querySelectorAll<HTMLInputElement>("input.inp");
+    await act(() => {
+      pkg.value = "fixture.app"; pkg.dispatchEvent(new Event("input", { bubbles: true }));
+      version.value = "2.0.0"; version.dispatchEvent(new Event("input", { bubbles: true }));
+      pilot.click();
+    });
+    const start = button("Start pilot")!;
+    await act(async () => start.click());
+    expect(writes()).toHaveLength(1);
+    expect(start.disabled).toBe(true);
+    await vi.waitFor(() => expect(button("Check rollout status")).toBeDefined());
+    const check = button("Check rollout status")!;
+    await act(async () => { check.click(); check.click(); });
+    expect(read).toBe(2);
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check the rollout list"));
+    await act(async () => check.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("No matching pilot was found"));
+    expect(root.textContent).not.toContain("A matching pilot is visible");
+    await act(async () => check.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("A matching pilot is visible"));
+    expect(root.textContent).toContain("This does not confirm which request created it.");
+    expect(root.textContent).toContain("fixture.app · 2.0.0");
+    expect(root.textContent).not.toContain("No visible rollouts");
+    expect([pkg.value, version.value, pilot.checked]).toEqual(["fixture.app", "2.0.0", true]);
+    expect(writes()).toHaveLength(1);
+    expect(request.mock.calls.filter(([, method, route]) => method === "GET" && route === "/orgs/org/rollouts")).toHaveLength(4);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
 it("retires the pilot form synchronously on Cancel and resets it when the organization changes", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   setAccount("fixture");
