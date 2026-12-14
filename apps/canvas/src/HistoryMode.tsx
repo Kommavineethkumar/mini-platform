@@ -52,7 +52,7 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [picked, setPicked] = useState<readonly ShapeId[]>([]);
+  const [picked, setPicked] = useState<{ moment: MomentId; shapes: readonly ShapeId[] } | null>(null);
   const [confirming, setConfirming] = useState<{ id: MomentId } | null>(null);
   const pendingRestore = useRef<typeof confirming>(null);
   const retireRestore = () => { pendingRestore.current = null; setConfirming(null); };
@@ -85,7 +85,8 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   const diff = useMemo(() => diffDocs(before, doc), [before, doc]);
   const marked = useMemo(() => [...diff.added, ...diff.changed], [diff]);
   const isLive = useMemo(() => { const d = diffDocs(doc, live); return !d.added.length && !d.changed.length && !d.removed.length; }, [doc, live]);
-  const chosen = picked.filter((id) => doc.has(id));
+  const chosen = picked?.moment === moment?.id ? picked?.shapes.filter((id) => doc.has(id)) ?? [] : [];
+  useLayoutEffect(() => { if (picked && picked.moment !== moment?.id) setPicked(null); }, [picked, moment?.id]);
 
   const go = (to: number | ((from: number) => number)) => setAt(id => {
     const i = typeof to === "number" ? to : to(indexOf(id));
@@ -191,8 +192,11 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
     drag.current = null;
     if (!d || d.moved) return;
     const p = local(e), hit = hitTest(layout, vp.x + p.x / vp.zoom, vp.y + p.y / vp.zoom, 4 / vp.zoom);
-    if (!hit) { if (!e.shiftKey) setPicked([]); return; }
-    setPicked(e.shiftKey ? (chosen.includes(hit) ? chosen.filter((id) => id !== hit) : [...chosen, hit]) : [hit]);
+    if (!hit || !moment) { if (!e.shiftKey) setPicked(null); return; }
+    const shapes = e.shiftKey ? (chosen.includes(hit) ? chosen.filter((id) => id !== hit) : [...chosen, hit]) : [hit];
+    // Picking for a copy is a review of an exact moment, not of the latest shape with the same ID.
+    if (shapes.length) setAt(moment.id);
+    setPicked(shapes.length ? { moment: moment.id, shapes } : null);
   };
   const fit = () => {
     const el = stage.current, b = boundsOfAll(layout, doc.keys());

@@ -446,6 +446,29 @@ describe("the view by itself", () => {
     expect(onCopy).not.toHaveBeenCalled();
   });
 
+  it("keeps copy picks on the exact reviewed moment when a teammate records another", async () => {
+    const revised = docOf([[F1, frame1], [F2, frame2], [R, { ...rect, text: "Later revision" }]]);
+    const timeline = timelineOf([ONE, THREE]), next = timelineOf([ONE, THREE, revised]);
+    const reviewed = need(timeline.moments[1], "reviewed moment").id;
+    const onCopy = vi.fn();
+    const pick = async () => {
+      const at = { clientX: 2090, clientY: 2090, button: 0, bubbles: true };
+      await act(() => { pastCanvas().dispatchEvent(new MouseEvent("pointerdown", at)); pastCanvas().dispatchEvent(new MouseEvent("pointerup", at)); });
+    };
+    await show({ timeline, onCopy });
+    await pick();
+    expect(button("Copy 1 to board")).toBeTruthy();
+    await show({ timeline: next, onCopy });
+    expect(status()).toContain("Moment 2 of 3");
+    await click("Copy 1 to board");
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(reviewed, [R]);
+    await scrub(2);
+    expect(need(button("Copy to board"), "copy needs a fresh pick").disabled).toBe(true);
+    await pick();
+    await click("Copy 1 to board");
+    expect(onCopy).toHaveBeenLastCalledWith(next.moments[2]?.id, [R]);
+  });
+
   it("plays from the first moment when started at the last, and stops by itself at the newest", async () => {
     await show({ playMs: 20 });
     expect(status()).toContain("Moment 3 of 3");
