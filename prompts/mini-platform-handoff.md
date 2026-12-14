@@ -27918,3 +27918,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep a pending local idea visible but require that exact same-session idea to be confirmed before enabling or recording its vote. Other confirmed ideas remain votable, and a fresh click works after confirmation. Use the current room snapshot without rereading or replaying anything.
 
 **Verification:** 106 offline Canvas tests and TypeScript passed, five existing opt-ins skipped. A held fake reveal reproduced the old ballot invocation; corrected fixture still votes on confirmed ideas only.
+
+## Prompt 3292: Team Board: retire an old dismissal review when rechecking a goal proposal
+
+**Status:** Verified on main (6969955792cd060508f13159366e5f6e19d0fff3). Not deployed.
+
+**Prompt:** Starting a new check must retire the prior missing status and dismissal review while preserving the saved pending proposal. A failed read is not evidence of absence. Only a fresh exact unconfirmed outcome offers a new dismissal review; preserve existing explicit checks and do not submit again.
+
+**Verification:** 19 offline Team Board tests and TypeScript passed. Three old pending/failure states reproduced. Fake stale paths had zero mutation and the existing explicit dismissal exercised its one guarded local change.
+
+## Prompt 3293: Files: show an unconfirmed restore even after Rewind closes
+
+**Status:** Verified on main (1281256529964e3f2f5cbf942fb69272e5ad9481). Not deployed.
+
+**Prompt:** If an explicitly requested restore fails to confirm after the same preview’s Rewind closes, keep a notice by the exact file so the user can check disk. Leave newer drafts and unrelated save notices intact, ignore a replacement preview, and do not read again, retry, reopen, or claim rollback.
+
+**Verification:** 218 offline Files tests and TypeScript passed. Both old missing notices reproduced with existing synthetic storage; no actual file was touched.
+
+## Prompt 3294: Portal Needs you: recheck grouped notices after partial confirmation
+
+**Status:** Verified on main (5f46dded9c24b9b936096ff25460dd9dc9a9b30b). Not deployed.
+
+**Prompt:** When the displayed notification is confirmed read but a later grouped copy fails, keep the same navigation and refresh the exact current inbox once. Show that the outcome was partial. A later deliberate open should target only the authoritative unread copy. No guessed read state or automatic repeated marks.
+
+**Verification:** 23 offline Portal tests and scoped TypeScript passed; one opt-in skipped. Prior missing readback reproduced. First failure and retired account controls make no additional read.
