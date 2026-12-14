@@ -399,9 +399,21 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     if (!live.current || !canEdit || active.current || !verifiedRead.current || !decisions.some((d) => d.id === exact)) return;
     active.current = true;
     setBusy(true);
+    setError(null);
     try {
-      await api.recordDecisionReview(exact, "task", task.id);
-      if (live.current) { setPick(""); setError(null); }
+      const reply = await api.recordDecisionReview(exact, "task", task.id) as {
+        review?: { kind?: unknown; id?: unknown; version?: unknown; added?: unknown };
+      } | null | undefined;
+      if (live.current) {
+        const receipt = reply?.review;
+        // The request URL selects the decision; the reply acknowledges the exact work target and version.
+        if (receipt?.kind === "task" && receipt.id === task.id && typeof receipt.version === "number" &&
+            Number.isSafeInteger(receipt.version) && receipt.version > 0 && typeof receipt.added === "boolean") {
+          setPick("");
+        } else {
+          setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
+        }
+      }
     } catch (e) { if (live.current) setError(explain(e)); }
     finally {
       if (live.current) await load();

@@ -86,7 +86,9 @@ const api = (o: Record<string, unknown> = {}) => ({
   decision: vi.fn(async () => record()),
   suggestDecision: vi.fn(suggestionReply),
   decideDecision: vi.fn(async () => ({})),
-  recordDecisionReview: vi.fn(async () => ({})),
+  recordDecisionReview: vi.fn(async (_decision: string, kind: string, id: string) => ({
+    review: { kind, id, title: id === workA.id ? workA.title : workB.title, version: v2.version, added: true },
+  })),
   taskDecisions: vi.fn(async (): Promise<WorkDecision[]> => []),
   ...o,
 });
@@ -731,4 +733,39 @@ it("keeps a decision draft after its base is superseded and only submits on an e
   expect(suggest).toHaveBeenNthCalledWith(2, "dec", expect.objectContaining({
     baseVersion: 3, outcome: "My proposed outcome", rationale: "Keep this rationale",
   }));
+});
+
+it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usable confirmation before clearing a chosen work decision: %s", async outcome => {
+  const c = outcome === "existing" || outcome === "added";
+  const receipt = { kind: "task", id: workA.id, title: workA.title, version: v2.version, added: outcome === "added" };
+  const reply = outcome === "empty" ? {} : { review: { ...receipt, version: outcome === "unnumbered" ? undefined : receipt.version } };
+  let settle = () => {};
+  const held = new Promise<typeof reply>(resolve => { settle = () => resolve(reply); });
+  const action = vi.fn(() => held);
+  const review: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, reviewedAt: 10, stillApplies: true };
+  const history = vi.fn(async () => [] as WorkDecision[]).mockResolvedValueOnce([]).mockResolvedValue(c ? [review] : []);
+  const a = api({ taskDecisions: history, recordDecisionReview: action });
+  try {
+    await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA, workB], canEdit: true }), host));
+    await flush();
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+    if (!select) throw new Error("Expected decision selector");
+    await act(() => { select.value = decision.id; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(() => { btn("Record review")?.click(); btn("Record review")?.click(); });
+    expect(action).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
+    expect(select.value).toBe(decision.id);
+    await act(async () => { settle(); await held; });
+    await flush();
+    expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
+    expect(action).toHaveBeenCalledTimes(1);
+    if (c) {
+      expect(select.value).toBe("");
+      expect(text()).toContain("Still applies (version 2)");
+      expect(text()).not.toContain("Team Board could not confirm this review.");
+    } else {
+      expect(select.value).toBe(decision.id);
+      expect(text()).toContain("Team Board could not confirm this review.");
+      expect(text()).not.toContain("Still applies");
+    }
+  } finally { settle(); }
 });
