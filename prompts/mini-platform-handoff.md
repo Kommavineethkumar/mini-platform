@@ -22424,3 +22424,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a pending status while Start or Join is in flight. Clear it when the connection is refused, succeeds or the user leaves, without changing requests or cancel behavior.
 
 **Verification:** Two intended rendered failures; 110 offline tests and Browser TypeScript passed; installed-Host opt-in skipped. No live session or native Mini.
+
+## Prompt 2607: Schedule regression fixture covers viewer reopen after a one-date cancellation
+
+**Status:** Verified on main (12c6e4402ee3550e1306bc7f0ce03a7f918ddb6b). Not deployed.
+
+**Prompt:** Keep this synthetic view-only profile reopen regression under #2605 and separately verify normal Portal enrollment and installed-client process restart when an isolated test build is available.
+
+**Verification:** Test only, not a product fix. Deliberately stale relay snapshot failed the exact canceled date assertion. 88 focused tests and Schedule TypeScript passed after upstream Kit changed. No installed, native or deployed proof.
