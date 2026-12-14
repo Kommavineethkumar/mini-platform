@@ -16,6 +16,7 @@
 #import <dlfcn.h>
 #import <mach/mach.h>
 #import <math.h>
+#import <os/signpost.h>
 #import <pthread.h>
 #import <stdatomic.h>
 #import <stdint.h>
@@ -24,6 +25,7 @@
 #import <string.h>
 #import <sys/socket.h>
 #import <sys/un.h>
+#import <time.h>
 #import <unistd.h>
 
 #include "include/cef_version.h"
@@ -115,6 +117,105 @@ static int g_flush_started = 0;
 static int g_flush_done = 0;
 static int g_loop_quit = 0;      // cef_quit_message_loop has been called
 static void shutdown_advance(void);
+
+// ---- Instruments (MINI_CEF_STATS) ----
+//
+// Counters that measure the helper before anyone tries to make it faster: frames delivered, how often the Mach send
+// stalled, resizes, script evaluations and how long startup took. They are on only when the host starts the helper with
+// MINI_CEF_STATS=1 in its environment. When they are off nothing is counted, no clock is read, each instrument costs one
+// never-taken branch on the path it watches, and the "stats" op answers an empty object. They never change what the
+// helper does. The host reads the numbers with the "stats" op.
+//
+// Who writes: a tab's counters are written on the CEF UI thread only (paint, resize and eval all run there) and the
+// "stats" op reads them on that same thread. They are still atomics with relaxed order, so a reader on another thread
+// could never see a torn value. Every duration is in nanoseconds on the system uptime clock until it is reported.
+
+static int g_stats_on = 0;  // set once in main, before the control thread and CEF's own threads exist
+static os_log_t g_stats_log = nil;  // Instruments shows the signposts of this log as points of interest
+
+static inline uint64_t stats_now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static inline uint64_t stats_get(_Atomic uint64_t *slot) { return __c11_atomic_load(slot, __ATOMIC_RELAXED); }
+static inline void stats_set(_Atomic uint64_t *slot, uint64_t value) { __c11_atomic_store(slot, value, __ATOMIC_RELAXED); }
+static inline void stats_add(_Atomic uint64_t *slot, uint64_t amount) { __c11_atomic_fetch_add(slot, amount, __ATOMIC_RELAXED); }
+
+// The signpost name must be a string literal.
+#define STATS_SIGNPOST(name) os_signpost_event_emit(g_stats_log, OS_SIGNPOST_ID_EXCLUSIVE, name)
+
+// Per-tab counters. All of them start at zero (the owning handler is calloc'd) and stay zero while the switch is off.
+typedef struct {
+  _Atomic uint64_t frames;         // F1: frames handed to the host by mach_msg
+  _Atomic uint64_t mach_timeouts;  // F2: sends that gave up at the 5 ms limit, the "stall" count
+  _Atomic uint64_t mach_errors;    // F2: sends that failed for any other reason
+  _Atomic uint64_t mach_last_error;  // F2: the last return code that was neither success nor a timeout (a kern_return_t)
+  _Atomic uint64_t no_port;        // frames dropped because IOSurface gave no Mach port
+  _Atomic uint64_t mach_ns_total;  // F2: time spent inside mach_msg, over every send
+  _Atomic uint64_t mach_ns_max;    // F2: the longest single send
+  _Atomic uint64_t first_frame_ns; // when the first frame was delivered, 0 until then
+  _Atomic uint64_t last_frame_ns;  // when the latest frame was delivered
+  _Atomic uint64_t resizes;        // R1: calls to was_resized
+  _Atomic uint64_t evals;          // E1: scripts handed to the page by the eval op
+  _Atomic uint64_t created_ns;     // when the create op ran
+  _Atomic uint64_t first_loaded_ns; // when the page first finished loading, 0 until then
+  _Atomic uint64_t show_ns;        // T1: when the latest show ran and no frame has followed yet, else 0
+  _Atomic uint64_t show_count;     // T1: shows that were followed by a frame
+  _Atomic uint64_t show_ns_total;  // T1: show to first frame, summed over show_count
+  _Atomic uint64_t show_ns_last;   // T1: the latest show to first frame
+  _Atomic uint64_t show_ns_max;    // T1: the slowest show to first frame
+} MiniTabStats;
+
+// S1: moments in the life of the helper process, each recorded once, in order of arrival.
+typedef struct {
+  _Atomic uint64_t main_start;      // the browser process began (every other mark is reported relative to this one)
+  _Atomic uint64_t connected;       // the control socket is connected and the launch token is sent
+  _Atomic uint64_t initialized;     // cef_initialize returned
+  _Atomic uint64_t ready;           // the "ready" event is sent
+  _Atomic uint64_t first_create;    // the first create op reached the UI thread
+  _Atomic uint64_t first_browser;   // the first browser exists (on_after_created)
+  _Atomic uint64_t first_frame;     // the first frame of any tab was delivered
+  _Atomic uint64_t first_loaded;    // the first page of any tab finished loading
+} MiniStartupMarks;
+static MiniStartupMarks g_marks;
+
+// Records `slot` the first time only, and puts a signpost on the Instruments timeline.
+#define STATS_MARK_ONCE(slot, name) \
+  do { \
+    if (__builtin_expect(g_stats_on, 0) && stats_get(&(slot)) == 0) { \
+      stats_set(&(slot), stats_now_ns()); \
+      STATS_SIGNPOST(name); \
+    } \
+  } while (0)
+
+// Called once for every frame the paint handler tried to send. `kr` is what mach_msg returned and `started_ns` is when
+// the send began.
+static void stats_record_send(MiniTabStats *s, kern_return_t kr, uint64_t started_ns) {
+  uint64_t now = stats_now_ns();
+  uint64_t took = now - started_ns;
+  stats_add(&s->mach_ns_total, took);
+  if (took > stats_get(&s->mach_ns_max)) stats_set(&s->mach_ns_max, took);
+  if (kr == MACH_SEND_TIMED_OUT) {
+    stats_add(&s->mach_timeouts, 1);
+    return;
+  }
+  if (kr != KERN_SUCCESS) {
+    stats_add(&s->mach_errors, 1);
+    stats_set(&s->mach_last_error, (uint64_t)(uint32_t)kr);
+    return;
+  }
+  stats_add(&s->frames, 1);
+  if (stats_get(&s->first_frame_ns) == 0) stats_set(&s->first_frame_ns, now);
+  stats_set(&s->last_frame_ns, now);
+  uint64_t shown = stats_get(&s->show_ns);
+  if (shown != 0) {
+    uint64_t waited = now - shown;
+    stats_set(&s->show_ns, 0);
+    stats_add(&s->show_count, 1);
+    stats_add(&s->show_ns_total, waited);
+    stats_set(&s->show_ns_last, waited);
+    if (waited > stats_get(&s->show_ns_max)) stats_set(&s->show_ns_max, waited);
+    STATS_SIGNPOST("first-frame-after-show");
+  }
+  STATS_MARK_ONCE(g_marks.first_frame, "first-frame");
+}
 
 // ---- Fast control-socket JSON writer ----
 
@@ -214,6 +315,7 @@ typedef struct {
   int height;
   float scale;
   _Atomic int hidden; // 1 when tab is hidden -> skip IOSurface/Mach work in ~1ns
+  MiniTabStats stats; // MINI_CEF_STATS counters; stay zero while the switch is off
 } MiniRenderHandler;
 
 typedef struct {
@@ -265,6 +367,43 @@ struct MiniClient_s {
   double pending_zoom;
   char *pending_url;       // strdup'd if navigate arrived before on_after_created
 };
+
+// Instrument points that belong to one tab. Each one is a single never-taken branch while MINI_CEF_STATS is off.
+static inline void stats_count_resize(MiniClient *client) {
+  if (__builtin_expect(g_stats_on, 0)) stats_add(&client->render->stats.resizes, 1);
+}
+static inline void stats_count_eval(MiniClient *client) {
+  if (__builtin_expect(g_stats_on, 0)) stats_add(&client->render->stats.evals, 1);
+}
+// The person switched to this tab: the next delivered frame ends the "show to first frame" timer. Only a tab that was
+// hidden starts the timer. A show on a tab that is already visible changes nothing on screen, so a static page that
+// draws no frame afterwards cannot be credited with a huge time later.
+static inline void stats_note_show(MiniClient *client, int was_hidden) {
+  if (__builtin_expect(g_stats_on, 0) && was_hidden) stats_set(&client->render->stats.show_ns, stats_now_ns());
+}
+
+// Reads MINI_CEF_STATS once and starts the clock for the startup marks. Runs first in main, before any thread exists.
+static void stats_init(void) {
+  const char *on = getenv("MINI_CEF_STATS");
+  g_stats_on = on && strcmp(on, "1") == 0;
+  if (!g_stats_on) return;
+  g_stats_log = os_log_create("app.mini.cef", OS_LOG_CATEGORY_POINTS_OF_INTEREST);
+  STATS_MARK_ONCE(g_marks.main_start, "main-start");
+}
+
+// The tab with this page id, or NULL. Only the CEF UI thread reads g_tabs, and so does every caller.
+static MiniClient *stats_client_for(const char *page_id) {
+  if (!g_tabs || !page_id) return NULL;
+  NSValue *tab = g_tabs[[NSString stringWithUTF8String:page_id]];
+  return tab ? (MiniClient *)tab.pointerValue : NULL;
+}
+
+static void stats_mark_tab_loaded(const char *page_id) {
+  MiniClient *client = stats_client_for(page_id);
+  if (client && stats_get(&client->render->stats.first_loaded_ns) == 0) {
+    stats_set(&client->render->stats.first_loaded_ns, stats_now_ns());
+  }
+}
 
 #define DEFINE_REFCOUNT(PREFIX, TYPE) \
   static void CEF_CALLBACK PREFIX##_add_ref(cef_base_ref_counted_t *base) { \
@@ -556,6 +695,7 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
   mach_port_t surf_port = IOSurfaceCreateMachPort(surface);
   if (surf_port == MACH_PORT_NULL) {
     CFRelease(surface);
+    if (__builtin_expect(g_stats_on, 0)) stats_add(&self->stats.no_port, 1);
     return;
   }
 
@@ -590,7 +730,9 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
             msg.width, msg.height, content.width, content.height, content.x, content.y);
   }
 
+  uint64_t send_started_ns = __builtin_expect(g_stats_on, 0) ? stats_now_ns() : 0;
   kern_return_t kr = mach_msg(&msg.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(msg), 0, MACH_PORT_NULL, 5, MACH_PORT_NULL);
+  if (__builtin_expect(g_stats_on, 0)) stats_record_send(&self->stats, kr, send_started_ns);
   static int logged_gpu = 0;
   if (__builtin_expect(!logged_gpu, 0)) {
     logged_gpu = 1;
@@ -642,6 +784,10 @@ static void CEF_CALLBACK dh_on_loading_progress_change(cef_display_handler_t *se
 static void CEF_CALLBACK lh_on_loading_state_change(cef_load_handler_t *self_base, cef_browser_t *browser, int isLoading, int canGoBack, int canGoForward) {
   (void)browser;
   MiniLoadHandler *self = (MiniLoadHandler *)self_base;
+  if (__builtin_expect(g_stats_on, 0) && !isLoading) {
+    stats_mark_tab_loaded(self->page_id);
+    STATS_MARK_ONCE(g_marks.first_loaded, "first-loaded");
+  }
   send_simple_loading_event(self->page_id, isLoading, canGoBack, canGoForward);
 }
 
@@ -782,6 +928,7 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
   browser->base.add_ref(&browser->base);
   self->browser = browser;
   g_open_browsers++;
+  STATS_MARK_ONCE(g_marks.first_browser, "first-browser");
   cef_browser_host_t *host = browser->get_host(browser);
   MiniClient *cl = self->owner;
   if (cl) {
@@ -1124,10 +1271,65 @@ static NSNumber *cmd_req_id(NSDictionary *cmd) {
 }
 
 // Safe from any thread: send_event_json serialises writes with g_ctl_write_mu.
-static void send_ack(NSNumber *req_id, OpStatus status) {
+static NSNumber *stats_num(_Atomic uint64_t *slot) { return @(stats_get(slot)); }
+
+// A moment on the system uptime clock as nanoseconds after `t0`, or 0 when it has not happened yet.
+static uint64_t stats_since(uint64_t at, uint64_t t0) { return at != 0 && at >= t0 ? at - t0 : 0; }
+
+// The numbers behind the "stats" op: {} while MINI_CEF_STATS is off, otherwise the startup marks (nanoseconds after
+// main_start), `uptimeNs` (the clock the per-tab `firstFrameNs` and `lastFrameNs` are read against, so delivered fps is
+// frames / ((lastFrameNs - firstFrameNs) / 1e9)) and one entry per open tab. A closed tab's counters go with it. Runs
+// on the UI thread, like every op.
+static NSDictionary *stats_snapshot(void) {
+  if (!g_stats_on) return @{};
+  uint64_t t0 = stats_get(&g_marks.main_start);
+  NSMutableDictionary *startup = [NSMutableDictionary dictionary];
+  struct { const char *name; _Atomic uint64_t *slot; } marks[] = {
+    {"connected", &g_marks.connected}, {"initialized", &g_marks.initialized}, {"ready", &g_marks.ready},
+    {"firstCreate", &g_marks.first_create}, {"firstBrowser", &g_marks.first_browser},
+    {"firstFrame", &g_marks.first_frame}, {"firstLoaded", &g_marks.first_loaded},
+  };
+  for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
+    uint64_t at = stats_get(marks[i].slot);
+    if (at != 0) startup[@(marks[i].name)] = @(at - t0);  // a mark that has not happened yet is left out
+  }
+  NSMutableDictionary *tabs = [NSMutableDictionary dictionary];
+  for (NSString *key in g_tabs) {
+    MiniClient *client = (MiniClient *)g_tabs[key].pointerValue;
+    if (!client || !client->render) continue;
+    MiniTabStats *s = &client->render->stats;
+    tabs[key] = @{
+      @"frames": stats_num(&s->frames), @"machTimeouts": stats_num(&s->mach_timeouts),
+      @"machErrors": stats_num(&s->mach_errors), @"machLastError": stats_num(&s->mach_last_error),
+      @"noPort": stats_num(&s->no_port), @"machNsTotal": stats_num(&s->mach_ns_total),
+      @"machNsMax": stats_num(&s->mach_ns_max), @"resizes": stats_num(&s->resizes), @"evals": stats_num(&s->evals),
+      @"showCount": stats_num(&s->show_count), @"showNsTotal": stats_num(&s->show_ns_total),
+      @"showNsLast": stats_num(&s->show_ns_last), @"showNsMax": stats_num(&s->show_ns_max),
+      @"firstFrameNs": @(stats_since(stats_get(&s->first_frame_ns), t0)),
+      @"lastFrameNs": @(stats_since(stats_get(&s->last_frame_ns), t0)),
+      @"createdToFirstFrameNs": @(stats_get(&s->first_frame_ns) > stats_get(&s->created_ns) && stats_get(&s->created_ns)
+          ? stats_get(&s->first_frame_ns) - stats_get(&s->created_ns) : 0),
+      @"createdToLoadedNs": @(stats_get(&s->first_loaded_ns) > stats_get(&s->created_ns) && stats_get(&s->created_ns)
+          ? stats_get(&s->first_loaded_ns) - stats_get(&s->created_ns) : 0),
+    };
+  }
+  return @{@"startup": startup, @"uptimeNs": @(stats_since(stats_now_ns(), t0)), @"tabs": tabs};
+}
+
+// One last `mini-cef-stats {...}` line on stderr when the helper is told to quit, in the same shape the host logs while
+// it runs, so the numbers of the final seconds are not lost.
+static void stats_log_final(void) {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:stats_snapshot() options:0 error:nil];
+  if (!data) return;
+  fprintf(stderr, "mini-cef-stats %.*s\n", (int)data.length, (const char *)data.bytes);
+}
+
+static void send_ack(NSNumber *req_id, OpStatus status, NSDictionary *extra) {
   if (!req_id) return;
   if (status == OP_OK) {
-    send_event_json(@{@"event": @"ack", @"reqId": req_id, @"ok": @YES});
+    NSMutableDictionary *ack = [@{@"event": @"ack", @"reqId": req_id, @"ok": @YES} mutableCopy];
+    if (extra) ack[@"stats"] = extra;
+    send_event_json(ack);
   } else {
     send_event_json(@{@"event": @"ack", @"reqId": req_id, @"ok": @NO, @"error": @(op_status_name(status))});
   }
@@ -1151,6 +1353,7 @@ static OpStatus run_op(NSDictionary *cmd) {
       if (scale <= 0.0f) scale = 2.0f;
       uint64_t pageKey = [cmd[@"pageKey"] unsignedLongLongValue];
       NSString *urlStr = cmd[@"url"] ?: @"about:blank";
+      STATS_MARK_ONCE(g_marks.first_create, "first-create");
       int visible = cmd[@"visible"] ? ([cmd[@"visible"] boolValue] ? 1 : 0) : 1;
       int fps = [cmd[@"fps"] intValue];
       if (fps <= 0) fps = g_default_fps;
@@ -1158,6 +1361,7 @@ static OpStatus run_op(NSDictionary *cmd) {
       MiniClient *client = mini_client_create(pageId.UTF8String, pageKey, w, h, scale, visible, fps);
       g_tabs[pageId] = [NSValue valueWithPointer:client];
       key_tab_set(pageKey, client);
+      if (__builtin_expect(g_stats_on, 0)) stats_set(&client->render->stats.created_ns, stats_now_ns());
 
       cef_window_info_t wi;
       memset(&wi, 0, sizeof(wi));
@@ -1187,9 +1391,12 @@ static OpStatus run_op(NSDictionary *cmd) {
       return ok ? OP_OK : OP_NOT_READY;
     }
 
+    if ([op isEqualToString:@"stats"]) return OP_OK;  // answered by tk_execute, which adds the numbers to the ack
+
     if ([op isEqualToString:@"quit"]) {
       if (!g_quitting) {
         g_quitting = 1;
+        if (g_stats_on) stats_log_final();  // before the tabs close, because their counters go with them
         // Closing a client removes it from g_tabs, so walk a copy of the keys.
         for (NSString *key in [g_tabs allKeys]) {
           NSValue *tab = g_tabs[key];
@@ -1267,6 +1474,7 @@ static OpStatus run_op(NSDictionary *cmd) {
       if (w > 0) client->render->width = w;
       if (h > 0) client->render->height = h;
       if (scale > 0.0f) client->render->scale = scale;
+      stats_count_resize(client);
       if (host) {
         host->notify_screen_info_changed(host);
         host->was_resized(host);
@@ -1292,8 +1500,10 @@ static OpStatus run_op(NSDictionary *cmd) {
         client->pending_url = strdup(uStr.UTF8String ?: "about:blank");
       }
     } else if ([op isEqualToString:@"show"]) {
+      int was_hidden = __c11_atomic_load(&client->render->hidden, __ATOMIC_RELAXED) != 0;
       client->pending_hidden = 0;
       __c11_atomic_store(&client->render->hidden, 0, __ATOMIC_RELAXED);
+      stats_note_show(client, was_hidden);
       if (host) {
         host->set_windowless_frame_rate(host, client->target_fps);
         host->was_hidden(host, 0);
@@ -1372,6 +1582,7 @@ static OpStatus run_op(NSDictionary *cmd) {
           cef_str_set_ns(&js, script);
           cef_str_set_ns(&url, @"about:blank");
           frame->execute_java_script(frame, &js, &url, 0);
+          stats_count_eval(client);
           p_cef_string_utf16_clear(&js);
           p_cef_string_utf16_clear(&url);
           frame->base.release(&frame->base);
@@ -1416,7 +1627,7 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
     }
     // The ack goes out here, at the very end of the UI-thread block, so that the op's effect is already visible
     // when the host hears about it.
-    send_ack(req_id, status);
+    send_ack(req_id, status, [cmd[@"op"] isEqual:@"stats"] ? stats_snapshot() : nil);
   }
 }
 
@@ -1426,7 +1637,7 @@ static void CEF_CALLBACK tk_execute(cef_task_t *base) {
 static void post_cmd_dict(NSDictionary *dict) {
   MiniCmdTask *t = calloc(1, sizeof(MiniCmdTask));
   if (!t) {
-    send_ack(cmd_req_id(dict), OP_NOT_READY);
+    send_ack(cmd_req_id(dict), OP_NOT_READY, nil);
     return;
   }
   t->task.base.size = sizeof(cef_task_t);
@@ -1439,7 +1650,7 @@ static void post_cmd_dict(NSDictionary *dict) {
   t->cmd_dict = CFRetain((__bridge CFTypeRef)dict);
   if (!p_cef_post_task(TID_UI, &t->task)) {
     tk_release(&t->task.base);
-    send_ack(cmd_req_id(dict), OP_NOT_READY);
+    send_ack(cmd_req_id(dict), OP_NOT_READY, nil);
   }
 }
 
@@ -1560,6 +1771,7 @@ static void exec_one_bin_cmd(const MiniCefBinCmd *c) {
       }
     }
     if (host && changed) {
+      stats_count_resize(client);  // the app sends resizes as this binary op, not as the JSON "resize" op
       if (scale_changed) host->notify_screen_info_changed(host);
       host->was_resized(host);
     }
@@ -1570,8 +1782,10 @@ static void exec_one_bin_cmd(const MiniCefBinCmd *c) {
   if (c->op == 8) { // VISIBILITY (sub: 0=hide, 1=show; dx=target_fps)
     int show = c->sub != 0 ? 1 : 0;
     if (c->dx > 0) client->target_fps = c->dx;
+    int was_hidden = __c11_atomic_load(&client->render->hidden, __ATOMIC_RELAXED) != 0;
     client->pending_hidden = show ? 0 : 1;
     __c11_atomic_store(&client->render->hidden, show ? 0 : 1, __ATOMIC_RELAXED);
+    if (show) stats_note_show(client, was_hidden);  // the app sends show and hide as this binary op, not as JSON
     if (host) {
       if (show) {
         host->set_windowless_frame_rate(host, client->target_fps);
@@ -1891,6 +2105,7 @@ static const char *arg_val(int argc, char **argv, const char *prefix) {
 
 int main(int argc, char **argv) {
   @autoreleasepool {
+    stats_init();
     const char *fw = arg_val(argc, argv, "--mini-framework=");
     if (fw) {
       if (!load_cef_framework(fw)) {
@@ -1964,6 +2179,7 @@ int main(int argc, char **argv) {
           return 2;
         }
         g_ctl_fd = fd;
+        STATS_MARK_ONCE(g_marks.connected, "connected");
       } else {
         close(fd);
         fprintf(stderr, "mini-cef-helper: connect(%s) failed\n", ctl_path);
@@ -1989,8 +2205,10 @@ int main(int argc, char **argv) {
       fprintf(stderr, "mini-cef-helper: cef_initialize failed\n");
       return 3;
     }
+    STATS_MARK_ONCE(g_marks.initialized, "initialized");
 
     send_event_json(@{@"event": @"ready"});
+    STATS_MARK_ONCE(g_marks.ready, "ready");
 
     pthread_t th;
     pthread_create(&th, NULL, ctl_reader_thread, NULL);

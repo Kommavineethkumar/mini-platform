@@ -312,6 +312,27 @@ function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   return radius === undefined ? page : { ...page, radius };
 }
 
+/** User Timing for a tab switch (baseline T1). Never throws, so timing can never break a switch. */
+const SWITCH_START = "mini:tab-switch-start";
+const SWITCH_SHOWN = "mini:tab-switch-shown";
+function perfSwitchStart() {
+  try { performance.clearMarks(SWITCH_START); performance.mark(SWITCH_START); } catch { /* timing is optional */ }
+}
+/** Only the latest `mini:tab-switch` measure stays in the buffer, so it never grows. Read it right after a switch, or
+ * collect every one with a `PerformanceObserver` on "measure". `detail.engine` says which engine the tab ran in. */
+function perfSwitchShown(engine: string | undefined) {
+  try {
+    performance.mark(SWITCH_SHOWN);
+    performance.clearMeasures("mini:tab-switch");
+    performance.measure("mini:tab-switch", { start: SWITCH_START, end: SWITCH_SHOWN, detail: { engine } });
+  } catch { /* the start mark is missing: nothing to report */ }
+  perfSwitchClear();
+}
+/** Drops both marks. Also runs when a switch is cut short, so a stale start can never be paired with a later show. */
+function perfSwitchClear() {
+  try { performance.clearMarks(SWITCH_START); performance.clearMarks(SWITCH_SHOWN); } catch { /* timing is optional */ }
+}
+
 async function measure(fresh = false): Promise<Placed | null> {
   const r = standalone ? null : await (fresh ? refreshRect() : iframeRect());
   if (!container || (!standalone && !r)) return null;
@@ -1485,6 +1506,9 @@ async function sync() {
         if (!id) continue;
         if (active === id) {
           syncActive = async () => {
+            // T1: the switch to a CEF tab, from the first look at the layout to the page being shown.
+            const switching = info.engine === "cef" && sentVis.get(id) !== true;
+            if (switching) perfSwitchStart();
             const nativeHides = pendingNativeHides.size ? Promise.all(pendingNativeHides.values()) : null;
             let want = true;
             if (resize || sentVis.get(id) !== true) {
@@ -1503,13 +1527,14 @@ async function sync() {
             if (!want) { await hideView(id, info); return; }
             sentVis.set(id, true);
             await wv.show(id).catch(() => { sentVis.delete(id); });
+            if (switching) perfSwitchShown(info.engine);
           };
           continue;
         }
         if (sentVis.get(id) === false) continue;
         tasks.push(hideView(id, info));
       }
-      if (syncActive) tasks.push(syncActive());
+      if (syncActive) tasks.push(syncActive().finally(perfSwitchClear));
       if (tasks.length) await Promise.all(tasks);
     } while (syncAgain);
   } finally { syncing = false; }

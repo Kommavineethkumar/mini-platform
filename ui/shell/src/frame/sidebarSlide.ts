@@ -18,6 +18,21 @@ export const sidebarGlidingIn = signal(false);
 /** True while a Slide glide is actively animating so Frame preserves sb-anim/sb-live/sb-sliding and live --sbw across re-renders. */
 export const sidebarSliding = signal(false);
 let liveSlideW: number | null = null;
+/** User Timing for a slide (baseline R1). Never throws, so timing can never break a slide. Only the latest
+ * `mini:slide` measure stays in the buffer; read it after a slide, or collect every one with a `PerformanceObserver`. */
+function perfSlideStart() {
+  try { performance.clearMarks("mini:slide-start"); performance.mark("mini:slide-start"); } catch { /* timing is optional */ }
+}
+function perfSlideEnd() {
+  try {
+    performance.mark("mini:slide-end");
+    performance.clearMeasures("mini:slide");
+    performance.measure("mini:slide", "mini:slide-start", "mini:slide-end");
+    performance.clearMarks("mini:slide-start");
+    performance.clearMarks("mini:slide-end");
+  } catch { /* the start mark is missing: nothing to report */ }
+}
+
 /** Current live --sbw (integer px) during an active Slide glide, or null when idle. */
 export function currentSlideW(): number | null { return liveSlideW; }
 
@@ -163,6 +178,8 @@ export function useSidebarSlide(
     const isExpanding = mode === "full";
 
     liveSlideW = fromW;
+    // R1: how long a slide takes. Read in the Performance panel; costs nothing to ignore.
+    perfSlideStart();
     if (!sidebarSliding.peek()) sidebarSliding.value = true;
     if (isHiding && !sidebarGlidingOut.peek()) sidebarGlidingOut.value = true;
     if (isExpanding && !sidebarGlidingIn.peek()) sidebarGlidingIn.value = true;
@@ -198,6 +215,7 @@ export function useSidebarSlide(
       if (glideRef.current !== state) return;
       glideRef.current = null;
       liveSlideW = null;
+      perfSlideEnd();
       if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
       // A keyboard step, drag or mode change may have superseded the initial target.
       const finalW = widthFor(prevRef.current ?? mode, sidebarWidth.peek());

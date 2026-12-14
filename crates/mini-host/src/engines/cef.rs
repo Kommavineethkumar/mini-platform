@@ -953,6 +953,9 @@ const HELPER_START_DEADLINE: Duration = Duration::from_secs(15);
 /// How long a helper that was told to quit has to exit by itself (close browsers, flush cookies) before it is killed.
 /// The helper's own shutdown deadline is one second, so this is always longer.
 const HELPER_SHUTDOWN_GRACE: Duration = Duration::from_millis(1500);
+/// With `MINI_CEF_STATS=1`, how often the host reads the helper's instrument numbers and logs them to stderr.
+#[cfg(unix)]
+const HELPER_STATS_LOG_EVERY: Duration = Duration::from_secs(5);
 /// The environment variable that carries the launch token to the helper. The helper removes it after reading it.
 const HELPER_TOKEN_ENV: &str = "MINI_CEF_TOKEN";
 
@@ -1588,6 +1591,15 @@ impl CefRuntime {
         }
     }
 
+    /// The helper's own instrument numbers (frames, `mach_msg` stalls, resizes, evals, startup marks), read with the
+    /// `stats` op. The helper answers an empty object unless it was started with `MINI_CEF_STATS=1`, so a normal run
+    /// reports nothing. With the switch on, `ensure_helper` logs this every [`HELPER_STATS_LOG_EVERY`] (see
+    /// `02a-baseline.md`).
+    pub(crate) async fn helper_stats(&self) -> MiniResult<Value> {
+        let reply = self.request("stats", json!({}), Duration::from_secs(2)).await?;
+        Ok(reply.get("stats").filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({})))
+    }
+
     /// Settles the request a helper reply names. A reply with no `reqId`, an unknown one (late, duplicate, or already
     /// timed out) or one whose caller has gone is dropped.
     fn resolve_request(&self, is_ack: bool, reply: Value) {
@@ -1854,7 +1866,28 @@ impl CefRuntime {
             .ok();
 
         *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc.clone());
+        if std::env::var("MINI_CEF_STATS").ok().as_deref() == Some("1") {
+            Self::log_helper_stats_while_alive(Arc::downgrade(self), Arc::downgrade(&proc));
+        }
         Ok(proc)
+    }
+
+    /// Only with `MINI_CEF_STATS=1`: writes the helper's numbers to stderr as one `mini-cef-stats {...}` line every
+    /// [`HELPER_STATS_LOG_EVERY`] until this helper goes away. The helper writes one last line itself when told to quit.
+    #[cfg(unix)]
+    fn log_helper_stats_while_alive(rt: std::sync::Weak<Self>, helper: std::sync::Weak<HelperProc>) {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(HELPER_STATS_LOG_EVERY).await;
+                let (Some(rt), Some(helper)) = (rt.upgrade(), helper.upgrade()) else { break };
+                if !helper.alive.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Ok(stats) = rt.helper_stats().await {
+                    eprintln!("mini-cef-stats {stats}");
+                }
+            }
+        });
     }
 
     #[cfg(not(unix))]
@@ -2613,6 +2646,49 @@ mod tests {
             rt.on_helper_event(json!({ "event": "ack", "reqId": req_id, "ok": false, "error": status }));
             let err = waiter.await.unwrap().expect_err("a failed ack is an error");
             assert_eq!(err.code, code, "status {status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn helper_stats_is_an_empty_object_when_the_switch_is_off() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let waiter = {
+            let rt = rt.clone();
+            tokio::spawn(async move { rt.helper_stats().await })
+        };
+        let cmd = next_cmd(&rx).await;
+        assert_eq!(cmd["op"], "stats");
+        // A helper started without MINI_CEF_STATS=1 acks with an empty stats object.
+        rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true, "stats": {} }));
+        assert_eq!(waiter.await.unwrap().expect("stats answers"), json!({}));
+    }
+
+    #[tokio::test]
+    async fn helper_stats_passes_the_numbers_through_when_the_switch_is_on() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        let waiter = {
+            let rt = rt.clone();
+            tokio::spawn(async move { rt.helper_stats().await })
+        };
+        let cmd = next_cmd(&rx).await;
+        let stats = json!({ "startup": { "ready": 5 }, "tabs": { "cef_1": { "frames": 3 } } });
+        rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true, "stats": stats }));
+        assert_eq!(waiter.await.unwrap().expect("stats answers"), stats);
+    }
+
+    #[tokio::test]
+    async fn helper_stats_is_an_empty_object_when_an_older_helper_sends_no_stats_key_or_a_non_object() {
+        for ack_extra in [json!({}), json!({ "stats": 7 }), json!({ "stats": null })] {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let waiter = {
+                let rt = rt.clone();
+                tokio::spawn(async move { rt.helper_stats().await })
+            };
+            let cmd = next_cmd(&rx).await;
+            let mut ack = json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true });
+            ack.as_object_mut().unwrap().extend(ack_extra.as_object().unwrap().clone());
+            rt.on_helper_event(ack);
+            assert_eq!(waiter.await.unwrap().expect("stats answers"), json!({}));
         }
     }
 
