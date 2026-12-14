@@ -28126,3 +28126,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Close the exact editor locally when its completed wording is byte-for-byte the verified opened text and no existing warning or action prevents it. Do not write, create a checkpoint, update Recent or say Saved. Changed edits still use the existing exact write and confirmation path.
 
 **Verification:** Old UI wrote untouched and reverted input. All 221 focused offline Files tests and TypeScript passed; the fake changed-draft control wrote once. No native or deployment check.
+
+## Prompt 3318: Portal keeps the exact escalation acknowledgment through a stale refresh
+
+**Status:** Verified on main (ee07b3718f8a80ca032f4d593f6705ae97c347d4). Not deployed.
+
+**Prompt:** Keep the confirmed acknowledgment actor and time visible only for the same decision, work order, route generation and signed-in scope. A lagging current-route refresh cannot offer a repeat. A newer route, missing row, or authoritative resolution wins and retires the old display. Never treat acknowledgment as approval or change authorization.
+
+**Verification:** Two old-source regressions reproduced. All 17 offline escalation tests and scoped Portal TypeScript passed; one opt-in skipped. The accepted workflow made one fake POST and no actual Portal mutation or deployment.
+
+## Prompt 3319: Agent Replay retires old bulk previews on hide and reopen
+
+**Status:** Verified on main (b3d8b9296710f42ffe639cdc86b6a4031dbe24e0). Not deployed.
+
+**Prompt:** Hide and reopen What this chat keeps without restoring already-dismissed or late unconfirmed bulk review or check errors. A deliberate check in the exact visible opening shows only its own result. Keep already-started release results and Undo unchanged; do not add any release call or change stored copies.
+
+**Verification:** All three old-source regressions reproduced. Candidate passed all 12 focused offline Replay tests and Agent TypeScript. No live calls, no actual release, no native test or deployment.
+
+## Prompt 3320: Browser Reader keeps highlight color feedback in its original tab
+
+**Status:** Verified on main (3874a1a16f0b55ad964cf72ac99722c2a1ad4d57). Not deployed.
+
+**Prompt:** Announce the completed highlight recolor only if the same Reader or Typeset rail still owns that action. Do not surface delayed success or error after article, tab or workspace changes, including another tab at the same URL. Preserve the original authorized write and current-rail behavior.
+
+**Verification:** Two old-source cases showed obsolete feedback. Candidate passed 136 focused offline Browser tests and Browser TypeScript. No change to write dispatch, no native or deployment check.
