@@ -26154,3 +26154,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore repeat events for an already handled color shortcut, while retaining deliberate separate inputs and ordering. Do not leak repeat events into underlying controls.
 
 **Verification:** Old focused fixture wrote three color changes from one key hold. 110 offline tests across three suites plus independent Browser TypeScript passed. No native test.
+
+## Prompt 3072: Canvas recovers a session reply draft after a teammate resolves the thread
+
+**Status:** Verified on main (b77d7c5302eb871687d9307936ac0de72a10f4e9). Not deployed.
+
+**Prompt:** Offer explicit copy-only access to the locally retained unsent reply on its exact resolved thread after navigating away and back. Preserve original text, do not send or persist it, and enable editing only through deliberate Reply if the thread reopens.
+
+**Verification:** Old fixture hid the local draft. 94 focused offline Comments/Review Queue tests and independent Canvas TypeScript passed. Synthetic teammate writes only; no live board.
+
+## Prompt 3073: Team Board keyboard move does not steal newer focus
+
+**Status:** Verified on main (e0ced0ce38c12e6714336f2195974efcba4b0507). Not deployed.
+
+**Prompt:** Restore the exact moved card only when normal reparenting displaced focus and the active board remains current. Preserve Search or another deliberate focus move. Do not alter move, undo, or share behavior.
+
+**Verification:** Old rendered fixture stole Search focus; reparenting control passed. 121 offline tests (2 opted out) and independent Team Board TypeScript passed. One synthetic move only.
+
+## Prompt 3074: Files retires a closed Rewind footer before it can create a checkpoint
+
+**Status:** Verified on main (f4520835c7f141d115d89cc116c6885faa5c8bb9). Not deployed.
+
+**Prompt:** Bind footer actions to the exact currently reviewed Rewind sheet. A close retires its button before repaint. A fresh valid sheet may create one checkpoint; leave toolbar and already-issued writes unchanged.
+
+**Verification:** Old footer issued a synthetic create after dismissal. 162 focused offline tests and independent Files TypeScript passed. No actual local files or writes.
