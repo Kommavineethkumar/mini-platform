@@ -234,7 +234,7 @@ it("reports the exact latest pilot note even if clicked before repaint", async (
   }
 });
 
-it("requires a fresh pilot selection if a checked workspace disappears during a rollout draft", async () => {
+it("retires only unavailable pilot selections during a rollout draft", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let workspaces = [{ id: "one", name: "One" }, { id: "two", name: "Two" }];
   request.mockImplementation(async (_account, method, route) => {
@@ -272,10 +272,17 @@ it("requires a fresh pilot selection if a checked workspace disappears during a 
     await act(() => button("Start pilot").click());
     expect(writes()).toEqual([]);
     expect(root.textContent).toContain("A selected pilot workspace is no longer available.");
-    await act(() => button("Reset pilot workspaces").click());
-    expect(pilots()[0]?.checked).toBe(false);
+    const recover = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Remove unavailable pilots")
+      ?? button("Reset pilot workspaces");
+    await act(() => recover.click());
+    expect(pilots()[0]?.checked, "Still available pilot should remain checked").toBe(true);
+    const restoredWorkspaces = [{ id: "one", name: "One" }, ...workspaces];
+    workspaces = restoredWorkspaces;
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(pilots()).toHaveLength(2));
+    expect(pilots().map(pilot => pilot.checked)).toEqual([false, true]);
+    expect(writes()).toEqual([]);
     expect([pkg.value, version.value, prior.value, note.value]).toEqual(["fixture.app", "2.0.0", "1.4.0", "Keyboard rehearsal"]);
-    await act(() => { pilots()[0]?.click(); });
     await act(() => button("Start pilot").click());
     expect(writes()).toEqual([["fixture", "POST", "/orgs/org/rollouts", {
       subject: { kind: "app", id: "fixture.app" }, toVersion: "2.0.0", fromVersion: "1.4.0", note: "Keyboard rehearsal", pilotWorkspaces: ["two"],

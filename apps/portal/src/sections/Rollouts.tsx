@@ -172,8 +172,11 @@ function Create({ org, account, isCurrent, onChecked, onCreated }: {
       }}
     </Async></fieldset>
     {missingPilot && <div role="status">
-      <p>A selected pilot workspace is no longer available. Choose the pilot workspaces again before starting.</p>
-      <Button size="sm" disabled={busy || !!status} onClick={() => { if (isCurrent()) edit({ pilots: [] }); }}>Reset pilot workspaces</Button>
+      <p>A selected pilot workspace is no longer available. Remove unavailable selections before starting. Other checked pilots stay selected.</p>
+      <Button size="sm" disabled={busy || !!status} onClick={() => {
+        const roster = currentRoster.current;
+        if (isCurrent() && roster) edit({ pilots: current.current.pilots.filter(id => roster.has(id)) });
+      }}>Remove unavailable pilots</Button>
     </div>}
     <div {...textEntry("note")}>
       <TextArea label="Note (optional)" value={note} disabled={busy || !!status} onInput={note => edit({ note })} />
