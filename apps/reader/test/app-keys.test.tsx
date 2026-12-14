@@ -1059,6 +1059,21 @@ it.each([
 
 const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;
 
+it.each([
+  ["denied", "The handoff to Agent was declined."],
+  ["error", "Could not confirm the handoff. Check Agent before trying again."],
+] as const)("distinguishes an Agent handoff result of %s from the other outcome", async (status, message) => {
+  await prepareNotesPage();
+  const response = Promise.resolve({ ok: false, status });
+  h.send = vi.fn(() => response);
+  await act(() => more().click());
+  await act(async () => { askFromPage().click(); await response; });
+  expect(host.textContent).toContain(message);
+  expect(host.textContent).not.toContain(status === "denied" ? "Could not confirm the handoff" : "The handoff to Agent was declined.");
+  expect(h.send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+});
+
 it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %s)", async replace => {
   await prepareNotesPage();
   let finish!: (value: { ok: boolean; status: string }) => void;

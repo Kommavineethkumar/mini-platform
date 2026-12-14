@@ -1007,6 +1007,7 @@ export function App() {
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Agent is installed to send this to.");
+      else if (r.status === "denied") setNotice("The handoff to Agent was declined.");
       else if (r.status !== "cancelled") setNotice(unconfirmed);
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
