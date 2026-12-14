@@ -59,6 +59,8 @@ const sameWorkspace = (ws: string | undefined) => mini.context?.workspace === ws
 const switched = () => new Error("The tabs workspace changed.");
 
 let writes: Promise<unknown> = Promise.resolve();
+let localPublication: { workspace: string | undefined } | undefined;
+let newestRead = 0;
 /** Merge one change into the shared rules, retrying if another Browser view wins the write. True once it is stored. */
 function change(fn: (m: SiteMutes) => SiteMutes, ws: string | undefined): Promise<boolean> {
   const run = writes.then(async () => {
@@ -74,6 +76,8 @@ function change(fn: (m: SiteMutes) => SiteMutes, ws: string | undefined): Promis
           if (swapped === false) continue;
           if (swapped === undefined) await mini.kv.set(KV.siteMute, next);
         }
+        if (!sameWorkspace(ws)) return false;
+        localPublication = { workspace: ws };
         siteMutes.value = next;
         return true;
       }
@@ -84,13 +88,16 @@ function change(fn: (m: SiteMutes) => SiteMutes, ws: string | undefined): Promis
   return run;
 }
 
-/** Read this workspace's rules. A read that fails keeps none; one that resolves after a switch is dropped. */
+/** Read this workspace's rules without replacing a more recent confirmed list. */
 export async function loadSiteMutes(): Promise<void> {
   const ws = mini.context?.workspace;
+  const read = ++newestRead;
+  const publicationAtRead = localPublication;
   try {
     const rules = parseSiteMutes(await mini.kv.get<unknown>(KV.siteMute));
-    if (sameWorkspace(ws)) siteMutes.value = rules;
-  } catch { /* none kept */ }
+    const superseded = localPublication?.workspace === ws && localPublication !== publicationAtRead;
+    if (read === newestRead && sameWorkspace(ws) && !superseded) siteMutes.value = rules;
+  } catch { /* retain the current rules */ }
 }
 
 /**

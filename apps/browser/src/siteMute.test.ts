@@ -55,6 +55,7 @@ vi.mock("./mini", () => ({
 }));
 
 const S = await import("./state");
+const { mini } = await import("./mini");
 const M = await import("./siteMute");
 const A = await import("./pageAudio");
 const B = await import("./sidebar");
@@ -354,6 +355,35 @@ describe("the watcher", () => {
     await tick();
     expect(M.siteMutes.value).toEqual({ "docs.example": true });
   });
+});
+
+it.each([true, false])("keeps the newer saved site mute choice over an older startup read (mute=%s)", async on => {
+  const url = "http://docs.example:443/";
+  await open("request", url, { muted: !on });
+  const previous = { "other.example": true, ...(!on ? { "docs.example:443": true } : {}) };
+  const expected = { "other.example": true, ...(on ? { "docs.example:443": true } : {}) };
+  store.set(scoped(KEY), previous);
+  let finish!: (value: unknown) => void;
+  const pending = new Promise<unknown>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockReturnValueOnce(pending);
+  try {
+    stop = M.startSiteMute();
+    await M.setSiteMute("request", on);
+    expect(mutedOf("request")).toBe(on);
+    expect(rules()).toEqual(expected);
+    finish(previous);
+    await tick();
+    await open("returns", `${url}next`);
+    expect(Boolean(mutedOf("returns"))).toBe(on);
+    expect(M.siteMutes.peek()).toEqual(expected);
+
+    const peer = { ...expected, "new.example": true };
+    store.set(scoped(KEY), peer);
+    await M.loadSiteMutes();
+    expect(M.siteMutes.peek()).toEqual(peer);
+    await open("unported", "https://docs.example/normal");
+    expect(mutedOf("unported")).toBeUndefined();
+  } finally { finish(previous); read.mockRestore(); }
 });
 
 describe("workspaces", () => {
