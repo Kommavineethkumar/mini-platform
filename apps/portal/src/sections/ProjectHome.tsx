@@ -3,7 +3,7 @@
 // snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -11,7 +11,7 @@ import { useSession } from "../session";
 import { bare } from "../util";
 import { dueText, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
-import { HOME_LIMIT, canPin, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
+import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
@@ -23,9 +23,22 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   const pid = row.projectId ? bare(row.projectId) : "";
   // `null` when this portal has no snapshots route at all, so an older deployment explains itself.
   const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid, ["snapshots"]);
+  const [evidenceTick, recheckEvidence] = useState(0);
+  const evidence = useMemo(() => {
+    const now = Date.now();
+    const items = shared.data && ofProject(shared.data, pid).filter(item => evidenceIsCurrent(item, now));
+    const nextExpiry = (items ?? []).reduce((soonest, item) => Math.min(soonest, item.expiresAt ?? Infinity), Infinity);
+    return { items, nextExpiry };
+  }, [pid, shared.data, evidenceTick]);
+  useEffect(() => {
+    if (!Number.isFinite(evidence.nextExpiry)) return;
+    const delay = Math.min(2_147_483_647, Math.max(0, evidence.nextExpiry - Date.now()));
+    const timer = setTimeout(() => recheckEvidence(n => n + 1), delay);
+    return () => clearTimeout(timer);
+  }, [evidence.nextExpiry, evidenceTick]);
   const home = useMemo(
-    () => projectHome({ projectId: pid, tasks: tasks ?? [], snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
-    [pid, tasks, shared.data, s.me.user.id, today, row.manages],
+    () => projectHome({ projectId: pid, tasks: tasks ?? [], snapshots: evidence.items === undefined ? [] : evidence.items, meId: s.me.user.id, today, manages: row.manages }),
+    [pid, tasks, evidence.items, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
@@ -53,7 +66,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       {pid && <DocumentReviews projectId={pid} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
-        <Async res={shared} rows={2}>
+        <Async res={{ ...shared, data: evidence.items }} rows={2}>
           {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)}
             checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
         </Async>
@@ -171,8 +184,9 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
+  const validPick = candidates.some(item => item.id === pick);
   const setPin = async (id: string, on: boolean) => {
-    if (!pinsWritable.current || writing.current || !(on ? candidates : pinned).some(m => m.id === id && mayPin(m))) return;
+    if (!pinsWritable.current || writing.current || !(on ? candidates : pinned).some(m => m.id === id && evidenceIsCurrent(m) && mayPin(m))) return;
     writing.current = true;
     try {
       await wrap(() => run(
@@ -195,7 +209,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
           <ul class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
             {pinned.map((m) => (
               <li key={m.id} class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => s.go("shared", { tab: "snapshots", snapshot: m.id })} aria-label={`Open ${m.title} in Shared`}>
+                <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }} aria-label={`Open ${m.title} in Shared`}>
                   <Tile icon={snapshotIcon(m.kind)} size={26} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>
@@ -209,8 +223,8 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
-          <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
+          <Select label="Pin a shared item" width={260} value={validPick ? pick : ""} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
+          <Button size="sm" disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

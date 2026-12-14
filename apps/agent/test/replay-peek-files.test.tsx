@@ -283,6 +283,43 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(JSON.stringify(c.state.conv)).toBe(original);
   });
 
+  it("rereads only a failed saved copy when the same step is reopened", async () => {
+    const { c, mini, invoked } = await setup({ labsReplay: true }, rewoundThenUnreadable());
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    const original = JSON.stringify(c.state.conv);
+    const get = mini.kv.get.bind(mini.kv);
+    let failed = false;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (key !== "snap:screen-copy") return get(key);
+      if (!failed) { failed = true; throw new Error("temporary fixture read failure"); }
+      return "recovered on-screen text\n";
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    const targetReads = () => read.mock.calls.filter(([key]) => key === "snap:screen-copy");
+    await press(button("See its files", look));
+    await settleUntil(() => !!look.querySelector(".ag-replay-peek-file"));
+    expect(look.textContent).toContain("The saved text from the thread on screen is unavailable.");
+    expect(targetReads()).toHaveLength(1);
+
+    await press(button("Hide its files", look));
+    await press(button("See its files", look));
+    await settleUntil(() => !!look.querySelector(".ag-replay-peek-file"));
+    expect(targetReads()).toHaveLength(2);
+    expect(look.textContent).not.toContain("The saved text from the thread on screen is unavailable.");
+    const diff = must(button("Show the difference from the thread on screen", look), "recovered diff");
+    await press(diff);
+    expect(look.querySelector('[aria-label^="src/a.ts: from the thread on screen"]')?.textContent).toContain("recovered on-screen text");
+
+    await press(button("Hide its files", look));
+    await press(button("See its files", look));
+    expect(targetReads()).toHaveLength(2);
+    expect(write).not.toHaveBeenCalled();
+    expect(invoked).toEqual([]);
+    expect(JSON.stringify(c.state.conv)).toBe(original);
+  });
+
   it("clears an old kept-copy error when refreshed checkpoints load successfully", async () => {
     const { c } = await setup();
     const read = vi.spyOn(c, "replayPeekFiles").mockRejectedValueOnce(new Error("old read failed"));

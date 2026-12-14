@@ -726,18 +726,23 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
+  const discardEditor = () => {
+    setEdit(false);
+    setDraft(rawText(preview) ?? "");
+    setSaveError("");
+    setSaveFail(null);
+    dirtyRef.current = false;
+  };
   const cancelEdit = () => {
     if (deferWhileComposing()) return;
     if (dirtyRef.current) setPendingNav(() => {});
-    else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); }
+    else { editActionEpoch.current++; discardEditor(); }
   };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);
     if (pendingNav.workspace !== mini.context?.workspace) return;
-    setEdit(false);
-    setDraft(rawText(preview) ?? "");
-    dirtyRef.current = false;
+    discardEditor();
     pendingNav.run();
   };
   const openNameDialog = (mode: NameMode, target: string) => {
@@ -1147,7 +1152,8 @@ export function App() {
       const row = shown[index];
       if (!row) return;
       pointAtRow({ rows: shown, path: row.path });
-      if (row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
+      // A wide preview can follow the cursor; a narrow preview would hide the list before the user can keep exploring.
+      if (!narrow && row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
       const next = listRef.current?.ownerDocument.getElementById(rowId(index));
       if (focused) next?.focus({ preventScroll: true });
       next?.scrollIntoView?.({ block: "nearest" });
@@ -1294,7 +1300,8 @@ export function App() {
           action={<Button size="sm" onClick={() => {
             if (!mounted.current || folderFailureNow.current !== unreadableFolder
                 || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
-            void loadFolder(unreadableFolder.folder);
+            // Re-reading the folder already on screen does not leave the current editor.
+            void loadFolder(unreadableFolder.folder, unreadableFolder.folder === pathRef.current);
           }}>Retry folder</Button>}>{unreadableFolder.message}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
@@ -1335,7 +1342,10 @@ export function App() {
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }
               : failCard.action === "compare" ? { label: "Compare with disk", icon: "history", onClick: () => void compareWithDisk() }
               : failCard.action === "copy" && selection ? { label: "Save a copy", icon: "file", onClick: () => openNameDialog("copy", selection) }
-              : failCard.action === "copyText" ? { label: "Copy your edits", icon: "copy", onClick: () => void copyText(currentDraft.current).then((ok) => mini.ui.toast(ok ? "Copied your edits." : "Files could not copy your edits.")) }
+              : failCard.action === "copyText" ? { label: "Copy your edits", icon: "copy", onClick: () => {
+                if (deferWhileComposing()) return;
+                void copyText(currentDraft.current).then((ok) => mini.ui.toast(ok ? "Copied your edits." : "Files could not copy your edits."));
+              } }
               : undefined} />
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}

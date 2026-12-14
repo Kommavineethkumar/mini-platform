@@ -143,6 +143,23 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
   expect(root.textContent).toContain("Your page will switch when ready");
 });
 
+it.each(["preparing", "warming", "switching"] as const)(
+  "shows current engine progress and controls during %s despite an old download error", async phase => {
+    engineLoad.value = { ...engine, download: { phase: "error", error: "Old engine download interrupted" } };
+    switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
+    await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+    const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent === name);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+    expect(button("Retry")).toBeUndefined();
+    expect(button("Cancel")?.disabled).toBe(phase === "switching");
+    if (phase !== "switching") {
+      await act(() => button("Cancel")?.click());
+      expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
+    }
+    expect(switches.requestEngine).not.toHaveBeenCalled();
+  },
+);
+
 it("allows a current request to be cancelled", async () => {
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "download" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));

@@ -193,7 +193,7 @@ describe("Bot Studio's Profile tab", () => {
     expect(source()).toBe(second);
   });
 
-  it("keeps a newly chosen avatar as a draft when the earlier save finishes", async () => {
+  it("accepts a rapid Profile Save once and keeps a newer avatar as a draft", async () => {
     const { c, data, scout } = await h.setup();
     await h.open(c, scout);
     const oldFile = new File(["old"], "old.png", { type: "image/png" });
@@ -203,6 +203,7 @@ describe("Bot Studio's Profile tab", () => {
     vi.spyOn(images, "readBotPicture").mockImplementation(async (file) => file === oldFile ? oldSrc : newSrc);
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const saveProfile = vi.spyOn(c, "saveBotProfile");
     const write = c.setBotPicture.bind(c);
     const savePicture = vi.spyOn(c, "setBotPicture").mockImplementationOnce(async (...args) => {
       await pending;
@@ -219,7 +220,12 @@ describe("Bot Studio's Profile tab", () => {
     try {
       await choose(oldFile);
       await vi.waitFor(() => expect(source()).toBe(oldSrc));
-      await h.click(save());
+      const submit = save();
+      if (!submit) throw new Error("Missing Profile Save button");
+      await act(() => { submit.click(); submit.click(); });
+      await vi.waitFor(() => expect(savePicture).toHaveBeenCalled());
+      await h.settle();
+      expect(saveProfile).toHaveBeenCalledTimes(1);
       expect(savePicture).toHaveBeenCalledExactlyOnceWith(scout, oldFile);
       await choose(newFile);
       await vi.waitFor(() => expect(source()).toBe(newSrc));
@@ -234,6 +240,7 @@ describe("Bot Studio's Profile tab", () => {
       await h.click(save());
       await vi.waitFor(() => expect(data.get(K.botPicture(scout))).toBe(newSrc));
       expect(savePicture.mock.calls).toEqual([[scout, oldFile], [scout, newFile]]);
+      expect(saveProfile).toHaveBeenCalledTimes(2);
       expect(source()).toBe(newSrc);
     } finally { finish(); }
   });

@@ -99,7 +99,8 @@ function installPortal() {
     }
     if (/\/snapshots$/.test(path) && method === "POST") {
       if (refuse) throw refuse;
-      return { snapshot: { id: "snap_1", title: body.title } };
+      return { snapshot: { id: "snap_1", title: body.title, kind: body.kind, visibility: body.visibility,
+        workspaceId: body.workspaceId, projectId: body.projectId ?? null } };
     }
     if (/\/comments$/.test(path)) return { comments: [] };
     if (/\/tasks$/.test(path) && method === "GET") return { tasks: [] };
@@ -439,6 +440,62 @@ describe("organisation board", () => {
     } finally {
       await act(() => render(null, host));
       Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
+  it("keeps the current card while a teammate selects a new task not yet in this Board read", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1", workspaceId: "ws_1",
+        projectId: "prj_1", role: "member", label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => [peer],
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    const request = must(sdk.mini.request.getMockImplementation());
+    sdk.mini.request.mockImplementation(async (method, path, body, options) => {
+      if (method === "GET" && path === "/api/v1/portal/acct/projects/prj_1/board" && body === undefined && options?.cache === "no-store") {
+        return sdk.mini.portal.request("acct", "GET", "projects/prj_1/board");
+      }
+      return request(method, path, body, options);
+    });
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    const publishSelection = (id: string) => {
+      peer = { ...peer, selection: [id] };
+      for (const notify of [...listeners]) notify({ peers: [peer], joined: [], left: [] });
+    };
+    try {
+      await mount();
+      const follow = must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+      const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+      await act(() => { follow.value = peer.session; follow.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      const readsBefore = boardCalls;
+      await act(() => publishSelection("new-task"));
+      await flush();
+      expect(title()).toBe("Fix login redirect");
+      expect(follow.value).toBe(peer.session);
+      expect(boardCalls).toBe(readsBefore);
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+
+      tasks.push(mk("new-task", "Teammate's new card", "todo", 2));
+      await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]')).click());
+      await vi.waitFor(() => expect(host.querySelector('[data-task="new-task"]')).not.toBeNull());
+      expect(title()).toBe("Fix login redirect");
+      await act(() => publishSelection("new-task"));
+      await vi.waitFor(() => expect(title()).toBe("Teammate's new card"));
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+      sdk.mini.request.mockImplementation(request);
     }
   });
 

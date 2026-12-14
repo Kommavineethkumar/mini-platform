@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/ui/parts";
+import { ProjectDraftChoice } from "../src/ui/ProjectDraftChoice";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -32,6 +33,37 @@ describe("composer focus", () => {
     expect(document.activeElement).toBe(other);
     other.remove();
   });
+});
+
+it.each(["no longer current", "refused"] as const)("recovers the project review in place after confirmation is %s", async failure => {
+  const original = { account: "Author", organisation: "Team", project: "Original project", author: "author" };
+  const updated = { ...original, project: "Updated project" };
+  const review = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(updated);
+  const prepare = vi.fn().mockResolvedValue(true);
+  if (failure === "refused") prepare.mockRejectedValueOnce(new Error("Fixture temporarily unavailable"));
+  else prepare.mockResolvedValueOnce(false);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
+  const click = (name: string) => act(async () => {
+    const el = button(name);
+    if (!el) throw new Error(`Missing ${name}`);
+    el.click();
+  });
+  await act(() => render(<ProjectDraftChoice c={{ reviewCurrentProjectDraft: review, prepareCurrentProjectDraft: prepare }} />, root));
+  await click("Use current project…");
+  expect(root.textContent).toContain("Team / Original project");
+  const firstConfirm = button("Use this project");
+  await click("Use this project");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("Your message was not sent.");
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(original);
+  expect(button("Use this project")).toBeUndefined();
+  await click("Check project again");
+  expect(review).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toContain("Team / Updated project");
+  expect(root.textContent).not.toContain("Original project");
+  await act(() => firstConfirm?.click());
+  expect(prepare).toHaveBeenCalledTimes(1);
+  await click("Use this project");
+  expect(prepare.mock.calls).toEqual([[original], [updated]]);
 });
 
 describe("composer drafts", () => {
@@ -70,22 +102,70 @@ describe("composer drafts", () => {
     expect(saved).toBe("stored draft\n\nhand-off");
   });
 
-  it("does not restore a stale draft after the user clears text while it loads", async () => {
-    let resolveDraft!: (value: string) => void;
-    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+  it.each(["retry", "outside"] as const)("keeps keyboard focus intentional when a failed saved-draft handoff recovers (%s)", async (focus) => {
+    let release = (_: string) => {};
+    const pending = new Promise<string>(resolve => { release = resolve; });
+    const read = vi.fn(() => pending).mockRejectedValueOnce(new Error("synthetic draft unavailable"));
+    const saveDraft = vi.fn();
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
-      loadSkills: async () => {}, draftOf: () => pending, saveDraft: () => {}, consumePrefill: () => {},
+      loadSkills: async () => {}, draftOf: read, saveDraft, send: vi.fn(), consumePrefill: vi.fn(),
     };
-    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+      const retry = await vi.waitFor(() => {
+        const control = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry saved draft");
+        expect(control).toBeTruthy();
+        return control!;
+      });
+      expect(retry).toBeTruthy();
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      expect(read).toHaveBeenCalledTimes(2);
+      if (focus === "outside") outside.focus();
+      else {
+        expect(retry.isConnected).toBe(true);
+        expect(retry.getAttribute("aria-busy")).toBe("true");
+        expect(document.activeElement).toBe(retry);
+      }
+      await act(async () => { release("stored draft"); await pending; });
+      const input = root.querySelector("textarea")!;
+      expect(input.value).toBe("stored draft\n\nhand-off");
+      expect(document.activeElement).toBe(focus === "retry" ? input : outside);
+      expect(saveDraft).toHaveBeenCalledExactlyOnceWith("a", input.value);
+      expect(c.send).not.toHaveBeenCalled();
+    } finally { release(""); outside.remove(); }
+  });
+
+  it("protects the saved draft from input until the composer is editable", async () => {
+    let resolveDraft!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    const saveDraft = vi.fn();
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending, saveDraft, consumePrefill: () => {},
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "fake" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
     await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
     const input = root.querySelector("textarea")!;
+    expect(input.readOnly).toBe(true);
+    // A real user cannot type into this field yet. Force a DOM input event to verify it cannot erase the saved words.
     await act(() => {
-      input.value = "typed"; input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.value = "typed early"; input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => { resolveDraft("stale draft"); await pending; });
-    expect(input.value).toBe("hand-off");
+    expect(input.value).toBe("");
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    await act(async () => { resolveDraft("kept draft"); await pending; });
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe("kept draft\n\nhand-off");
+    expect(saveDraft).toHaveBeenCalledExactlyOnceWith("a", input.value);
+
+    await act(() => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input.value).toBe("");
+    expect(saveDraft).toHaveBeenLastCalledWith("a", "");
   });
 
   it("restores an unsent new-chat draft after visiting another chat and clears it on send", async () => {

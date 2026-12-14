@@ -37,17 +37,25 @@ const kv = (): HighlightKv => kvOverride ?? (mini.kv as HighlightKv);
 
 let loaded: Promise<void> | null = null;
 let unwatch: (() => void) | null = null;
+let latestHighlightRead = 0;
+function readHighlightsIntoView(): Promise<void> {
+  const read = ++latestHighlightRead;
+  return kv().get<unknown>(KV.highlights).then((raw) => {
+    // A slow startup or notification snapshot cannot replace a more recent read.
+    if (read === latestHighlightRead) highlightStore.value = readStore(raw);
+  }, () => {});
+}
 /**
  * Read the kept highlights once (again after `resetHighlightsForTests`). A store that will not read stays empty. From then on a
  * change made in another Browser view (another pane, a popped-out window) is read again, so every view shows the same marks.
  */
 export function loadHighlights(): Promise<void> {
-  loaded ??= kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {}).finally(() => { highlightsLoaded.value = true; });
+  loaded ??= readHighlightsIntoView().finally(() => { highlightsLoaded.value = true; });
   if (!unwatch && typeof mini.on === "function") {
     unwatch = mini.on("storage.changed", (event) => {
       const e = event as { appId?: string; workspace?: string; key?: string } | undefined;
       if (e?.key !== KV.highlights || e.appId !== mini.app?.id || e.workspace !== mini.context?.workspace) return;
-      void kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {});
+      void readHighlightsIntoView();
     });
   }
   return loaded;
@@ -178,6 +186,7 @@ export const READER_JUMP_MS = 120_000;
 /** Tests: start again, optionally over another kv. */
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
+  latestHighlightRead++;
   loaded = null;
   unwatch?.();
   unwatch = null;

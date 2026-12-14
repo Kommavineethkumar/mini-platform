@@ -13,11 +13,23 @@ export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDec
   return <AccessQueue key={JSON.stringify([s.account, s.me.user.id, org, s.role])} account={s.account} org={org} onDecided={onDecided} />;
 }
 
+type DecisionCheck = "sending" | "check";
+const UNCONFIRMED = "Portal did not confirm this decision. Check whether the request is still pending before deciding again.";
+
 function AccessQueue({ account, org, onDecided }: { account: string; org: string; onDecided?: () => void }) {
   const res = useResource(() => workspaceAccess(account, org), [account, org], false, ["members"]);
   // Keep a confirmed decision out of stale queue reads, but leave other requests visible.
   const [settled, setSettled] = useState(() => new Set<string>());
   const requestKey = (r: AccessRequest) => JSON.stringify([bare(r.workspaceId), r.id]);
+  const decisionChecks = useRef(new Map<string, DecisionCheck>());
+  const [, paintChecks] = useState(0);
+  const live = useRef(true);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const updateCheck = (key: string, next?: DecisionCheck) => {
+    if (!live.current) return;
+    if (next) decisionChecks.current.set(key, next); else decisionChecks.current.delete(key);
+    paintChecks(n => n + 1);
+  };
   if (res.error?.status === 404) return null; // Older Portals lack this route.
   if (res.error) return (
     <Section title="Workspace access">
@@ -31,7 +43,10 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
       <ul class="portal-list gap" role="list">
         {waiting.map((r) => (
           <li key={JSON.stringify([r.id, r.workspaceId, r.workspaceName, r.requesterId, r.requester, r.createdAt])}>
-            <AccessRow r={r} account={account} org={org} onDecided={() => {
+            <AccessRow r={r} account={account} org={org} check={decisionChecks.current.get(requestKey(r))}
+              getCheck={() => decisionChecks.current.get(requestKey(r))} setCheck={next => updateCheck(requestKey(r), next)} onDecided={() => {
+              if (!live.current) return;
+              updateCheck(requestKey(r));
               setSettled(previous => new Set(previous).add(requestKey(r)));
               void res.reload();
               onDecided?.();
@@ -43,24 +58,21 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
   );
 }
 
-function AccessRow({ r, account, org, onDecided }: { r: AccessRequest; account: string; org: string; onDecided: () => void }) {
+function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
+  r: AccessRequest; account: string; org: string; onDecided: () => void;
+  check?: DecisionCheck; getCheck: () => DecisionCheck | undefined; setCheck: (next?: DecisionCheck) => void;
+}) {
   const [busy, wrap] = useBusy();
   const review = useRef<AbortController | null>(null);
   const available = useRef(false);
-  const needsCheck = useRef(false);
   const [notice, setNotice] = useState("");
-  const [blocked, setBlocked] = useState(false);
-  const markUnknown = () => {
-    needsCheck.current = true;
-    setBlocked(true);
-    setNotice("Portal did not confirm this decision. Check whether the request is still pending before deciding again.");
-  };
+  const message = notice || (check === "check" ? UNCONFIRMED : check === "sending" ? "Waiting for Portal to confirm this decision." : "");
   useLayoutEffect(() => {
     available.current = true;
     return () => { available.current = false; review.current?.abort(); };
   }, []);
   const decide = async (decision: "approve" | "deny") => {
-    if (!available.current || review.current || needsCheck.current) return;
+    if (!available.current || review.current || getCheck()) return;
     const scope = new AbortController();
     review.current = scope;
     const approve = decision === "approve";
@@ -70,25 +82,29 @@ function AccessRow({ r, account, org, onDecided }: { r: AccessRequest; account: 
       confirmLabel: approve ? "Approve" : "Deny", danger: !approve, signal: scope.signal,
     });
     if (!ok || scope.signal.aborted) { review.current = null; return; }
+    setNotice("");
+    setCheck("sending");
     try {
-      await wrap(() => run({ signal: scope.signal, done: approve ? `${r.requester} added to ${r.workspaceName}` : `Request from ${r.requester} denied` },
+      const recorded = await wrap(() => run({ signal: scope.signal,
+        done: approve ? `${r.requester} added to ${r.workspaceName}` : `Request from ${r.requester} denied` },
         async () => {
           try { await decideWorkspaceAccess(account, bare(r.workspaceId), r.id, decision); }
           catch (e) {
             const status = toPortalError(e).status;
-            if (!scope.signal.aborted && (status === 0 || status === 408 || status >= 500)) markUnknown();
+            setCheck(status === 0 || status === 408 || status >= 500 ? "check" : undefined);
             throw e;
           }
-        }, () => {
-          available.current = false;
-          if (!scope.signal.aborted) onDecided();
         }));
+      if (recorded) {
+        available.current = false;
+        onDecided();
+      }
     } finally {
       review.current = null;
     }
   };
   const checkPending = async () => {
-    if (!available.current || review.current || !needsCheck.current) return;
+    if (!available.current || review.current || getCheck() !== "check") return;
     const scope = new AbortController();
     review.current = scope;
     try {
@@ -102,8 +118,7 @@ function AccessRow({ r, account, org, onDecided }: { r: AccessRequest; account: 
           setNotice("The original request is not in the pending list as reviewed. This does not confirm how it was decided.");
           return;
         }
-        needsCheck.current = false;
-        setBlocked(false);
+        setCheck();
         setNotice("This exact request is still pending. Review it before deciding again.");
       });
     } catch {
@@ -111,11 +126,11 @@ function AccessRow({ r, account, org, onDecided }: { r: AccessRequest; account: 
     } finally { review.current = null; }
   };
   return (
-    <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={notice ? <span role="status">{notice}</span> : r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
+    <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={message ? <span role="status">{message}</span> : r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
       actions={<>
-        {blocked && <Button disabled={busy} onClick={() => void checkPending()}>Check pending request</Button>}
-        <Button disabled={busy || blocked} onClick={() => void decide("deny")}>Deny</Button>
-        <Button kind="primary" disabled={busy || blocked} onClick={() => void decide("approve")}>Approve</Button>
+        {check === "check" && <Button disabled={busy} onClick={() => void checkPending()}>Check pending request</Button>}
+        <Button disabled={busy || !!check} onClick={() => void decide("deny")}>Deny</Button>
+        <Button kind="primary" disabled={busy || !!check} onClick={() => void decide("approve")}>Approve</Button>
       </>} />
   );
 }

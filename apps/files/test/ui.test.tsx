@@ -194,6 +194,34 @@ describe("Files view", () => {
     expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
   });
 
+  it("lets keyboard users browse narrow Files rows without opening a preview until Enter", async () => {
+    sdkMocks.slot = "sidebar-panel";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["a.md", "b.md", "c.md"].map(path => ({
+      path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false,
+    })) });
+    const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+    await mount();
+    const list = host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const active = () => list.querySelector('[aria-selected="true"]')?.getAttribute("title");
+    const key = (value: string) => act(() => {
+      (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+    });
+    list.focus();
+    await key("ArrowDown");
+    expect(active()).toBe("a.md");
+    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+    await key("ArrowDown");
+    expect(active()).toBe("b.md");
+    expect(document.activeElement).toBe(list);
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+    await key("Enter");
+    expect(host.querySelector(".preview-path")?.textContent).toBe("b.md");
+    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(true);
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["b.md"]]);
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  });
+
   it("returns keyboard focus to the exact Files list selection from a narrow preview", async () => {
     sdkMocks.slot = "sidebar-panel";
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [

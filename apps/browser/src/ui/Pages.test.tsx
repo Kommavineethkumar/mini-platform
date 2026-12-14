@@ -989,6 +989,37 @@ describe("StartPage", () => {
     } finally { saving.mockRestore(); }
   });
 
+  it("keeps the folder draft and refuses to overwrite a partial saved bookmark list", async () => {
+    const key = "browser.bookmarks";
+    const known = { id: "existing-bookmark", url: "https://saved.fixture.invalid/", title: "Saved bookmark", folder: null, addedAt: 1 };
+    const partial = { folders: [], items: [known, { id: "unreadable-bookmark", savedFormat: "newer" }] };
+    store.set(key, partial);
+    S.bookmarks.value = { folders: [], items: [known] };
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = must(q<HTMLInputElement>('input[placeholder="New folder"]'));
+    const writes = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => {
+        input.value = "Keep this folder draft";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const add = must(byLabel("Add folder"));
+      await act(() => add.click());
+      await vi.waitFor(() => expect(q('[role="alert"]') || byLabel("Delete folder Keep this folder draft")).toBeTruthy());
+      expect(store.get(key)).toEqual(partial);
+      expect(writes).not.toHaveBeenCalled();
+      expect(input.value).toBe("Keep this folder draft");
+      expect(byLabel("Delete folder Keep this folder draft")).toBeNull();
+
+      store.set(key, { folders: [], items: [known] });
+      await act(() => add.click());
+      await vi.waitFor(() => expect(byLabel("Delete folder Keep this folder draft")).not.toBeNull());
+      expect(input.value).toBe("");
+      expect(writes).toHaveBeenCalledTimes(1);
+      expect(store.get(key)).toMatchObject({ items: [known], folders: [{ name: "Keep this folder draft" }] });
+    } finally { writes.mockRestore(); }
+  });
+
   it("keeps the selected bookmark folder until deletion is saved", async () => {
     const saved = {
       folders:[{ id:"folder1", name:"Current folder" }, { id:"folder2", name:"Other folder" }],
@@ -2382,7 +2413,7 @@ it("cannot restore a deleted History visit from an Undo just dismissed by Clear 
   } finally { write.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
 });
 
-it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
+it.each(["stay on Undo", "move to Search"] as const)("keeps keyboard recovery for an unconfirmed History Undo (%s)", async focus => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };
   store.set(key, [row]);
@@ -2397,20 +2428,41 @@ it("lets the user retry History Undo after an unconfirmed restore without duplic
   expect(store.get(key)).toEqual([]);
   await vi.waitFor(() => expect(btn("Undo"), root.textContent).toBeDefined());
   const save = mini.kv.set.bind(mini.kv);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
   const lost = vi.spyOn(mini.kv, "set").mockImplementationOnce(async (...args) => {
+    await held;
     await save(...args);
     throw new Error("Lost the restore reply");
   });
   try {
+    const undo = must(btn("Undo"));
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+    undo.focus();
     await click("Undo");
+    await vi.waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
+    expect(btn("Undo")).toBe(undo);
+    expect(document.activeElement).toBe(undo);
+    expect(undo.getAttribute("aria-busy")).toBe("true");
+    expect(root.textContent).toContain("Restoring history…");
+    expect(root.textContent).not.toContain("Deleting history…");
+    await click("Undo");
+    expect(lost).toHaveBeenCalledTimes(1);
+    if (focus === "move to Search") search.focus();
+
+    await act(async () => { release(); await held; });
     await vi.waitFor(() => expect(root.textContent).toContain("Couldn’t put those pages back."));
     expect(store.get(key)).toEqual([row]);
+    expect(btn("Undo")).toBe(undo);
+    expect(document.activeElement).toBe(focus === "move to Search" ? search : undo);
     await click("Undo");
     await vi.waitFor(() => expect(root.textContent).toContain("Kept fixture page"));
     expect(store.get(key)).toEqual([row]);
-    expect(root.textContent).toContain("Kept fixture page");
     expect(btn("Undo")).toBeUndefined();
-  } finally { lost.mockRestore(); request.mockRestore(); }
+    const heading = must(q('[tabindex="-1"]'));
+    expect(heading.textContent).toBe("History");
+    expect(document.activeElement).toBe(focus === "move to Search" ? search : heading);
+  } finally { release(); lost.mockRestore(); request.mockRestore(); }
 });
 
 

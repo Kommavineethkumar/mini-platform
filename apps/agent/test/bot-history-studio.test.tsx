@@ -121,6 +121,32 @@ describe("the Profile tab's history", () => {
     expect(rows().every((r) => !!restoreIn(r))).toBe(true);
   });
 
+  it("checks unavailable Bot History once per Retry and keeps the recorded versions intact", async () => {
+    let broken = "";
+    const { c, data, scout } = await h.setup({ kvGet: (key, stored) => { if (key === broken) throw new Error("unavailable"); return stored; } });
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    broken = K.botHistory(scout);
+    await h.open(c, scout);
+    const retry = h.button("Retry", history())!;
+    expect(retry).toBeTruthy();
+    const load = c.loadBotHistory.bind(c);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const read = vi.spyOn(c, "loadBotHistory").mockImplementation(async id => { await held; await load(id); });
+    broken = "";
+    retry.focus();
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(read.mock.calls).toEqual([[scout]]);
+      expect(history().querySelector("[role='status']")?.textContent).toBe("Checking saved history…");
+      expect(history().querySelector("[role='alert']")).toBeNull();
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+    } finally { await act(async () => { release(); await held; }); }
+    await vi.waitFor(() => expect(lines()).toEqual(["Changed the role", "The earliest version kept"]));
+    expect(kept(data, scout)).toHaveLength(2);
+  });
+
   it("says it could not load, with a Retry, when the read fails; never that there is none", async () => {
     let broken = "";
     const { c, data, scout } = await h.setup({ kvGet: (key, stored) => { if (key === broken) throw new Error("storage is away"); return stored; } });

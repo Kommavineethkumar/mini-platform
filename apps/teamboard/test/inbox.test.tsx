@@ -828,6 +828,52 @@ it("keeps the next earlier Inbox page after repeated clicks on a pending page", 
   }
 });
 
+it.each(["live first", "history first"] as const)("keeps the teammate message when earlier history settles in the same turn: %s", async order => {
+  seedTeam();
+  const cid = "c1";
+  const history = Array.from({ length: 95 }, (_, n) => msg(cid, n + 1, PRIYA, `Fixture message ${n + 1}`));
+  fake.hist[cid] = history;
+  const live = msg(cid, 96, PRIYA, "The new review is ready");
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  let release = () => {};
+  const page = new Promise<typeof history>(resolve => { release = () => resolve(history.slice(0, 45)); });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return { ...handle, history: (since, limit) => {
+      if (id !== cid || since === undefined || (limit ?? 0) <= 1) return handle.history(since, limit);
+      earlier(since, limit);
+      return page;
+    } };
+  });
+  const messageIds = () => [...host.querySelectorAll(".tb-in-item")].map(row => row.getAttribute("data-id"));
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    expect(messageIds()).toEqual(history.slice(-50).map(row => row.id));
+    const draft = need(host.querySelector<HTMLTextAreaElement>(".tb-in-thread textarea"));
+    await type(draft, "My unsent review notes");
+    await click(btn("Show earlier messages"));
+    expect(earlier).toHaveBeenCalledExactlyOnceWith(0, 45);
+    await act(async () => {
+      if (order === "live first") sdk.emitMsg(cid, live);
+      release();
+      await page;
+      if (order === "history first") sdk.emitMsg(cid, live);
+    });
+    await flush();
+    expect(host.querySelector(`[data-id="${live.id}"] .tb-in-body`)?.textContent).toBe(live.body);
+    expect(messageIds()).toEqual([...history, live].map(row => row.id));
+    expect(btn("Show earlier messages")).toBeUndefined();
+    expect(draft.value).toBe("My unsent review notes");
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
 it.each(["keep the next draft", "ignore repeated submit"] as const)("protects Inbox send state: %s", async scenario => {
   seedTeam();
   const open = sdk.mini.messages.open;
@@ -1099,3 +1145,37 @@ it("preserves same-head mail previews on failure and refreshes newer heads witho
     expect(fake.created).toEqual([]);
   } finally { summaries.mockRestore(); }
 });
+
+it.each([{ cursor: 1, unread: 3 }, { cursor: 3, unread: 1 }])(
+  "keeps a teammate's newer message when an older conversation list finishes with reader cursor $cursor",
+  async ({ cursor, unread }) => {
+    seedTeam();
+    const cid = "c1";
+    const latest = msg(cid, 4, PRIYA, "The rollout review is ready", 8_000);
+    const first = need(fake.convs[0]);
+    const historical = [{ ...first, title: "design reviews", mine: [{ address: ME, readSeq: cursor, unread: 3 - cursor }] },
+      need(fake.convs[2])];
+    const read = vi.spyOn(sdk.mini.messages, "conversations");
+    let settle = () => {};
+    const held = new Promise<typeof fake.convs>(resolve => { settle = () => resolve(historical); });
+    const row = () => need(rows().find(element => element.dataset.conversation === cid));
+    try {
+      await mount(TEAM);
+      await vi.waitFor(() => expect(row().textContent).toContain("Thoughts?"));
+      read.mockReturnValueOnce(held);
+      await emitHost("visibility", true);
+      expect(read).toHaveBeenCalledTimes(2);
+      await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: cid, seq: 4, message: latest } });
+      expect(row().textContent).toContain(latest.body);
+      expect(row().getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => { settle(); await held; });
+      await vi.waitFor(() => expect(row().textContent).toContain("design reviews"));
+      expect.soft(row().textContent).toContain(latest.body);
+      expect.soft(row().getAttribute("aria-label")).toContain(`${unread} unread`);
+      expect(rows().find(element => element.dataset.conversation === "c2")).toBeUndefined();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { settle(); read.mockRestore(); }
+  },
+);

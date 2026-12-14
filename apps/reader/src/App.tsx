@@ -147,9 +147,10 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number }>();
-  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration;
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number; reviewRetry?: { generation: number; activate: () => void } }>();
+  const noticeGeneration = noticeEntry?.copyGeneration ?? noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration ?? noticeEntry?.reviewRetry?.generation;
   const notice = noticeGeneration !== undefined && noticeGeneration !== s.generation ? "" : noticeEntry?.text ?? "";
+  const retryReview = notice ? noticeEntry?.reviewRetry?.activate : undefined;
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -179,7 +180,7 @@ export function App() {
   const printVisit = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
-  const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
+  const [readProps, setReadProps] = useState<{ gen: number; visit: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
   const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol }) | null>(null);
   const [, refreshReviewContext] = useState(0);
@@ -217,16 +218,18 @@ export function App() {
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor?.generation === s.generation;
+  const metadataVisit = propertiesFor?.visit;
+  const currentMetadata = readProps?.gen === s.generation && readProps.visit === metadataVisit ? readProps : null;
   const currentPageSize = readSize?.gen === s.generation && readSize.page === s.page ? readSize : null;
   // Answers stay with their exact open document (and page). Metadata refusal is distinct from a file with no metadata.
   useEffect(() => {
-    if (!propertiesOpen) return;
-    const gen = s.generation;
+    if (!propertiesOpen || metadataVisit === undefined) return;
+    const gen = s.generation, visit = metadataVisit;
     let live = true;
-    session.properties().then((value) => { if (live) setReadProps({ gen, value }); },
-      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, value: null }); });
+    session.properties().then((value) => { if (live) setReadProps({ gen, visit, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, visit, value: null }); });
     return () => { live = false; };
-  }, [propertiesOpen, s.generation]);
+  }, [propertiesOpen, metadataVisit, s.generation]);
   useEffect(() => {
     if (!propertiesOpen) return;
     const gen = s.generation, page = s.page;
@@ -662,6 +665,7 @@ export function App() {
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
     const contextVisit = commentsContextVisit.current;
+    const context = activeContext();
     const request = Symbol();
     pendingReview.current = request;
     const { account, workspace, org, project } = mini.context ?? {};
@@ -695,7 +699,14 @@ export function App() {
       session.goto(at.page);
       if (!at.exact || at.reason) setReview((r) => (r ? { ...r, inexact: { page: at.page, reason: at.reason ?? "no_text" } } : r));
       say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
-    } catch (e) { if (current()) setNotice(explainReview(e)); }
+    } catch (e) {
+      if (!current()) return;
+      const text = explainReview(e);
+      if (prepared) { setNotice(text); return; }
+      setNoticeEntry({ text, reviewRetry: { generation, activate: () => {
+        if (current() && commentsContextVisit.current === contextVisit && sameWorkspace(context, activeContext())) void openReview(ref);
+      } } });
+    }
   }
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
@@ -982,6 +993,16 @@ export function App() {
   };
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
   const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
+  const retryOpening = (generation: number) => {
+    const typed = typedOpening.current;
+    const opening = session.retryWorkspaceRead(generation);
+    if (opening && typed?.generation === generation && pathVisitCurrent(typed) &&
+        session.state.generation !== generation && session.state.status === "loading") {
+      // A retry starts a new open, but the path still came from the same form and workspace visit.
+      typedOpening.current = { ...typed, generation: session.state.generation };
+    }
+    void opening;
+  };
   const backFromOpenError = (generation: number) => {
     if (session.state.status !== "error" || session.state.generation !== generation) return;
     const typed = typedOpening.current;
@@ -1007,6 +1028,7 @@ export function App() {
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Agent is installed to send this to.");
+      else if (r.status === "denied") setNotice("The handoff to Agent was declined.");
       else if (r.status !== "cancelled") setNotice(unconfirmed);
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
@@ -1180,13 +1202,13 @@ export function App() {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
       return <Empty key={seed?.generation} initialPath={seed?.text} recent={recent} recentLoading={recentLoading}
-        onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()}
+        onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
-      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => void session.retryWorkspaceRead(s.generation)}>Retry opening PDF</Button>}
+      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
       <Button onClick={() => backFromOpenError(s.generation)}>Back</Button>
     </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
@@ -1348,11 +1370,11 @@ export function App() {
       ))}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
-          properties={readProps?.gen === s.generation ? readProps.value : null}
+          properties={currentMetadata?.value ?? null}
           pageSize={currentPageSize?.value ?? null}
-          loaded={readProps?.gen === s.generation && currentPageSize !== null}
+          loaded={currentMetadata !== null && currentPageSize !== null}
           pageSizeUnavailable={currentPageSize?.value === null}
-          metadataUnavailable={readProps?.gen === s.generation && readProps.value === null}
+          metadataUnavailable={currentMetadata?.value === null}
           onClose={cancelPropertiesOpening}
           loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}
             footer={<Button kind="ghost" onClick={cancelPropertiesOpening}>Cancel</Button>}>
@@ -1392,7 +1414,7 @@ export function App() {
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
           )}
-          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
         </div>
       )}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
@@ -1410,7 +1432,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void; onRetryReview?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1435,7 +1457,7 @@ export function Empty({ recent, recentLoading, initialPath = "", notice, onPick,
             placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
-      {notice && <p class="err-line" role="alert">{notice}</p>}
+      {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>

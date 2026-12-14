@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
+import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
@@ -289,14 +289,21 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
     setAudience(latestAudience.current);
   };
   const [busy, setBusy] = useState(false);
-  const phase = useRef<"open" | "publishing" | "closed">("open");
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const phase = useRef<"open" | "publishing" | "unconfirmed" | "closed">("open");
+  const locked = busy || unconfirmed;
   useLayoutEffect(() => () => { phase.current = "closed"; }, []);
   const dismiss = () => {
-    if (phase.current !== "open") return;
+    if (phase.current !== "open" && phase.current !== "unconfirmed") return;
     phase.current = "closed";
     onClose();
   };
   const [err, setErr] = useState("");
+  const markUnconfirmed = () => {
+    phase.current = "unconfirmed";
+    setUnconfirmed(true);
+    setBusy(false);
+  };
   const wsList = useResource(() => api.workspaces(org), [org]);
   const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({
     id: bare(p.id), name: `${w.name} › ${p.name}`, path: `${w.slug || bare(w.id)}/${p.slug || bare(p.id)}`,
@@ -321,7 +328,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
     setBusy(true);
     const publishing = () => phase.current === "publishing";
     try {
-      let r: any;
+      let r: PublishResult;
       if (mode === "file") {
         if (!file) { setErr("Choose a .minipkg file."); return; }
         if (!/\.minipkg$/i.test(file.name)) { setErr("The file must end in .minipkg. Build one with “mini app pack”."); return; }
@@ -333,35 +340,46 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         r = await publishPackage({ path: p, account: s.account, scope: { kind, id: scopeId }, availability: avail });
       }
       if (!publishing()) return;
-      const st = String(r?.listing?.status ?? r?.status ?? "");
-      toast(kind === "user" ? "Published for you only" : st === "approved" ? "Published and approved" : "Sent for review. An approver will decide.");
+      const st = r?.listing?.status ?? r?.status;
+      if (st !== "approved" && st !== "pending") { markUnconfirmed(); return; }
+      toast(st === "pending" ? "Sent for review. An approver will decide." : kind === "user" ? "Published for you only" : "Published and approved");
       phase.current = "closed";
       onClose();
       await onDone();
     } catch (e) {
-      if (publishing()) setErr((e as Error).message);
+      if (publishing()) {
+        const failure = toPortalError(e);
+        if (failure.status === 408 || failure.status >= 500 ||
+            (failure.status === 0 && ["network_error", "timeout", "upstream_error"].includes(failure.code))) markUnconfirmed();
+        else setErr(failure.message);
+      }
     } finally {
       if (publishing()) { phase.current = "open"; setBusy(false); }
     }
   };
 
   return (
-    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button></>}>
-      <Segmented label="How to pick the file" value={mode} onChange={setMode} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
+    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={dismiss} footer={<>
+      <Button disabled={busy} onClick={dismiss}>{unconfirmed ? "Close" : "Cancel"}</Button>
+      {unconfirmed && kind !== "user" && <Button onClick={() => { if (phase.current === "unconfirmed") { dismiss(); s.go("requests"); } }}>Open Requests</Button>}
+      <Button kind="primary" disabled={locked} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button>
+    </>}>
+      <Segmented label="How to pick the file" value={mode} onChange={next => { if (phase.current === "open") setMode(next); }} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
       {mode === "file" ? (
         <div>
-          <FilePicker label="Package file" accept=".minipkg,application/zip" fileNames={file ? [file.name] : []} onFiles={(fs) => setFile(fs[0] ?? null)} />
+          <FilePicker label="Package file" disabled={locked} accept=".minipkg,application/zip" fileNames={file ? [file.name] : []} onFiles={fs => { if (phase.current === "open") setFile(fs[0] ?? null); }} />
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (
-        <Field label="File path on this computer" mono value={path} disabled={busy} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
+        <Field label="File path on this computer" mono value={path} disabled={locked} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
       )}
       <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
-        <Select label="Who gets it" value={kind} disabled={busy} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
-        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={busy} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
+        <Select label="Who gets it" value={kind} disabled={locked} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
+        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
-      {canRequire && <Select label="Make it" value={availability} disabled={busy} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
+      {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
+      {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
       {err && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
@@ -512,13 +530,25 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
   const [creation, setCreation] = useState<CreationCheck>({ kind: supportsSavedCheck ? "loading" : "unavailable" });
   const live = useRef(true);
   const sameContext = () => live.current && api.getAccount() === account && templateHostWorkspace() === hostWorkspace;
+  const creationRead = useRef<"idle" | "reading" | "retry" | "complete">("idle");
+  const readCreation = async () => {
+    if (!supportsSavedCheck || !sameContext() || (creationRead.current !== "idle" && creationRead.current !== "retry")) return;
+    creationRead.current = "reading";
+    setCreation({ kind: "loading" });
+    try {
+      const operation = await journal().read();
+      if (!sameContext()) return;
+      creationRead.current = "complete";
+      setCreation(operation ? { kind: "pending", operation } : { kind: "empty" });
+    } catch {
+      if (!sameContext()) return;
+      creationRead.current = "retry";
+      setCreation({ kind: "unavailable" });
+    }
+  };
   useLayoutEffect(() => {
     live.current = true;
-    if (supportsSavedCheck) {
-      void journal().read().then(operation => {
-        if (sameContext()) setCreation(operation ? { kind: "pending", operation } : { kind: "empty" });
-      }).catch(() => { if (sameContext()) setCreation({ kind: "unavailable" }); });
-    }
+    void readCreation();
     return () => { live.current = false; };
   }, []);
   const selectedCreation = creation.kind === "pending" && creation.result && "templateId" in creation.result
@@ -622,8 +652,11 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           if (removed && sameContext()) setCreation({ kind: "empty" });
         })}>Continue editing</Button>}
       </div>}
+      {creation.kind === "loading" && <p role="status">Checking saved template creation…</p>}
       {creation.kind === "unavailable" && (supportsSavedCheck || !existing) &&
-        <Note>This Mini cannot safely check a new template creation on this device.</Note>}
+        <Note>This Mini cannot safely check a new template creation on this device.{" "}
+          {supportsSavedCheck && <Button size="sm" onClick={() => void readCreation()}>Retry saved template check</Button>}
+        </Note>}
       {conflict && <div role="status">
         <p>{triedRefresh && !changed ? "Portal has not returned a newer revision. Your draft is still here." :
           "Portal refused the old revision. Refresh the current template before trying again."}</p>

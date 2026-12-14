@@ -162,10 +162,15 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
+  const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
+  const canReply = (thread: ThreadId) => {
+    if (!room || !canSend() || resolving.current.get(room)?.has(thread)) return false;
+    const current = room.get(thread);
+    return !!current && !current.pending && Number.isSafeInteger(current.seq) && current.seq > 0 &&
+      current.value.kind === "thread" && !current.value.resolved;
+  };
   const addReply = async (thread: ThreadId, text: string) => {
-    if (!room) return false;
-    const current = room.get(thread)?.value;
-    if (current?.kind !== "thread" || current.resolved) {
+    if (!canReply(thread)) {
       setProblem("This thread is no longer open for replies.");
       return false;
     }
@@ -180,7 +185,6 @@ export function FeedbackPanel(p: FeedbackProps) {
     request.current++;
     p.onClose();
   };
-  const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
     if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
@@ -252,8 +256,8 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
-                canSend={() => canSend() && replying?.thread === v.id && liveReply.current === replying}
-                onReplying={(on) => { if (on || liveReply.current === replying) setReplying(on ? v.id : null); }}
+                canSend={() => canReply(v.id) && replying?.thread === v.id && liveReply.current === replying}
+                onReplying={(on) => { if (on ? canReply(v.id) : liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={source => showComments(v.value.frame, source)} />
             ))}
@@ -437,7 +441,7 @@ function ThreadItem(p: {
   const [checked, setChecked] = useState<{ room: FeedbackRoom; key: string }>();
   const checkingCopy = !!checked && checked.room === p.localReply?.room && checked.key === editorKey;
   const offerCheck = !!editorKey && (checkingCopy || (!p.replying && (p.readOnly || !!v.value.resolved)));
-  const showReply = !checkingCopy && !p.readOnly && p.replying && !v.value.resolved;
+  const showReply = !checkingCopy && !p.readOnly && p.replying && !p.resolutionPending && !v.value.resolved;
   const showSavedReply = !!editorKey && (checkingCopy || (p.replying && !showReply));
   const [openedKey, setOpenedKey] = useState<string>();
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
@@ -470,7 +474,7 @@ function ThreadItem(p: {
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
-          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending} onClick={() => p.onReplying(true)}>Reply</Button>}
           {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);

@@ -184,7 +184,7 @@ it.each(["read", "write", "envelope", "partial"] as const)("keeps the last close
   } finally { render(null, root); root.remove(); }
 });
 
-it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
+it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu", "unconfirmed refresh"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div");
   document.body.append(root);
@@ -246,6 +246,25 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
       await act(() => eighth.click());
       await vi.waitFor(() => expect(deadlines()[7]).toBe(newer));
       expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
+    } else if (caseName === "unconfirmed refresh") {
+      const get = mini.kv.get.bind(mini.kv);
+      let failed = false;
+      const read = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+        if (key === KV.tabs) { failed = true; throw new Error("fixture read unavailable"); }
+        return get(key, ...args);
+      });
+      try {
+        eighth.focus();
+        await act(async () => { eighth.click(); await wait(0); });
+        expect(failed).toBe(true);
+        expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
+        expect(document.activeElement).toBe(eighth);
+        expect(document.querySelector('[aria-label="More"] [role="alert"]')?.textContent ?? "").toContain("Try again");
+      } finally { read.mockRestore(); }
+      await act(() => eighth.click());
+      await vi.waitFor(() => expect(deadlines()[7]).toBeNull());
+      expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
+      expect(document.querySelector('[aria-label="More"] [role="alert"]')).toBeNull();
     } else if (caseName === "dismissed menu") {
       await act(() => { more().click(); eighth.click(); });
       expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));

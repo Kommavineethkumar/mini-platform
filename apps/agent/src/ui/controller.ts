@@ -7245,7 +7245,24 @@ export class Controller {
     const conv = this.state.conv;
     if (!p || !conv || conv.id !== p.convId || !this.replayEnabled()) return undefined;
     const store = this.platform.store;
-    return peekStepFiles({ get: store.get.bind(store) }, conv, p.branchId, stepId, p.runs, this.state.runs, cache ? { cache } : {});
+    if (!cache) return peekStepFiles({ get: store.get.bind(store) }, conv, p.branchId, stepId, p.runs, this.state.runs);
+    const failed: WorldCache = new Map();
+    const get = async <T,>(key: string) => {
+      try {
+        return await store.get<T>(key);
+      } catch (error) {
+        const entry = cache.get(key);
+        if (entry) failed.set(key, entry);
+        throw error;
+      }
+    };
+    try {
+      return await peekStepFiles({ get }, conv, p.branchId, stepId, p.runs, this.state.runs, { cache });
+    } finally {
+      // A rejected read is unavailable for this look, not a confirmed missing copy.
+      // Keep in-flight reads coalesced, but let the next explicit opening try again.
+      for (const [key, entry] of failed) if (cache.get(key) === entry) cache.delete(key);
+    }
   }
 
   /** Close the look at a set-aside branch; nothing was changed. */

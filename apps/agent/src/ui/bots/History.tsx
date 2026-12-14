@@ -10,7 +10,6 @@ import { type BotVersion, botVersionOf, numberedVersions, sameBotVersion, versio
 import type { Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import type { Controller } from "../controller";
-import { LoadFailed } from "./LoadFailed";
 import { errText, saveErrorText } from "./actions";
 
 /** What a version did, against the one before it in the list. */
@@ -74,6 +73,8 @@ function OpenVersion({ v, older, label, actions }: { v: BotVersion; older: BotVe
 export function BotHistory({ c, conv, versions, running }: { c: Controller; conv: Conversation; versions: readonly BotVersion[] | undefined; running: boolean }) {
   const id = useFieldId("bs-history");
   const [failed, setFailed] = useState("");
+  const [checking, setChecking] = useState(false);
+  const readFlight = useRef(false);
   const restoring = useRef(false);
   const [busy, setBusy] = useState<{ at: number; undo: boolean } | undefined>();
   const [error, setError] = useState("");
@@ -84,19 +85,27 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
 
   // The list lives in the view (the controller puts it there on every read and every save), so it follows a save made
   // on any tab. This reads it once for the bot being shown, and again when the person asks to try again.
-  const load = useCallback(async () => {
+  const load = useCallback(async (retry = false) => {
+    if (readFlight.current) return;
+    readFlight.current = true;
+    setChecking(retry);
     const mine = ++read.current;
     try {
       await c.loadBotHistory(conv.id);
       if (mine === read.current) setFailed("");
     } catch (e) {
       if (mine === read.current) setFailed(errText(e));
+    } finally {
+      if (mine === read.current) {
+        readFlight.current = false;
+        setChecking(false);
+      }
     }
   }, [c, conv.id]);
 
   useEffect(() => {
     void load();
-    return () => { read.current++; };
+    return () => { read.current++; readFlight.current = false; };
   }, [load]);
 
   /** Put `v` back as a new version. `undo` says it takes back the restore on top, which only changes the words. */
@@ -132,7 +141,10 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
     <section class="bs-card" aria-label="History">
       <div class="bs-card-title">History</div>
       <div class="hint">The last saves of who {conv.title} is and how it behaves. Its picture, schedules, triggers and handoffs are not kept here.</div>
-      {failed ? <LoadFailed what="its history" reason={failed} onRetry={() => void load()} />
+      {failed ? <div class={checking ? "bs-note" : "bs-error"}>
+          <div role={checking ? "status" : "alert"}>{checking ? "Checking saved history…" : `Could not load its history. ${failed}`}</div>
+          <div class="bs-row"><Button size="sm" icon="refresh" busy={checking} onClick={() => void load(true)}>Retry</Button></div>
+        </div>
         : !list ? <div class="muted bs-note">Loading…</div>
         : !list.length ? <EmptyPanel size="compact" icon={null} title="No earlier versions yet." body="Each save adds one, and you can go back to any of the last ten." />
         : (

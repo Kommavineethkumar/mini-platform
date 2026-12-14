@@ -53,6 +53,13 @@ export function WorkshopPanel(p: WorkshopProps) {
   return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
 }
 
+/** The Board receipt and the shared workshop marker are separate: a local overlay cannot open the next round. */
+function publicationUnconfirmed(session: Session | null, entries: readonly Stored<unknown>[]): boolean {
+  if (session?.stage !== "published") return false;
+  const marker = entries.find(row => row.id === sessionId(session.facilitator.id) && ownSession(row)?.id === session.id);
+  return !marker || !!marker.pending || !Number.isSafeInteger(marker.seq) || marker.seq <= 0;
+}
+
 function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
   const accessEnded = state.status === "access-removed" || state.status === "closed";
@@ -62,7 +69,8 @@ function WorkshopPane(p: WorkshopProps) {
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
   const facilitator = canFacilitate(room, session, me);
-  const starter = canStart(room) && (!session || session.stage === "published");
+  const waitingForPublication = publicationUnconfirmed(session, state.entries);
+  const starter = canStart(room) && (!session || (session.stage === "published" && !waitingForPublication));
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,8 +135,8 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const start = async (title: string) => {
     if (!isOpen() || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
-    const current = readSession(room.entries());
-    if (current?.id !== session?.id || current?.stage !== session?.stage) return;
+    const entries = room.entries(), current = readSession(entries);
+    if (current?.id !== session?.id || current?.stage !== session?.stage || publicationUnconfirmed(current, entries)) return;
     const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setSubmittingStart(true);
@@ -149,7 +157,7 @@ function WorkshopPane(p: WorkshopProps) {
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
+          {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" && !waitingForPublication ? "ok" : "progress"}>{waitingForPublication ? "Confirming publication" : STAGE_NAME[session.stage]}</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={closeWorkshop} />
         </span>
       </header>
@@ -176,7 +184,7 @@ function WorkshopPane(p: WorkshopProps) {
             <>
               <h2 class="wk-title">{session.title}</h2>
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
-              <Steps stage={session.stage} />
+              <Steps stage={waitingForPublication ? "decide" : session.stage} />
               {readOnly && session.stage !== "published" && (
                 <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote.</p>
               )}
@@ -196,7 +204,9 @@ function WorkshopPane(p: WorkshopProps) {
               {session.stage === "decide" && (facilitator
                 ? <Decide isOpen={isOpen} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
-              {session.stage === "published" && <Published session={session} />}
+              {session.stage === "published" && (waitingForPublication
+                ? <p class="chat-note" role="status">Waiting for Portal to confirm this workshop’s publication.</p>
+                : <Published session={session} />)}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}

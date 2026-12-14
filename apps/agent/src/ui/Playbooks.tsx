@@ -204,6 +204,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const [reload, refresh] = useState(0);
   const [search, paintSearch] = useState("");
   const searchText = useRef("");
+  const composingSearch = useRef(false);
   const setSearch = (text: string) => { searchText.current = text; paintSearch(text); };
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
@@ -366,8 +367,15 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {archive ? "Refresh my retired revisions" : "Refresh shared playbooks"}
       </Button>
     </div>}>
-    <form aria-label="Search shared playbooks" onSubmit={(event) => { event.preventDefault(); if (!retiring) { setPages([]); setQuery(searchText.current.trim()); refresh((n) => n + 1); } }}>
-      <label>Playbook title <input value={search} maxLength={120} disabled={retiring} onInput={(event) => setSearch(event.currentTarget.value)} /></label>
+    <form aria-label="Search shared playbooks" onSubmit={(event) => {
+      event.preventDefault();
+      if (retiring || composingSearch.current) return;
+      setPages([]); setQuery(searchText.current.trim()); refresh((n) => n + 1);
+    }}>
+      <label>Playbook title <input value={search} maxLength={120} disabled={retiring}
+        onCompositionStart={() => { composingSearch.current = true; }}
+        onCompositionEnd={(event) => { composingSearch.current = false; setSearch(event.currentTarget.value); }}
+        onInput={(event) => setSearch(event.currentTarget.value)} /></label>
       <Button size="sm" disabled={retiring} type="submit">Search</Button>
       {query && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => { setPages([]); setSearch(""); setQuery(""); }}>Clear search</Button>}
     </form>

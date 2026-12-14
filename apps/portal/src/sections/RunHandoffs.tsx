@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { mini } from "../host";
+import { mini, toPortalError } from "../host";
 import { boardContext } from "../projects";
 import { SnapshotBody } from "./Shared";
 import { viewOfSnapshot } from "../collab";
@@ -33,8 +33,15 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const inboxActive = useRef(false);
   const decisionsInFlight = useRef(new Set<string>());
   const [pendingDecisions, setPendingDecisions] = useState<ReadonlySet<string>>(new Set());
+  const unconfirmed = useRef(new Map<string, number>());
+  const [, paintUnconfirmed] = useState(0);
+  const markUnconfirmed = (offer: RunHandoff) => {
+    if (!inboxActive.current) return;
+    unconfirmed.current.set(offer.id, offer.version);
+    paintUnconfirmed(n => n + 1);
+  };
   const beginDecision = (offer: RunHandoff) => {
-    if (!inboxActive.current || decisionsInFlight.current.has(offer.id) ||
+    if (!inboxActive.current || decisionsInFlight.current.has(offer.id) || unconfirmed.current.get(offer.id) === offer.version ||
         (receipts.current.get(offer.id)?.version ?? 0) > offer.version) return false;
     decisionsInFlight.current.add(offer.id);
     setPendingDecisions(new Set(decisionsInFlight.current));
@@ -105,6 +112,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
+        decisionUnconfirmed={unconfirmed.current.get(current.id) === current.version} onUnconfirmed={markUnconfirmed}
         onReceipt={(receipt) => {
           if (!inboxActive.current) return;
           const previous = receipts.current.get(receipt.id);
@@ -121,10 +129,10 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision }: {
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed }: {
   account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onReceipt: (offer: RunHandoff) => void;
-  decisionPending: boolean; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
+  decisionPending: boolean; decisionUnconfirmed: boolean; onUnconfirmed: (offer: RunHandoff) => void; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
 }) {
   const s = useSession();
   const [choice, paintChoice] = useState("");
@@ -149,7 +157,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const recipient = bare(offer.to.id) === bare(s.me.user.id);
   const sender = bare(offer.from.id) === bare(s.me.user.id);
   const missingEvidence = offer.evidence.some((item) => item.accessible !== true);
-  const disabled = busy || refreshing || decisionPending;
+  const disabled = busy || refreshing || decisionPending || decisionUnconfirmed;
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
@@ -164,12 +172,35 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
       onReceipt(receipt);
       await refresh();
     } catch (e) {
-      if (live.current) setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");
+      const failure = toPortalError(e);
+      if (!failure.status || failure.status === 408 || failure.status >= 500) onUnconfirmed(offer);
+      if (live.current) setError(failure.message);
       // Refresh what Portal recorded; never replay a refusal, a race, or a lost response.
       await refresh();
     } finally {
       deciding.current = false;
       onEndDecision(offer.id);
+      if (live.current) setBusy(false);
+    }
+  }
+
+  async function checkDecision() {
+    if (!live.current || !currentReview() || !decisionUnconfirmed || deciding.current || decisionPending) return;
+    deciding.current = true; setBusy(true); setError(null);
+    try {
+      const exact = await api.checkRunHandoffDecision(account, offer);
+      if (!live.current || !currentReview()) return;
+      if (exact.version > offer.version) {
+        onReceipt(exact);
+        await refresh();
+      } else {
+        setError(exact.status === "expired" ? "Portal reports that this offer expired. Nothing was resent."
+          : "Portal still lists the handoff as offered. It has not confirmed an outcome. Nothing was resent.");
+      }
+    } catch {
+      if (live.current && currentReview()) setError("Could not confirm this handoff decision. Nothing was resent.");
+    } finally {
+      deciding.current = false;
       if (live.current) setBusy(false);
     }
   }
@@ -259,6 +290,10 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
           : <p role="alert">Shared evidence could not be confirmed.</p>}
       </Sheet>}
+      {decisionUnconfirmed && status === "offered" && <>
+        <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
+        <Button size="sm" disabled={busy || refreshing || decisionPending} onClick={() => void checkDecision()}>Check handoff decision</Button>
+      </>}
       {error && <div role="alert">{error}</div>}
     </Section>
   );

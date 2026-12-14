@@ -106,7 +106,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     editDraft(() => { if (field === "title") setTitle(value); else setNotes(value); });
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
-    currentText.current.notes === notes && currentAssignee.current === assignee;
+    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -152,7 +152,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return () => { live = false; };
   }, [sheet, task.id, task.work?.state, task.work?.wait, heldReadAttempt]);
   const [agentName, setAgentName] = useState("");
-  const [due, setDue] = useState(task.due ?? "");
+  const [due, paintDue] = useState(task.due ?? "");
+  const currentDue = useRef(due);
+  const dueReview = useRef(due);
+  const dueBase = dueReview.current;
+  const setDue = (value: string) => { currentDue.current = value; paintDue(value); };
   const [labels, setLabels] = useState(task.labels.join(", "));
   const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
   const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
@@ -171,14 +175,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const savingTask = useRef(false);
   useLayoutEffect(() => {
     const review = titleReview.current;
-    if (data.board.personal || review.sheet !== sheet || !sheet.open || savingTask.current ||
-        composingTaskText.current.has("title") || currentText.current.title !== review.value || task.title === review.value) return;
+    if (data.board.personal || review.sheet !== sheet || !sheet.open || savingTask.current) return;
     if (task.id !== baseTask.id || task.boardId !== baseTask.boardId ||
         task.workspaceId !== baseTask.workspaceId || task.projectId !== baseTask.projectId) return;
-    // Follow the board for an untouched title only. Leave Notes and other conflict bases as reviewed.
-    review.value = task.title;
-    setTitle(task.title);
-  }, [sheet, task, title, unfinishedTaskText, saving, data.board.personal]);
+    // Follow untouched values only; a local edit keeps the last value shown as its conflict base.
+    if (!composingTaskText.current.has("title") && currentText.current.title === review.value && task.title !== review.value) {
+      review.value = task.title;
+      setTitle(task.title);
+    }
+    const incomingDue = task.due ?? "";
+    if (currentDue.current === dueReview.current && incomingDue !== dueReview.current) {
+      dueReview.current = incomingDue;
+      setDue(incomingDue);
+    }
+  }, [sheet, task, title, due, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -318,7 +328,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       // teammates see the bot by the name its owner gave it
       if (chosenBot) p.assigneeLabel = chosenBot.title;
     }
-    if ((due || null) !== baseTask.due) p.due = due || null;
+    if (due !== dueBase) p.due = due || null;
     if ((milestoneId || null) !== (baseTask.milestoneId ?? null)) p.milestoneId = milestoneId || null;
     if ((risk || null) !== (baseTask.risk ?? null)) p.risk = risk || null;
     const l = parseLabels(labels);
@@ -326,9 +336,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
-  const textBase = (change: Pick<TaskPatch, "title">) =>
-    change.title !== undefined && titleBase !== baseTask.title ? { ...baseTask, title: titleBase } : baseTask;
+  }, [title, titleBase, notes, column, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  const patchBase = (change: Pick<TaskPatch, "title" | "due">) => {
+    const title = change.title === undefined ? baseTask.title : titleBase;
+    const due = change.due === undefined ? baseTask.due : dueBase || null;
+    return title === baseTask.title && due === baseTask.due ? baseTask : { ...baseTask, title, due };
+  };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);
   const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
@@ -357,7 +370,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       return sheet.open && now?.account === account && now?.org === org && now?.workspace === workspace && now?.project === project;
     };
     try {
-      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:textBase(patch)}:{}), ...(force?{force:true}:{}) });
+      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:patchBase(patch)}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
@@ -798,7 +811,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       {showProposals && api.proposals && <TaskProposals key={JSON.stringify([account,workspace,task.projectId,meId,task.id])}
         id={task.id} actor={meId} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
         onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
-      {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={textBase(reviewDraft)} draft={reviewDraft}
+      {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={patchBase(reviewDraft)} draft={reviewDraft}
         onClose={() => setReviewDraft(undefined)}
         onFinishWithoutEdits={() => { setReviewDraft(undefined); retire(); }}
         onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}

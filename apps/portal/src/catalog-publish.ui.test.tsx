@@ -5,13 +5,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { Catalog } from "./sections/Catalog";
 import { setAccount } from "./portal";
 
-const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn() }));
+const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn(), go: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture", me: { user: { id: fixture.actor } }, org: { id: "fixture-org", name: "Fixture", workspaces: [
     { id: "w1", slug: "design", name: "Team", projects: [{ id: "p1", slug: "release", name: "Release" }] },
     { id: "w2", slug: "delivery", name: "Team", projects: [{ id: "p2", slug: "release", name: "Release" }, { id: "p3", name: "Unique" }] },
   ] }, nav: { params: {} },
-  role: "owner", isAdmin: fixture.isAdmin, refreshBadges: fixture.refreshBadges,
+  role: "owner", isAdmin: fixture.isAdmin, refreshBadges: fixture.refreshBadges, go: fixture.go,
 }) }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
@@ -35,7 +35,7 @@ vi.mock("./portal", async original => ({
   putReviewedTemplate: fixture.saveTemplate,
 }));
 
-beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.actor = "user-a"; fixture.listings.mockReset(); fixture.publishedSettings.mockReset(); fixture.saveTemplate.mockReset(); });
+beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.actor = "user-a"; fixture.listings.mockReset(); fixture.publishedSettings.mockReset(); fixture.saveTemplate.mockReset(); fixture.go.mockReset(); fixture.refreshBadges.mockReset(); });
 
 it("cancels the old Catalog publish action and only submits a fresh review once", async () => {
   const root = document.createElement("div");
@@ -189,6 +189,53 @@ it("does not carry Catalog rows from one status filter into another", async () =
     expect(root.textContent).not.toContain("Old listing under All");
   } finally {
     release([]);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["missing status", "lost reply"])("does not claim a Catalog publish succeeded or allow resending after %s", async outcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  if (outcome === "lost reply") fixture.publish.mockRejectedValueOnce({ status: 503, message: "Synthetic upload reply missing" });
+  else fixture.publish.mockResolvedValueOnce({});
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<Catalog />, root));
+    await act(() => button("Publish…")?.click());
+    await act(() => button("Use a file path")?.click());
+    const path = root.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']")!;
+    await act(() => { path.value = "/fixture/reviewed.minipkg"; path.dispatchEvent(new Event("input", { bubbles: true })); });
+    if (outcome === "lost reply") {
+      const id = [...root.querySelectorAll("label")].find(label => label.textContent === "Who gets it")?.htmlFor;
+      const audience = root.querySelector<HTMLSelectElement>(`select[id="${id}"]`)!;
+      await act(() => { audience.value = "org"; audience.dispatchEvent(new Event("change", { bubbles: true })); });
+    }
+    const publish = button("Publish")!;
+    await act(async () => publish.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this publication"));
+    expect(root.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(path.value).toBe("/fixture/reviewed.minipkg");
+    expect(button("Publish")?.disabled).toBe(true);
+    await act(() => {
+      publish.click();
+      path.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(fixture.publish).toHaveBeenCalledTimes(1);
+    expect(fixture.upload).not.toHaveBeenCalled();
+    expect(fixture.refreshBadges).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain("Published for you only");
+    if (outcome === "lost reply") {
+      await act(() => button("Open Requests")?.click());
+      expect(fixture.go).toHaveBeenCalledExactlyOnceWith("requests");
+    } else {
+      expect(root.textContent).toContain("Look for this version in Mini Library");
+      expect(button("Open Requests")).toBeUndefined();
+      await act(() => button("Close")?.click());
+      expect(fixture.go).not.toHaveBeenCalled();
+    }
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.publish).toHaveBeenCalledTimes(1);
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }

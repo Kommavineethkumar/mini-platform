@@ -384,6 +384,31 @@ describe("a view of its own for an address (`fresh: true`, the shell's Fork the 
     expect(activate).not.toHaveBeenCalled(); expect(takePage).not.toHaveBeenCalled(); expect(openTab).not.toHaveBeenCalled(); expect(openBrowserView).not.toHaveBeenCalled();
   });
 
+  it.each(["only a snoozed tab", "another awake copy"] as const)(
+    "keeps the snooze on Fork resume with %s", async match => {
+      currentInstance = "fork_view";
+      const at = Date.now();
+      const snoozedUntil = at + 60_000;
+      const later = { id: "later", url, snoozedUntil };
+      const awake = { id: "awake", url };
+      tabs.value = { tabs: match === "only a snoozed tab" ? [later] : [later, awake] };
+      owners.value = { later: { instance: "fork_view", at }, awake: { instance: "fork_view", at } };
+
+      await handleViewParams({ url, fresh: true }, { resume: true });
+
+      expect(activate).not.toHaveBeenCalledWith("later");
+      expect(takePage).not.toHaveBeenCalledWith("later");
+      expect(openTab).not.toHaveBeenCalled();
+      if (match === "another awake copy") {
+        expect(activate).toHaveBeenCalledExactlyOnceWith("awake");
+        expect(takePage).toHaveBeenCalledExactlyOnceWith("awake");
+      } else {
+        expect(activate).not.toHaveBeenCalled();
+        expect(takePage).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it("a redelivered hand-off with an id it already applied opens no second tab", async () => {
     ledgerOn = true;
     await handleViewParams({ url, fresh: true }, { id: "f1" });

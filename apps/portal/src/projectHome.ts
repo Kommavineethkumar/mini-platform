@@ -116,6 +116,11 @@ export function projectHome(input: HomeInput): ProjectHome {
   };
 }
 
+/** Missing expiry metadata remains compatible with older Portal deployments. */
+export function evidenceIsCurrent(item: Pick<SnapshotMeta, "expiresAt">, now = Date.now()): boolean {
+  return item.expiresAt == null || item.expiresAt > now;
+}
+
 /** Shared items of this project that could be pinned: live, not yet pinned, newest first. */
 export function pinCandidates(snapshots: readonly SnapshotMeta[]): SnapshotMeta[] {
   return snapshots.filter((s) => s.pinnedAt == null).sort((a, b) => b.createdAt - a.createdAt);

@@ -2142,6 +2142,50 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
   });
 
+  it("does not start a new workshop until the published handoff has reached teammates", async () => {
+    const net = relay();
+    const room = net.room(WORKSHOP_ROOM);
+    const open = room.driver;
+    let held = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(room, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ops.some(op => op.op === "set" && (op.value as Session).stage === "published")) {
+          held++;
+          await gate;
+        }
+        return driver.send(ops);
+      } };
+    });
+    const board = fakeBoard();
+    const { a, b } = await startWorkshop(net, board);
+    await b.addIdea("Onboarding checklist");
+    await a.click("Open review and vote");
+    await tick(40);
+    await b.click("Vote for: Onboarding checklist");
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    try {
+      await a.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(held).toBe(1));
+      expect(board.tasks).toHaveLength(2);
+      expect(sessionIn(net)?.publication?.state).toBe("publishing");
+      expect(a.text()).not.toContain("Published to Teamboard");
+      expect(a.text()).toContain("Waiting for Portal to confirm this workshop’s publication.");
+      expect(a.button("Start a new workshop")).toBeNull();
+      expect(b.text()).not.toContain("Published to Teamboard");
+      await act(() => release());
+      await vi.waitFor(() => expect(b.text()).toContain('Decision "Onboarding checklist" is task tsk_2'));
+      expect(a.text()).toContain("Published to Teamboard");
+      expect(a.button("Start a new workshop")).not.toBeNull();
+      expect(board.tasks).toHaveLength(2);
+      expect(held).toBe(1);
+    } finally { release(); }
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);

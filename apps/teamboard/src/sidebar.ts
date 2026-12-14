@@ -68,10 +68,10 @@ export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<voi
   return new Promise((resolve) => { timer = setTimeout(() => void run().then(resolve), wait); });
 }
 
-/** Answers `sidebar.activate`: calls `open` with the task id. Returns the unsubscribe (a no-op if the host has no sidebar events). */
-export function onSidebarActivate(open: (taskId: string) => void): () => void {
+/** Answers `sidebar.activate`: calls `open` with the task id; an explicit refusal is not reported as opened. */
+export function onSidebarActivate(open: (taskId: string) => void | boolean): () => void {
   try {
-    return mini.sidebar.on("activate", ({ id }) => { open(id); return { opened: true }; });
+    return mini.sidebar.on("activate", ({ id }) => ({ opened: open(id) !== false }));
   } catch {
     return () => {};
   }

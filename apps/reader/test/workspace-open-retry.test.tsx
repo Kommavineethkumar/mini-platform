@@ -119,6 +119,39 @@ it.each(["same visit", "leave and return", "unavailable permission"] as const)(
   },
 );
 
+it.each(["one retry", "two retries", "workspace round trip"] as const)(
+  "keeps the editable typed path after a missing file retry only for the same visit: %s", async route => {
+    fx.params.path = "";
+    fx.stat.mockReset().mockRejectedValue(Object.assign(new Error("Fixture file is missing"), { code: "not_found" }));
+    await act(() => render(<App />, root));
+    const field = pathInput(), form = field?.form;
+    if (!field || !form) throw new Error("Missing Reader path form");
+    await act(() => {
+      field.value = typedPath;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    const retries = route === "two retries" ? 2 : 1;
+    for (let attempt = 0; attempt < retries; attempt++) {
+      await vi.waitFor(() => expect(root.textContent).toContain(missing));
+      const button = retry();
+      if (!button) throw new Error("Missing Retry opening PDF");
+      await act(() => { button.click(); button.click(); });
+    }
+    await vi.waitFor(() => expect(root.textContent).toContain(missing));
+    if (route === "workspace round trip") {
+      await act(() => changeWorkspace("local:two"));
+      await act(() => changeWorkspace("local:one"));
+    }
+    const back = backFromError();
+    if (!back) throw new Error("Missing Back from failed retry");
+    await act(() => back.click());
+    expect(pathInput()?.value).toBe(route === "workspace round trip" ? "" : typedPath);
+    expect(fx.stat.mock.calls).toEqual(Array.from({ length: retries + 1 }, () => [hostPath(typedPath)]));
+    expect(fx.read).not.toHaveBeenCalled();
+  },
+);
+
 it("does not copy an incoming Reader PDF path into the form when its open fails", async () => {
   fx.params.path = "notes/handoff/received.pdf";
   fx.stat.mockReset().mockRejectedValueOnce(Object.assign(new Error("Fixture open failed"), { code: "not_found" }));
@@ -342,6 +375,35 @@ it.each(["changed on entry", "changed during assembly", "stat unavailable", "tim
     } finally { middle.resolve(); }
   },
 );
+
+it("keeps an already shown copy warning on its PDF but not on a replacement document", async () => {
+  fx.stat.mockReset().mockResolvedValue(rangedStat(50));
+  fx.cap.mockImplementation(async (_cap: string, _op: string, input: { length: number }) => (
+    { content: Buffer.alloc(input.length, 7).toString("base64") }
+  ));
+  await openRangedCopy();
+  fx.stat.mockResolvedValueOnce(rangedStat(51));
+  await startCopy();
+  await vi.waitFor(() => expect(copyAlert()).toBe(changedCopy));
+  await turn("p");
+  expect(root.textContent).toContain("Showing page 1");
+  expect(copyAlert()).toBe(changedCopy);
+  expect(fx.download).not.toHaveBeenCalled();
+
+  const readReplacement = held<{ size: number; mtime: number }>();
+  fx.stat.mockReturnValueOnce(readReplacement.promise);
+  const callback = [...fx.commands][0];
+  if (!callback) throw new Error("Reader is not listening for view parameters");
+  try {
+    await act(() => callback({ name: "view.params", args: { path: "replacement-after-copy-warning.pdf", page: 3 } }));
+    expect(readerStatus()).toBe("loading");
+    expect(copyAlert()).toBeUndefined();
+    await act(() => readReplacement.resolve({ size: 1, mtime: 1 }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Showing page 3"));
+    expect(copyAlert()).toBeUndefined();
+    expect(fx.download).not.toHaveBeenCalled();
+  } finally { readReplacement.resolve({ size: 1, mtime: 1 }); }
+});
 
 it.each(["Cancel", "leave the workspace and return"] as const)(
   "retires a ranged copy while its opening source check is held: %s",

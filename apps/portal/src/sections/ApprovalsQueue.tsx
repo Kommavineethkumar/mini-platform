@@ -1,7 +1,7 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -48,12 +48,16 @@ export function ListingRows({ list, selected, onSelect }: { list: Listing[]; sel
 }
 
 /** Scan and permissions side by side, then a reason that sending back requires. No Block here: blocking keeps no reason. */
-export function ListingDecision({ listing, onDecided }: { listing: Listing; onDecided: () => unknown }) {
+export function ListingDecision({ listing, onDecided, isCurrent = () => true }: {
+  listing: Listing; onDecided: () => unknown; isCurrent?: () => boolean;
+}) {
   const s = useSession();
   const [reason, setReason] = useState("");
   const currentReason = useRef("");
   const composingReason = useRef(false);
   const deciding = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
@@ -62,7 +66,7 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
     if (!deciding.current) { currentReason.current = value; setReason(value); if (err) setErr(null); }
   };
   const decide = async (d: "approve" | "sendBack") => {
-    if (deciding.current || composingReason.current) return;
+    if (!live.current || !isCurrent() || deciding.current || composingReason.current) return;
     const text = currentReason.current;
     const e = reasonError(d, text);
     setErr(e);

@@ -9,8 +9,8 @@ import { setAccount } from "./portal";
 import { ProjectHome } from "./sections/ProjectHome";
 import { rollupProjects } from "./projects";
 
-const { read, pin, fresh, session } = vi.hoisted(() => ({
-  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
+const { read, pin, fresh, go, session } = vi.hoisted(() => ({
+  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
 }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
@@ -18,14 +18,14 @@ vi.mock("./portal", async original => ({
   pinSnapshot: pin,
   portfolios: async () => [],
 }));
-vi.mock("./session", () => ({ useSession: () => ({ account: session.account, org: { id: "fixture" }, me: { user: { id: session.actor } }, go: vi.fn() }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: session.account, org: { id: "fixture" }, me: { user: { id: session.actor } }, go }) }));
 vi.mock("./host", async original => {
   const actual = await original<typeof import("./host")>();
   return { ...actual, mini: { request: fresh } };
 });
 beforeEach(() => {
   session.account = "fixture-account"; session.actor = "u_me";
-  setAccount(session.account);
+  setAccount(session.account); go.mockClear();
   fresh.mockReset().mockResolvedValue({ portfolios: [] });
 });
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
@@ -226,6 +226,52 @@ it("does not let members change pins until a failed evidence refresh is retried 
     root.remove();
     read.mockReset();
     pin.mockReset();
+  }
+});
+
+it("retires expired project evidence and blocks stale actions at the expiry boundary", async () => {
+  const row = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  })[0]!;
+  const root = document.body.appendChild(document.createElement("div"));
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const now = Date.now();
+  const expiry = now + 1000;
+  read.mockResolvedValue([
+    snap({ id: "old-pin", title: "Earlier pinned evidence", authorName: "Teammate", pinnedAt: 5, expiresAt: expiry }),
+    snap({ id: "old-candidate", title: "Earlier candidate", expiresAt: expiry }),
+    snap({ id: "other-pin", title: "Still-readable pin", authorName: "Teammate", pinnedAt: 4 }),
+    snap({ id: "other-candidate", title: "Still-readable candidate" }),
+  ]);
+  pin.mockResolvedValue({ changed: true });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(async () => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
+    const oldOpen = root.querySelector<HTMLButtonElement>('[aria-label="Open Earlier pinned evidence in Shared"]')!;
+    const select = root.querySelector("select")!;
+    await act(() => { select.value = "old-candidate"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const oldPin = button("Pin")!;
+    expect(oldOpen).not.toBeNull();
+    expect(oldPin.disabled).toBe(false);
+    await act(() => { vi.setSystemTime(expiry); oldOpen.click(); oldPin.click(); });
+    expect(go).not.toHaveBeenCalled();
+    expect(pin).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(root.textContent).not.toContain("Earlier pinned evidence");
+    expect(root.textContent).not.toContain("Earlier candidate");
+    expect(root.textContent).toContain("Still-readable pin");
+    expect(root.textContent).toContain("Still-readable candidate");
+    expect(button("Pin")?.disabled).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open Still-readable pin in Shared"]')?.click());
+    expect(go).toHaveBeenCalledExactlyOnceWith("shared", { tab: "snapshots", snapshot: "other-pin" });
+  } finally {
+    await act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+    read.mockReset(); pin.mockReset();
   }
 });
 

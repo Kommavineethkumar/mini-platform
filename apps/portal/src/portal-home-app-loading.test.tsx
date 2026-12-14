@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Home } from "./sections/Home";
 
-const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn(), catalog: vi.fn(async () => [] as unknown[]) }));
+const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn(), catalog: vi.fn(async () => [] as unknown[]), workspaces: [] as { id: string; name: string; role: string; projects: never[] }[], wanted: undefined as string | undefined }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture-account", role: "member", isOperator: false,
   me: { user: { id: "member", name: "Ari" } },
-  org: { id: "fixture-org", name: "Studio", workspaces: [{ id: "studio", name: "Studio team", role: "member", projects: [] }] },
-  nav: { params: {} }, go: fx.go, nameOf: (id: string) => id,
+  org: { id: "fixture-org", name: "Studio", workspaces: fx.workspaces },
+  nav: { params: { workspace: fx.wanted } }, go: fx.go, nameOf: (id: string) => id,
 }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: fx.request } } }));
 vi.mock("./portal", async original => ({
@@ -27,6 +27,13 @@ vi.mock("./sections/Floor", () => ({ FloorOnHome: () => null }));
 vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false }));
 
 const root = document.createElement("div");
+const workspace = (id: string, name: string) => ({ id, name, role: "member", projects: [] as never[] });
+const studio = workspace("studio", "Studio team");
+const partner = workspace("partner", "Partner team");
+const paint = () => act(() => render(h(Home, {}), root));
+const homeApp = (id: string, name: string) => ({ packageId: id, name, required: true });
+const button = (name: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+beforeEach(() => { fx.workspaces = [studio]; fx.wanted = undefined; });
 afterEach(() => { render(null, root); fx.apps.mockReset(); fx.go.mockReset(); fx.catalog.mockClear(); });
 const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Apps for your workspace");
 
@@ -48,6 +55,49 @@ it.each([false, true])("distinguishes a held workspace-app check from a confirme
   }
   expect(fx.apps).toHaveBeenCalledTimes(1);
   expect(fx.go).not.toHaveBeenCalled();
+});
+
+it("reads newly joined workspace apps when membership appears while Home stays open", async () => {
+  let finish!: (items: unknown[]) => void;
+  const held = new Promise<unknown[]>(resolve => { finish = resolve; });
+  fx.workspaces = [];
+  fx.apps.mockResolvedValueOnce([homeApp("org.app", "Organisation default")]).mockReturnValueOnce(held);
+  try {
+    await paint();
+    await vi.waitFor(() => expect(section()?.textContent).toContain("Organisation default"));
+    fx.workspaces = [studio];
+    await paint();
+    expect(section()?.textContent).not.toContain("Organisation default");
+    expect(section()?.textContent).toContain("Checking workspace apps");
+    expect(fx.apps.mock.calls).toEqual([["fixture-org", undefined], ["fixture-org", "studio"]]);
+    expect(fx.catalog.mock.calls).toEqual([[{ org: "fixture-org", workspace: undefined }], [{ org: "fixture-org", workspace: "studio" }]]);
+    await act(async () => { finish([homeApp("studio.app", "Studio starter app")]); await held; });
+    await vi.waitFor(() => expect(section()?.textContent).toContain("Studio starter app"));
+    expect(section()?.textContent).toContain("Required");
+    expect(fx.go).not.toHaveBeenCalled();
+  } finally { finish([]); }
+});
+
+it("keeps an exact linked workspace unavailable until the member deliberately selects another", async () => {
+  fx.workspaces = [studio, partner];
+  fx.wanted = "partner";
+  fx.apps.mockImplementation(async (_org, id) => [homeApp(`${id}.app`, `${id} starter app`)]);
+  await paint();
+  await vi.waitFor(() => expect(section()?.textContent).toContain("partner starter app"));
+  expect(fx.apps.mock.calls).toEqual([["fixture-org", "partner"]]);
+  fx.workspaces = [studio];
+  await paint();
+  expect(section()?.textContent).toContain("The selected workspace isn't in your current list");
+  expect(section()?.textContent).not.toContain("partner starter app");
+  expect(fx.apps.mock.calls).toEqual([["fixture-org", "partner"]]);
+  expect(fx.catalog.mock.calls).toEqual([[{ org: "fixture-org", workspace: "partner" }]]);
+
+  await act(() => button("Studio team: show its apps")?.click());
+  await vi.waitFor(() => expect(section()?.textContent).toContain("studio starter app"));
+  fx.workspaces = [partner, studio];
+  await paint();
+  expect(button("Studio team: show its apps")?.getAttribute("aria-pressed")).toBe("true");
+  expect(fx.apps.mock.calls).toEqual([["fixture-org", "partner"], ["fixture-org", "studio"]]);
 });
 
 it.each([{ apps: null }, { items: [{}] }])("offers existing Retry for an unconfirmed workspace app list (%j)", async malformed => {

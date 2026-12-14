@@ -61,6 +61,7 @@ function DraftDialog(props: { tabId: string }) {
   const count = parts.length;
   const written = parts.some((p) => p.note.trim() !== "");
   const composing = parts.some((p) => p.id === composingPart.value);
+  const composingNow = () => parts.some((p) => p.id === composingPart.peek());
 
   // The newest part is the one the person just pointed at: its note takes the caret.
   useEffect(() => {
@@ -77,13 +78,13 @@ function DraftDialog(props: { tabId: string }) {
 
   // Closing can request a review, but only the distinct Discard notes button confirms it.
   const close = () => {
-    if (busy || designDraft.peek() !== draft) return;
+    if (busy || composingNow() || designDraft.peek() !== draft) return;
     if (written) { discardReviewed.value = draft; return; }
     discardDesignDraft();
   };
   const confirming = asked && written;
   const discard = () => {
-    if (busy || !confirming || discardReviewed.peek() !== draft || designDraft.peek() !== draft) return;
+    if (busy || composingNow() || !confirming || discardReviewed.peek() !== draft || designDraft.peek() !== draft) return;
     discardDesignDraft();
   };
   const send = async () => {
@@ -116,8 +117,8 @@ function DraftDialog(props: { tabId: string }) {
   return (
     <Dialog title="Tell the Agent about this page" width={520} onClose={close}
       footer={<>
-        <Button onClick={confirming ? () => { discardReviewed.value = null; } : close} disabled={busy}>{confirming ? "Keep editing" : "Cancel"}</Button>
-        {confirming && <Button kind="danger" onClick={discard} disabled={busy}>Discard notes</Button>}
+        <Button onClick={confirming ? () => { discardReviewed.value = null; } : close} disabled={busy || (!confirming && composing)}>{confirming ? "Keep editing" : "Cancel"}</Button>
+        {confirming && <Button kind="danger" onClick={discard} disabled={busy || composing}>Discard notes</Button>}
         <Button onClick={another} disabled={busy || composing || count >= DESIGN_LIMITS.parts}>Add another part</Button>
         <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Sending…" : "Ask the Agent"}</Button>
       </>}>
