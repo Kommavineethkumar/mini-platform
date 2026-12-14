@@ -27486,3 +27486,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block header or toolbar close during the exact active composition, and retire a discard prompt when composition starts. Stage the exact finished text before the next deliberate close; preserve normal review, clean closing and existing send behavior.
 
 **Verification:** Three old premature-close failures reproduced; 38 Chat UI/model plus 25 integration tests and Canvas TypeScript passed. Synthetic composition, no sends or native IME.
+
+## Prompt 3238: Team Board Portfolio viewers can retry a failed refresh
+
+**Status:** Verified on main (ae7d7dffe9123ef94b7d5bcf3db3bd0fcb3b6a73). Not deployed.
+
+**Prompt:** Give the current viewer a deliberate exact read-only Retry after a temporary refresh failure, showing previously confirmed commitments until verified replacement. Respect confirmed unavailability by clearing the old details. Coalesce duplicate clicks and leave lead workflows unchanged.
+
+**Verification:** Two old missing Retry failures reproduced; 42 offline tests and scoped Team Board TypeScript passed. No real portfolio writes or access changes.
+
+## Prompt 3239: Files follows through on a confirmed restore even after closing Rewind
+
+**Status:** Verified on main (c7faa2a896dd2c0991491671c76ab39115499876). Not deployed.
+
+**Prompt:** Refresh the still-open exact file once after its confirmed restore even if Rewind was dismissed. Keep any newer unsaved draft instead if present. Never reopen or reread the history, repeat restore, or touch another file/scope.
+
+**Verification:** Two old closed-panel failures reproduced; 189 offline tests and Files TypeScript passed. Synthetic worker only; no real file was restored.
+
+## Prompt 3240: Portal Roadmap retains later deadlines after an unavailable project batch
+
+**Status:** Verified on main (669140fbdb95cdbf623847a25a1486fecbbde900). Not deployed.
+
+**Prompt:** Continue existing bounded milestone reads for later already-visible projects if an earlier batch is unavailable. Keep the partial warning and concurrency cap; do not invent undated milestones or expand authority.
+
+**Verification:** Old seventh-project omission reproduced; 14 synthetic Portal tests and TypeScript passed. No real queries, writes, or deployment.
