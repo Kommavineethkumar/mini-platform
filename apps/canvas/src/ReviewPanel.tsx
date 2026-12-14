@@ -131,7 +131,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         )}
         {known && known.kind !== "frame" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
-            <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly}
+            <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly} clearable={known.kind !== "text"}
               onCancel={() => setProblem(null)}
               onCommit={(t) => {
                 if (!canCommit()) return;
@@ -271,7 +271,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
 }
 
 /** A teammate can revise the same text while this private edit is still in progress. */
-function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCommit(text: string): boolean | undefined }) {
+function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onCancel(): void; onCommit(text: string): boolean | undefined }) {
   type Draft = { text: string; base: string };
   const [draft, paintDraft] = useState<Draft>();
   const draftNow = useRef<Draft>();
@@ -306,7 +306,11 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
     if (!live.current || boardNow.current !== p.value || p.disabled || composing.current) return;
     const editing = draftNow.current;
     if (editing && editing.base !== p.value && reviewed !== editing) return;
-    if (!now.trim()) { reset(); return; }
+    if (!now.trim()) {
+      if (!p.clearable) { reset(); return; }
+      if (!retry) return; // An empty label only becomes a board edit on an explicit press, never on blur.
+      if (now !== "") { now = ""; update(now); }
+    }
     const prior = attempted.current;
     if (now === p.value || (prior?.text === now && prior.against === p.value && (!retry || prior.accepted))) return;
     const result = p.onCommit(now);
@@ -336,7 +340,9 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
       <Button size="sm" disabled={p.disabled} onClick={() => {
         if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);
       }}>Apply my text</Button>
-    </div> : refused !== undefined && <div>
+    </div> : p.clearable && draft && !draft.text.trim() && p.value && refused === undefined ? <Button size="sm" disabled={p.disabled} onClick={() => {
+      if (draft === draftNow.current && field.current) commit(field.current.value, true, draft);
+    }}>Clear label</Button> : refused !== undefined && <div>
       <p class="review-hint" id={statusId} role="status">Could not save this text edit. Your edit was kept.</p>
       <Button size="sm" disabled={p.disabled} onClick={() => {
         if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);

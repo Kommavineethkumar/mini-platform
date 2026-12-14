@@ -4083,6 +4083,74 @@ describe("Comments on frames", () => {
     expect(button("Apply my text")).toBeNull();
   });
 
+  it.each([true, false])("deliberately clears an empty Inspect label only after a press (teammate edit: %s)", async teammateEdited => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    await asha.update(id, rect({ kind: "sticky", x: 30, y: 30, parent: { id: "asha1:1", pos: "V" } }));
+    const relabel = async (text: string) => {
+      const frame = must(asha.get(id));
+      await act(async () => { await asha.update(id, { ...frame.value, text }, { ifSeq: frame.seq }); });
+    };
+    await relabel("Original sticky label");
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(editor()?.value).toBe("Original sticky label"));
+    const field = must(editor());
+    field.focus();
+    await act(() => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
+
+    const previous = teammateEdited ? "Teammate revised label" : "Original sticky label";
+    if (teammateEdited) await relabel(previous);
+    const confirm = teammateEdited ? "Apply my text" : "Clear label";
+    const beforeApply = net.log.length;
+    await act(() => field.blur());
+    expect(net.log).toHaveLength(beforeApply);
+    expect(asha.get(id)?.value.text).toBe(previous);
+    await waitFor(() => expect(button(confirm)).toBeTruthy());
+    expect(field.value).toBe("");
+    await click(button(confirm));
+    await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ kind: "sticky", text: "" }));
+    expect(net.log).toHaveLength(beforeApply + 1);
+    await click(button("Undo"));
+    await waitFor(() => expect(asha.get(id)?.value.text).toBe(previous));
+  });
+
+  it("still treats clearing a standalone text shape in Inspect as cancel", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    await asha.update(id, rect({ kind: "text", text: "Standalone wording", x: 30, y: 30,
+      fill: "none", stroke: "none", parent: { id: "asha1:1", pos: "V" } }));
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => button("Text: Standalone wording");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(row());
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(editor()?.value).toBe("Standalone wording"));
+    const field = must(editor());
+    const before = net.log.length;
+    field.focus();
+    await act(() => {
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+    });
+    expect(button("Clear label")).toBeNull();
+    expect(field.value).toBe("Standalone wording");
+    expect(asha.get(id)?.value).toMatchObject({ kind: "text", text: "Standalone wording" });
+    expect(net.log).toHaveLength(before);
+  });
+
   it("recovers the exact version history in Inspect without placing or sharing anything", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
