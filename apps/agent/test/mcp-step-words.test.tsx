@@ -8,6 +8,7 @@ import type { Step } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
 import { mcpFailureWords, stoppedServer } from "../src/core/mcpStepWords";
 import { StepRow } from "../src/ui/parts";
+import { NumbersMasked, shownMasked } from "../src/ui/numbersShown";
 
 const step = (error: string, over: Partial<Step> = {}): Step => ({
   id: "s1", kind: "tool", action: "mcp.github.search", title: "search", status: "error", startedAt: 1, input: {}, error, ...over,
@@ -83,6 +84,32 @@ describe("the row", () => {
     expect(root.querySelector(".step-err")).toBeNull();
     expect(follows(root.querySelector(".step-error"), toolsButton())).toBe(true);
     expect(root.querySelector(".step-detail")?.contains(toolsButton() ?? null)).toBe(true);
+  });
+
+  it("keeps existing display masking after explaining a stopped tool in both captions", () => {
+    const { c, openView } = ctl();
+    const fixture = "4242-4242-4242-4242";
+    const raw = `MCP server ${fixture}: the server stopped.`;
+    const words = `The ${fixture} tool stopped, so this step may not have finished. Start it again in Settings › Tools for the agent before you ask again.`;
+    const s = step(raw, { action: "mcp.fixture.read", title: "Read fixture" });
+    const show = (masked: boolean) => act(() => { render(<NumbersMasked.Provider value={masked}><StepRow step={s} c={c} /></NumbersMasked.Provider>, root); });
+    const caption = (expanded: boolean) => root.querySelector(expanded ? ".step-error" : ".step-err")?.textContent;
+    show(false);
+    expect(caption(false)).toBe(words);
+    show(true);
+    expect(shownMasked(words)).not.toBe(words);
+    expect(caption(false)).toBe(shownMasked(words));
+    expect(caption(false)).not.toContain(fixture);
+    expect(caption(false)).toContain("may not have finished");
+    expect(toolsButton()).toBeDefined();
+    act(() => { rowButton()?.click(); });
+    expect(caption(true)).toBe(shownMasked(words));
+    expect(caption(true)).not.toContain(fixture);
+    expect(toolsButton()).toBeDefined();
+    show(false);
+    expect(caption(true)).toBe(words);
+    expect(s.error).toBe(raw);
+    expect(openView).not.toHaveBeenCalled();
   });
 
   it("keeps other errors as they are, with no button", () => {

@@ -778,7 +778,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
   // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
   const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
-  const error = toolWords ?? (masked && step.error ? shownMasked(step.error) : step.error);
+  const errorWords = toolWords ?? step.error;
+  const error = masked && errorWords ? shownMasked(errorWords) : errorWords;
   const openTools = !compact && toolWords && c
     ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
     : null;
