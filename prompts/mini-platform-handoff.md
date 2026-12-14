@@ -23200,3 +23200,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disconnect a synthetic Canvas teammate during a real History restore, reconnect, and verify a deliberate copy recovers the exact shape from the new pre-restore backup without passive writes.
 
 **Verification:** The rejoined teammate saw the restored state, selected the exact backup without writing, and copied the intended shape once; both peers converged. 101 offline History tests and Canvas TypeScript passed. Tests only; not a product fix or native/deployed verification.
+
+## Prompt 2704: Files: keep checkpoint links behind the draft decision
+
+**Status:** Verified on main (77518efe1e68a0a7f1e5521e576b69076df5ce19). Not deployed.
+
+**Prompt:** When a file checkpoint card opens a different file, tie the file and history reads to the same draft navigation decision; keep workspace-only history independent.
+
+**Verification:** Both dirty-draft cases made a premature read on the old source. 157 focused offline tests and Files TypeScript passed. Keep editing sends no target reads; Discard or a clean preview reads each requested resource once. No restore, writes, or native session exercised.
