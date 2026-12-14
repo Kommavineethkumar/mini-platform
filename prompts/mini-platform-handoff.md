@@ -24412,3 +24412,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a teammate date change reorders Roadmap marks, keep focus and the tab stop on the same project/milestone identity. Start arrow navigation from the actual focused mark, without capturing keys from ordinary project title controls.
 
 **Verification:** Old fixture moved the tab stop off the focused milestone; 13 focused tests and scoped TypeScript passed on 173 exact inputs. No native keyboard, write, or deployed verification.
+
+## Prompt 2855: Keep the last verified Browser bookmarks when a read is incomplete
+
+**Status:** Verified on main (d1ae9970e9361f1e794d5f5061bf35d7c254dc1c). Not deployed.
+
+**Prompt:** Treat a partially readable Bookmarks response as unavailable rather than empty. Keep any previously verified rows and offer a read-only Retry; only display the complete replacement after a confirmed read.
+
+**Verification:** Two old rendered cases lost the cache or implied empty with no Retry. All 155 focused tests and scoped TypeScript passed. Fixture asserted no storage writes, no native or deployed check.
+
+## Prompt 2856: Keep keyboard focus while Agent retries a run’s trigger details
+
+**Status:** Verified on main (180299a7df549b513f5941c6e7ca7feb37ad9860). Not deployed.
+
+**Prompt:** Retain Retry while one read is pending. On recovery, move focus to the recovered trigger label only if the user left it on Retry. Do not start anything or change an outside focus target.
+
+**Verification:** Old renderer lost focused Retry; all 50 focused fixtures and scoped TypeScript passed. Verified read-only synthetic trigger lookup and no run start.
