@@ -22992,3 +22992,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not present an unreadable saved-chat list as empty. Offer the existing workspace-scoped Retry, maintain keyboard focus, and ignore a late list after switching workspaces.
 
 **Verification:** Three intended failures before the fix; 54 offline panel and avatar tests plus Agent TypeScript passed. No chat creation, send, model, or permission change.
+
+## Prompt 2678: Browser preserves closed tabs when history cannot be read
+
+**Status:** Verified on main (c289598bf7997dda996160db06ec0ef218396b9d). Not deployed.
+
+**Prompt:** If ordinary Reopen Closed Tab receives an unreadable or incomplete history, report that it could not be confirmed rather than reopening the wrong older tab or replacing the history. Retry after a complete read.
+
+**Verification:** Two intended failures and two passing failure controls. 54 related tests, 16 navigation tests and Browser TypeScript passed. Synthetic data only; no native or durable atomic restore claim.
