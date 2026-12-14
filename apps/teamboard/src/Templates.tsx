@@ -49,11 +49,12 @@ export function useTemplates(api: BoardApi) {
 
 /** One template as a tile: its columns in order and its fields. */
 function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: boolean; onPick: () => void; busy: boolean; disabled: boolean }) {
+  const source = t.builtin === true ? "Built-in" : t.builtin === false ? "Organisation template" : undefined;
   return (
     <div class={`tpl${selected ? " sel" : ""}`}>
       <div class="tpl-head">
         <b>{t.name}</b>
-        {!t.builtin && <span class="tpl-own">Yours</span>}
+        {source && <span class="tpl-own">{source}</span>}
       </div>
       {t.description && <div class="tpl-desc">{t.description}</div>}
       <div class="tpl-cols" aria-label="Columns">{t.columns.map((c, i) => <span key={c.id}>{i > 0 && <Icon name="right" size={10} />}{c.name}</span>)}</div>
