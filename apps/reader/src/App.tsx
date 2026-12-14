@@ -966,6 +966,10 @@ export function App() {
   };
   const toggleView = () => {
     const to = ui.current.view() === "reflow" ? "page" : "reflow";
+    if (to === "reflow" && session.state.textless && !session.state.textFailed) {
+      say("No selectable text in this PDF.");
+      return;
+    }
     change({ view: to });
     // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
     const L = layers.current;

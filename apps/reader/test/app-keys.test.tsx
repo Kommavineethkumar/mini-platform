@@ -840,6 +840,27 @@ describe("the hand tool shortcut", () => {
   });
 });
 
+it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable through Reader shortcuts from %s", async start => {
+  if (start === "reflow") await pressAll("r");
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => {
+      reader.state = { ...before, model: null, preview: null, textless: true, textFailed: false, extracted: before.pages };
+      reader.observe(151);
+    });
+    expect(view()).toBe(start);
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view (reflow)"]');
+    expect(toggle?.disabled).toBe(start === "page");
+    await pressAll("r");
+    expect(view()).toBe("page");
+    expect(reader.state.page).toBe(151);
+    if (start === "page") {
+      await vi.waitFor(() => expect(host.querySelector('.sr[role="status"]')?.textContent).toBe("No selectable text in this PDF."));
+      expect(h.saved).toEqual([]);
+    }
+  } finally { reader.state = before; }
+});
+
 describe("switching views keeps the page", () => {
   it("leaving the reading view lands on the page it was on, not where the pane was scrolled", async () => {
     await pressAll("r");
