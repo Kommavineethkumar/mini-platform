@@ -23298,3 +23298,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Extend the opt-in two-disposable-Portal project-move rehearsal. Import a synthetic project with an explicit assignee mapping to an already-authorized destination workspace member. Using that member’s ordinary fixture credentials and source-rendered Team Board, start in another accessible project, select the imported assignment in My Tasks by the actual destination project label, open the exact imported task and deliberately post one destination-only comment. A separate authorized destination teammate reopens that exact task and sees exactly one comment from the mapped member; a same-title task in another destination project and the source task stay untouched, and the excluded source comment does not travel. Never use the importer’s credentials for the member’s path, add a role grant to get the test to pass, or change the product to auto-post.
 
 **Dependencies and acceptance:** Reuse `tools/e2e/project-move.e2e.mjs` for the explicit map and import receipt, and the ordinary My Tasks → Task Sheet route in `apps/teamboard/src/MyTasks.tsx`. Record exact workspace/project/task IDs, identities, source revisions and one deliberate destination write. If the existing normal destination role cannot post, record that blocker instead of granting access. This loopback, synthetic acceptance would not establish native launch, installed-client navigation or a deployed Portal result.
+
+## Prompt 2716: Library: distinguish installed versions from saved listings
+
+**Status:** Verified on main (907411d4ffea7a2bdde4a114eafe9b69b026ffc6). Not deployed.
+
+**Prompt:** In saved catalog app details, show the installed version only from exact installed evidence; label the separately listed version, and say when the installed version cannot be confirmed.
+
+**Verification:** Two focused regressions failed before and passed after; full Shell TypeScript passed. Wider offline suite: 78 passed, 1 opt-in skipped, 1 previously known catalogue call-count failure unchanged. No real installation, update or extra inventory read.
