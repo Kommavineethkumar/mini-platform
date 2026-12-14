@@ -388,6 +388,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
     type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: true, now,
     ...(entry.name ? { name: entry.name } : {}),
+    ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),

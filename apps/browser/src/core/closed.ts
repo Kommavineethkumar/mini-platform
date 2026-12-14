@@ -20,6 +20,8 @@ export interface ClosedTab {
   pinned?: boolean;
   /** Explicit local mute choice, not an engine confirmation. Unmuted and older records omit it. */
   muted?: true;
+  /** Explicit per-tab choice only; the registry still resolves availability and defaults. */
+  engine?: string;
   home?: Tab["home"];
   scroll?: { x: number; y: number };
   /** The project profile the tab was in (`project-<key>`): it comes back there, never in another profile. */
@@ -36,8 +38,10 @@ export interface ClosedTab {
 
 interface Closing {
   url: string; title: string; name?: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
-  muted?: boolean; home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
+  muted?: boolean; engine?: Tab["engine"]; home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
+
+const isEngineChoice = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 const validOpened = (t: unknown, closedAt: number): t is number => typeof t === "number" && Number.isFinite(t) && t > 0 && t <= closedAt;
 
@@ -56,6 +60,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
     ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.muted === true ? { muted: true } : {}),
+    ...(isEngineChoice(t.engine) ? { engine: t.engine } : {}),
     ...(t.profile ? { profile: t.profile } : {}),
     ...(validOpened(t.openedAt, now) ? { openedAt: t.openedAt } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
@@ -132,6 +137,7 @@ export function readClosed(raw: unknown): ClosedTab[] {
     const name = tabName(r.name);
     out.push({ url: r.url, ...(name ? { name } : {}), title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(r.muted === true ? { muted: true } : {}),
+      ...(isEngineChoice(r.engine) ? { engine: r.engine } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
       ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
   }
