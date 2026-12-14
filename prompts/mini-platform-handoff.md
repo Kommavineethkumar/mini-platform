@@ -24620,3 +24620,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer Use saved wording instead beside Keep my draft when the saved note has changed. Adopt the exact visible wording into the current editor only; do not resave, close, send, pin, or change another note.
 
 **Verification:** Rendered conflict fixture adopts exact visible wording without writes, preserves the sibling and focus, and still validates a later deliberate Save. 38 focused tests and scoped TypeScript passed. No real model or provider verification.
+
+## Prompt 2881: Canvas Comments: keep an unsent reply available when the room reaches capacity
+
+**Status:** Verified on main (c8bb3112cf4bf8bd399841042617be7d225a5d4c). Not deployed.
+
+**Prompt:** When a teammate fills the room, keep the unsent reply copyable, prevent a send or reservation, and make the exact draft editable again when space returns. Don’t post automatically.
+
+**Verification:** Bounded simulated two-editor relay fills all entries during editing, confirms no attempted write and exact retained text, then frees a slot and sends once by explicit user action. 81 focused tests and TypeScript passed; remaining cases filtered or opt-in. No deployed or native verification.
+
+## Prompt 2882: Team Board New Mail: prevent losing edits during the first send
+
+**Status:** Verified on main (d5ba4230d8e0a45745fed9f8cf62d3a2d92fd6f2). Not deployed.
+
+**Prompt:** Lock Subject and Message from the instant the first send starts until its result. If the send is refused, restore editability with the original text. Keep existing transport, recipient, and refresh behavior unchanged.
+
+**Verification:** Rendered new-mail regression holds one synthetic first send, attempts same-turn input, then refuses. Patched composer shows exact submitted text and re-enables editing. All 87 focused Inbox tests and TypeScript passed. No actual mail sent.
+
+## Prompt 2883: Browser Downloads: resume settling after a focused shelf action disappears
+
+**Status:** Verified on main (563dd3197696152797836a2f283b2b527e095de1). Not deployed.
+
+**Prompt:** If a shelf row disappears while focused, release only the stale focus hold so new downloads can settle normally. Keep holding when keyboard focus or the pointer really remains inside.
+
+**Verification:** Rendered timing regression focuses an expanded shelf control, removes that row, and verifies a second download settles without collapsing the shelf. 35 focused tests and TypeScript passed. Native focus and live downloads not verified.
