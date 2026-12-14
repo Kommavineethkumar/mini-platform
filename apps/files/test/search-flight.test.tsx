@@ -138,6 +138,38 @@ describe("Files content search", () => {
     expect(apiMocks.read.mock.calls).toHaveLength(fileReads);
   });
 
+  it.each(["pointer", "keyboard"])("opens a current Files search result during a quiet refresh (%s)", async route => {
+    await type("handoff");
+    await wait(300);
+    await act(async () => { must(pending[0]).ok(hit("handoff.md")); await vi.advanceTimersByTimeAsync(0); });
+    const row = must(host.querySelector<HTMLButtonElement>('[role="option"][title="handoff.md"]'));
+    const listing = must(await apiMocks.list.mock.results.at(-1)?.value, "initial folder list");
+    let complete!: (value: typeof listing) => void;
+    const refresh = new Promise<typeof listing>(resolve => { complete = resolve; });
+    apiMocks.list.mockReturnValueOnce(refresh);
+    const listCount = apiMocks.list.mock.calls.length, reads = apiMocks.read.mock.calls.length;
+    try {
+      await act(() => { must(sdk.onFolderChange, "watcher")(); });
+      await wait(300);
+      expect(apiMocks.list.mock.calls).toHaveLength(listCount + 1);
+      await act(async () => {
+        if (route === "pointer") row.click();
+        else {
+          row.focus();
+          row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        }
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["handoff.md"]]);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("handoff.md");
+    } finally {
+      await act(async () => { complete(listing); await refresh; });
+    }
+    expect(host.querySelector(".preview-path")?.textContent).toBe("handoff.md");
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["handoff.md"]]);
+    expect(apiMocks.search.mock.calls).toEqual([["handoff", ""]]);
+  });
+
   it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
     for (const q of ["ref", "refa", "refac", "refactor"]) { await type(q); await wait(400); }
     expect(peak).toBe(1);
