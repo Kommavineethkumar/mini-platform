@@ -23884,3 +23884,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hold the exact in-view pilot draft after a lost confirmation. Offer a fresh read-only rollout status check that distinguishes matching state from proof that this request created it. Do not repeat Start pilot automatically.
 
 **Verification:** Old code lacked the status check. All eight focused synthetic tests and Portal TypeScript passed, including temporary read failure, mismatched pilots and one original POST. View-local only; no live rollout or deployment.
+
+## Prompt 2789: Team Board test: exercise the actual uncached planning read path
+
+**Status:** Verified on main (83d8212de25a906faf2f89971bbe8312da6f8cc2). Not deployed.
+
+**Prompt:** Route exact no-store comments and board inspection reads to the fake Portal in the planning fixture. Keep the product and test assertions unchanged.
+
+**Verification:** Old fixture threw 29 missing-bridge errors; new fixture threw none. 70 tests passed and TypeScript passed, excluding one unrelated timeline assertion that also fails on old code; one opt-in skipped. Test only, not a product fix.
+
+## Prompt 2790: Team Board test: check exact timeline labels on Monday and Thursday
+
+**Status:** Verified on main (ae370d0e4d6fc210ee8bf8df4fc99524c28fb7bf). Not deployed.
+
+**Prompt:** Use deterministic local dates on both sides of the Today label overlap so the fixture checks visible Monday labels, including the month boundary, without weakening task or milestone checks.
+
+**Verification:** Old fixture expected five visible labels even on Monday when Today intentionally hides one. 80 offline tests passed; both date cases also passed in a second timezone, and strict TypeScript passed. No product code changed.
+
+## Prompt 2791: Browser: keep toolbar pins tied to the page the user selected
+
+**Status:** Verified on main (1039449dab5dbbeb6e40899f6ad780b6dc3e9b45). Not deployed.
+
+**Prompt:** Recheck the exact original page after the place action loads on either toolbar. If it changed, show a retry message instead of pinning the replacement. A deliberate fresh click still works.
+
+**Verification:** Both original toolbar paths pinned the replacement in the delayed synthetic fixture. All 28 focused tests and Browser TypeScript passed. No native, live, or deployment proof.
