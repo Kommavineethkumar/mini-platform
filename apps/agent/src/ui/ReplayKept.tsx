@@ -73,23 +73,34 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const opening = useRef<symbol>();
   const setAsk = (next?: Ask) => { askRef.current = next; paintAsk(next); };
   const isAsk = (candidate: Ask) => askRef.current === candidate;
+  const [bulk, paintBulk] = useState<Bulk>();
+  const bulkRef = useRef<Bulk>();
+  const [bulkReadError, setBulkReadError] = useState("");
+  const setBulk = (next?: Bulk) => { bulkRef.current = next; paintBulk(next); };
+  const retireBulkPreview = () => {
+    if (bulkRef.current?.at !== "doing") setBulk();
+    setBulkReadError("");
+  };
   useLayoutEffect(() => {
     if (visible.current) opening.current = Symbol();
     paintAsk(undefined);
+    retireBulkPreview();
     return () => { opening.current = undefined; askRef.current = undefined; };
   }, [conv.id]);
   const toggle = () => {
     visible.current = !visible.current;
     opening.current = visible.current ? Symbol() : undefined;
-    // Hiding dismisses the single-run review, not a release the person already confirmed.
-    if (!visible.current && askRef.current?.at !== "doing") setAsk(undefined);
+    // Hiding dismisses previews, not a release the person already confirmed.
+    if (!visible.current) {
+      if (askRef.current?.at !== "doing") setAsk();
+      retireBulkPreview();
+    }
     setOpen(visible.current);
   };
   const [done, setDone] = useState<Done | undefined>(() => {
     const d = c.replayLetGoHeld?.(conv);
     return d ? { at: "done", done: d } : undefined;
   });
-  const [bulk, setBulk] = useState<Bulk | undefined>(undefined);
   const turnCount = replayTurns(conv).length;
   const [before, setBefore] = useState(turnCount);
   const box = useRef<HTMLElement>(null);
@@ -124,6 +135,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     if (c.replayLetGoHeld) setDone((cur) => (d ? (cur && cur.done.undos === d.undos ? cur : { at: "done", done: d }) : cur?.at === "undone" ? cur : undefined));
     setBefore((b) => (b >= 2 && b <= turnCount ? b : turnCount));
     setBulk(undefined);
+    setBulkReadError("");
   }, [conv.id, conv.items.length]);
   const bulkOn = !!(c.replayLetGoBeforeCheck && c.replayLetGoBefore);
   const until = c.replayLetGoHeld ? "until you send another message or close the Agent" : "until you close Replay";
@@ -180,34 +192,44 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     }
   };
   const checkBefore = async () => {
-    if (!c.replayLetGoBeforeCheck) return;
+    const view = opening.current;
+    if (!view || !c.replayLetGoBeforeCheck || (bulkRef.current && bulkRef.current.at !== "refused")) return;
     const n = before;
+    const checking: Bulk = { at: "checking", before: n };
+    const current = () => opening.current === view && bulkRef.current === checking;
     setError("");
-    setBulk({ at: "checking", before: n });
+    setBulkReadError("");
+    setBulk(checking);
     try {
       const res = await c.replayLetGoBeforeCheck(conv, n);
-      setBulk(res.ok ? { at: "checked", before: n, scope: res.scope } : { at: "refused", before: n, reason: res.reason });
+      if (current()) setBulk(res.ok ? { at: "checked", before: n, scope: res.scope } : { at: "refused", before: n, reason: res.reason });
     } catch (e) {
-      setBulk(undefined);
-      setError(`Mini could not check these copies: ${errText(e)}`);
+      if (!current()) return;
+      setBulk();
+      setBulkReadError(`Mini could not check these copies: ${errText(e)}`);
     }
   };
   const confirmBefore = async () => {
-    if (bulk?.at !== "checked" || !c.replayLetGoBefore) return;
+    const view = opening.current;
+    if (!view || bulk?.at !== "checked" || bulkRef.current !== bulk || !c.replayLetGoBefore) return;
     const { before: n, scope } = bulk;
     setError("");
     setBulk({ at: "doing", before: n, scope });
+    const refused = (reason: string) => {
+      setBulk(opening.current === view ? bulk : undefined);
+      setError(reason);
+    };
     try {
       const res = await c.replayLetGoBefore(conv, n, scope.runs.map((r) => r.checkpointId));
-      if (res.ok) { setBulk(undefined); setDone({ at: "done", done: res.done }); }
-      else { setBulk({ at: "checked", before: n, scope }); setError(res.reason); }
+      if (res.ok) { setBulk(); setDone({ at: "done", done: res.done }); }
+      else refused(res.reason);
     } catch (e) {
-      setBulk({ at: "checked", before: n, scope });
-      setError(errText(e));
+      refused(errText(e));
     }
   };
   const cancelBefore = () => {
-    setBulk(undefined);
+    setBulk();
+    setBulkReadError("");
     setError("");
     focus("Let go of everything before turn");
   };
@@ -291,6 +313,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     );
   };
 
+  const visibleError = error || (open ? bulkReadError : "");
   return (
     <section ref={box} class="ag-replay-kept" aria-labelledby="ag-replay-kept-h" aria-busy={open && busy}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0, paddingTop: "var(--sp-2)", borderTop: "var(--bw) solid var(--hair)" }}>
@@ -302,7 +325,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
         </Button>
       </div>
       <span class="muted">Copies of each file from before and after a run's changes, so a rewind can put them back.</span>
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+      {visibleError && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(visibleError)}</div>}
       {open && busy && <span class="muted" role="status">Checking what this chat keeps…</span>}
       {open && readFailed && (
         <div style={row}>
@@ -333,7 +356,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
                   <label style={row}>
                     <span>Keep copies from</span>
                     <select class="inp" value={String(before)} disabled={!!bulk && bulk.at !== "refused"}
-                      onChange={(e) => { setBefore(Number(e.currentTarget.value)); setBulk(undefined); }}>
+                      onChange={(e) => { setBefore(Number(e.currentTarget.value)); retireBulkPreview(); }}>
                       {Array.from({ length: turnCount - 1 }, (_, i) => i + 2).map((t) => (
                         <option key={t} value={String(t)}>{t === turnCount ? `turn ${t}, the last` : `turn ${t} on`}</option>
                       ))}
