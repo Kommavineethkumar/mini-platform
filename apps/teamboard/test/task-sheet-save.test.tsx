@@ -604,8 +604,11 @@ async function sharedTitleFixture(writable = true) {
     if (patch.title !== undefined && patch.base?.title !== current.title && patch.title !== current.title) {
       throw new Error("A teammate changed title. Review the latest task before saving.");
     }
-    const { title, notes } = patch;
-    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes };
+    if (patch.due !== undefined && patch.base?.due !== current.due && patch.due !== current.due) {
+      throw new Error("A teammate changed due. Review the latest task before saving.");
+    }
+    const { title, notes, due } = patch;
+    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due };
     return current;
   });
   const api = {
@@ -787,4 +790,52 @@ it("keeps an in-progress title and its own reviewed base when a teammate changes
   expect(fx.title().value).toBe("My completed title draft");
   expect(fx.closed).not.toHaveBeenCalled();
   expect(root.textContent).toContain("A teammate changed title.");
+});
+
+it.each([
+  { start: null, next: "2040-04-09" },
+  { start: "2040-04-05", next: "2040-04-09" },
+  { start: "2040-04-05", next: null },
+])("follows a teammate's untouched deadline ($start to $next) without resending it", async ({ start, next }) => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, due: start };
+  const due = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  await fx.show(first);
+  const field = due();
+  await act(() => editTaskText(fx.notes(), "My unsent release notes"));
+  await fx.show({ ...first, due: next, updatedAt: 11 });
+  expect(due()).toBe(field);
+  expect(field.value).toBe(next ?? "");
+  expect(!!button("Clear")).toBe(next !== null);
+  expect(fx.notes().value).toBe("My unsent release notes");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: "My unsent release notes", base: first });
+  expect(fx.current().due).toBe(next);
+  expect(fx.closed).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])("keeps the deadline draft and its last shown base if a teammate changes again: %s", async changesAgain => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, due: null };
+  const shown = "2040-04-09", wanted = "2040-04-12";
+  const due = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  await fx.show(first);
+  await fx.show({ ...first, due: shown, updatedAt: 11 });
+  expect(due().value).toBe(shown);
+  await act(() => editTaskText(due(), wanted));
+  if (changesAgain) await fx.show({ ...first, due: "2040-04-10", updatedAt: 12 });
+  expect(due().value).toBe(wanted);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { due: wanted, base: { ...first, due: shown } });
+  if (changesAgain) {
+    expect(fx.current().due).toBe("2040-04-10");
+    expect(due().value).toBe(wanted);
+    expect(root.textContent).toContain("A teammate changed due.");
+    expect(fx.closed).not.toHaveBeenCalled();
+  } else {
+    expect(fx.current().due).toBe(wanted);
+    expect(fx.closed).toHaveBeenCalledTimes(1);
+  }
 });
