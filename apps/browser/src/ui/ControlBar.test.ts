@@ -75,6 +75,38 @@ describe("when the person has the page", () => {
   });
 });
 
+it.each(["driving", "paused", "newer focus", "different tab"] as const)(
+  "focuses the confirmed takeover status only for its original control (%s)", async (scenario) => {
+    const paused = scenario === "paused";
+    const source = tab({ control: paused ? "person" : "agent", paused, openedAt: 1 });
+    await show(h(ControlBar, { tab: source }));
+    const take = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Take over");
+    if (!take) throw new Error("Missing Take over");
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      take.focus();
+      expect(document.activeElement).toBe(take);
+      await act(() => { take.click(); });
+      expect(agent.takeOver).toHaveBeenCalledExactlyOnceWith("ag");
+      expect(document.activeElement).toBe(take);
+      if (scenario === "newer focus") outside.focus();
+
+      await show(h(ControlBar, { tab: { ...source, id: scenario === "different tab" ? "different" : source.id, control: "person", paused: false } }));
+      const status = root.querySelector(".ab-text b");
+      expect(status?.textContent).toBe("You have control of this tab");
+      if (scenario === "newer focus") expect(document.activeElement).toBe(outside);
+      else if (scenario === "different tab") expect(document.activeElement).not.toBe(status);
+      else {
+        expect(document.activeElement).toBe(status);
+        expect((status as HTMLElement).tabIndex).toBe(-1);
+      }
+      expect(agent.takeOver).toHaveBeenCalledOnce();
+      expect(agent.resume).not.toHaveBeenCalled();
+      expect(agent.stopAgent).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  },
+);
+
 describe("the agent asks to use the person's own tab", () => {
   it("Allow for this task and Don't allow answer the request", async () => {
     const spy = vi.spyOn(Acc, "answerAccess");

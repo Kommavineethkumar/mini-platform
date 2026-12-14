@@ -1,7 +1,7 @@
 // See and steer (H8): the bar that tells the person what the agent is doing on a tab and lets them pause it, take the page, hand it
 // back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
 // step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { Button, Icon } from "@mini/kit";
 import { accessGranted, accessRequests, answerAccess, grants, revokeAccess, type AccessRequest } from "../access";
@@ -60,6 +60,27 @@ export function ControlBar({ tab }: { tab: Tab }) {
     // Stop owns this tab even if a competing click arrives before the buttons repaint.
     if (!stopping.peek().has(tab.id)) void action(tab.id);
   };
+  const status = useRef<HTMLElement>(null);
+  const focusAfterTakeover = useRef<{ from: HTMLButtonElement; visit: string }>();
+  const { account, org, workspace, project } = mini.context ?? {};
+  const visit = JSON.stringify([account, org, workspace, project, tab.id, tab.url, tab.openedAt, tab.profile]);
+  const takeover = (from: EventTarget | null) => {
+    if (stopping.peek().has(tab.id)) return;
+    focusAfterTakeover.current = from instanceof HTMLButtonElement && from === document.activeElement ? { from, visit } : undefined;
+    steer(takeOver);
+  };
+  // Sample ownership before repaint replaces the button, then respect any intervening focus change.
+  const ownsTakeoverFocus = focusAfterTakeover.current?.from === document.activeElement;
+  useLayoutEffect(() => {
+    const review = focusAfterTakeover.current;
+    if (!review) return;
+    if (review.visit !== visit) { focusAfterTakeover.current = undefined; return; }
+    if (driving || tab.paused) return;
+    focusAfterTakeover.current = undefined;
+    if (ownsTakeoverFocus && (document.activeElement === review.from || document.activeElement === document.body)) {
+      status.current?.focus({ preventScroll: true });
+    }
+  });
   // Only the driving bar changes with time: the step line turns to "deciding" and a step's error goes after 30 s.
   const timed = () => {
     const s = agentSteps.value[tab.id];
@@ -79,7 +100,7 @@ export function ControlBar({ tab }: { tab: Tab }) {
         {err && <span class="err" role="status" title={err}><Icon name="warn" size={12} />{err}</span>}
         <div class="ab-actions">
           <Button size="sm" kind="ghost" icon="pause" disabled={releasing} onClick={() => steer(pauseAgent)}>Pause</Button>
-          <Button size="sm" icon="hand" disabled={releasing} onClick={() => steer(takeOver)}>Take over</Button>
+          <Button size="sm" icon="hand" disabled={releasing} onClick={e => takeover(e.currentTarget)}>Take over</Button>
           <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={releasing} onClick={() => void stop(tab.id)}>Stop</Button>
         </div>
       </div>
@@ -90,12 +111,12 @@ export function ControlBar({ tab }: { tab: Tab }) {
     <div class="agent-bar quiet" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state={paused ? "paused" : "person"} role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><Icon name={paused ? "pause" : "hand"} size={13} /></span>
       <div class="ab-text">
-        <b>{paused ? "The agent is paused" : "You have control of this tab"}</b>
+        <b ref={status} tabIndex={paused ? undefined : -1}>{paused ? "The agent is paused" : "You have control of this tab"}</b>
         <span class="sub">{paused ? "It waits here until you resume it." : "The agent waits until you hand the tab back."}</span>
       </div>
       <div class="ab-actions">
         <Button size="sm" kind="primary" icon="play" disabled={releasing} onClick={() => steer(resume)}>{paused ? "Resume" : "Hand back"}</Button>
-        {paused && <Button size="sm" icon="hand" disabled={releasing} onClick={() => steer(takeOver)}>Take over</Button>}
+        {paused && <Button size="sm" icon="hand" disabled={releasing} onClick={e => takeover(e.currentTarget)}>Take over</Button>}
         <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={releasing} onClick={() => void stop(tab.id)}>Stop</Button>
       </div>
     </div>
