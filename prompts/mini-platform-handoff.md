@@ -27190,3 +27190,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Carry the dismissal flag through preparing, warming and reopening failures for the same request. Preserve the exact inline error and explicit Retry in Engine options; do not automatically retry, warm, or reopen.
 
 **Verification:** Three old failures reproduced, 112 offline tests passed across three suites, scoped Browser TypeScript passed. Mock engine only, not a native run.
+
+## Prompt 3201: Confirm before closing Canvas Comments with unsent in-memory drafts
+
+**Status:** Verified on main (07b957c96f946ae859fd73a64629f75d8272f061). Not deployed.
+
+**Prompt:** Use the same close-review path for the toolbar and header when the mounted panel holds unsent fallback drafts, including other frames. Keep exact text, only discard the same room and draft snapshot, and preserve ordinary clean and queued-only close.
+
+**Verification:** Two old immediate-close failures; 105 selected offline tests passed, six final exact cases and scoped TypeScript passed. No shared writes, persistence change or installed app verification.
+
+## Prompt 3202: Team Board confirms recorded review separately from history
+
+**Status:** Verified on main (943f94fed3f3324e5dbe720d1cc4c63f20ddf15a). Not deployed.
+
+**Prompt:** Show the exact recorded or already recorded decision version immediately on a valid receipt for the current task visit. Leave history freshness independent, never claim current applicability from the old receipt, and do not retry writes.
+
+**Verification:** Four old missing-status cases reproduced; 161 offline tests passed, two opt-ins skipped, scoped TypeScript passed. No real review recorded.
+
+## Prompt 3203: Reader only cites a quote from the current PDF page
+
+**Status:** Verified on main (e0ecc57ea58bb142528800821eadb378d0f5207b). Not deployed.
+
+**Prompt:** Require both endpoints of the selected text to belong to the exact current physical page in the Reader stage. Otherwise offer the existing current-page text rather than attaching a wrong quote. Keep the menu wording and saved citation in agreement.
+
+**Verification:** Three old incorrect selection labels reproduced; 111 rendered tests and scoped Reader TypeScript passed. Synthetic selection only, no real PDF or note.
