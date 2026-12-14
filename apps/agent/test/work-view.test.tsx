@@ -397,6 +397,39 @@ describe("the Work page's held report", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Could not post this report"));
   });
 
+  it.each(["post", "decline"] as const)(
+    "shows the current report's unconfirmed %s even while its body is unavailable",
+    async op => {
+      const initial = task();
+      const { root, workAct, recover } = page(initial, "Original report");
+      let finish!: (error: Error) => void;
+      const pending = new Promise<never>((_, reject) => { finish = reject; });
+      void pending.catch(() => {});
+      workAct.mockReturnValueOnce(pending);
+      const edit = root.querySelector("textarea")!;
+      await act(() => {
+        edit.value = "Private author edits";
+        edit.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const action = op === "post" ? "Post report" : "Turn down";
+      await act(() => { button(root, action)!.click(); });
+      recover(task());
+      await act(async () => { finish(new Error("Portal did not confirm this report decision.")); await pending.catch(() => {}); });
+      expect(root.textContent).toContain("Portal did not confirm this report decision.");
+      expect(root.querySelector<HTMLInputElement>("textarea")?.value).toBe("Private author edits");
+      expect(root.querySelector("textarea")?.readOnly).toBe(true);
+      expect(button(root, "Post report")).toBeUndefined();
+      expect(button(root, "Turn down")?.disabled).toBe(true);
+      expect(workAct).toHaveBeenCalledExactlyOnceWith(op, "t1", op === "post" ? "Private author edits" : undefined, { run: "run_1", hash: "x" });
+
+      recover(task({ work: { ...initial.work!, held: { run: "run_2", hash: "x" } } }), "Other report");
+      expect(root.textContent).not.toContain("Portal did not confirm this report decision.");
+      recover(task({ work: { ...initial.work!, state: "done" } }));
+      expect(root.textContent).not.toContain("Portal did not confirm this report decision.");
+      expect(workAct).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
     const { root } = page(task());
     expect(root.querySelector("textarea")).toBeNull();

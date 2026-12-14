@@ -293,7 +293,8 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
   };
   const w = t.work;
   const id = `work-report-${t.id}`;
-  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
+  const currentHeldReport = w?.state === "waiting_owner" && heldDecision && !!revision;
+  const showReport = currentHeldReport && held !== undefined;
   const unreadableDraft = w?.state === "waiting_owner" && heldDecision && revision && held === undefined && editing?.key === key ? editing : undefined;
   activePost.current = showReport && !previousEdit ? key : undefined;
   useLayoutEffect(() => {
@@ -372,7 +373,7 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || !ready || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "waiting_owner" && heldDecision && !showReport && <span class="muted">Review the current report before turning it down.</span>}
       {w?.state === "failed" && <Button size="sm" disabled={busy || !ready} onClick={() => void act("retry")}>Try again</Button>}
-      {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
+      {note && (note.report === undefined || (currentHeldReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
     </span>
   );
 }
