@@ -1128,13 +1128,15 @@ it.each(["keep", "move"] as const)("keeps the intended DOM focus after an Agent 
   } finally { release(output); }
 });
 
-it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
+it.each(["keep", "move"] as const)("keeps saved-output matches and offers an exact retry with focus %s", async (focus) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;
   let failNext = false;
+  let nextRead: Promise<string> | undefined;
+  let finish: (value: string) => void = () => {};
   const read = vi.fn(async () => {
     if (failNext) { failNext = false; throw new Error("fixture storage temporarily unavailable"); }
-    return output;
+    return nextRead ?? output;
   });
   const store = {
     get: <T,>() => read() as Promise<T>,
@@ -1153,10 +1155,27 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
   expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page");
   expect(sheet()?.querySelector(".out-focus")).toBeNull();
   expect(read).toHaveBeenCalledTimes(3);
-  await click(byLabel("Retry jump to line 10,001", sheet()!));
+  const retry = must(byLabel<HTMLButtonElement>("Retry jump to line 10,001", sheet()!), "the Retry jump button");
+  retry.focus();
+  failNext = true;
+  await click(retry);
+  await vi.waitFor(() => expect(retry.getAttribute("aria-busy")).not.toBe("true"));
+  expect(byLabel("Retry jump to line 10,001", sheet()!)).toBe(retry);
+  expect(document.activeElement).toBe(retry);
+  expect(read).toHaveBeenCalledTimes(4);
+
+  nextRead = new Promise(resolve => { finish = resolve; });
+  try {
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(5));
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+    if (focus === "move") input().focus();
+  } finally { await act(() => finish(output)); }
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("target on the next page"));
   expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(document.activeElement).toBe(focus === "keep" ? sheet()?.querySelector(".out-focus") : input());
+  expect(read).toHaveBeenCalledTimes(5);
   expect(store.set).not.toHaveBeenCalled();
 });
 
