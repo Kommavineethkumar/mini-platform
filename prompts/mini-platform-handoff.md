@@ -22960,3 +22960,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Protect feedback text and active composition when switching between Sent and Received or opening older rehearsals. Finish or explicitly cancel the draft before using these controls.
 
 **Verification:** Two intended failures and two passing controls before the fix; 15 focused offline tests and Portal TypeScript passed. No decision writes or extra requests.
+
+## Prompt 2674: Team Board explains when a Timeline move was superseded
+
+**Status:** Verified on main (cd6c58d08fa39de269b97eb701899147e001ddd9). Not deployed.
+
+**Prompt:** If a teammate changes the due date during your exact active drag, say that your move was not applied. A fresh drag should still save once and a canceled or unrelated pointer should remain silent.
+
+**Verification:** One intended failure, three focused Board checks and 37 Timeline controls passed, plus TypeScript. No request on stale release. Synthetic only, not the full planning suite.
