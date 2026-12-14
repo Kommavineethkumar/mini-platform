@@ -19,7 +19,7 @@ async function loadListings(tree: ContextsTree | undefined, accountId: string): 
   if (!acct) return { rows: [], partial: false };
   const got = await Promise.allSettled(acct.orgs.map(async (o) => myListingRows(await api.portal(acct.id, "GET", `orgs/${encodeURIComponent(bare(o.id))}/listings`), acct.user.id)));
   const ok = got.flatMap((g) => (g.status === "fulfilled" ? [g.value] : []));
-  if (acct.orgs.length && !ok.length) throw new Error("The portal did not answer.");
+  if (acct.orgs.length && !ok.length) throw new Error("Portal listings could not be checked.");
   return { rows: ok.flat().sort((a, b) => b.requestedAt - a.requestedAt), partial: ok.length !== got.length };
 }
 
