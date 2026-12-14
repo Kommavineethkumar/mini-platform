@@ -24980,3 +24980,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After delayed activation or navigation preparation, recheck that the exact reusable tab still shows the prior step. Preserve a repurposed tab and let explicit Retry open the new step in a fresh tab.
 
 **Verification:** Original overwrote the personal URL in both deferred cases. 123 candidate tests and Browser TypeScript passed; one opt-in skipped. No native or deployed test.
+
+## Prompt 2926: Keep the latest Team Board column name on quick Save or Close
+
+**Status:** Verified on main (207ee790aef9719311fc2555d8cb8f529e8802c2). Not deployed.
+
+**Prompt:** If the user changes a column name and presses Save or Close before the footer updates, retain the current draft. A fresh action saves exactly the latest name or shows the usual discard choice.
+
+**Verification:** Original renderer sent an older title or discarded the first edit. All 136 candidate tests and Team Board TypeScript passed. No native or deployed test.
