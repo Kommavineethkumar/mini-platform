@@ -72,6 +72,41 @@ describe("browser.tabs.export.v1", () => {
     expect(out.markdown).not.toContain("secret.example");
     expect(out.markdown).not.toContain("b.example");
   });
+  const overflowKey = `${KV.tabs}.shard.1`;
+  const overflowTab = { ...tabsState.tabs[0]!, id: "overflow", title: "Overflow research", url: "https://overflow.example/reading" };
+
+  it("includes open tabs from overflow in the Markdown export's saved groups", async () => {
+    const c = ctx({
+      [KV.tabs]: { ...tabsState, shards: 1 },
+      [overflowKey]: { tabs: [overflowTab], groups: [], activeId: null, rev: 2 },
+      [KV.bookmarks]: marks,
+    });
+    const reads: string[] = [];
+    const cap: typeof c.cap = async (capability, op, args) => {
+      expect(op).toBe("get");
+      reads.push(args.key);
+      return c.cap(capability, op, args);
+    };
+    const out = await worker["browser.tabs.export.v1"]({}, { ...c, ...person, cap });
+    expect(out).toMatchObject({ tabs: 2, bookmarks: 2, cut: 0 });
+    expect(out.markdown).toContain("## Research\n\n- [A](https://a.example/)\n- [Overflow research](https://overflow.example/reading)");
+    expect(reads.sort()).toEqual([KV.tabs, overflowKey, KV.bookmarks].sort());
+  });
+
+  it.each(["missing", "malformed", "overlapping", "refused"] as const)("does not claim a complete Markdown export when a declared shard is %s", async problem => {
+    const c = ctx({
+      [KV.tabs]: { ...tabsState, shards: 1 },
+      ...(problem === "missing" ? {} : { [overflowKey]: { tabs: problem === "malformed" ? [overflowTab, null] : problem === "overlapping" ? [tabsState.tabs[0]] : [overflowTab] } }),
+      [KV.bookmarks]: marks,
+    });
+    const cap: typeof c.cap = (capability, op, args) => {
+      expect(op).toBe("get");
+      if (problem === "refused" && args.key === overflowKey) return Promise.reject(new Error("Fixture read unavailable"));
+      return c.cap(capability, op, args);
+    };
+    await expect(worker["browser.tabs.export.v1"]({}, { ...c, ...person, cap })).rejects.toThrow("Couldn’t read all saved tabs for export.");
+  });
+
   it("leaves a bookmark made in a private tab out for the agent", async () => {
     const out = await worker["browser.tabs.export.v1"]({}, stored());
     expect(out).toMatchObject({ tabs: 1, bookmarks: 1 });

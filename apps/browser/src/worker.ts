@@ -27,6 +27,30 @@ interface Ctx {
 const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
 
+/** Export needs the whole shared tab list; old unsharded sessions need only their original read. */
+async function readExportTabs(ctx: Ctx): Promise<TabsState | undefined> {
+  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs);
+  const count = root?.shards ?? 0;
+  if (count === 0) return root;
+  const incomplete = () => new Error("Couldn’t read all saved tabs for export.");
+  // The Browser's session reader also bounds overflow reads to 32 shards.
+  if (!root || !Array.isArray(root.tabs) || !Number.isInteger(count) || count < 1 || count > 32) throw incomplete();
+  const shards = await Promise.all(Array.from({ length: count }, (_, i) =>
+    get<Pick<TabsState, "tabs">>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
+  const tabs = root.tabs.slice();
+  const seen = new Set(tabs.map(t => t?.id));
+  for (const shard of shards) {
+    if (!Array.isArray(shard?.tabs) || !shard.tabs.length) throw incomplete();
+    for (const tab of shard.tabs) {
+      if (!tab || typeof tab.id !== "string" || !tab.id || seen.has(tab.id) || typeof tab.url !== "string" ||
+          typeof tab.private !== "boolean" || typeof tab.agent !== "boolean") throw incomplete();
+      seen.add(tab.id);
+      tabs.push(tab);
+    }
+  }
+  return { ...root, tabs };
+}
+
 async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { state: TabsState; result: T }) {
   const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
@@ -108,7 +132,7 @@ export default {
    */
   async "browser.tabs.export.v1"(_input: unknown, ctx: Ctx) {
     const person = seesPrivateBookmarks(ctx);
-    const [tabs, bookmarks] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<BookmarksState>(ctx, KV.bookmarks)]);
+    const [tabs, bookmarks] = await Promise.all([readExportTabs(ctx), get<BookmarksState>(ctx, KV.bookmarks)]);
     return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT });
   },
 
