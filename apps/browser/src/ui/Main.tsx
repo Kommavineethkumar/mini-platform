@@ -1166,10 +1166,19 @@ export function Main() {
   const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
   const recoveringPages = useRef(new Set<{ source: PageActionSource; failure: string; engine?: string }>());
   const failedSource = info?.failed && tab ? capturePageActionSource(tab.id) : undefined;
+  useLayoutEffect(() => {
+    const pending = recoveringPages.current;
+    return () => pending.clear();
+  }, []);
+  const currentFailure = (source: PageActionSource) => {
+    if (activeTab.peek()?.id !== source.tabId || !isCurrentPageActionSource(source)) return;
+    const latest = pages.peek()[source.tabId];
+    if (latest?.failed && latest.failed === info?.failed && latest.failedEngine === info.failedEngine) return latest;
+  };
   const recoverFailedPage = (run: (id: string) => Promise<unknown>) => {
-    if (!failedSource || activeTab.peek()?.id !== failedSource.tabId || !isCurrentPageActionSource(failedSource)) return;
-    const latest = pages.peek()[failedSource.tabId];
-    if (!latest?.failed || latest.failed !== info?.failed || latest.failedEngine !== info.failedEngine) return;
+    if (!failedSource) return;
+    const latest = currentFailure(failedSource);
+    if (!latest?.failed) return;
     const pending = recoveringPages.current;
     // Built-in recovery may leave the old failure painted while its replacement starts.
     for (const attempt of pending) {
@@ -1178,7 +1187,10 @@ export function Main() {
     }
     const attempt = { source: failedSource, failure: latest.failed, engine: latest.failedEngine };
     pending.add(attempt);
-    void run(failedSource.tabId).catch(toastErr).finally(() => { pending.delete(attempt); });
+    void run(failedSource.tabId).catch(e => {
+      // This notice belongs to the failed visit, not to whichever page the pane shows later.
+      if (pending.has(attempt) && currentFailure(attempt.source)) toastErr(e);
+    }).finally(() => { pending.delete(attempt); });
   };
   const engineQuestion = info?.askEngine;
   const questionSource = engineQuestion && tab ? capturePageActionSource(tab.id) : undefined;
