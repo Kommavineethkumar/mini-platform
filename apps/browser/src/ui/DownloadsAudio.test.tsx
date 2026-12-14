@@ -40,6 +40,53 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
+it.each([0, undefined])("labels a new zero-byte download with unknown total %s as Downloading", async (totalBytes) => {
+  const initial: Download = {
+    id: "transfer-start-fixture", name: "Transfer fixture", url: "", state: "started",
+    startedAt: Date.now(), receivedBytes: 0, totalBytes,
+  };
+  live.downloads.value = [initial];
+  const read = vi.spyOn(mini.kv, "get");
+  const write = vi.spyOn(mini.kv, "set");
+  const cancel = vi.spyOn(wv, "cancelDownload");
+  const row = () => must(document.body.querySelector<HTMLElement>('.dl-row[aria-label="Transfer fixture"]'), "transfer row");
+  const status = () => must(row().querySelector(".dl-sub"), "transfer status").textContent;
+  const progress = () => row().querySelector('[role="progressbar"]');
+  const update = (patch: Partial<Download>) => act(() => { live.downloads.value = [{ ...initial, ...patch }]; });
+
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  expect(status()).toMatch(/^Downloading(?: · |$)/);
+  expect(progress()?.hasAttribute("aria-valuenow")).toBe(false);
+  const cancelButton = buttonWithText("Cancel");
+  const removeButton = must(row().querySelector('button[aria-label^="Cancel and remove"]'));
+  expect(cancelButton.disabled).toBe(false);
+
+  await update({ receivedBytes: 0, totalBytes: 400 });
+  expect(status()).toBe("0 B / 400 B");
+  expect(progress()?.getAttribute("aria-valuenow")).toBe("0");
+  await update({ receivedBytes: 120, totalBytes: 400 });
+  expect(status()).toBe("120 B / 400 B");
+  expect(progress()?.getAttribute("aria-valuenow")).toBe("30");
+  await update({ receivedBytes: 120 });
+  expect(status()).toBe("120 B");
+  expect(progress()?.hasAttribute("aria-valuenow")).toBe(false);
+  expect(buttonWithText("Cancel")).toBe(cancelButton);
+  expect(row().querySelector('button[aria-label^="Cancel and remove"]')).toBe(removeButton);
+
+  await update({ state: "completed", endedAt: initial.startedAt });
+  expect(status()).toBe("Done");
+  expect(progress()).toBeNull();
+  await update({ state: "failed" });
+  expect(status()).toBe("Failed. Try the link again");
+  await update({ state: "cancelled" });
+  expect(status()).toBe("Cancelled");
+
+  expect(read.mock.calls.filter(([key]) => key === "browser.downloads")).toHaveLength(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+  expect(cap).not.toHaveBeenCalled();
+});
+
 it("retries unreadable saved downloads without calling the list empty", async () => {
   const saved = { id: "saved-file", name: "Previously downloaded.pdf", state: "completed", path: "/fixture/saved.pdf", startedAt: 1 };
   const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("Fixture history unavailable")).mockResolvedValueOnce([saved]);

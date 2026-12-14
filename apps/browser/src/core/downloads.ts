@@ -88,7 +88,11 @@ export function statusLine(d: Download, now: number): string {
   const secs = Math.max(0, Math.round(((d.endedAt ?? now) - d.startedAt) / 1000));
   if (d.blocked) return d.state === "completed" ? "Blocked by your organization. Delete the file if it was saved" : "Blocked by your organization";
   const took = secs < 2 ? "" : secs < 90 ? ` · ${secs} s` : ` · ${Math.round(secs / 60)} min`;
-  if (d.state === "started") return d.receivedBytes !== undefined ? `${bytes(d.receivedBytes)}${d.totalBytes ? ` / ${bytes(d.totalBytes)}` : ""}` : `Downloading${took}`;
+  if (d.state === "started") {
+    const { receivedBytes, totalBytes } = d;
+    if (receivedBytes === undefined || (receivedBytes === 0 && !totalBytes)) return `Downloading${took}`;
+    return `${bytes(receivedBytes)}${totalBytes ? ` / ${bytes(totalBytes)}` : ""}`;
+  }
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";
   return `Done${took}`;
