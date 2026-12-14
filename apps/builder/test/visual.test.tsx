@@ -127,3 +127,37 @@ it("the installable runtime accepts the parent handshake and calls the real invo
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:7420/api/v1/actions/invoke",expect.objectContaining({headers:{Authorization:"Bearer app-token","Content-Type":"application/json"}}));
   } finally {vi.unstubAllGlobals();document.documentElement.classList.remove("dark");}
 });
+
+it("the installable runtime follows the shell's text size, density, transparency, motion and accent", () => {
+  const root = document.documentElement;
+  const send = (data: object) => window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { mini: 1, ...data } }));
+  try {
+    installedRuntime([], () => {}, { h, render }, { useState });
+    send({ type: "init", hostUrl: "http://127.0.0.1:7420", token: "app-token", textScale: 1.3, density: "compact", transparency: "reduced", motion: "reduced", off: true, accent: "#ff0000", packTokens: { ground: "#101010" } });
+    expect(root.hasAttribute("data-motion-off")).toBe(true);
+    expect(root.style.getPropertyValue("--text-scale")).toBe("1.3");
+    expect(root.getAttribute("data-density")).toBe("compact");
+    expect(root.getAttribute("data-transparency")).toBe("reduced");
+    expect(root.getAttribute("data-motion")).toBe("reduced");
+    expect(root.style.getPropertyValue("--accent")).toBe("#ff0000");
+    expect(root.style.getPropertyValue("--ground")).toBe("#101010");
+    send({ type: "appearance", textScale: null, density: null, transparency: null });
+    send({ type: "motion", motion: "system" });
+    send({ type: "accent", accent: null });
+    send({ type: "pack", tokens: null });
+    expect(root.style.getPropertyValue("--text-scale")).toBe("");
+    expect(root.hasAttribute("data-density")).toBe(false);
+    expect(root.hasAttribute("data-transparency")).toBe(false);
+    expect(root.hasAttribute("data-motion")).toBe(false);
+    expect(root.hasAttribute("data-motion-off")).toBe(false);
+    expect(root.style.getPropertyValue("--accent")).toBe("");
+    expect(root.style.getPropertyValue("--ground")).toBe("");
+  } finally {
+    for (const p of ["--text-scale", "--accent", "--sys-accent", "--focus-ring", "--ground"]) root.style.removeProperty(p);
+    for (const a of ["data-density", "data-transparency", "data-motion", "data-motion-off"]) root.removeAttribute(a);
+  }
+});
+
+it("the installable runtime still asks the shell for a bundled init", () => {
+  expect(installedRuntime.toString()).toMatch(/bundle:\s*1/);
+});
