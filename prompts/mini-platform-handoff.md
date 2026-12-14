@@ -22896,3 +22896,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the Retry diff button owns focus when activated, move focus to the same file disclosure before the button disappears. Preserve focus elsewhere and retry only that file.
 
 **Verification:** One intended failure and one passing neighbor control before the fix; 14 offline Changes tests and Agent TypeScript passed. Exact one retry, no extra action or native verification.
+
+## Prompt 2666: Browser keeps an empty address editable after Enter
+
+**Status:** Verified on main (4f2462d38df9e1953d155410d7b45ae80f165555). Not deployed.
+
+**Prompt:** When Enter has no navigation target in the in-pane address field, keep the empty draft and focus so typing can continue. A valid target still opens exactly once.
+
+**Verification:** Two intended failures before the fix; 63 offline Browser tests and TypeScript passed. Covers empty and spaces. The separate native click-away issue remains unverified.
