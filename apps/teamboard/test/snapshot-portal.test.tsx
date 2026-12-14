@@ -109,7 +109,9 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
 
 it("requires a fresh snapshot review when the tasks change under the confirmation", async () => {
   const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
-  const request = vi.fn().mockResolvedValue({ snapshot: { id: "fixture", title: "Reviewed board" } });
+  const request = vi.fn().mockImplementation((_method, _path, body: { title: string }) => Promise.resolve({ snapshot: {
+    id: "snap_fixture", title: body.title, kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } }));
   const api = boardApi({ request }, ctx);
   const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
     columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
@@ -138,7 +140,9 @@ it("requires a fresh snapshot review when the tasks change under the confirmatio
 });
 
 it("only shares the finalized title with teammates after text composition ends", async () => {
-  const request = vi.fn().mockResolvedValue({ snapshot: { id: "fixture", title: "共同レビュー" } });
+  const request = vi.fn().mockResolvedValue({ snapshot: {
+    id: "snap_fixture", title: "共同レビュー", kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } });
   const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
   const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
     columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
@@ -163,4 +167,45 @@ it("only shares the finalized title with teammates after text composition ends",
     await act(() => { share.click(); share.click(); });
     expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots", expect.objectContaining({ title: "共同レビュー" }));
   } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it.each(["missing snapshot", "incomplete metadata", "exact metadata"] as const)("checks the board snapshot acknowledgement: %s", async outcome => {
+  toast.mockClear();
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace", project: "fixture/project" };
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: { id: "project", name: "Release project" },
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const title = "Release review draft";
+  const exact = { id: "snap_fixture", title, kind: "report", visibility: "org", workspaceId: "workspace", projectId: "project" };
+  const result = outcome === "missing snapshot" ? {} : { snapshot: outcome === "incomplete metadata" ? { ...exact, projectId: undefined } : exact };
+  let settle = () => {};
+  const pending = new Promise<typeof result>(resolve => { settle = () => resolve(result); });
+  const request = vi.fn().mockReturnValue(pending);
+  const close = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => required([...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Share snapshot"));
+  try {
+    await act(() => render(<ShareDialog api={boardApi({ request }, ctx)} board={board} scope={{ workspaceId: "workspace", projectId: "project" }}
+      filter={{ who: "everyone", query: "", quick: [], field: null }} total={0} shown={[]} view="board" onClose={close} />, root));
+    const input = required(root.querySelector<HTMLInputElement>('input[type="text"]'));
+    await act(() => {
+      input.value = title;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const submit = button();
+      submit.click();
+      submit.click();
+    });
+    expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots", expect.objectContaining({ title, workspaceId: "workspace", projectId: "project" }));
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { settle(); await pending; });
+    expect(request).toHaveBeenCalledTimes(1);
+    if (outcome === "exact metadata") {
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Shared with members of Shared area · Release project. They can open it in Portal.");
+      expect(close).toHaveBeenCalledOnce();
+    } else {
+      expect.soft(toast).not.toHaveBeenCalled();
+      expect.soft(close).not.toHaveBeenCalled();
+      expect.soft(root.textContent).toContain("Check Shared in Portal before sending another copy.");
+      expect(input.value).toBe(title);
+    }
+  } finally { settle(); await act(() => render(null, root)); root.remove(); }
 });

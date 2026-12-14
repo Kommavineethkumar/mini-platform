@@ -99,7 +99,8 @@ function installPortal() {
     }
     if (/\/snapshots$/.test(path) && method === "POST") {
       if (refuse) throw refuse;
-      return { snapshot: { id: "snap_1", title: body.title } };
+      return { snapshot: { id: "snap_1", title: body.title, kind: body.kind, visibility: body.visibility,
+        workspaceId: body.workspaceId, projectId: body.projectId ?? null } };
     }
     if (/\/comments$/.test(path)) return { comments: [] };
     if (/\/tasks$/.test(path) && method === "GET") return { tasks: [] };

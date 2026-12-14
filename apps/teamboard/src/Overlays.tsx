@@ -65,8 +65,14 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
       if (api !== reviewedView.api || JSON.stringify(req) !== JSON.stringify(first)) {
         throw new Error("The board changed while this snapshot was open. Reopen Share to review the current board.");
       }
-      await api.createSnapshot(req);
+      const saved = await api.createSnapshot(req);
       if (!live.current) return;
+      const portalTitle = req.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      if (typeof saved?.id !== "string" || !saved.id.trim() || saved.title !== portalTitle ||
+          saved.kind !== "report" || saved.visibility !== "org" || saved.workspaceId !== req.share.workspaceId ||
+          saved.projectId !== (req.share.projectId ?? null)) {
+        throw new Error("Team Board could not confirm the snapshot was shared. Check Shared in Portal before sending another copy.");
+      }
       mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
       onClose();
     } catch (e) {
