@@ -664,6 +664,42 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
+  it.each(["pointer", "Enter"] as const)("keeps a visible Files draft when activating its own row (%s)", async route => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["README.md", "second.md"].map(path => ({
+      path, name: path, kind: "file", size: 11, mtime: 1, hidden: false, blocked: false,
+    })) });
+    await mount();
+    await click(byText("Edit"));
+    const draft = "# Still working on this file";
+    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    await type(editor, draft);
+    const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+    const listings = apiMocks.list.mock.calls.length;
+    const row = (path: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find(button => button.title === path)!;
+    expect(host.querySelector('[aria-label="Back to files"]')).toBeNull();
+    const current = row("README.md");
+    if (route === "pointer") await click(current);
+    else {
+      current.focus();
+      await act(() => { current.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    }
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+    expect(apiMocks.list).toHaveBeenCalledTimes(listings);
+    expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+
+    await click(row("second.md"));
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    await click(byText("Keep editing"));
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+    expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+  });
+
   it.each(["keyboard", "pointer", "other workspace"] as const)("only resumes the same loaded narrow Files draft (%s)", async route => {
     const workspace = sdkMocks.currentWorkspace;
     sdkMocks.slot = "sidebar-panel";

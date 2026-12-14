@@ -701,11 +701,11 @@ export function App() {
       });
       return;
     }
-    // Back to files only hides this draft. Selecting the same loaded file reveals it without reopening it.
-    if (narrow && !showPreview && edit && preview && dirtyRef.current && entry.path === selection &&
+    // Activating the exact open draft is not navigation. Reveal it only if Back to files hid it.
+    if (edit && preview && dirtyRef.current && entry.path === selection &&
         mounted.current && renderedPreview === previewRequest.current && renderedEditEpoch === editActionEpoch.current &&
         openedWorkspace.current !== undefined && openedWorkspace.current === mini.context?.workspace && !currentPendingNav.current) {
-      showFilePreview(focusPreview);
+      if (narrow && !showPreview) showFilePreview(focusPreview);
       return;
     }
     void openFile(entry.path, false, focusPreview ? "preview" : undefined);
