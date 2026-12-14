@@ -1980,6 +1980,8 @@ it("keeps unsaved task notes through Portal resync while a teammate's task chang
   });
 
   const portal = must(sdk.mini.portal.request.getMockImplementation());
+  const request = must(sdk.mini.request.getMockImplementation());
+  const boardPath = "/api/v1/portal/acct/projects/prj_1/board";
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   let boardReads = 0;
@@ -1989,20 +1991,29 @@ it("keeps unsaved task notes through Portal resync while a teammate's task chang
       expect(body.base.notes).toBe("");
       expect(body).not.toHaveProperty("title");
     }
-    const response = await portal(account, method, path, body);
-    if (method === "GET" && /\/board$/.test(path) && ++boardReads === 1) await held;
-    return response;
+    return portal(account, method, path, body);
+  });
+  // With the task sheet open, Board reads use the scope-bound no-store transport.
+  sdk.mini.request.mockImplementation(async (method, path, body, options) => {
+    if (path !== boardPath) return request(method, path, body, options);
+    expect([method, body, options]).toEqual(["GET", undefined, { cache: "no-store" }]);
+    const snapshot = await portal("acct", "GET", "projects/prj_1/board");
+    if (++boardReads === 1) await held;
+    return snapshot;
+  });
+  const resync = () => act(() => {
+    for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) {
+      cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+    }
   });
   try {
-    const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
-    await act(() => refresh.click());
+    await resync();
     await vi.waitFor(() => expect(boardReads).toBe(1));
     const task = must(tasks.find(t => t.id === "t2"), "exact task");
     Object.assign(task, { title: "Teammate's revised release notes", updatedAt: 2, blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }] });
-    await act(() => {
-      for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
-    });
+    await resync();
     await vi.waitFor(() => expect(card("t2").textContent).toContain("Teammate's revised release notes"));
+    expect(boardReads).toBe(2);
     await act(async () => { release(); await held; });
     await flush();
     expect(card("t2").textContent).toContain("Teammate's revised release notes");
@@ -2018,7 +2029,10 @@ it("keeps unsaved task notes through Portal resync while a teammate's task chang
     expect(patchCalls()).toEqual([["acct", "PATCH", "tasks/t2", expect.objectContaining({ notes: "Notes from this draft", base: expect.objectContaining({ id: "t2", notes: "" }) })]]);
     expect(task).toMatchObject({ title: "Teammate's revised release notes", notes: "Notes from this draft", blocked: true });
     expect(must(tasks.find(t => t.id === "decoy"), "same-title control").notes).toBe("");
-  } finally { release(); }
+  } finally {
+    release();
+    sdk.mini.request.mockImplementation(request);
+  }
 });
 
 it("preserves an unsaved task draft when following a blocker until discard is confirmed", async () => {
