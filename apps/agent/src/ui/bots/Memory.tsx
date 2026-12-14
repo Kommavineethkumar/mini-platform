@@ -37,6 +37,9 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [draft, setDraft] = useState("");
   const initialDraft = useRef("");
   const editBox = useRef<HTMLTextAreaElement>(null);
+  const composingEdit = useRef(false);
+  const [editComposing, setEditComposing] = useState(false);
+  const composeEdit = (active: boolean) => { composingEdit.current = active; setEditComposing(active); };
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const [retry, setRetry] = useState(0);
@@ -70,11 +73,12 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   };
   const openEdit = (key: string, slot: string | undefined, entry: BotMemoryEntry) => {
     const next = rowId({ key, slot });
-    if (editing !== undefined && (editing === next || (editBox.current?.value ?? draft) !== initialDraft.current)) {
+    if (editing !== undefined && (editing === next || composingEdit.current || (editBox.current?.value ?? draft) !== initialDraft.current)) {
       if (editing !== next) setNote({ ok: false, text: "Save or cancel your current edit before opening another key." });
       editBox.current?.focus();
       return;
     }
+    composeEdit(false);
     initialDraft.current = show(entry.value);
     setEditing(next);
     setDraft(initialDraft.current);
@@ -108,10 +112,21 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
               </div>
               {editing === rowId({ key: k, slot }) ? (
                 <div class="bsx-mem-edit">
-                  <textarea ref={editBox} class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${label}`} value={draft} onInput={(ev) => setDraft(ev.currentTarget.value)} />
+                  <textarea ref={editBox} class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${label}`} value={draft}
+                    onInput={(ev) => setDraft(ev.currentTarget.value)}
+                    onCompositionStart={() => composeEdit(true)}
+                    onCompositionEnd={(ev) => {
+                      if (!composingEdit.current) return;
+                      composeEdit(false);
+                      setDraft(ev.currentTarget.value);
+                    }} />
                   <div class="bs-row">
-                    <Button size="sm" kind="primary" disabled={lock || !draft.trim()} onClick={() => void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(draft), undefined, slot), `Saved “${k}”.`, () => setEditing(undefined))}>Save value</Button>
-                    <Button size="sm" kind="ghost" onClick={() => { setEditing(undefined); setNote(undefined); }}>Cancel edit</Button>
+                    <Button size="sm" kind="primary" disabled={lock || editComposing || !draft.trim()} onClick={() => {
+                      const value = editBox.current?.value;
+                      if (lock || composingEdit.current || !value?.trim()) return;
+                      void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(value), undefined, slot), `Saved “${k}”.`, () => setEditing(undefined));
+                    }}>Save value</Button>
+                    <Button size="sm" kind="ghost" onClick={() => { composeEdit(false); setEditing(undefined); setNote(undefined); }}>Cancel edit</Button>
                   </div>
                 </div>
               ) : <pre class="bsx-mem-value">{show(e.value)}</pre>}

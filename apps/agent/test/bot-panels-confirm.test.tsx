@@ -74,6 +74,31 @@ it("does not replace an unsaved Bot Studio memory edit when another row is opene
   expect(mocked.setBotMemory).not.toHaveBeenCalled();
 });
 
+it("saves only finished Bot Studio memory wording from its visible edit", async () => {
+  mocked.setBotMemory.mockResolvedValueOnce(memDoc);
+  mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
+  await tick();
+  await click(byLabel("Edit memory key: x"));
+  const field = byLabel("Value of x") as HTMLTextAreaElement;
+  const input = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const save = buttonText("Save value");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input("暫定");
+    save.click();
+  });
+  expect(mocked.setBotMemory).not.toHaveBeenCalled();
+  expect(save.disabled).toBe(true);
+  await act(() => {
+    field.value = "確定";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" }));
+  });
+  expect(save.disabled).toBe(false);
+  expect(field.value).toBe("確定");
+  await act(() => { input("確定稿"); save.click(); });
+  expect(mocked.setBotMemory).toHaveBeenCalledExactlyOnceWith(C, "b1", "x", "確定稿", undefined, undefined);
+});
+
 describe("deleting a memory key", () => {
   const open = async () => {
     mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
