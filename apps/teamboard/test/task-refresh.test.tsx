@@ -680,6 +680,62 @@ describe("task sheet comments", () => {
     expect(root.querySelector(".cm-body")?.textContent).toBe(`${finished} @${teammate.name}`);
   });
 
+  it.each(["while posting", "away and back", "after receipt before reveal", "stayed"] as const)(
+    "preserves deliberate Task Sheet scroll on a confirmed reply: %s", async movement => {
+      const original: Comment = {id: "root", taskId: task.id, author: {id: "t", name: "Teammate"}, via: null,
+        body: "Earlier discussion", createdAt: 10};
+      const reply: Comment = {...original, id: "confirmed", author: task.createdBy, body: "My exact reply",
+        createdAt: 20, thread: {parentId: original.id, reactions: []}};
+      let finish!: (result: {comment: Comment}) => void;
+      const delayed = new Promise<{comment: Comment}>(resolve => { finish = resolve; });
+      const onCommented = vi.fn();
+      const request = await show(false, async (method, path) => path.endsWith("/comments")
+        ? method === "POST" ? delayed : {comments: [original]} : {members: []}, undefined, onCommented);
+      const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
+      const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+      const viewport = must(root.querySelector<HTMLElement>(".mini-sheet > .db"));
+      const tail = must(root.querySelector<HTMLDivElement>(".comments > div:not([class])"));
+      const move = (top: number) => {
+        viewport.scrollTop = top;
+        viewport.dispatchEvent(new Event("scroll"));
+      };
+      const reveal = vi.spyOn(tail, "scrollIntoView").mockImplementation(() => { viewport.scrollTop = 900; });
+
+      await act(() => {
+        move(260);
+        must([...root.querySelectorAll<HTMLButtonElement>(".cm button")].find(b => b.textContent?.trim() === "Reply")).click();
+        input.value = reply.body;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')).click());
+      expect(root.textContent).toContain("Posting comment…");
+      if (movement === "while posting" || movement === "away and back") {
+        await act(() => { title.focus(); move(80); });
+        if (movement === "away and back") await act(() => move(260));
+      }
+      await act(async () => { finish({ comment: reply }); await vi.advanceTimersByTimeAsync(0); });
+      expect(onCommented).toHaveBeenCalledExactlyOnceWith(task.id);
+      expect(root.querySelectorAll(".cm-body")).toHaveLength(2);
+      expect(root.textContent).toContain(reply.body);
+      expect(input.value).toBe("");
+      expect(reveal).not.toHaveBeenCalled(); // Receipt handled; the scheduled frame has not run.
+      if (movement === "after receipt before reveal") await act(() => { title.focus(); move(80); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+
+      if (movement === "stayed") {
+        expect(reveal).toHaveBeenCalledExactlyOnceWith({block: "nearest"});
+        expect(viewport.scrollTop).toBe(900);
+      } else {
+        expect(reveal).not.toHaveBeenCalled();
+        expect(viewport.scrollTop).toBe(movement === "away and back" ? 260 : 80);
+        expect(document.activeElement).toBe(title);
+      }
+      expect(request.mock.calls.filter(([method]) => method === "POST"))
+        .toEqual([["POST", "/tasks/t1/comments", {body: reply.body, via: undefined, parentId: original.id}]]);
+      expect(reads(request)).toBe(1);
+    },
+  );
+
   it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;

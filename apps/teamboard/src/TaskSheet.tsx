@@ -303,6 +303,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return reactionPending.has(key) || reactionsUnverified.has(key);
   };
   const listEnd = useRef<HTMLDivElement>(null);
+  const stopCommentReveal = useRef<() => void>();
+  useLayoutEffect(() => () => stopCommentReveal.current?.(), [sheet]);
 
   useEffect(() => {
     let live = true;
@@ -569,6 +571,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
     // Cancel reply keeps the wording, but a send from the old reply UI must not publish it to the whole task.
     if (replyTo && !parent) return;
+    stopCommentReveal.current?.();
+    const tail = listEnd.current;
+    const viewport = tail?.closest<HTMLElement>(".mini-sheet > .db");
+    const scrollTop = viewport?.scrollTop;
+    let moved = false;
+    let frame: number | undefined;
+    // Remember a move even if the reviewer returns to the submit position before the reply arrives.
+    const onScroll = () => { if (viewport?.scrollTop !== scrollTop) moved = true; };
+    const stop = () => {
+      viewport?.removeEventListener("scroll", onScroll);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (stopCommentReveal.current === stop) stopCommentReveal.current = undefined;
+    };
+    stopCommentReveal.current = stop;
+    viewport?.addEventListener("scroll", onScroll, { passive: true });
     postingComment.current = true;
     setPosting(true);
     setPostError(null);
@@ -585,9 +602,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
-      requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
+      if (tail && viewport && !moved && viewport.scrollTop === scrollTop) {
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          const reveal = stopCommentReveal.current === stop && sheet.open && listEnd.current === tail &&
+            !moved && viewport.scrollTop === scrollTop;
+          stop();
+          if (reveal) tail.scrollIntoView({ block: "nearest" });
+        });
+      }
     } catch (e) { if (sheet.open) setPostError(explain(e)); }
-    finally { postingComment.current = false; if (sheet.open) setPosting(false); }
+    finally {
+      if (frame === undefined) stop();
+      postingComment.current = false;
+      if (sheet.open) setPosting(false);
+    }
   };
 
   const chooseCommentMention = (select: HTMLSelectElement) => {
