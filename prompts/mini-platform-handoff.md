@@ -23048,3 +23048,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep Add another part from replacing the note editor while characters are being composed. After composition finishes, a fresh click opens the picker with the finished note intact and unsent.
 
 **Verification:** Two intended failures before the fix; 118 offline Browser tests and TypeScript passed. Synthetic composition only, no real send or native IME claim.
+
+## Prompt 2685: Portal Home keeps catalog Retry progress visible
+
+**Status:** Verified on main (209e6fff361233000aa8dfa3d7dbd6a8f897b8ab). Not deployed.
+
+**Prompt:** Keep the member catalog section visible while Retry checks the current workspace. Show the confirmed entries when they arrive, and keep the usual omission for a confirmed empty catalog.
+
+**Verification:** Two intended failures before the fix; 13 offline Portal Home tests and TypeScript passed. Rapid clicks issue one scoped read, no app launch or publication.
