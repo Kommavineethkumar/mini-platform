@@ -38,6 +38,7 @@ function useThrottled<T>(value: T, ms: number): T {
 interface OmniboxProps {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
+  /** The parent can recheck its exact live address surface before executing a still-painted choice. */ canCommit?(): boolean;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
   /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
@@ -47,7 +48,7 @@ export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -199,7 +200,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const el = input.current;
     const active = document.activeElement;
-    if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active)) return;
+    if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active) || canCommit?.() === false) return;
     if (!r && TAB_SEARCH_PREFIX.test(value)) return;
     // A tab can close, navigate or change scope before the next paint. Keep the draft for another pick.
     if (r?.kind === "tab" && !isCurrentTabPick(r, tab, tabs.peek().tabs)) return;
@@ -208,6 +209,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     committed.current = true;
     const raw = value.trim();
     active.blur();
+    if (canCommit?.() === false) return;
     const at = opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }

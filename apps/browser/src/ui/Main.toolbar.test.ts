@@ -480,6 +480,48 @@ it.each(["unchanged", "navigated", "different profile", "private", "snoozed"])("
   } finally { act(() => { tabs.value = start; }); }
 });
 
+it.each(["Enter", "suggestion click"] as const)("does not commit an older in-pane address after another tab becomes active (%s)", async action => {
+  const { openTab, activate } = await import("../tabActions");
+  const nav = vi.spyOn(await import("../pages"), "navigate").mockResolvedValue();
+  const original = tabs.peek();
+  const currentURL = "https://two-tabs.fixture.invalid/same";
+  const oldDraft = "https://typed.fixture.invalid/old";
+  const newDraft = "https://typed.fixture.invalid/new";
+  const address = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Address and search"]'));
+  const type = async (value: string) => act(() => {
+    const field = address();
+    field.focus();
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const sendEnter = (field: HTMLInputElement) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  try {
+    await call("toolbar.hosted", { on: false, tabs: false });
+    let earlier = "", newer = "";
+    await act(async () => { earlier = await openTab(currentURL); newer = await openTab(currentURL, { activate: false }); });
+    expect(tabs.peek().activeId).toBe(earlier);
+    await type(oldDraft);
+    const oldField = address();
+    const oldRow = must(root.querySelector<HTMLElement>('[role="option"]'));
+    await act(async () => {
+      const activation = activate(newer);
+      expect(tabs.peek().activeId).toBe(newer);
+      expect(document.activeElement === oldField).toBe(true);
+      if (action === "Enter") sendEnter(oldField); else oldRow.click();
+      await activation;
+    });
+    expect(nav).not.toHaveBeenCalled();
+    expect(tabs.peek().tabs.find(tab => tab.id === newer)?.url).toBe(currentURL);
+
+    await type(newDraft);
+    await act(() => { sendEnter(address()); });
+    expect(nav).toHaveBeenCalledExactlyOnceWith(newer, newDraft);
+  } finally {
+    nav.mockRestore();
+    await act(() => { tabs.value = original; });
+  }
+});
+
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);

@@ -858,6 +858,12 @@ export function Main() {
     if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
     void navigate(t.id, url).catch(toastErr);
   }
+  // Unlike the start tiles, the address draft can survive redirects within the same reviewed tab.
+  function paneAddressCurrent() {
+    const current = activeTab.peek();
+    return !hostedBar.peek().on && current?.id === tab?.id && current?.profile === tab?.profile &&
+      current?.private === tab?.private && current?.agent === tab?.agent;
+  }
   function goFromStart(source: Tab | null, url: string, atChange = false) {
     const current = activeTab.peek();
     if (current?.id !== source?.id || current?.url !== source?.url ||
@@ -1174,7 +1180,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
