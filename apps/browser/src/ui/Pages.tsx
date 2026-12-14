@@ -659,7 +659,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
-      <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
+      <PageHead icon="history" title="History" sub={status ? "mini://history" : `mini://history · ${allHistory.value.length.toLocaleString()} pages`}
         right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
