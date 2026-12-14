@@ -7,6 +7,38 @@ import { REVEAL_ITEM, TimelinePane } from "../src/ui/TimelinePane";
 import { TurnRail } from "../src/ui/TurnRail";
 import type { Controller, UiState } from "../src/ui/controller";
 
+it("shows a recorded step error in Timeline without assuming how the review or action ended", async () => {
+  const root = document.createElement("div");
+  const steps = [
+    { title: "Read the older brief", status: "error", error: "Fixture result unavailable." },
+    { title: "Read the confirmed brief", status: "ok" },
+    { title: "Read a declined brief", status: "denied" },
+    { title: "Read a stopped brief", status: "stopped" },
+    { title: "Read the next brief", status: "waiting" },
+  ].map((step, i) => ({ ...step, kind: "tool", id: "step-" + i, request: "review-" + i, startedAt: i + 2 }));
+  const s = {
+    conv: { id: "chat", lastRunId: "run", items: [{ kind: "run", id: "row", runId: "run", at: 1 }] },
+    runs: { run: { id: "run", conversationId: "chat", status: "waiting", title: "Review fixture briefs", startedAt: 1, steps } },
+  } as unknown as UiState;
+  const openView = vi.fn(), reviewWaitingRequest = vi.fn();
+  const c = { state: s, mini: { ui: { openView } }, reviewWaitingRequest } as unknown as Controller;
+  try {
+    await act(() => render(<TimelinePane c={c} s={s} />, root));
+    const labels = [...root.querySelectorAll(".ag-timeline-body .l")].map(node => node.textContent);
+    expect(labels).toContain("Allowed: Read the confirmed brief");
+    expect(labels).toContain("Denied: Read a declined brief");
+    expect(labels).toContain("Stopped: Read a stopped brief");
+    expect(labels).toContain("Needs your OK: Read the next brief");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("1 step needs you");
+    expect(openView).not.toHaveBeenCalled();
+    expect(reviewWaitingRequest).not.toHaveBeenCalled();
+    expect(labels.find(label => label?.endsWith("Read the older brief"))).toBe("Error recorded: Read the older brief");
+    expect(root.textContent).not.toContain("Fixture result unavailable.");
+  } finally {
+    await act(() => render(null, root));
+  }
+});
+
 it("does not open review for a permission request that replaced the displayed one before repaint", async () => {
   const root = document.createElement("div");
   const state = (request: string, status = "waiting") => ({
