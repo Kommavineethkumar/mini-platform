@@ -25092,3 +25092,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Checking an attached result should not discard the exact private request-for-changes draft, even before the latest text paints. Explain the need to cancel first; do not send or save feedback.
 
 **Verification:** Old renderer erased the unsent text. 34 candidate tests and Portal TypeScript passed; five opt-ins skipped. No live or native verification.
+
+## Prompt 2940: Keep unsent Agent report edits readable during a failed read
+
+**Status:** Verified on main (733cb617713228744530e4563c22a1493a8c7b3b). Not deployed.
+
+**Prompt:** If the exact held report is temporarily unavailable, keep private unsent edits visible read-only. Return the draft to its normal editor when that same report returns; do not post or change access.
+
+**Verification:** Original hid the unsent draft. All 41 focused Work UI tests and TypeScript passed. No live provider or native verification.
+
+## Prompt 2941: Keep Browser Peek Split tied to its original pane
+
+**Status:** Verified on main (1f62872c87b30d489915ad24c0a4dae0b7ff909d). Not deployed.
+
+**Prompt:** Disable Split if its opener now belongs to another pane. If it moves while Keep finishes, retain the new tab but do not launch a split. Keep tab remains available.
+
+**Verification:** Both old renderer cases split across the changed pane. 42 candidate tests and Browser TypeScript passed; no native verification.
+
+## Prompt 2942: Keep a private Canvas reply copyable when a teammate resolves its thread
+
+**Status:** Verified on main (0838c64a5d09440f552f65611f82b19b4ca0be8f). Not deployed.
+
+**Prompt:** On hosts without device draft storage keep the exact local text read-only while its original thread is resolved. Restore the editor on Reopen without sending or taking keyboard focus.
+
+**Verification:** Baseline hid the draft on resolution; 87 focused candidate tests and Canvas TypeScript passed. One later deliberate send reached the original thread in the fixture only.
