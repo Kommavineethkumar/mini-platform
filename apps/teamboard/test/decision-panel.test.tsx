@@ -769,3 +769,45 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     }
   } finally { settle(); }
 });
+
+it.each(["same view", "left and returned"] as const)("lets a reader without a draft recheck the decision in place: %s", async visit => {
+  const a = api({ decision: vi.fn(async () => record({ canSuggest: false })) });
+  impactHost.context = scopedHost;
+  await showRecord(a, "fixture_reader");
+  const pane = host.querySelector('[aria-label="Decision record"]');
+  expect(text()).toContain("Applies now · version 2");
+  expect(host.querySelector("#dr-outcome")).toBeNull();
+  const reply = held<DecisionRecord>();
+  impactHost.request.mockReturnValueOnce(reply.result);
+  const check = btn(checkButton);
+  expect(check).toBeTruthy();
+  await act(() => { check!.click(); check!.click(); });
+  expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache: "no-store" });
+  expect(text()).toContain("Last confirmed decision record");
+  expect(text()).not.toContain("Applies now · version 2");
+  expect(text()).not.toContain("Priya’s newly approved version");
+  expect(btn("Suggest a change")).toBeUndefined();
+
+  const latest = { ...nextDecision(), canSuggest: false };
+  if (visit === "left and returned") {
+    await act(() => {
+      switchImpactScope({ ...scopedHost, account:"acct_other", workspace:"acct_other/ws1" });
+      switchImpactScope(scopedHost);
+    });
+  }
+  await act(async () => { reply.finish(latest); await reply.result; });
+  if (visit === "left and returned") {
+    expect(text()).not.toContain("Priya’s newly approved version");
+    expect(text()).toContain("The decision view changed while checking.");
+    impactHost.request.mockResolvedValueOnce(latest);
+    await click(btn("Retry decision record"));
+    expect(impactHost.request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["GET", freshDecisionPath, undefined, { cache:"no-store" }]));
+  }
+  expect(host.querySelector('[aria-label="Decision record"]')).toBe(pane);
+  expect(text()).toContain("Applies now · version 3");
+  expect(text()).toContain("Priya’s newly approved version");
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});

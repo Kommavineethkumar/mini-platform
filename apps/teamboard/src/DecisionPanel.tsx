@@ -84,7 +84,8 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const confirmedVersion = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  type Read = { status: "loading" | "ready" } | { status: "failed"; message: string; draftCheck?: true };
+  type Check = "draft" | "record";
+  type Read = { status: "loading" | "ready" } | { status: "failed"; message: string; check?: Check };
   const [read, paintRead] = useState<Read>({ status: "loading" });
   const currentRead = useRef<Read>(read);
   const readFlight = useRef(false);
@@ -142,32 +143,37 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
     if (composing.current.delete(field)) editDraft(d => ({ ...d, [field]: text }));
   };
 
-  const load = async (checkDraft = false) => {
+  const load = async (check?: Check) => {
     if (!live.current || readFlight.current) return;
-    const origin = checkDraft ? draftVisit.current : undefined;
-    if (checkDraft && (!origin || !currentDraftVisit(origin) || acting.current)) return;
-    readFlight.current = true;
     const scope = scopeNow(), visit = scopeVisit.current;
-    const active = () => live.current && (!origin || currentDraftVisit(origin));
+    const origin = check === "draft" ? draftVisit.current : undefined;
+    if (check && (!scope || acting.current || typeof mini.request !== "function")) return;
+    if (check === "draft" && (!origin || !currentDraftVisit(origin))) return;
+    if (check === "record" && latest.current) return;
+    readFlight.current = true;
+    const active = () => live.current && (!check || (origin ? currentDraftVisit(origin) :
+      !latest.current && visit === scopeVisit.current && scopeNow()?.key === scope?.key));
     recordForImpact.current = undefined;
     closeImpact();
     const waiting: Read = { status: "loading" };
     setRead(waiting);
     try {
-      const value = origin
-        ? await mini.request<DecisionRecord>("GET", `/api/v1/portal/${encodeURIComponent(origin.scope.account)}/tasks/${encodeURIComponent(origin.scope.task)}/decision`, undefined, { cache: "no-store" })
+      const value = check && scope
+        ? await mini.request<DecisionRecord>("GET", `/api/v1/portal/${encodeURIComponent(scope.account)}/tasks/${encodeURIComponent(scope.task)}/decision`, undefined, { cache: "no-store" })
         : await api.decision(task.id);
       if (!active()) return;
-      if (origin && !exactCheckedDecision(value, origin.scope)) throw new Error("Mini could not confirm the current version for this decision.");
+      if (check && scope && !exactCheckedDecision(value, scope)) throw new Error("Mini could not confirm the current version for this decision.");
       if (scope && visit === scopeVisit.current && scopeNow()?.key === scope.key) recordForImpact.current = { scope, value };
       confirmedVersion.current = value.current?.version ?? null;
       setRec(value); setRead({ status: "ready" });
     } catch (e) {
-      if (active()) setRead({ status: "failed", message: explain(e), ...(origin ? { draftCheck:true } : {}) });
+      if (active()) setRead({ status: "failed", message: explain(e), check });
     } finally {
       readFlight.current = false;
-      if (origin && live.current && currentRead.current === waiting) {
-        setRead({ status: "failed", message: "The draft or its decision view changed while checking. Nothing was sent.", draftCheck:true });
+      if (check && live.current && currentRead.current === waiting) {
+        setRead({ status: "failed", check, message: check === "draft"
+          ? "The draft or its decision view changed while checking. Nothing was sent."
+          : "The decision view changed while checking." });
       }
     }
   };
@@ -215,8 +221,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
 
   const readStatus = read.status === "failed" ? <>
     <ErrorNote error={read.message} />
-    {(!read.draftCheck || !draft) && <Button size="sm" disabled={busy} onClick={() => {
-      if (!acting.current && currentRead.current.status === "failed" && (!currentRead.current.draftCheck || !latest.current)) void load();
+    {(read.check !== "draft" || !draft) && <Button size="sm" disabled={busy} onClick={() => {
+      const current = currentRead.current;
+      if (!acting.current && current.status === "failed" && (current.check !== "draft" || !latest.current)) {
+        void load(current.check === "record" ? "record" : undefined);
+      }
     }}>Retry decision record</Button>}
   </> : read.status === "loading" ? <span class="muted" role="status">Checking decision record…</span> : null;
   if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{readStatus}</section>;
@@ -236,10 +245,12 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   return (
     <section class="dr" aria-label="Decision record">
       <div class="cap">Decision record</div>
+      {!draft && !unavailable && scopeNow() && typeof mini.request === "function" &&
+        <Button size="sm" disabled={busy} onClick={() => void load("record")}>Check current decision</Button>}
       {unavailable && <div><span class="muted">Last confirmed decision record. </span>{readStatus}</div>}
       {cur
-        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
-        : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No version has been approved yet." />}
+        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
+        : <EmptyPanel size="inline" icon={null} class="tb-flush" title={unavailable ? "No approved version in the last confirmed record." : "No version has been approved yet."} />}
 
       {rec.versions.length > 0 && (
         <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
@@ -249,7 +260,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
               const binding = exactScope && v.status === "suggested" ? decisionImpactBinding(rec, exactScope.scope, v.version) : undefined;
               const ownImpact = shownImpact?.request.binding.version === v.version ? shownImpact : undefined;
               return <li key={v.version} class={`dr-version ${v.status}`}>
-                <div><Pill kind={v.current ? "ok" : v.status === "suggested" ? "warn" : "neutral"}>Version {v.version}</Pill> {versionState(v)}</div>
+                <div><Pill kind={v.current ? "ok" : v.status === "suggested" ? "warn" : "neutral"}>Version {v.version}</Pill> {unavailable && v.current ? "Last confirmed approved version" : versionState(v)}</div>
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
@@ -309,7 +320,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           }
         }}>
           {canCheckDraft && <Button size="sm" type="button" disabled={busy || read.status === "loading"}
-            onClick={() => void load(true)}>Check current decision</Button>}
+            onClick={() => void load("draft")}>Check current decision</Button>}
           {draftNeedsBaseReview && <>
             <p role="status">The current decision changed. Review it above before updating the base of this draft. Your edits will stay.</p>
             <Button size="sm" type="button" disabled={busy || unavailable || draftVisitExpired || !rec.canSuggest} onClick={() => {
