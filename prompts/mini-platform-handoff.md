@@ -26024,3 +26024,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recheck the exact saved ID, body, and anchor when Restore is clicked. If another view removed or replaced it, keep the editor unchanged and explain. A fresh Restore can select the newly shown draft without posting.
 
 **Verification:** Both stale cases failed on old code. 90 focused offline tests passed (2 opt-ins skipped), independent Reader TypeScript passed. Restore caused no write or Portal call.
+
+## Prompt 3056: Portal keeps the selected packet follow-up when loading older choices
+
+**Status:** Verified on main (ff5f382cf5887eb62c7558feb744108bd47160a8). Not deployed.
+
+**Prompt:** Preserve the exact selected revision only while appending older eligible choices for the same correction and cursor. Start fresh on a different correction. Do not open or submit a revision during pagination.
+
+**Verification:** Old rendered test lost the selection. Four focused offline tests and independent Portal TypeScript passed; no actual portal reads or writes.
+
+## Prompt 3057: Agent Inspector pins current wording once and keeps later typing
+
+**Status:** Verified on main (929d57a0d8db28a842479382c22b72283c68ef29). Not deployed.
+
+**Prompt:** Read the current context pin form text at submission, allow one pending Pin per exact context, and do not clear a newer draft when the previous save acknowledges. Keep scope and capability unchanged.
+
+**Verification:** Old regression showed stale text or duplicate submit. Seven focused offline tests and independent Agent TypeScript passed. No live model or provider.
