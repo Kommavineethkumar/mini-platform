@@ -104,8 +104,10 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
   );
   const merged = base.tabs.slice();
   const seen = new Set<string>(merged.map((t) => t.id));
+  // Shared overflow keys hold tabs, not independent group definitions.
+  const rootGroupIds = kind === "shared" ? new Set(base.groups.map(g => g.id)) : undefined;
   for (const sv of shardValues) {
-    const part = restoreTabs(sv, kind);
+    const part = restoreTabs(sv, kind, rootGroupIds);
     for (let i = 0; i < part.tabs.length; i++) {
       const t = part.tabs[i]!;
       if (!seen.has(t.id)) {

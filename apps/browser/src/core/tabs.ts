@@ -277,9 +277,9 @@ function fitsStorage(raw: unknown): boolean {
  * gives back a private tab, `"private"` (`browser.private`) only private ones. A value that is not a saved tab list, or is larger
  * than storage.kv keeps, gives no tabs (the Browser shows its Start page). Entries that are not tabs, and later tabs that repeat
  * an id, are dropped; the rest keep their order. A tab whose group was not restored is ungrouped. `activeId` is kept only when it
- * names a restored tab.
+ * names a restored tab. A shared overflow fragment uses only the canonical group IDs decoded from its root.
  */
-export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState {
+export function restoreTabs(raw: unknown, kind: "shared" | "private", rootGroupIds?: ReadonlySet<string>): TabsState {
   if (!isObj(raw) || !Array.isArray(raw.tabs) || !fitsStorage(raw)) return emptyTabs();
   const seen = new Set<string>();
   const tabs: Tab[] = [];
@@ -292,16 +292,17 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
   }
   const groupIds = new Set<string>();
   const groups: Group[] = [];
-  const rawGroups = Array.isArray(raw.groups) ? raw.groups : [];
+  const rawGroups = !rootGroupIds && Array.isArray(raw.groups) ? raw.groups : [];
   for (let i = 0; i < rawGroups.length; i++) {
     const g = restoreGroup(rawGroups[i]);
     if (!g || groupIds.has(g.id)) continue;
     groupIds.add(g.id);
     groups.push(g);
   }
+  const validGroupIds = rootGroupIds ?? groupIds;
   for (let i = 0; i < tabs.length; i++) {
     const t = tabs[i]!;
-    if (t.group != null && !groupIds.has(t.group)) t.group = null;
+    if (t.group != null && !validGroupIds.has(t.group)) t.group = null;
   }
   const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
   // A pinned tab saved before places existed takes the page it is on as its place.
