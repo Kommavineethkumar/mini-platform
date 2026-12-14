@@ -1157,3 +1157,50 @@ it.each([false, true])("retries the saved rehearsal share check without sending 
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
 });
+
+it.each(["same row with feedback", "another row during composition"])("keeps unsent feedback when opening %s", async scenario => {
+  const row = (id: string, name: string) => ({ id, service: { id: "svc", name, revision: 1 },
+    decision: null, publishedAt: 1, otherWorkspaceName: "Provider" });
+  const a = row("asr_fixture_first", "First review"), b = row("asr_fixture_second", "Second review");
+  const publication = (summary: typeof a) => ({
+    ...summary, reviewer: { id: "reviewer", name: "Reviewer" }, author: { id: "sender", name: "Sender" },
+    providerWorkspace: { id: "eng", name: "Engineering" }, reviewerWorkspace: { id: "ops", name: "Operations" },
+    published: true, portalVerifiedReplay: false, failed: false, incomplete: false,
+    comparisonDigest: "a".repeat(64), reviewBinding: (summary === a ? "c" : "d").repeat(64), comparison: {
+      fixtureDigest: "b".repeat(64), names: { current: "standard", candidate: "codex-wire" },
+      configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") }, rows: [] },
+  });
+  fx.request.mockImplementation((_account, method, path) => {
+    expect(method).toBe("GET");
+    const target = [a, b].find(r => path.endsWith(`/${r.id}`));
+    return Promise.resolve(target ? { publication: publication(target), decision: null, feedbackVersion: 1 }
+      : { rehearsals: [a, b], nextBefore: null });
+  });
+  const priorCAS = fx.kv.compareExchange.mock.calls.length;
+  await show("reviewer-account", "reviewer", "ops", true);
+  await click(/Open First review/);
+  await click("Request changes");
+  const field = need(editor(), "feedback editor");
+  const composing = scenario === "another row during composition";
+  const draft = "Check this evidence again.";
+  if (composing) await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    field.value = draft;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  else await typeFeedback(draft);
+  const readsBefore = fx.request.mock.calls.length;
+  await click(composing ? /Open Second review/ : /Open First review/);
+  expect(text()).toContain("Finish or cancel this feedback draft");
+  expect(editor()).toBe(field);
+  expect(field.value).toBe(draft);
+  expect(fx.request.mock.calls).toHaveLength(readsBefore);
+  if (composing) await act(async () => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await click("Cancel decision");
+  expect(text()).not.toContain("Finish or cancel this feedback draft");
+  await click(/Open Second review/);
+  await vi.waitFor(() => expect(fx.request.mock.calls).toHaveLength(readsBefore + 1));
+  expect(fx.request.mock.calls.at(-1)?.[2]).toMatch(/\/asr_fixture_second$/);
+  expect(fx.kv.compareExchange.mock.calls).toHaveLength(priorCAS);
+  expect(editor()).toBeNull();
+});
