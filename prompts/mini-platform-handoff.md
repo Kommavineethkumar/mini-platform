@@ -27510,3 +27510,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Continue existing bounded milestone reads for later already-visible projects if an earlier batch is unavailable. Keep the partial warning and concurrency cap; do not invent undated milestones or expand authority.
 
 **Verification:** Old seventh-project omission reproduced; 14 synthetic Portal tests and TypeScript passed. No real queries, writes, or deployment.
+
+## Prompt 3241: Agent Work labels cached bot queues as last confirmed
+
+**Status:** Verified on main (00e00b652315f5f137d2b1c22bffa4f3ad23d386). Not deployed.
+
+**Prompt:** Keep displayed prior bot rows while a queue read is pending or unavailable, but label waiting counts and previous emptiness as last confirmed. Restore ordinary wording on exact successful refresh; leave actions and scope unchanged.
+
+**Verification:** Old current-looking count reproduced; 44 synthetic Agency Work tests and scoped TypeScript passed. No task mutations.
+
+## Prompt 3242: Browser @tabs finds custom tab names
+
+**Status:** Verified on main (c5fb180a55b28777937b4e4f6d25c79d4e558be0). Not deployed.
+
+**Prompt:** Match and display an explicit user-assigned name in @tabs while keeping the actual title and URL searchable. Preserve the exact tab ID, eligibility, general routing, and unlabeled ranking.
+
+**Verification:** Three intended old failures reproduced; 197 offline tests and scoped TypeScript passed. No native Browser claim.
+
+## Prompt 3243: Canvas keeps unsent Inspect text copyable if Comments fills
+
+**Status:** Verified on main (bdec730c6926f98452cb0a33ebb50d262c54d19c). Not deployed.
+
+**Prompt:** In the same readable room and exact selected frame and shape, show the private unsent draft read-only while capacity is exhausted. Do not post or offer Send; when capacity returns restore identical editable text without sharing it.
+
+**Verification:** Old copy option was absent; 112 scoped synthetic tests and Canvas TypeScript passed. No live room, permissions change or sends.
