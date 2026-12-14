@@ -2123,6 +2123,57 @@ describe("teammate", () => {
     expect(openTab).not.toHaveBeenCalled();
   });
 
+  it("does not let the old failed-step retry take the teammate out of Explore", async () => {
+    await join();
+    waitLoaded.mockResolvedValueOnce(false);
+    const url = "https://docs.example/unavailable";
+    await act(() => {
+      follower.apply({ type: "access", guests: [guest], self: guest.id });
+      follower.apply({ type: "step", step: step(1, url) });
+    });
+    await flush();
+    const retry = need(button("Try again"), "original failed-step retry");
+    const originalOpens = openTab.mock.calls.length;
+    const originalWaits = waitLoaded.mock.calls.length;
+    await act(() => {
+      press("Explore on my own");
+      retry.click(); // The old failure was still painted before the next rendering turn.
+    });
+    await flush();
+    expect(follower.state().mode).toBe("exploring");
+    expect(openTab.mock.calls).toHaveLength(originalOpens);
+    expect(waitLoaded.mock.calls).toHaveLength(originalWaits);
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(button("Try again")).toBeUndefined();
+
+    await act(() => press("Rejoin presenter"));
+    await flush();
+    expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it("retires an older walkthrough failure while the presenter’s next page loads", async () => {
+    await join();
+    waitLoaded.mockResolvedValueOnce(false);
+    await act(() => {
+      follower.apply({ type: "access", guests: [guest], self: guest.id });
+      follower.apply({ type: "step", step: step(1, "https://docs.example/unavailable") });
+    });
+    await flush();
+    const oldRetry = need(button("Try again"), "older retry");
+    let finish!: (value: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    waitLoaded.mockReturnValueOnce(pending);
+    try {
+      await act(() => follower.apply({ type: "step", step: step(2, "https://docs.example/latest") }));
+      await flush();
+      expect(oldRetry.isConnected).toBe(false);
+      expect(button("Try again")).toBeUndefined();
+      expect(follower.opened).not.toHaveBeenCalled();
+    } finally { await act(async () => { finish(true); await pending; }); }
+    await flush();
+    expect(follower.opened).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
   it("shows Exploring when a teammate pauses before the presenter shares a first page", async () => {
     await join();
     await act(() => follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }));

@@ -1169,6 +1169,13 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const over = phase === "ended" || phase === "revoked";
   const canFollow = state.access === "invited" && !state.ended;
   const exploring = state.mode === "exploring";
+  const blocked = state.blocked?.seq === state.step?.seq ? state.blocked : null;
+  const retryBlocked = () => {
+    const current = follower.state();
+    if (!blocked || !following(follower) || current.mode !== "following" || current.ended ||
+        current.access !== "invited" || current.step?.seq !== blocked.seq || current.blocked !== blocked) return;
+    follower.rejoin();
+  };
   const [saving, setSaving] = useState(false);
   const remembering = useRef(false);
   const binding = walkthroughBinding(mini.context, s.room.scope);
@@ -1212,10 +1219,10 @@ function TeammateBar({ s }: { s: TeammateSession }) {
         {canFollow && binding && <Button size="sm" disabled={saving} onClick={() => void remember()}>Remember walkthrough</Button>}
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
-      {state.blocked && !over && (
+      {blocked && !over && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"
-          action={state.mode === "following" ? <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button> : undefined}>
-          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.
+          action={state.mode === "following" ? <Button size="sm" onClick={retryBlocked}>Try again</Button> : undefined}>
+          You can't open step {blocked.seq} ({hostOf(blocked.url)}) with your own sign-in: {blocked.reason}. It was not opened with the presenter's.
         </Banner>
       )}
     </section>
