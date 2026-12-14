@@ -868,8 +868,8 @@ export function App() {
         await refresh;
         if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
         if (selection && inside(selection)) {
-          // Open unsaved text survives a rename: only the path changes, the editor and draft stay as they are.
-          if (dirtyRef.current) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }
+          // Keep the open editor if it has edits or began composing before its first input.
+          if (dirtyRef.current || (selectionRef.current === selection && fileTextComposing())) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }
           else void openFile(moved(selection), true);
         }
         void loadBookmarks(true);

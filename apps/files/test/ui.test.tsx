@@ -975,6 +975,70 @@ describe("Checkpoints rewind", () => {
     expect(host.textContent).toContain("Discard unsaved changes?");
   });
 
+  it.each(["composing", "clean"] as const)(
+    "finishes a confirmed rename with the current editor %s during its folder refresh",
+    async mode => {
+      await mount();
+      const original = "README.md", moved = "moved.md";
+      const listed = { path: "", entries: [{ path: moved, name: moved, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false }] };
+      let finish!: (value: Awaited<ReturnType<typeof apiMocks.list>>) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof apiMocks.list>>>(resolve => { finish = resolve; });
+      apiMocks.list.mockReturnValueOnce(pending);
+      const calls = { rename: apiMocks.rename.mock.calls.length, read: apiMocks.read.mock.calls.length,
+        list: apiMocks.list.mock.calls.length, write: apiMocks.write.mock.calls.length };
+      const currentPath = () => host.querySelector(".preview-path")?.textContent;
+      try {
+        await click(host.querySelector('[aria-label="Rename file"]'));
+        await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, moved);
+        await click(byText("Rename"));
+        expect(apiMocks.rename.mock.calls.slice(calls.rename)).toEqual([[original, moved]]);
+        expect(apiMocks.list.mock.calls.slice(calls.list)).toEqual([["", true]]);
+        expect(host.querySelector('input[aria-label="Name"]')).toBeNull();
+        expect(currentPath()).toBe(original);
+        expect(apiMocks.read.mock.calls.slice(calls.read)).toEqual([]);
+
+        await click(byText("Edit"));
+        const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+        expect(editor.value).toBe("# Welcome");
+        if (mode === "composing") await act(() => {
+          // Composition has started, but the editor has not received a text input event.
+          editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        });
+        expect(currentPath()).toBe(original);
+        expect(host.querySelector("textarea")).toBe(editor);
+        expect(apiMocks.read.mock.calls.slice(calls.read)).toEqual([]);
+        await act(async () => { finish(listed); await pending; });
+
+        expect(currentPath()).toBe(moved);
+        expect(host.querySelector('.file-row[aria-selected="true"] .file-name')?.textContent).toBe(moved);
+        if (mode === "clean") {
+          expect(apiMocks.read.mock.calls.slice(calls.read)).toEqual([[moved]]);
+          expect(host.querySelector("textarea")).toBeNull();
+          await vi.waitFor(() => expect(host.querySelector('[aria-label="File preview"]')?.textContent).toContain("Welcome"));
+        } else {
+          expect(host.querySelector('textarea[aria-label="Edit moved.md"]')).toBe(editor);
+          expect(apiMocks.read.mock.calls.slice(calls.read)).toEqual([]);
+          const text = "# 完成した下書き";
+          await act(() => {
+            editor.value = text;
+            editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text }));
+          });
+          // A discard confirmation proves final text entered the draft, not just the DOM value.
+          await click(byText("Cancel"));
+          expect(host.textContent).toContain("Discard unsaved changes?");
+          await click(byText("Keep editing"));
+          expect(host.querySelector('textarea[aria-label="Edit moved.md"]')).toBe(editor);
+          expect(editor.value).toBe(text);
+        }
+        expect(apiMocks.rename.mock.calls.slice(calls.rename)).toEqual([[original, moved]]);
+        expect(apiMocks.list.mock.calls.slice(calls.list)).toEqual([["", true]]);
+        expect(apiMocks.write.mock.calls).toHaveLength(calls.write);
+      } finally {
+        await act(async () => { finish(listed); await pending; });
+      }
+    },
+  );
+
   it("keeps a pending file name open and sends one create for a rapid shortcut and click", async () => {
     apiMocks.create.mockClear();
     let refuse!: (reason: Error) => void;
