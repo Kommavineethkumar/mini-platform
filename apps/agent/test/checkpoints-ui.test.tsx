@@ -647,7 +647,9 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
     await act(() => { button("Close").focus(); button("Close").dispatchEvent(escape); });
     expect(escape.defaultPrevented).toBe(true);
     expect(editor()?.value).toBe("Before the release");
-    expect(button("Adding…").disabled).toBe(true);
+    expect(button("Adding…").disabled || button("Adding…").getAttribute("aria-busy") === "true").toBe(true);
+    await act(() => button("Adding…").click());
+    expect(save).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
     await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Before the release", afterItemId: "i3", at: 4 }, renamed: false }));
     await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Before the release” added."));
@@ -660,6 +662,51 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
     el.remove();
   }
 });
+
+it.each(["submit", "input", "outside"] as const)(
+  "keeps %s focus after saving an exact named checkpoint",
+  async startingFocus => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const conv = chat();
+    const state = { conv, runs: {} } as unknown as Controller["state"];
+    type AddResult = Awaited<ReturnType<Controller["addCheckpoint"]>>;
+    let finish!: (record: AddResult) => void;
+    const save = vi.fn<Controller["addCheckpoint"]>(() => new Promise(resolve => { finish = resolve; }));
+    const c = { state, addCheckpoint: save } as unknown as Controller;
+    const close = vi.fn();
+    const button = (name: string) => must(within(el, name), name) as HTMLButtonElement;
+    const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]');
+    try {
+      await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
+      await act(() => button("Add a checkpoint").click());
+      const field = must(input(), "checkpoint text");
+      const submit = button("Add");
+      const outside = button("Close");
+      const starting = startingFocus === "input" ? field : submit;
+      await act(() => {
+        field.value = "Saved point";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        starting.focus();
+        field.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        field.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      const heldFocus = document.activeElement;
+      if (startingFocus === "outside") outside.focus();
+      await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Saved point", afterItemId: "i3", at: 4 }, renamed: false }));
+      await vi.waitFor(() => expect(input()).toBeNull());
+      expect(document.activeElement).toBe(startingFocus === "outside" ? outside : button("Add a checkpoint"));
+      expect(heldFocus).toBe(starting);
+      expect(input()).toBeNull();
+      expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Saved point” added.");
+      expect(save).toHaveBeenCalledExactlyOnceWith("Saved point");
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      finish?.({ ok: false, error: "Fixture ended" });
+      await act(() => render(null, el));
+      el.remove();
+    }
+  },
+);
 
 describe("checkpoints: Add a checkpoint", () => {
   it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
