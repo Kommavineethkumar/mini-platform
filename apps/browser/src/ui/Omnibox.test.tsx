@@ -769,6 +769,45 @@ describe("Omnibox paste and go", () => {
     } finally { elsewhere.remove(); }
   });
 
+  it.each(["typing", "composing", "committing", "typing after refusal"] as const)("retires an older Paste and go after %s in the same field", async newer => {
+    const s = spies();
+    let resolve!: (text: string) => void, reject!: (error: Error) => void;
+    const pending = new Promise<string>((ok, no) => { resolve = ok; reject = no; });
+    const read = vi.fn(() => pending);
+    clip(read);
+    const address = "https://newer.example/notes";
+    await mount(s);
+    await focusField();
+    if (newer === "committing") await type(address);
+    await rightClick();
+    await press();
+    expect(document.activeElement).toBe(input());
+    try {
+      if (newer === "committing") await key(input(), "Enter");
+      else if (newer === "composing") await act(() => { input().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      else await type(address);
+
+      await act(async () => {
+        if (newer === "typing after refusal") reject(new Error("Fixture clipboard read refused"));
+        else resolve("https://older.example/article");
+        await pending.catch(() => undefined);
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(status()).toBeUndefined();
+      if (newer !== "committing") {
+        expect(s.onGo).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(input());
+        if (newer === "composing") await act(() => {
+          input().value = address;
+          input().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        });
+        expect(input().value).toBe(address);
+        await key(input(), "Enter");
+      }
+      expect(s.onGo).toHaveBeenCalledExactlyOnceWith(address);
+    } finally { resolve(""); }
+  });
+
   it("does nothing when the tab changes while the read is pending", async () => {
     const s = spies();
     let resolve!: (t: string) => void;

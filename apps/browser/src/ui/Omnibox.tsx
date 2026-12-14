@@ -83,6 +83,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   tabNow.current = tab?.id;
   const resetRef = useRef<() => void>();
   const afterClose = useRef<() => void>(); // what to do once the menu is off the screen and focus has gone back to the field
+  const supersedePaste = () => { paste.current++; afterClose.current = undefined; };
   const wasMenu = useRef(false);
   const menuTimer = useRef<ReturnType<typeof setTimeout>>();
   const noteTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -126,8 +127,13 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     closeMenu();
     let text: string | undefined;
     try { text = await navigator.clipboard?.readText(); } catch { text = undefined; }
-    if (id !== paste.current || from !== tabNow.current || !box.current) return;
-    const settle = (f: () => void) => { if (menuUp.current) afterClose.current = f; else f(); };
+    const current = () => id === paste.current && from === tabNow.current && !!box.current && canCommit?.() !== false;
+    if (!current()) return;
+    const settle = (f: () => void) => {
+      const apply = () => { if (current()) f(); };
+      if (menuUp.current) afterClose.current = apply;
+      else apply();
+    };
     const p = typeof text === "string" ? pasteAndGo(text, settings.value.searchEngine) : undefined;
     if (p?.kind === "go") {
       settle(() => {
@@ -288,6 +294,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     if (r?.kind === "tab" && !isCurrentTabPick(r, tab, tabs.peek().tabs)) return;
     const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
+    supersedePaste();
     committed.current = true;
     const raw = value.trim();
     active.blur();
@@ -315,6 +322,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       const c = completion(value, (value === query ? now[index] : undefined) ?? now[0]);
       if (c && el) {
         e.preventDefault();
+        supersedePaste();
         el.value = c; // Enter can read this completion before Preact paints again.
         setText(c); setDraft("edited");
       }
@@ -359,9 +367,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
             setNote(undefined); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setDraft("initial");
             e.currentTarget.select();
           }}
-          onInput={(e) => { suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setDraft("edited"); }}
-          onCompositionStart={() => { composing.current = true; setComposingText(true); }}
+          onInput={(e) => { supersedePaste(); suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setDraft("edited"); }}
+          onCompositionStart={() => { supersedePaste(); composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
+            supersedePaste();
             composing.current = false;
             setComposingText(false);
             if (document.activeElement !== e.currentTarget) return;
