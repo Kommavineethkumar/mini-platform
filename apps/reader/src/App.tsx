@@ -145,7 +145,9 @@ export function App() {
     }, () => finish(null));
   }, []);
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
-    if (currentRecent()) loadRecent(activeContext());
+    if (!currentRecent()) return false;
+    loadRecent(activeContext());
+    return true;
   } : undefined;
   const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number; reviewRetry?: { generation: number; activate: () => void } }>();
   const noticeGeneration = noticeEntry?.copyGeneration ?? noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration ?? noticeEntry?.reviewRetry?.generation;
@@ -1455,7 +1457,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void; onRetryReview?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1485,7 +1487,11 @@ export function Empty({ recent, recentLoading, initialPath = "", notice, onPick,
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
           <p class="err-line" role="alert">Could not load recent PDFs.</p>
-          <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+          <Button onClick={(event) => {
+            const pathInput = pathField.current;
+            const focused = pathInput?.ownerDocument.activeElement === event.currentTarget;
+            if (onRetryRecent?.() && focused) pathInput?.focus({ preventScroll: true });
+          }}>Retry recent PDFs</Button>
         </>}
       </section>}
       {recent.length > 0 && (

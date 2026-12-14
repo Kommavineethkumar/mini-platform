@@ -119,6 +119,41 @@ it.each(["ready", "unavailable"] as const)("shows one pending Reader recent retr
   }
 });
 
+it.each(["retry", "elsewhere"] as const)("keeps keyboard focus usable while retrying Reader recent PDFs (%s)", async initialFocus => {
+  let complete!: (value: ReturnType<typeof record>) => void;
+  const held = new Promise<ReturnType<typeof record>>(resolve => { complete = resolve; });
+  const recovered = record("Recovered PDF");
+  fx.library.mockRejectedValueOnce(new Error("Library briefly unavailable")).mockReturnValueOnce(held);
+  try {
+    await act(() => render(<App />, root));
+    const retry = await vi.waitFor(() => {
+      const button = recentSection()?.querySelector<HTMLButtonElement>("button");
+      if (!button) throw new Error("Missing recent list retry");
+      return button;
+    });
+    const path = root.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]')!;
+    const open = root.querySelector<HTMLButtonElement>(".open-primary")!;
+    await act(() => {
+      path.value = "typed-before-retry.pdf";
+      path.dispatchEvent(new Event("input", { bubbles: true }));
+      (initialFocus === "retry" ? retry : open).focus();
+      retry.click();
+    });
+    expect(recentStatus()).toBe("Checking recent PDFs…");
+    expect(root.contains(retry)).toBe(false);
+    expect(document.activeElement === (initialFocus === "retry" ? path : open)).toBe(true);
+    expect(path.value).toBe("typed-before-retry.pdf");
+    await act(() => open.focus());
+    await act(async () => { complete(recovered); await held; });
+    expect(document.activeElement).toBe(open);
+    expect(recentSection()?.textContent ?? "").toContain("Recovered PDF");
+    expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
+    expect(fx.stat).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { complete(recovered); await held; });
+  }
+});
+
 it.each([{}, {documents:[{...record("Unreadable PDF").documents[0], page:"missing"}]}])(
   "offers read-only recovery for an incomplete recent PDF reply: %j", async malformed => {
     fx.library.mockResolvedValueOnce(malformed).mockResolvedValueOnce({documents:[]});
