@@ -41,6 +41,15 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
       ? { from: focused, to: "edit", target } : undefined;
     setEditing(null);
   };
+  const resolveConflict = (draft: Edit, note: ReviewNote, useSaved: boolean, from: EventTarget | null) => {
+    const edit = activeEdit.current;
+    if (edit?.token !== draft.token || edit.composing) return;
+    const target = editor.current;
+    setEditing({ ...edit, ...(useSaved ? { text: note.text } : {}), original: noteVersion(note), token: Symbol() });
+    if (target?.isConnected && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
+      target.focus({ preventScroll: true });
+    }
+  };
   useLayoutEffect(() => () => { activeEdit.current = null; }, []);
   if (!notes.length) return null;
   const counts = noteCounts(notes);
@@ -123,17 +132,10 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                         {changed && <div>
                           <div role="alert">The saved comment changed. Compare it with your draft before saving.</div>
                           <div style={{ whiteSpace: "pre-wrap" }}>Latest saved wording: {n.text}</div>
-                          <Button size="sm" disabled={draft.composing} onClick={(e) => {
-                            const edit = activeEdit.current;
-                            if (edit?.token === draft.token && !edit.composing) {
-                              const target = editor.current;
-                              const from = e.currentTarget;
-                              setEditing({ ...edit, original: noteVersion(n), token: Symbol() });
-                              if (target?.isConnected && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
-                                target.focus({ preventScroll: true });
-                              }
-                            }
-                          }}>Keep my draft</Button>
+                          <Button size="sm" disabled={draft.composing}
+                            onClick={(e) => resolveConflict(draft, n, false, e.currentTarget)}>Keep my draft</Button>
+                          <Button size="sm" kind="ghost" disabled={draft.composing}
+                            onClick={(e) => resolveConflict(draft, n, true, e.currentTarget)}>Use saved wording instead</Button>
                         </div>}
                         <div class="ag-notes-acts">
                           <Button size="sm" kind="ghost" onClick={(e) => {

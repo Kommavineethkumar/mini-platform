@@ -424,6 +424,30 @@ describe("sending the queue from the Changes pane", () => {
     expect(p.pinContext).not.toHaveBeenCalled();
   });
 
+  it("lets a reviewer adopt saved conflict wording in place without resaving the note", async () => {
+    reviewNoteQueues.update(key, () => queue({ text: "Original wording" }, { line: 3, text: "Sibling comment" }));
+    const p = pane();
+    await open(p);
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "Private local draft");
+    await act(() => { reviewNoteQueues.update(key, all => editNote(all, "n1", "Latest saved wording", 900)); });
+    const before = reviewNoteQueues.get(key);
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    expect(editor.value).toBe("Private local draft");
+    const useSaved = byText("Use saved wording instead");
+    expect(useSaved).toBeTruthy();
+    await click(useSaved);
+    expect(byLabel("Edit comment")).toBe(editor);
+    expect(editor.value).toBe("Latest saved wording");
+    expect(byText("Keep my draft")).toBeUndefined();
+    expect(byText("Save")?.disabled).toBe(true);
+    expect(reviewNoteQueues.get(key)).toEqual(before);
+    expect(p.pinContext).not.toHaveBeenCalled();
+    await type("Edit comment", "New reviewed wording");
+    await click(byText("Save"));
+    expect(reviewNoteQueues.get(key).map(note => note.text)).toEqual(["New reviewed wording", "Sibling comment"]);
+  });
+
   it("splits a long queue into numbered pins and marks all of it sent", async () => {
     reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
     const p = pane();
