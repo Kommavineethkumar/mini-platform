@@ -525,7 +525,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
 export type SlimManifest = Pick<
   Manifest,
   "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
-> & { actions: SlimAction[]; capabilities: SlimCapability[] };
+> & { needsComputer?: boolean; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
 

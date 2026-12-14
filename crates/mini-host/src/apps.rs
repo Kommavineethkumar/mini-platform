@@ -612,6 +612,8 @@ mod slim {
         topbar: Option<&'a TopbarBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        needs_computer: bool,
     }
 
     #[derive(Serialize)]
@@ -682,6 +684,7 @@ mod slim {
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
                 intro: m.intro.as_ref(),
+                needs_computer: m.needs_computer,
             }
         }
     }

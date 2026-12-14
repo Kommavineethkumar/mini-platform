@@ -393,3 +393,11 @@ fn portal_install_and_update_refuse_unknown_fields_before_replacing_an_app() {
     assert_eq!(err.message, message);
     assert_eq!(state.store.app_get(id, &user()).unwrap().unwrap().version, "1.0.0");
 }
+
+#[test]
+fn needs_computer_is_a_known_manifest_field() {
+    let raw = br#"{"$schema":"manifest.schema.json","needsComputer":true}"#;
+    for source in ["local", "file", "portal:a", "dev"] {
+        assert!(check_manifest_fields(raw, source).is_ok(), "{source}");
+    }
+}

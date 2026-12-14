@@ -108,7 +108,8 @@ fn rich() -> Value {
         "widgets": [{"id": "list", "title": "Notes", "description": "Recent notes.", "action": "rich.widget.v1", "sizes": ["s", "m"], "defaultSize": "m",
                      "placements": ["sidebar", "dashboard"], "privacy": "private", "preview": {"kind": "list", "title": "Notes", "items": []}}],
         "topbar": {"actions": [{"id": "add", "title": "Add a note", "icon": "plus", "action": "rich.note.add.v1"}]},
-        "intro": {"badge": "New", "notes": [{"title": "Rich is here", "body": "Notes now live in their own pane.", "view": "main"}]}
+        "intro": {"badge": "New", "notes": [{"title": "Rich is here", "body": "Notes now live in their own pane.", "view": "main"}]},
+        "needsComputer": true
     })
 }
 
@@ -235,6 +236,7 @@ async fn slim_rows_keep_everything_but_the_drop_set() {
     }
     let rich_slim = &slim["dev.test.rich"]["manifest"];
     assert_eq!(rich_slim["intro"]["notes"][0]["title"], "Rich is here", "the shell shows the First look note from the slim row");
+    assert_eq!(rich_slim["needsComputer"], json!(true), "the phone shell reads needsComputer from the slim row");
     assert_eq!(rich_slim["actions"][0]["input"], json!({ "required": ["text"] }));
     assert!(rich_slim["actions"][1].get("input").is_none(), "an action without required inputs sends no input");
     assert_eq!(rich_slim["capabilities"][0], json!({ "id": "storage.kv" }));

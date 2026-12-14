@@ -552,6 +552,10 @@
       "minLength": 1,
       "type": "string"
     },
+    "needsComputer": {
+      "description": "The app only makes sense on a computer, not in the phone shell.",
+      "type": "boolean"
+    },
     "orgSettings": {
       "description": "Settings organisation admins configure for the app.",
       "type": "array"
