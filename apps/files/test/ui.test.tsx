@@ -2847,7 +2847,7 @@ it("will not confirm an old Files checkpoint after the preview changes", async (
   expect(apiMocks.diff.mock.calls).toHaveLength(diffCalls);
 });
 
-it("keeps new edits to the same file while its confirmed checkpoint restore finishes", async () => {
+it.each(["open with newer draft", "closed with newer draft", "closed with clean preview"] as const)("keeps the current Files preview truthful after a confirmed checkpoint restore (%s)", async route => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   let finish: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void = () => { throw new Error("missing restore"); };
   apiMocks.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -2870,12 +2870,31 @@ it("keeps new edits to the same file while its confirmed checkpoint restore fini
   await press(button("Restore file"));
   await press(button("Discard changes"));
   expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
-  const reads = apiMocks.read.mock.calls.length;
-  await edit("New draft made while restoring");
+  const reads = apiMocks.read.mock.calls.length, historyReads = apiMocks.checkpoints.mock.calls.length;
+  const sheet = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+  if (route !== "open with newer draft") {
+    await press(sheet()?.querySelector<HTMLButtonElement>('[aria-label="Close"]'));
+    expect(sheet()).toBeNull();
+  }
+  const newer = route !== "closed with clean preview";
+  if (newer) await edit("New draft made while restoring");
+  else apiMocks.read.mockResolvedValueOnce({
+    path:"README.md", preview:{ kind:"markdown", content:"# Restored checkpoint" }, revision:contentHash("# Restored checkpoint"),
+  });
+  sdkMocks.toast.mockClear();
   await act(async () => { finish({ restored: true, path: "README.md", checkpointId: "cp_a" }); });
-  expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("New draft made while restoring");
-  expect(host.textContent).toContain("The checkpoint was restored on disk. Your newer draft is still open.");
-  expect(apiMocks.read.mock.calls).toHaveLength(reads);
+  if (newer) {
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("New draft made while restoring");
+    expect(host.textContent).toContain("The checkpoint was restored on disk. Your newer draft is still open.");
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+  } else {
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Restored checkpoint"));
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint restored");
+  }
+  if (route !== "open with newer draft") expect(sheet()).toBeNull();
+  expect(apiMocks.checkpoints.mock.calls).toHaveLength(historyReads);
+  expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toHaveLength(1);
 });
 
 it("leaves the newer Files preview alone after an older checkpoint restore finishes", async () => {

@@ -837,8 +837,10 @@ export function App() {
     restoreFlight.current = true;
     setRestoring(true);
     const view = previewRequest.current, list = checkpointListRequest.current;
-    const current = (expectedView: number, expectedList: number) => mounted.current && workspace === mini.context?.workspace
-      && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
+    const samePreview = (expectedView: number) => mounted.current && workspace === mini.context?.workspace
+      && previewRequest.current === expectedView && !activeRestoreTarget.current;
+    const current = (expectedView: number, expectedList: number) =>
+      samePreview(expectedView) && checkpointListRequest.current === expectedList;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
     try {
       const result = await api.restore(target.id, review);
@@ -846,7 +848,10 @@ export function App() {
         throw new Error("Files could not confirm this restore. Check the file on disk before trying again.");
       }
       closeSpentConfirmation();
-      if (!current(view, list)) return;
+      // Dismissing Rewind retires its list but not the exact restore already confirmed for the selected file.
+      const rewindClosed = checkpointListRequest.current === list + 1 && checkpointScope.current?.list === list &&
+        samePreview(view) && selectionRef.current === target.path && openedWorkspace.current === workspace;
+      if (!current(view, list) && !rewindClosed) return;
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
       if (dirtyRef.current || fileTextComposing()) {
         restoreComparison.current = null;
@@ -855,6 +860,10 @@ export function App() {
         return;
       }
       await openFile(target.path, true);
+      if (rewindClosed) {
+        if (samePreview(view + 1)) mini.ui.toast("Checkpoint restored");
+        return;
+      }
       if (!current(view + 1, list)) return;
       // The restore is confirmed; the optional history refresh has its own loading and Retry states.
       void loadCheckpointList(target.path, () => current(view + 1, list + 1));
