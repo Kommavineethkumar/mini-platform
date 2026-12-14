@@ -164,6 +164,39 @@ it("keeps a composing design note local until the text is committed and Ask is p
   expect(toasts.quiet).toHaveBeenCalledWith("Sent to the Agent as a draft.");
 });
 
+it.each(["same turn", "after repaint"] as const)("keeps the note editor open when Add another part is used during composition (%s)", async (when) => {
+  await show(draftOf(part(1)));
+  const note = notes()[0];
+  const add = button("Add another part");
+  if (!note || !add) throw new Error("Missing the design note or Add another part");
+  note.focus();
+  const start = () => {
+    note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    if (when === "same turn") add.click();
+    note.value = "中";
+    note.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  };
+  await act(start);
+  if (when === "after repaint") await act(() => { add.click(); });
+  expect(flow.pointOutElement).not.toHaveBeenCalled();
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(notes()[0] === note && document.activeElement === note).toBe(true);
+  expect(note.value).toBe("中");
+  expect(add.disabled).toBe(true);
+
+  await act(() => { note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await type(note, "中央に配置");
+  expect(add.disabled).toBe(false);
+  flow.pointOutElement.mockImplementationOnce(async () => {
+    expect(designDraft.peek()?.parts[0]?.note).toBe("中央に配置");
+    return "cancelled";
+  });
+  await click("Add another part");
+  expect(flow.pointOutElement).toHaveBeenCalledExactlyOnceWith("t1");
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(notes()[0]?.value).toBe("中央に配置");
+});
+
 it("Ask the Agent sends once while a send is in flight, and says it was sent", async () => {
   let done: (v: string) => void = () => {};
   flow.sendDesignDraft.mockImplementationOnce(() => new Promise<string>((r) => { done = r; }));
