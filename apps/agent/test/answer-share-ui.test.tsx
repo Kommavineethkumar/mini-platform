@@ -166,6 +166,45 @@ describe("retrying the initial share review checks", () => {
   });
 });
 
+it("distinguishes a pending saved-answer receipt check from a previous unconfirmed result", async () => {
+  const { request, draw, kv, saved } = fixtures();
+  const key = "1111111111111." + "a".repeat(32);
+  const digest = sha256Hex(answer.content);
+  const marker = "answer-share/v1/" + sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]));
+  const entry = { attempt: { ...scope, author: identity.user.id, key, contentSha256: digest } };
+  saved.set(marker, entry);
+  const receipt = { state: "shared", snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${key}`),
+    projectId: scope.project, contentSha256: digest };
+  let finish!: (value: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
+  const persist = vi.spyOn(kv, "compareExchange");
+  const verify = vi.fn(async () => true);
+  try {
+    await draw(verify); await click("Share answer"); await shown("Check Portal");
+    request.mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error("Fixture receipt unavailable"));
+    await click("Check Portal"); await has("Portal did not confirm the share.");
+    request.mockResolvedValueOnce(identity).mockReturnValueOnce(held);
+    const check = button("Check Portal")!;
+    await act(() => { check.click(); check.click(); });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+    const statuses = () => [...root.querySelectorAll('[role="status"]')].map(el => el.textContent);
+    expect(statuses()).toContain("Checking the saved share in Portal… Mini will not send it again.");
+    expect(root.textContent).not.toContain("Portal did not confirm the share.");
+    expect(check.disabled).toBe(true);
+    expect(button("Share this answer")).toBeUndefined();
+    expect(persist).not.toHaveBeenCalled();
+    expect([...saved]).toEqual([[marker, entry]]);
+
+    await act(async () => { finish(receipt); await held; });
+    await has("Your teammates can open it");
+    expect(statuses()).not.toContain("Checking the saved share in Portal… Mini will not send it again.");
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(request.mock.calls[4]).toEqual(request.mock.calls[2]);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(verify).not.toHaveBeenCalled();
+  } finally { finish(receipt); }
+});
+
 it("cancels without a share, then confirms once and reopens with read-only recovery", async () => {
   const { request, draw } = fixtures();
   const posts = () => request.mock.calls.filter(([, method]) => method === "POST");

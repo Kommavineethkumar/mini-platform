@@ -22,7 +22,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
 }) {
   const [review, setReview] = useState<Review>();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"checking" | "sharing">();
+  const busy = operation !== undefined;
   const [error, setError] = useState("");
   const view = useRef<Opening>();
   const acting = useRef(false);
@@ -78,7 +79,7 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
   };
   const act = async (check: boolean) => {
     if (!review || acting.current || !shown()) return;
-    acting.current = true; setBusy(true); setError("");
+    acting.current = true; setOperation(check ? "checking" : "sharing"); setError("");
     const id = view.current;
     try {
       const result = check ? await review.journal.check(review.answer) : await review.journal.submit(review.answer, verify);
@@ -90,7 +91,7 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
       if (view.current === id && shown()) setError(e instanceof Error ? e.message : "Could not confirm the share.");
     } finally {
       acting.current = false;
-      if (view.current === id) setBusy(false);
+      if (view.current === id) setOperation(undefined);
     }
   };
   const result = review?.result;
@@ -125,7 +126,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
         <p>Sharing includes only the answer below, not the chat, sources or tool activity.</p>
         <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
       </>}
-      {state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
+      {operation === "checking" ? <p role="status">Checking the saved share in Portal… Mini will not send it again.</p>
+        : state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
       {state === "shared" && <p role="status">Shared. Your teammates can open it under Shared snapshots.</p>}
       {state === "unavailable" && <p role="status">This answer is no longer available in Portal.</p>}
       {state === "different-answer" && <p role="alert">This saved share attempt belongs to a different version of the answer. Mini did not send this version.</p>}
