@@ -15,6 +15,7 @@
 //   replaces its copy. A file larger than that, one that does not read back as plain text, or a write that changed nothing
 //   keeps none and offers no undo.
 // Pure: the worker does the reading and writing.
+import { sha256Hex as sha256HexSync } from "@mini/sdk/sha256";
 import { basename } from "./paths";
 
 /** How long a copy is kept: the bar's own ten minutes. */
@@ -46,9 +47,10 @@ export function textHash(text: string): string {
 
 /**
  * The hex SHA-256 of a text's UTF-8 bytes, as `editor.read.v1` answers it and `editor.write.v1`'s `expectedSha256` takes it
- * (a guarded write: only while the file still holds exactly that text). The host's own Web Crypto, like `crypto.randomUUID`.
+ * (a guarded write: only while the file still holds exactly that text). QuickJS workers expose crypto.randomUUID but not crypto.subtle.
  */
 export async function sha256Hex(text: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) return sha256HexSync(text);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }

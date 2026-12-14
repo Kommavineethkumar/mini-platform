@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { startRealHost } from "./lib.mjs";
+import { openLabsTab, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
@@ -53,6 +53,14 @@ const closeOverlays = async () => { for (let i = 0; i < 2; i++) { if (await show
 const settings = async (tab) => {
   await closeOverlays();
   if (!(await shown("input[aria-label='Search settings']"))) { await page.keyboard.press("Meta+Comma"); await page.waitForSelector("input[aria-label='Search settings']", { timeout: 10000 }); }
+  if (tab === "Labs") return openLabsTab(page);
+  if (tab === "Tools for the agent") {
+    // Go straight to Tools. Opening Agent first mounts Access and runs its deliberate 400 capability probe.
+    await page.getByRole("combobox", { name: "Search settings" }).fill(tab);
+    await page.getByRole("option").filter({ hasText: tab }).first().click();
+    await page.getByRole("tab", { name: tab, exact: true, selected: true }).waitFor();
+    return;
+  }
   // The section list: a tab where the kit draws tabs, otherwise the row with that exact name.
   let t = page.getByRole("tab", { name: tab, exact: true });
   if (!(await t.count())) t = page.getByRole("button", { name: tab, exact: true });
@@ -275,11 +283,11 @@ try {
     },
   });
 
-  // agentids: Settings > MCP servers shows the Agent IDs group.
+  // agentids: Settings > Agent > Tools for the agent shows the Agent IDs group.
   await lab("agentids", {
-    present: async () => { await settings("MCP servers"); return shown("[data-setting='agent-ids']"); },
+    present: async () => { await settings("Tools for the agent"); return shown("[data-setting='agent-ids']"); },
     act: async () => {
-      await settings("MCP servers");
+      await settings("Tools for the agent");
       await until("the issuer row or a plain reason", async () => (await shown("[data-setting='agent-ids-issuer']")) || (await page.locator("[data-setting='agent-ids']").getByText(/cannot load|Try again/i).count()) > 0);
     },
   });

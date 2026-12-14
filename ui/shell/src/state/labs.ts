@@ -1232,20 +1232,28 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
   return out;
 }
 
-function applyCore(settings: Record<string, unknown> | undefined): void {
+function applyCore(settings: Record<string, unknown>, saved: ReadonlySet<LabId>): void {
   const vals = coreLabsFrom(settings);
-  for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig) sig.value = vals[id as LabId] === true;
+  for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig && !saved.has(id as LabId)) sig.value = vals[id as LabId] === true;
   labsKnown.value = true;
 }
 
+// Only the latest read may initialize the shell. Skip switches saved locally since that read started.
+let savedDuringRead: Set<LabId> | undefined;
 let wired = false;
 /** Follow the core lab switches. Idempotent. */
 export function wireLabs(): void {
   if (wired) return;
   wired = true;
   const pull = async () => {
-    try { applyCore((await api.coreSettings()) as Record<string, unknown>); }
+    const saved = new Set<LabId>();
+    savedDuringRead = saved;
+    try {
+      const settings = await api.coreSettings();
+      if (savedDuringRead === saved) applyCore(settings, saved);
+    }
     catch { /* offline or an older host: labs stay as they are (off at start) */ }
+    finally { if (savedDuringRead === saved) savedDuringRead = undefined; }
   };
   void pull();
   eventTaps.add((ev) => {
@@ -1293,6 +1301,7 @@ export async function readLab(lab: Lab): Promise<boolean> {
 export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
     await saveCore(lab.switch.key, on);
+    savedDuringRead?.add(lab.id);
     const sig = CORE_SIGNALS[lab.id];
     if (sig) sig.value = on;
     return;
@@ -1303,6 +1312,7 @@ export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, valu
 /** Test hook: forget wiring and turn every shell lab off. */
 export function resetLabsForTest(): void {
   wired = false;
+  savedDuringRead = undefined;
   followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
   labsKnown.value = false;

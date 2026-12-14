@@ -56,24 +56,29 @@ export function Labs(props: PageProps) {
   const installed = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
   const load = useLoad(() => readSwitches(installed), [needsKey]);
-  // One save at a time. The switches stay enabled while it runs: disabling the one just pressed would drop keyboard focus.
-  const saving = useRef(false);
-  const [failed, setFailed] = useState<{ id: LabId; text: string } | null>(null);
+  // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
+  // core switches can share one nested settings object, so each read-modify-write must see the previous save.
+  const pending = useRef(new Map<Lab, boolean>());
+  const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
 
   const flip = async (lab: Lab, on: boolean) => {
-    if (saving.current) return;
-    saving.current = true;
-    setFailed(null);
-    try {
-      await setLab(lab, on, saveSetting);
-      await load.reload();
-      props.toast(on ? `${lab.name} is on. Look in ${lab.where}.` : `${lab.name} is off.`);
-    } catch (e) {
-      // The switch shows what the host holds, so it never moved; say why, on the row the person is looking at.
-      setFailed({ id: lab.id, text: `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}` });
-      await load.reload();
-    } finally {
-      saving.current = false;
+    const queue = pending.current;
+    if (queue.has(lab)) return;
+    queue.set(lab, on);
+    if (queue.size > 1) return; // the running loop will pick up this row
+    for (const [item, next] of queue) {
+      setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+      try {
+        await setLab(item, next, saveSetting);
+        await load.reload();
+        props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
+      } catch (e) {
+        const text = `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}`;
+        setFailed((prev) => ({ ...prev, [item.id]: text }));
+        await load.reload();
+      } finally {
+        queue.delete(item);
+      }
     }
   };
 
@@ -92,7 +97,7 @@ export function Labs(props: PageProps) {
       <>
         {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
-        {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
+        {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
       </>
     );
     return (

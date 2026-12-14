@@ -144,6 +144,23 @@ export function shellPage(context, workspaceId, settings) {
   return html;
 }
 
+/** Settings groups related tabs under one section in its side list. A reload can restore either the section or the tab. */
+export async function openSettingsTab(page, section, name) {
+  const settings = page.locator(".set-layout:visible");
+  if (!(await settings.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+  const tab = settings.getByRole("tab", { name, exact: true });
+  if (!(await tab.isVisible())) {
+    await settings.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: section, exact: true }).click();
+  }
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+
+/** Wait for the saved switch values, not the disabled placeholders. Kin is a core lab even on hosts with no apps. */
+export async function openLabsTab(page) {
+  await openSettingsTab(page, "Advanced", "Labs");
+  await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor();
+}
+
 /** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
  *  the frame of its `view` (not the hidden session view the shell may also mount for it). */
 async function openInShell(page, url, app, name, view) {
