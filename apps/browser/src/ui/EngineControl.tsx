@@ -1,7 +1,7 @@
 import { IconButton, MenuItem, MenuSep, Spinner } from "@mini/kit";
 import { shortName, siteOf, usable } from "../engines/model";
 import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule, siteRules } from "../engines/registry";
-import { cancelEngineSwitch, dismissEngineProgress, pendingSwitches, requestEngine } from "../engines/switch";
+import { cancelEngineSwitch, dismissEngineProgress, pendingSwitches, requestEngine, type PendingSwitch } from "../engines/switch";
 import { engineOfTab, reopenTab } from "../pages";
 import { quietToast } from "../live";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged } from "../integrations";
@@ -62,12 +62,16 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
   </>;
 }
 
+// Registry download errors can outlive that phase. They do not describe a pending preparation, warm, or switch.
+const progressError = (request: PendingSwitch, downloadError?: string) =>
+  request.error || (request.phase === "download" || request.phase === "error" ? downloadError : undefined);
+
 export function EngineProgress({ tabId, inline = false }: { tabId: string; inline?: boolean }) {
   const request = pendingSwitches.value[tabId];
   if (!request || (request.dismissed && !inline)) return null;
   const engine = engineById(request.engineId), download = engine?.download;
   const total = download?.total, received = download?.received ?? 0;
-  const error = request.error || download?.error;
+  const error = progressError(request, download?.error);
   const downloading = request.phase === "download";
   const current = () => {
     const latest = pendingSwitches.peek()[tabId];
@@ -76,7 +80,7 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
   const retry = () => {
     const latest = current();
     if (!latest || latest.phase === "warming" || latest.phase === "switching") return;
-    if (latest.error || engineById(latest.engineId)?.download?.error) void requestEngine(tabId, latest.engineId).catch(report);
+    if (progressError(latest, engineById(latest.engineId)?.download?.error)) void requestEngine(tabId, latest.engineId).catch(report);
   };
   const cancel = () => {
     const latest = current();
