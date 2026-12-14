@@ -25952,3 +25952,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In both Look Again panel and toolbar chip, transfer focus to Next change only while the original tab and focus intent are still current. Preserve focus already moved to a newer input and keep the ordinary keyboard flow.
 
 **Verification:** Two old wrong-focus assertions failed. Candidate 59 offline tests across five suites and independent Browser TypeScript passed. Not the native address-bar click-away check.
+
+## Prompt 3047: Canvas connector drag preserves a teammate’s newer endpoint edit
+
+**Status:** Verified on main (a59921fca742314e25024ac09b1a567be6ec66ab). Not deployed.
+
+**Prompt:** On connector drop, check exact dragged endpoint and coordinate-space identity. Reject a stale drag without a write or undo entry; preserve unrelated edits. A deliberate fresh drag can commit once and undo restores the teammate endpoint.
+
+**Verification:** Baseline pointer regression overwrote the newer endpoint. 47 filtered team and 29 connector/pointer tests passed; the final exact two regressions and independent Canvas TypeScript passed. No actual board or installed client.
+
+## Prompt 3048: Team Board retains a just-chosen task milestone on Save or Close
+
+**Status:** Verified on main (3919cabd32513e362cafc61e2273ea646a775ee5). Not deployed.
+
+**Prompt:** Track the exact milestone draft before render. Stale Save writes nothing; Close offers discard or Keep editing. Deliberate Save sends the chosen milestone once even when another milestone has an identical title.
+
+**Verification:** Both old regressions reproduced. 181 focused offline tests and independent Team Board TypeScript passed (2 opt-ins skipped). Existing Portal patch contract unchanged.
+
+## Prompt 3049: Reader Find does not steal newer focus while opening
+
+**Status:** Verified on main (250ccdf24882c265c724d7141501e92f8e2600c4). Not deployed.
+
+**Prompt:** Move focus and select Find text only for the same PDF generation and unchanged original focus. Keep normal Find behavior when the user has not moved to another control, and leave the PDF page unchanged.
+
+**Verification:** Old source stole newer focus. Candidate 182 focused offline tests and independent Reader TypeScript passed. Native PDF UI not tested.
