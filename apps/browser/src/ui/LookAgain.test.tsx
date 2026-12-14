@@ -179,7 +179,7 @@ describe("with the switch on", () => {
     await act(async () => { chip()!.click(); });
     await settle();
     const never = [...panel()!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Never keep this site")!;
-    await act(async () => { never.click(); });
+    await act(async () => { never.focus(); never.click(); });
     await settle();
     expect(panel()).toBeNull();
     expect(chip()).toBeNull();
@@ -203,6 +203,41 @@ describe("with the switch on", () => {
     expect(L.neverHosts.value).toEqual([]);
     await visit(P("Alpha"), P("Delta"));
     expect(await L.snapshots().count()).toBe(1);
+  });
+
+  it("does not steal newer keyboard focus when Never keep finishes its local cleanup", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    t += DAY;
+    await visit(P("Alpha"), P("Charlie"));
+    await act(async () => { chip()!.click(); });
+    await settle();
+    const never = [...panel()!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Never keep this site");
+    if (!never) throw new Error("Missing Never keep action");
+
+    const fallback = document.body.appendChild(document.createElement("input"));
+    const storage = L.snapshots();
+    const original = storage.forgetSite.bind(storage);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const cleanup = vi.spyOn(storage, "forgetSite").mockImplementation(async host => { await pending; return original(host); });
+    try {
+      never.focus();
+      await act(() => never.click());
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalledExactlyOnceWith("news.example"));
+      fallback.focus();
+      expect(document.activeElement === fallback).toBe(true);
+
+      await act(async () => { finish(); await pending; });
+      await settle();
+      expect(root.querySelector('button[aria-label="Undo: keep pages from news.example again"]')).not.toBeNull();
+      expect(L.neverHosts.value).toEqual(["news.example"]);
+      expect(await storage.count()).toBe(0);
+      expect(document.activeElement === fallback).toBe(true);
+    } finally {
+      finish();
+      cleanup.mockRestore();
+      fallback.remove();
+    }
   });
 
   it("keeps Undo available after the site preference could not be saved", async () => {

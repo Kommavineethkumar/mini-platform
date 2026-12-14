@@ -403,9 +403,17 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   };
   const site = siteOf(tab.url);
   const never = async () => {
+    const ownedFocus = ref.current?.contains(document.activeElement);
     try {
-      await neverKeepSite(tab.id, tab.url);
-      setTimeout(() => undoOf()?.focus(), 0);
+      const host = await neverKeepSite(tab.id, tab.url);
+      const notice = neverNotice.peek();
+      if (!ownedFocus || !host || notice?.tabId !== tab.id || notice.host !== host) return;
+      setTimeout(() => {
+        const latest = tabs.peek();
+        if (document.activeElement !== document.body || neverNotice.peek() !== notice || latest.activeId !== tab.id ||
+            latest.tabs.find(t => t.id === tab.id)?.url !== tab.url) return;
+        undoOf()?.focus({ preventScroll: true });
+      }, 0);
     } catch { setProblem(true); }
   };
   const shown = note.entries.slice(0, MAX_SHOWN);
