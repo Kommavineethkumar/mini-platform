@@ -1148,3 +1148,35 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
     }
   },
 );
+
+it.each(["old status", "different task", "different board", "exact status"] as const)(
+  "keeps the shared Task Sheet Status choice until the exact move is confirmed: %s", async outcome => {
+    const fx = await sharedTitleFixture();
+    const opened = { ...fx.first, column: "todo" };
+    const returned: Task = {
+      ...opened, id: outcome === "different task" ? "same-title-other-card" : opened.id,
+      boardId: outcome === "different board" ? "other-board" : opened.boardId,
+      column: outcome === "old status" ? "todo" : "doing", updatedAt: 11,
+    };
+    fx.updateTask.mockResolvedValueOnce(returned);
+    await fx.show(opened);
+    const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+    await act(() => {
+      status.value = "doing";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(opened.id, expect.objectContaining({ column: "doing", base: opened }));
+
+    if (outcome === "exact status") {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+      expect(fx.closed).toHaveBeenCalledOnce();
+    } else {
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(status.value).toBe("doing");
+      expect(root.textContent).toContain("Team Board could not confirm this status change.");
+      expect(must(button("Save")).disabled).toBe(false);
+    }
+  },
+);

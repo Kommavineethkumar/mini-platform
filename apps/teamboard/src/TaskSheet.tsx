@@ -426,6 +426,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       const sharedBase = data.board.personal ? undefined : patchBase(patch);
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
+      if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
+        throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
+      }
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
         throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
       }
