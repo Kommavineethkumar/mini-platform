@@ -371,7 +371,7 @@ describe("Schedule's bounded shared Portfolio read", () => {
     expect(f.calls).toEqual([]);
 
     const overflow = schedulePortfolioFixture(undefined, {
-      ...shared, items: Array.from({ length: 251 }, (_, i) => ({ ...shared.items[0], shareId: "pfs_m" + i })),
+      ...shared, items: Array.from({ length: 251 }, (_, i) => ({ ...shared.items[0], shareId: `pfs_m${i}` })),
     });
     await expect(portfolioSchedule(week, overflow.ctx)).rejects.toMatchObject({ code: "upstream_error" });
     expect(overflow.calls).toHaveLength(2);

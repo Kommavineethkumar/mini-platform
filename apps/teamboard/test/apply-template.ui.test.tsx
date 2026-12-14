@@ -3,6 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ChooseTemplateCard, TemplatePicker } from "../src/Templates";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const { toast, toastError } = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { ui: { toast, toastError } } }));
@@ -215,14 +220,15 @@ it("recovers a failed template list in the open setup without applying anything"
   try {
     await act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={vi.fn()} />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Templates temporarily unavailable"));
-    const scope = root.querySelector("select")!;
+    const scope = must(root.querySelector("select"), "scope select");
     await act(() => {
       scope.value = "workspace";
       scope.dispatchEvent(new Event("change", { bubbles: true }));
     });
     const retry = button("Retry templates");
     expect(retry).toBeDefined();
-    await act(() => { retry!.click(); retry!.click(); });
+    const retryButton = must(retry, "Retry templates button");
+    await act(() => { retryButton.click(); retryButton.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Sprint planning"));
     expect(root.textContent).not.toContain("Templates temporarily unavailable");
     expect(templates).toHaveBeenCalledTimes(2);

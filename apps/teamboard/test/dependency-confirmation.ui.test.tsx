@@ -6,6 +6,11 @@ import { DependencyPicker } from "../src/Blocked";
 import type { Task } from "../src/core";
 import { boardApi, type BoardApi } from "../src/portal";
 
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 it("keeps a teammate's newer task when an older blocker change is confirmed late", async () => {
   const blockedBy = [{ id: "first", title: "First blocker" }, { id: "second", title: "Second blocker" }];
   const task: Task = {
@@ -63,9 +68,9 @@ it.each([false, true])("keeps the blocker search unless the intended blocker is 
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(() => render(<DependencyPicker task={task} tasks={[task, candidate]} api={api} canEdit onChanged={onChanged} />, root));
-    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
     await act(() => { search.value = "QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    const pick = root.querySelector<HTMLButtonElement>(".dep-opt")!;
+    const pick = must(root.querySelector<HTMLButtonElement>(".dep-opt"), "dependency option");
     await act(async () => { pick.click(); pick.click(); });
     expect(add).toHaveBeenCalledExactlyOnceWith("task", "qa");
     if (confirmed) {
@@ -105,9 +110,9 @@ it.each(["removed", "retained"] as const)("keeps the latest blocker result when 
     api={api} canEdit onChanged={onChanged} />, root));
   try {
     await show(task);
-    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
     await act(() => { search.value = "QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(() => root.querySelector<HTMLButtonElement>(".dep-opt")!.click());
+    await act(() => must(root.querySelector<HTMLButtonElement>(".dep-opt"), "dependency option").click());
     expect(add).toHaveBeenCalledExactlyOnceWith(task.id, candidate.id);
     await show(latest);
     await act(async () => { release(reply); await held; });
@@ -153,9 +158,9 @@ it.each(["target still present", "missing list", "missing task", "exact remainin
     const removeButtons = () => root.querySelectorAll<HTMLButtonElement>('button[aria-label="Remove blocker Release checklist"]');
     try {
       await renderTask(task);
-      const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
       await act(() => { search.value = "Smoke"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-      const button = removeButtons()[0]!;
+      const button = must(removeButtons()[0], "remove button");
       await act(async () => { button.click(); button.click(); });
       await vi.waitFor(() => expect(button.disabled).toBe(false));
       expect(request.mock.calls).toEqual([["DELETE", "/tasks/task/dependencies/first"]]);

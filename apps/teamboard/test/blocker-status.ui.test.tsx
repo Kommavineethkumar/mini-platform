@@ -4,6 +4,11 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Board } from "../src/Board";
 import type { BoardData, Task } from "../src/core";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const fx = vi.hoisted(() => ({
   portal: vi.fn(), fresh: vi.fn(), poll: (() => {}) as () => void,
@@ -32,7 +37,7 @@ const rows = (tasks = [source, blocker, decoy]): BoardData => ({
 });
 const root = document.createElement("div");
 const disclosure = () => root.querySelector<HTMLDetailsElement>(".dep-status");
-const notes = () => root.querySelector<HTMLTextAreaElement>("#ts-notes")!;
+const notes = () => must(root.querySelector<HTMLTextAreaElement>("#ts-notes"), "notes field");
 const exactRead = [ "GET", "/api/v1/portal/acct/projects/prj/board", undefined, { cache: "no-store" } ];
 afterEach(async () => {
   await act(() => render(null, root));
@@ -52,7 +57,7 @@ it("inspects only an exact confirmed Board blocker while preserving A's unsent N
   document.body.append(root);
   await act(async () => render(<Board ctx={context} />, root));
   await vi.waitFor(() => expect(root.querySelector('[data-task="source"]')).not.toBeNull());
-  await act(() => root.querySelector<HTMLButtonElement>('[data-task="source"]')!.click());
+  await act(() => must(root.querySelector<HTMLButtonElement>('[data-task="source"]'), "source task").click());
   await vi.waitFor(() => expect(notes()).toBeTruthy());
   const draft = notes();
   await act(() => {
@@ -64,7 +69,7 @@ it("inspects only an exact confirmed Board blocker while preserving A's unsent N
   await vi.waitFor(() => expect(disclosure()).not.toBeNull());
   expect(disclosure()?.textContent).toContain("Last confirmed on this board");
   const counts = [fx.fresh.mock.calls.length, fx.portal.mock.calls.length];
-  const summary = disclosure()?.querySelector("summary")!;
+  const summary = must(disclosure()?.querySelector("summary"), "disclosure summary");
   await act(() => { summary.focus(); summary.click(); });
   expect(disclosure()?.open).toBe(true);
   expect(disclosure()?.textContent).toContain("To do · Due 2030-03-12");

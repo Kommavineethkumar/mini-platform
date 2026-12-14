@@ -62,12 +62,13 @@ function confirmsSuggestion(reply: unknown, taskId: string, authorId: string, pr
   // Match Portal's trim, optional date, and first-occurrence ordering for unique evidence links.
   const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
   const evidence = [...new Set(sent.evidence.map(e => JSON.stringify([e.kind, trim(e.id)])))];
+  const rows = v?.evidence;
   return !!v && v.taskId === taskId && v.createdBy?.id === authorId &&
     typeof v.version === "number" && Number.isSafeInteger(v.version) && v.version > prior &&
     v.status === "suggested" && v.baseVersion === sent.baseVersion && v.owner?.id === trim(sent.ownerId) &&
     v.outcome === trim(sent.outcome) && v.rationale === trim(sent.rationale) && v.reviewDate === (trim(sent.reviewDate ?? "") || null) &&
-    Array.isArray(v.evidence) && evidence.length === v.evidence.length &&
-    evidence.every((link, i) => JSON.stringify([v.evidence![i]?.kind, v.evidence![i]?.id]) === link);
+    Array.isArray(rows) && evidence.length === rows.length &&
+    evidence.every((link, i) => JSON.stringify([rows[i]?.kind, rows[i]?.id]) === link);
 }
 
 /** The record of a task labelled "Decision". */

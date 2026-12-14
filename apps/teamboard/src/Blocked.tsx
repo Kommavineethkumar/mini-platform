@@ -76,8 +76,8 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     if (!confirmedColumns || !id || id === task.id || blockers.filter(b => b.id === id).length !== 1 ||
         tasks.filter(t => t.id === task.id).length !== 1) return;
     const matches = tasks.filter(t => t.id === id);
-    if (matches.length !== 1) return;
-    const b = matches[0]!;
+    const b = matches[0];
+    if (matches.length !== 1 || !b) return;
     if (b.boardId !== task.boardId || b.workspaceId !== task.workspaceId || b.projectId !== task.projectId) return;
     const column = confirmedColumns.filter(c => c.id === b.column && c.name?.trim());
     if (column.length !== 1) return;

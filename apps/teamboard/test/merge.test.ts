@@ -7,6 +7,11 @@ import { TaskProposals } from "../src/TaskProposals";
 import type { ProposalReceiptStore } from "../src/proposalPending";
 import type { ProposalTools } from "../src/portal";
 import { mergeFields, mergeText } from "../../../sdk/js/src/collab";
+
+const must = <T>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 it("merges independent field changes and disjoint line edits", () => {
   expect(
     mergeFields(
@@ -116,7 +121,7 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
   } satisfies ProposalTools;
   const context = vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "acct/workspace" });
   const root = document.body.appendChild(document.createElement("div"));
-  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title)!;
+  const button = (title: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title), `button ${title}`);
   const selectors = () => [...root.querySelectorAll("select")];
   try {
     await act(() => render(h(TaskProposals, { id: "task", tools, writable: true, receiptStore: null, onClose() {}, onApplied() {} }), root));
@@ -169,7 +174,7 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     mergeRevision:scenario === "changed revision" ? "b".repeat(64) : initial.mergeRevision,
     right:scenario === "different same-name proposal" ? alternate : right,
     safePatch: scenario === "changed safe text" ? { notes:"Unseen notes" } : initial.safePatch,
-    conflicts: scenario.endsWith("changed conflict") ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
+    conflicts: scenario.endsWith("changed conflict") ? [{ ...must(initial.conflicts[0], "first conflict"), right:"Unseen replacement" }] : initial.conflicts,
   };
   const error = scenario === "refused" ? Object.assign(new Error("Proposal refresh refused"), { status:403 }) : new Error("Temporary refresh failure");
   const preview = vi.fn<ProposalTools["preview"]>().mockResolvedValueOnce(initial);
@@ -197,7 +202,7 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     return () => { listeners.delete(fn as () => void); };
   });
   const root = document.body.appendChild(document.createElement("div"));
-  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title)!;
+  const button = (title: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title), `button ${title}`);
   const radios = () => [...root.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
   const show = (writable = true, actor = "reviewer") => act(() => render(h(TaskProposals, {
     id:"task", actor, tools, writable, receiptStore:null, onClose() {}, onApplied() {},
@@ -212,7 +217,7 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     await select(right.id);
     await act(() => button("Compare").click());
     await vi.waitFor(() => expect(radios()).toHaveLength(3));
-    await act(() => radios()[1]!.click());
+    await act(() => must(radios()[1], "second choice").click());
     expect(radios()[1]?.checked).toBe(true);
     expect(button("Apply compared edits").disabled).toBe(false);
 
@@ -223,9 +228,9 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     expect(button("Apply compared edits").disabled).toBe(true);
     if (scenario.endsWith("scope returns")) await act(() => {
       context.mockReturnValue({ ...originalScope, workspace:"acct/other" });
-      listeners.forEach(fn => fn());
+      listeners.forEach(fn => { fn(); });
       context.mockReturnValue(originalScope);
-      listeners.forEach(fn => fn());
+      listeners.forEach(fn => { fn(); });
     });
     if (scenario === "actor changes") await show(true, "other-reviewer");
     if (scenario === "permission returns") { await show(false); await show(); }

@@ -388,7 +388,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const read = ++nextBoardRead.current;
     const at = currentInspection.current;
     const epoch = openEpoch.current;
-    const inspect = at?.api === api && !!openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
+    const inspect = at?.api === api && openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
     const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
@@ -580,7 +580,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const t = taskParam((c as { args?: unknown }).args);
     if (t) queueOpen(t, false);
   }), []);
-  useEffect(() => onSidebarActivate(id => queueOpen(id, true)), []);
+  useEffect(() => onSidebarActivate((id) => { queueOpen(id, true); return undefined; }), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
     const { id, sidebar, epoch } = wanted.current;
@@ -1320,11 +1320,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
         </div>
-        {viewDiscardHere && <div key={viewDiscardHere.id} class="tb-bar" role="group" aria-label="Switch view with an unsent task">
+        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
           <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
-        </div>}
+        </fieldset>}
         <div class="tb-bar tb-bar2" data-mini-region="search-bar" data-mini-region-label="Search and quick filters">
           <span class="tb-ctl tb-find">
             <Icon name="search" size={13} />

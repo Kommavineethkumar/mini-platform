@@ -370,7 +370,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
             : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
           if (!step) return;
           const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
-          const current = radios.findIndex(button => button === event.target);
+          const current = radios.indexOf(event.target as HTMLButtonElement);
           if (current < 0) return;
           const next = radios[(current + step + radios.length) % radios.length];
           if (!next) return;

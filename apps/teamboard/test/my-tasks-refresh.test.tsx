@@ -35,7 +35,11 @@ const tasks = (title: string) => [{
   scope: { workspace: { name: "Fixture workspace" } },
 }] as MyTask[];
 const listText = () => root.querySelector(".mine-title")?.textContent;
-const refresh = () => act(() => root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]')!.click());
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+const refresh = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]'), "refresh button").click());
 
 it("keeps the newest assigned-task refresh on screen and in the sidebar", async () => {
   let release!: (rows: MyTask[]) => void;
@@ -90,7 +94,7 @@ it.each([false,true])("labels previously loaded tasks as last confirmed on an un
   expect(root.textContent).toContain(message);
   expect(listText()).toBe("Last confirmed task");
   expect(fixture.sidebar).toHaveBeenCalledTimes(1);
-  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again")!;
+  const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again"), "retry button");
   await act(() => { retry.click(); });
   await vi.waitFor(() => expect(listText()).toBe("Current task"));
   expect(root.textContent).not.toContain("Showing your last confirmed tasks.");
@@ -213,7 +217,7 @@ it.each(["unavailable", "reassigned", "moved"] as const)(
     await renderPanel("acct");
     const row = (project: string) => [...root.querySelectorAll<HTMLButtonElement>("button.mine")].find(b => b.textContent?.includes(project));
     await vi.waitFor(() => expect(row("Original project")).toBeDefined());
-    const earlier = row("Original project")!;
+    const earlier = must(row("Original project"), "original project row");
     let attempted = false;
     if (outcome === "unavailable") {
       await refresh();

@@ -236,7 +236,7 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     const target = new URL(base.href.replace(/\/$/, "") + path);
     expect(target.origin).toBe(base.origin);
     const res = await fetch(target, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
     });
     const value = await res.json();
@@ -920,7 +920,7 @@ it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"]
     const fx = await sharedTitleFixture();
     const wanted = "Review teammate release notes";
     // Portal's trim accepts NEXT LINE at a boundary even though JavaScript trim leaves it.
-    const raw = receipt === "Portal-trimmed" ? "\u0085" + wanted : wanted;
+    const raw = receipt === "Portal-trimmed" ? `\u0085${wanted}` : wanted;
     const returned = { ...fx.first, title: receipt === "stale title" ? fx.first.title : wanted,
       id: receipt === "same title on another task" ? "same-title-neighbour" : fx.first.id,
       notes: "A teammate updated the release checklist", updatedAt: 11 };

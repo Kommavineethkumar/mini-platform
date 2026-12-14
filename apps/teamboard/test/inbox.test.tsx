@@ -975,7 +975,7 @@ it.each(["reader scrolled", "reader stayed"] as const)("keeps Inbox paging from 
     expect(frames).toHaveLength(1);
     scrollHeight = 1500;
     if (outcome === "reader scrolled") scroll(300);
-    await act(() => frames[0]!(0));
+    await act(() => need(frames[0])(0));
     expect(log.scrollTop).toBe(outcome === "reader scrolled" ? 300 : 620);
     expect(earlier).toHaveBeenCalledTimes(1);
     expect(fake.read).toEqual(knownRead);
@@ -1272,7 +1272,7 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
 
 it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
   seedTeam();
-  const first = fake.convs[2]!;
+  const first = need(fake.convs[2]);
   const last = first.last as { seq: number; preview: string };
   const mailboxRow = { ...first, last };
   delete first.last;

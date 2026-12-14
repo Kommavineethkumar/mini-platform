@@ -589,8 +589,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     const el = log.current;
     if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
         latest <= readSeq || document.visibilityState === "hidden") return;
-    const scope = readMark.current?.handle === h ? readMark.current
-      : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
+    let scope = readMark.current;
+    if (scope?.handle !== h) {
+      scope = { handle: h, confirmed: 0, busy: false, refused: false };
+      readMark.current = scope;
+    }
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
     const seq = latest;
     scope.busy = true;

@@ -828,7 +828,7 @@ describe("organisation board", () => {
       tasks.push(task);
       const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
       const route = "tasks/t5";
-      const receiptRoute = route + "/completion-receipt?taskRevision=task-1&workflowRevision=rule-1";
+      const receiptRoute = `${route}/completion-receipt?taskRevision=task-1&workflowRevision=rule-1`;
       let recorded = false;
       sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
         if (method === "PATCH" && path === route && reply !== "exact done") {
@@ -980,7 +980,7 @@ describe("organisation board", () => {
       await mount();
       await act(() => must(button("New task", host), "New task").click());
       const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'), "Quick Add title");
-      const draft = "  " + title + "  ";
+      const draft = `  ${title}  `;
       await type(input, draft);
       const add = must(button("Add task", must(input.closest(".quick"))), "Quick Add action");
       await act(async () => { add.click(); add.click(); });

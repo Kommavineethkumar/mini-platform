@@ -9,6 +9,11 @@ import { act } from "preact/test-utils";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
 import type { Task } from "../src/core";
 import type { DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "../src/decisions";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const impactHost = vi.hoisted(() => ({
   context: undefined as { account: string; org: string; workspace: string; project: string } | undefined,
@@ -41,7 +46,7 @@ afterEach(() => {
 });
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
-const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { b!.click(); }); await flush(); };
+const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { must(b, "button").click(); }); await flush(); };
 
 const rahul = { id: "rahul", name: "Rahul" };
 const priya = { id: "priya", name: "Priya" };
@@ -159,7 +164,7 @@ describe("the decision record on a decision task", () => {
     const form = host.querySelector<HTMLFormElement>(".dr-form") as HTMLFormElement;
     const outcome = form.querySelector<HTMLInputElement>("#dr-outcome") as HTMLInputElement;
     const rationale = form.querySelector<HTMLTextAreaElement>("#dr-rationale") as HTMLTextAreaElement;
-    const reviewDate = form.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const reviewDate = must(form.querySelector<HTMLInputElement>('input[type="date"]'), "review date");
     const setReviewDate = (date: string) => {
       reviewDate.value = date;
       reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
@@ -247,14 +252,14 @@ const held = <T,>() => {
 };
 const switchImpactScope = (ctx: typeof scopedHost) => {
   impactHost.context = ctx;
-  impactHost.contextListeners.forEach(report => report());
+  impactHost.contextListeners.forEach(report => { report(); });
 };
 
 it("previews only unique visible task reviews on the exact approved base, without changing the draft or writing", async () => {
   const a = api({ decision: vi.fn(async () => ({ ...displayedRecord(), reviewedWork: [{ ...visibleReview, id: "no_longer_visible", title: "Only in the earlier read" }] })) });
   await showScoped(a);
   await click(btn("Suggest a change"));
-  const draft = host.querySelector<HTMLInputElement>("#dr-outcome")!;
+  const draft = must(host.querySelector<HTMLInputElement>("#dr-outcome"), "outcome field");
   await act(() => { draft.value = "Private edits kept"; draft.dispatchEvent(new Event("input", { bubbles: true })); });
   const oldSnapshot = { ...visibleReview, id: "reviewed_snapshot", title: "An accessible snapshot", kind: "snapshot" as const };
   const hidden = { ...visibleReview, id: "id_no_title", title: "Not in visible impact", readable: false };
@@ -304,7 +309,7 @@ it("never shows a previous candidate's held preview when another eligible versio
   const second = held<DecisionRecord>();
   impactHost.request.mockReturnValueOnce(first.result).mockReturnValueOnce(second.result);
   const buttonFor = (n: number) => [...host.querySelectorAll(".dr-version")]
-    .filter(row => row.textContent?.trim().startsWith("Version " + n))
+    .filter(row => row.textContent?.trim().startsWith(`Version ${n}`))
     .flatMap(row => [...row.querySelectorAll("button")]).find(button => button.textContent?.trim() === previewButton);
   const v3 = buttonFor(3), v4 = buttonFor(4);
   if (!v3 || !v4) throw new Error("Expected both visible eligible suggestions");
@@ -380,9 +385,9 @@ const nextDecision = () => {
 };
 const typeDecisionDraft = async () => {
   await click(btn("Suggest a change"));
-  const outcome = host.querySelector<HTMLInputElement>("#dr-outcome")!;
-  const rationale = host.querySelector<HTMLTextAreaElement>("#dr-rationale")!;
-  const owner = host.querySelector<HTMLSelectElement>("#dr-owner")!;
+  const outcome = must(host.querySelector<HTMLInputElement>("#dr-outcome"), "outcome field");
+  const rationale = must(host.querySelector<HTMLTextAreaElement>("#dr-rationale"), "rationale field");
+  const owner = must(host.querySelector<HTMLSelectElement>("#dr-owner"), "owner field");
   await act(() => {
     outcome.value = "My proposed outcome";
     outcome.dispatchEvent(new Event("input", { bubbles:true }));
@@ -392,7 +397,7 @@ const typeDecisionDraft = async () => {
     owner.dispatchEvent(new Event("change", { bubbles:true }));
   });
   return { outcome, rationale, owner, submit:() => act(() => {
-    outcome.closest("form")!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+    must(outcome.closest("form"), "form").dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
   }) };
 };
 
@@ -411,9 +416,9 @@ it.each(["empty", "different rationale", "different evidence", "already known", 
     const a = api({ decision: read, suggestDecision: suggest });
     await showRecord(a);
     const draft = await typeDecisionDraft();
-    const reviewBy = host.querySelector<HTMLInputElement>('.dr-form input[type="date"]')!;
-    const evidence = [...host.querySelectorAll<HTMLLabelElement>(".dr-pick label")].find(x => x.textContent?.includes("Ship sync v1"))!
-      .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const reviewBy = must(host.querySelector<HTMLInputElement>('.dr-form input[type="date"]'), "review-by date");
+    const evidenceLabel = must([...host.querySelectorAll<HTMLLabelElement>(".dr-pick label")].find(x => x.textContent?.includes("Ship sync v1")), "Ship sync v1 label");
+    const evidence = must(evidenceLabel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "evidence checkbox");
     expect(reviewBy).toBeTruthy();
     expect(evidence).toBeTruthy();
     await act(() => {
@@ -455,7 +460,8 @@ it("checks the approved decision before posting an open draft and adopts no vers
   impactHost.request.mockReturnValueOnce(request.result);
   const check = btn(checkButton);
   expect(check).toBeTruthy();
-  await act(() => { check!.click(); check!.click(); });
+  const checkNow = must(check, "check button");
+  await act(() => { checkNow.click(); checkNow.click(); });
   expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache:"no-store" });
   expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
   expect(btn("Suggest")?.disabled).toBe(true);
@@ -843,7 +849,8 @@ it.each(["same view", "left and returned"] as const)("lets a reader without a dr
   impactHost.request.mockReturnValueOnce(reply.result);
   const check = btn(checkButton);
   expect(check).toBeTruthy();
-  await act(() => { check!.click(); check!.click(); });
+  const checkNow = must(check, "check button");
+  await act(() => { checkNow.click(); checkNow.click(); });
   expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache: "no-store" });
   expect(text()).toContain("Last confirmed decision record");
   expect(text()).not.toContain("Applies now · version 2");
@@ -884,7 +891,7 @@ it("waits for the exact suggestion receipt while its review date is locked", asy
   const read = vi.fn(async () => record({ versions: [accepted, v2, v1] })).mockResolvedValueOnce(record());
   await showRecord(api({ decision: read, suggestDecision: suggest }));
   const draft = await typeDecisionDraft();
-  const reviewDate = host.querySelector<HTMLInputElement>('.dr-form input[type="date"]')!;
+  const reviewDate = must(host.querySelector<HTMLInputElement>('.dr-form input[type="date"]'), "review-by date");
   await act(() => {
     reviewDate.value = "2028-10-10";
     reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
