@@ -103,3 +103,8 @@ export function closeHourFromParams(params: unknown): string | undefined {
   if (params && typeof params === "object" && "closeHourId" in params && typeof params.closeHourId === "string" && params.closeHourId) return params.closeHourId;
   return undefined;
 }
+
+/** What a person reads when a call fails: the message itself, never an `Error: ` string. */
+export function explain(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
+}

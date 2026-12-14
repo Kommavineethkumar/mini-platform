@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { FilePicker } from "@mini/kit";
-import { hoursCsv, type Row } from "./core";
+import { explain, hoursCsv, type Row } from "./core";
 function download(name: string, data: string, type: string) { const url = URL.createObjectURL(new Blob([data],{type})); const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
 export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T>(action: string, input?: object) => Promise<T>; act: (action: string, input: object) => Promise<boolean>; setError: (value: string) => void}) {
  const active = useRef(false);
@@ -21,7 +21,7 @@ export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T
      const backup = await call("backup.export");
      if (active.current) download("capital-backup.json", JSON.stringify(backup, null, 2), "application/json");
    } catch (err) {
-     if (active.current) setError(String(err));
+     if (active.current) setError(explain(err));
    } finally {
      exportPending.current = false;
      if (active.current) setExporting(false);
@@ -44,7 +44,7 @@ export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T
        }
      }
    } catch (err) {
-     if (current()) setError(String(err));
+     if (current()) setError(explain(err));
    }
  }
  return <section><h2>History & Backup</h2><div class="actions"><button type="button" onClick={()=>download("capital-hours.csv",hoursCsv(hours),"text/csv")}>Export CSV</button><button type="button" disabled={exporting} aria-busy={exporting} onClick={()=>void exportJson()}>Export JSON</button><FilePicker ariaLabel="Import backup" buttonLabel={importing ? "Importing backup…" : "Import backup"} disabled={importing} accept="application/json" onFiles={fs=>{const f=fs[0]; if(f) void importFile(f);}}/></div>{hours.map(h=><article><strong>{String(h.date)} {String(h.startTime)} · {String(h.intention)}</strong><p>{String(h.output??"")}</p></article>)}</section>;
