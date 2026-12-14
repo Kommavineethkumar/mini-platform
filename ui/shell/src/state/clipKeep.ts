@@ -2,12 +2,13 @@
 // "Keep clipboard history" choice. Pure, so the checks are tested without a shell; desktopBridge.ts applies them to what
 // the desktop pushes, and clipKeepStore.ts reads and saves the choice.
 //
-// What the shell can see: the desktop pushes plain text entries ({id, text, copiedAt, ...}). Today it sends no mark for a
-// copy the system flags as concealed or transient (a password manager's copy, `org.nspasteboard.ConcealedType`), so a
-// conservative check on the text stands in for it: one-time codes beside a code cue, private keys, tokens of known shapes,
-// a password or secret written as `name: value`, and a web address that carries a password. Should the desktop ever send
-// such a mark (`concealed`, `transient`, or the pasteboard `types`), it is honoured too. Nothing filtered is logged or kept:
-// only how many were left out of the latest push is counted, so the palette can say so.
+// What the shell can see: the desktop pushes plain text entries ({id, text, copiedAt, ...}). The desktop drops a copy the
+// system flags as concealed or transient (a password manager's copy, `org.nspasteboard.ConcealedType`) before it reaches
+// the shell, so a conservative check on the text is the second guard: one-time codes beside a code cue, private keys,
+// tokens of known shapes, a password or secret written as `name: value`, and a web address that carries a password. Should
+// an entry still arrive with such a mark (`concealed`, `transient`, or the pasteboard `types`), it is honoured too.
+// Nothing filtered is logged or kept: only how many were left out of the latest push is counted, so the palette can say
+// so.
 
 /** The core setting: `{ keep: false, from? }`. Missing or unreadable reads as on, which is how Mini has always behaved. */
 export const CLIP_KEEP_KEY = "clipboardHistory";

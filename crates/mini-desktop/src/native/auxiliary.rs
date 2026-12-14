@@ -527,6 +527,10 @@ impl Native {
         {
             let cc = crate::macos::pasteboard_change_count();
             if self.clipboard.observe_change(cc) {
+                // A password manager's copy is never read, so its text is not held anywhere.
+                if crate::clipboard::is_sensitive_pasteboard(&crate::macos::pasteboard_types()) {
+                    return;
+                }
                 if let Some(text) = crate::macos::pasteboard_text() {
                     let now_ms = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)

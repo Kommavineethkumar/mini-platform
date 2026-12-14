@@ -1017,6 +1017,14 @@ pub fn pasteboard_change_count() -> isize {
     NSPasteboard::generalPasteboard().changeCount()
 }
 
+/// The type names on the current copy, so a concealed or transient mark can be seen before the text is read.
+pub fn pasteboard_types() -> Vec<String> {
+    NSPasteboard::generalPasteboard()
+        .types()
+        .map(|types| types.iter().map(|t| t.to_string()).collect())
+        .unwrap_or_default()
+}
+
 pub fn pasteboard_text() -> Option<String> {
     let pb = NSPasteboard::generalPasteboard();
     unsafe { pb.stringForType(NSPasteboardTypeString) }.map(|s| s.to_string())
