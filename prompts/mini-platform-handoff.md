@@ -22936,3 +22936,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a real loading sheet while Properties opens. Cancel or Escape restores reading controls. A failed or late load must not close, reload, or change the current PDF or reopen a canceled sheet.
 
 **Verification:** Four intended failures before the fix; 223 offline Reader tests and TypeScript passed. Verified with held or failed mock imports, not installed/native.
+
+## Prompt 2671: Agent Work distinguishes unconfirmed bot registration
+
+**Status:** Verified on main (a5c859727cff0cf566b85f2191725b54736572cc). Not deployed.
+
+**Prompt:** Keep verified tasks visible when the registration list fails or is incomplete. Do not confuse unconfirmed registration with a bot that genuinely does not take work, and do not suggest changing its settings on that basis.
+
+**Verification:** Three intended failures before the fix; 48 offline Agent Work tests and TypeScript passed. Same two scoped reads and no registration, permission, or execution changes.
