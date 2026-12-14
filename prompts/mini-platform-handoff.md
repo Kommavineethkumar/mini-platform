@@ -25414,3 +25414,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Restore scroll for the exact open Reader extraction after returning to its tab. Start a fresh same-URL reload at the top; a deliberate Gathered highlight link must take precedence over the old position.
 
 **Verification:** Old rendered test restored 0 instead of 420; 102 focused offline tests and Browser TypeScript then passed. No native verification.
+
+## Prompt 2980: Canvas ends the outgoing slideshow when switching boards
+
+**Status:** Verified on main (8ea17f54c1ea213e61169873425281085bfd14b2). Not deployed.
+
+**Prompt:** Retire the outgoing presentation before closing its room. Do not carry its slide presence, selection, or camera into the next board, even with matching frame IDs. Preserve normal Exit and require a fresh Present on the new board.
+
+**Verification:** Old code presented the new board through the outgoing slideshow in a two-relay fixture. All 86 offline tests and Canvas TypeScript passed with the fix. No native or deployed verification.
+
+## Prompt 2981: Team Board Inbox preserves confirmed reads across a stale refresh
+
+**Status:** Verified on main (dc79cb7719602efdcc7a4b8335a98e90955aaf5b). Not deployed.
+
+**Prompt:** Keep the acknowledged cursor for the exact current member when a delayed list returns the same message head and an older cursor. Preserve server membership and row metadata; count genuinely new messages and leave other conversations untouched.
+
+**Verification:** Old rendered regression brought the unread badge back. 127 offline tests passed (two opt-ins skipped), plus Team Board TypeScript. No actual delivery or deployment.
