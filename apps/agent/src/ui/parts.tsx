@@ -5,7 +5,7 @@ import { costLabel } from "../core/pricing";
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
-import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -1064,6 +1064,53 @@ function PausedActions({ run, c }: { run: Run; c: Controller }) {
   );
 }
 
+export function InterruptedRunActions({ c, runId, current, size }: { c: Controller; runId: string; current: () => boolean; size?: "sm" }) {
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  type Choice = "resume" | "discard";
+  const [pending, setPending] = useState<Choice>();
+  const [unconfirmed, setUnconfirmed] = useState<Choice>();
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const recover = async (choice: Choice) => {
+    if (!mounted.current || inFlight.current || !current()) return;
+    inFlight.current = true;
+    setPending(choice);
+    setUnconfirmed(undefined);
+    const reportUnconfirmed = () => { if (mounted.current && current()) setUnconfirmed(choice); };
+    try {
+      const outcome = await (choice === "resume" ? c.resumeInterrupted(runId) : c.discardInterrupted(runId));
+      if (outcome === "unconfirmed") reportUnconfirmed();
+    } catch {
+      reportUnconfirmed();
+    } finally {
+      inFlight.current = false;
+      if (mounted.current && current()) setPending(undefined);
+    }
+  };
+  return <>
+    <Button size={size} icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
+    <Button size={size} kind={size ? "ghost" : undefined} disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
+    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
+      ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
+  </>;
+}
+
+function TranscriptRunRecovery({ c, run }: { c: Controller; run: Run }) {
+  const scope = () => {
+    const context = c.mini?.context;
+    return JSON.stringify([c.state?.conv?.id, context?.account, context?.org, context?.workspace, context?.project]);
+  };
+  const opened = scope();
+  const current = () => {
+    if (opened !== scope()) return false;
+    const latest = c.state?.runs?.[run.id];
+    return !latest || (latest.status === "interrupted" && latest.conversationId === run.conversationId &&
+      latest.resume?.ownerId === run.resume?.ownerId && latest.resume?.generation === run.resume?.generation);
+  };
+  const key = JSON.stringify([opened, run.id, run.conversationId, run.resume?.ownerId, run.resume?.generation]);
+  return <InterruptedRunActions key={key} c={c} runId={run.id} current={current} size="sm" />;
+}
+
 /** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */
 export interface RunActor { name: string; face: ComponentChildren; line: string }
 
@@ -1205,8 +1252,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "interrupted" && (
         <div class="run-stopped" role="status">
           <span>Interrupted. Resume from the last saved step?</span>
-          <Button size="sm" kind="primary" icon="play" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button>
-          <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
+          <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
       {run.status === "error" && (

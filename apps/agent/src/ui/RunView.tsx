@@ -27,7 +27,7 @@ import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { isLiveRun } from "./run/RunClock";
 import { runEnd } from "./run/summary";
-import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { InterruptedRunActions, RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
@@ -246,37 +246,6 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
       </ul>
     </>
   );
-}
-
-function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: string; current: () => boolean }) {
-  const mounted = useRef(true);
-  const inFlight = useRef(false);
-  type Choice = "resume" | "discard";
-  const [pending, setPending] = useState<Choice>();
-  const [unconfirmed, setUnconfirmed] = useState<Choice>();
-  useLayoutEffect(() => () => { mounted.current = false; }, []);
-  const recover = async (choice: Choice) => {
-    if (!mounted.current || inFlight.current || !current()) return;
-    inFlight.current = true;
-    setPending(choice);
-    setUnconfirmed(undefined);
-    const reportUnconfirmed = () => { if (mounted.current && current()) setUnconfirmed(choice); };
-    try {
-      const outcome = await (choice === "resume" ? c.resumeInterrupted(runId) : c.discardInterrupted(runId));
-      if (outcome === "unconfirmed") reportUnconfirmed();
-    } catch {
-      reportUnconfirmed();
-    } finally {
-      inFlight.current = false;
-      if (mounted.current && current()) setPending(undefined);
-    }
-  };
-  return <>
-    <Button icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
-    <Button disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
-    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
-      ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
-  </>;
 }
 
 function RunReplyCopy({ reply, interrupted, current }: { reply: string; interrupted: boolean; current: () => boolean }) {

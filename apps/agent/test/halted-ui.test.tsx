@@ -91,6 +91,44 @@ const run = (o: Partial<Run> = {}): Run => ({ id: "r_halt", conversationId: "con
   todo: [{ text: "Move invoice-0911.pdf", status: "done" }, { text: "Move invoice-0912.pdf", status: "done" }, { text: "Move photo.jpg", status: "pending" }], ...o } as Run);
 
 describe("AGT-09 · the Halted safely card in the thread", () => {
+  it("keeps Resume and Discard from racing in the exact interrupted transcript card", async () => {
+    const s = await setup();
+    const { c } = s;
+    const original = run({ id: "original-interruption", status: "interrupted", steps: [], todo: [] });
+    const next = run({ id: "another-interruption", status: "interrupted", steps: [], todo: [] });
+    const show = (r: Run) => act(() => render(<RunBody run={r} c={c} />, root));
+    let finishResume!: (outcome: "unconfirmed") => void;
+    let finishDiscard!: (outcome: "unconfirmed") => void;
+    const resuming = new Promise<"unconfirmed">(resolve => { finishResume = resolve; });
+    const discarding = new Promise<"unconfirmed">(resolve => { finishDiscard = resolve; });
+    const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValueOnce(resuming).mockResolvedValue();
+    const discard = vi.spyOn(c, "discardInterrupted").mockReturnValueOnce(discarding).mockResolvedValue();
+    const button = (label: string) => need(btn(label, root), label);
+    try {
+      await show(original);
+      const resumeFirst = button("Resume"), discardFirst = button("Discard");
+      await act(() => { resumeFirst.click(); discardFirst.click(); resumeFirst.click(); });
+      expect(resume).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(discard).not.toHaveBeenCalled();
+      expect(button("Resuming…").disabled).toBe(true);
+      expect(button("Discard").disabled).toBe(true);
+      await act(async () => { finishResume("unconfirmed"); await resuming; });
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm that this run resumed.");
+      expect(button("Discard").disabled).toBe(false);
+
+      await act(() => { button("Discard").click(); });
+      expect(discard).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(button("Discarding…").disabled).toBe(true);
+      await show(next);
+      expect(button("Resume").disabled).toBe(false);
+      await act(async () => { finishDiscard("unconfirmed"); await discarding; });
+      expect(root.textContent).not.toContain("Could not confirm");
+      await act(() => { button("Resume").click(); });
+      expect(resume.mock.calls).toEqual([[original.id], [next.id]]);
+      expect(s.streams()).toBe(0);
+    } finally { finishResume("unconfirmed"); finishDiscard("unconfirmed"); }
+  });
+
   it("replaces the generic “Stopped.” with what finished and what was left, and opens the trace where it stopped", async () => {
     const { c, views } = await setup();
     await act(() => render(<RunBody run={run()} c={c} />, root));
