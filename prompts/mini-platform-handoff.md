@@ -28014,3 +28014,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply a delayed Back to where you were only if the same exact board’s viewport and selection still match the action’s starting point. Otherwise preserve the newer view and focus, while a fresh deliberate Back remains usable. Add no reads or writes.
 
 **Verification:** 61 offline Canvas tests and TypeScript passed. Both old regressions reproduced with synthetic saved spots. No native or live collaboration tested.
+
+## Prompt 3304: Team Board decisions: label linked work with its last confirmed status
+
+**Status:** Verified on main (19c05cbbd5379594b4ea7b89233ddbe33748c812). Not deployed.
+
+**Prompt:** While a fresh decision check is pending or unavailable, keep the same linked work rows but label their status as last confirmed. Restore normal wording only after the current exact decision returns. Do not change requests, actions, or approval authority.
+
+**Verification:** 57 offline Team Board tests and TypeScript passed. Both held and failed statuses reproduced. The synthetic fixture uses existing checks only and makes zero changes.
+
+## Prompt 3305: Reader Presentation honors Mini motion settings
+
+**Status:** Verified on main (33fff95ec44319aa0429f3f844380f7bac8fc4bd). Not deployed.
+
+**Prompt:** Keep Reader Presentation controls visible when Mini is set to Reduced or Off, even if the OS prefers full motion. Explicit Full overrides the OS reduction, while System follows it. Reuse Kit's effective motion policy at the existing fade decision; leave navigation, focus, and timers unchanged.
+
+**Verification:** Old source failed three setting cases; candidate passes all five combinations and 143 focused offline Reader tests, plus Reader TypeScript. No installed-client/native check or deployment.
+
+## Prompt 3306: Portal keeps the exact selected delivery revision after refresh
+
+**Status:** Verified on main (b03076d1d5a5d39c808791b76ef686dbff029bea). Not deployed.
+
+**Prompt:** Preserve the reviewer’s selected delivery revision only for the same work order and only if the newly confirmed timeline still lists it. Clear the selection on confirmed omission; switching orders starts blank. Leave report contents closed until the reviewer explicitly opens the exact revision. Neither refresh nor restored UI selection may fetch report contents or write to Portal.
+
+**Verification:** Offline original failed the exact selection assertion. Five focused cases passed after the fix, including nearby timeline focus checks, and scoped Portal TypeScript passed. No production Portal, native UI, or deployment.
