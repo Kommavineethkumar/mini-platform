@@ -284,6 +284,46 @@ it("asks once before throwing written notes away, and typing again withdraws the
   expect(designDraft.value).toBeNull();
 });
 
+it.each(["Escape again", "header Close", "backdrop", "the original Cancel button"] as const)(
+  "keeps written Design Pick notes when discard is unconfirmed and the user uses %s", async (gesture) => {
+    const original = draftOf(part(1, "Keep the fixture's exact note."));
+    await show(original);
+    const cancel = button("Cancel");
+    const note = notes()[0];
+    const scrim = body().querySelector<HTMLDivElement>(".mini-scrim");
+    if (!cancel || !note || !scrim) throw new Error("Missing design dialog controls");
+
+    if (gesture === "Escape again") await key(note, { key: "Escape" });
+    else await act(() => cancel.click());
+    expect(button("Discard notes")).toBeDefined();
+    if (gesture === "Escape again") await key(note, { key: "Escape" });
+    else if (gesture === "header Close") await click("Close");
+    else if (gesture === "backdrop") await act(() => scrim.click());
+    else {
+      const discard = button("Discard notes");
+      await act(() => {
+        cancel.click();
+        // A previously rendered confirmation cannot win after Keep editing, even before repaint.
+        if (discard !== cancel) discard?.click();
+      });
+    }
+
+    expect(designDraft.peek(), "a close gesture is not confirmation to discard notes").toBe(original);
+    expect(notes()[0]).toBe(note);
+    expect(note.value).toBe("Keep the fixture's exact note.");
+    expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+    expect(flow.pointOutElement).not.toHaveBeenCalled();
+    if (gesture === "the original Cancel button") {
+      // Its second activation means Keep editing, not Discard.
+      expect(button("Discard notes")).toBeUndefined();
+      await click("Cancel");
+    }
+    expect(button("Discard notes")).toBeDefined();
+    await click("Discard notes");
+    expect(designDraft.peek()).toBeNull();
+  },
+);
+
 it("Escape closes the same way as Cancel", async () => {
   await show(draftOf(part(1)));
   await key(notes()[0] as HTMLTextAreaElement, { key: "Escape" });

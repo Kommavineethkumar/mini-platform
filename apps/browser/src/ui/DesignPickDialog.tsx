@@ -53,8 +53,8 @@ function DraftDialog(props: { tabId: string }) {
   useOcclusion(true, "design-pick");
   const draft = designDraft.value;
   const [busy, setBusy] = useState(false);
-  const [discardReviewed, setDiscardReviewed] = useState<typeof draft>(null);
-  const asked = draft !== null && discardReviewed === draft;
+  const discardReviewed = useSignal<typeof draft>(null);
+  const asked = draft !== null && discardReviewed.value === draft;
   const body = useRef<HTMLDivElement>(null);
   const composingPart = useSignal<string | null>(null);
   const parts = draft?.parts ?? [];
@@ -75,10 +75,15 @@ function DraftDialog(props: { tabId: string }) {
   const first = ask.attachments[0];
   const block = first?.kind === "text" ? first.text : "";
 
-  // Notes are the person's writing: closing with any written asks once before throwing them away.
-  const cancel = () => {
+  // Closing can request a review, but only the distinct Discard notes button confirms it.
+  const close = () => {
     if (busy || designDraft.peek() !== draft) return;
-    if (written && !asked) { setDiscardReviewed(draft); return; }
+    if (written) { discardReviewed.value = draft; return; }
+    discardDesignDraft();
+  };
+  const confirming = asked && written;
+  const discard = () => {
+    if (busy || !confirming || discardReviewed.peek() !== draft || designDraft.peek() !== draft) return;
     discardDesignDraft();
   };
   const send = async () => {
@@ -109,9 +114,10 @@ function DraftDialog(props: { tabId: string }) {
   };
 
   return (
-    <Dialog title="Tell the Agent about this page" width={520} onClose={cancel}
+    <Dialog title="Tell the Agent about this page" width={520} onClose={close}
       footer={<>
-        <Button onClick={cancel} disabled={busy}>{asked && written ? "Discard notes" : "Cancel"}</Button>
+        <Button onClick={confirming ? () => { discardReviewed.value = null; } : close} disabled={busy}>{confirming ? "Keep editing" : "Cancel"}</Button>
+        {confirming && <Button kind="danger" onClick={discard} disabled={busy}>Discard notes</Button>}
         <Button onClick={another} disabled={busy || composing || count >= DESIGN_LIMITS.parts}>Add another part</Button>
         <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Sending…" : "Ask the Agent"}</Button>
       </>}>
@@ -119,11 +125,11 @@ function DraftDialog(props: { tabId: string }) {
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
-            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setDiscardReviewed(null); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
+            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { discardReviewed.value = null; noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
               onComposition={(active) => { if (active || composingPart.peek() === p.id) composingPart.value = active ? p.id : null; }} />
           ))}
         </ul>
-        {asked && written && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep writing.</p>}
+        {confirming && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep editing.</p>}
         <details>
           <summary>What the Agent will get</summary>
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto", margin: "var(--sp-2) 0 0" }}>{block}</pre>
