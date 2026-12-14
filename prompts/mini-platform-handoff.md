@@ -22888,3 +22888,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore an older review snapshot returned by the existing post-send refresh. Keep the selected PDF, confirmed send, and known discussion; still apply a current response without requiring manual refresh.
 
 **Verification:** One intended failure and a passing current-response control before the fix; 132 offline Reader tests and TypeScript passed, two live opt-ins skipped. No extra requests, native, or live Portal test.
+
+## Prompt 2665: Agent Changes keeps keyboard focus during Retry diff
+
+**Status:** Verified on main (2c8665825ebf8fc76c1c4ffc372b52b5569304a7). Not deployed.
+
+**Prompt:** If the Retry diff button owns focus when activated, move focus to the same file disclosure before the button disappears. Preserve focus elsewhere and retry only that file.
+
+**Verification:** One intended failure and one passing neighbor control before the fix; 14 offline Changes tests and Agent TypeScript passed. Exact one retry, no extra action or native verification.
