@@ -26534,3 +26534,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Opening Review must use the exact current selected outcome and accepted revision. If the outcome was cleared, leave the picker usable rather than locking it without review controls. Keep confirmation and publishing unchanged.
 
 **Verification:** The old focused case deadlocked the picker. Two focused offline tests and Portal TypeScript passed. The broader fixture had the same 14 unrelated baseline failures and no new failures.
+
+## Prompt 3119: Let Files save a draft at its confirmed renamed path before refresh
+
+**Status:** Verified on main (69388d4fc7b5a5f869f9144cf36ea05acef98d55). Not deployed.
+
+**Prompt:** Keep an affected draft open and immediately redirect Save to the exact confirmed new path. Keep verified sibling rows during same-folder refresh without showing an obsolete or unconfirmed row or claiming a full listing. Preserve pre-confirmation lock and normal unsaved-draft review.
+
+**Verification:** Old rendered cases held the draft on the wrong path; superseded draft fix hid siblings. Final 191 offline tests and independent Files TypeScript passed. No real file or native action.
+
+## Prompt 3120: Prevent opposing choices racing on the same kept Agent message
+
+**Status:** Verified on main (cef2d5c0728400d79aea2b6f2179ed5449ca8848). Not deployed.
+
+**Prompt:** While one kept message is being restored or removed, guard both choices for that exact item and announce the pending decision. A different item stays independent; retired controls and late completion cannot affect it. Never resend the message from this flow.
+
+**Verification:** The old rendered fixture dispatched an opposing removal before Restore settled. 53 focused offline tests and independent Agent TypeScript passed. No storage, send, or provider changes.
+
+## Prompt 3121: Remember Browser site-mute rules on explicit HTTP port 443
+
+**Status:** Verified on main (308435f924d7e21d7bd43331a6634db4a57bac69). Not deployed.
+
+**Prompt:** Retain an exact stored host and non-default port when it is canonical in either supported web scheme. Do not extend an explicit-port mute to the unported site, and keep neighboring rules intact on add and remove.
+
+**Verification:** Old offline test lost a stored HTTP-port rule on reread. 195 focused tests and independent Browser TypeScript passed. No native audio or network.
