@@ -22136,3 +22136,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a focused Compare latest action actually accepts the exact newer comparison and removes that control, focus the existing Close comparison button. Don’t override newer outside focus or move it for passive or unfocused updates. Leave the comparison reads unchanged.
 
 **Verification:** The focused baseline lost focus to the page body. 58 offline collaboration tests and Notes TypeScript passed, including two synthetic members and unmodified network/storage fixtures. No deployed, native or real network action.
+
+## Prompt 2571: Don’t show zero items for an unconfirmed Files search
+
+**Status:** Verified on main (778a4ac2827297a905751c62c6c4f07925bcb64f). Not deployed.
+
+**Prompt:** Hide the toolbar count until valid rows arrive for the current search. Keep a confirmed zero and nonzero results, plus ordinary folder counts. Don’t change any search, retry or read behavior.
+
+**Verification:** Three rendered baseline cases showed false zero while held, failed or missing rows. 132 offline tests and full Files TypeScript passed. No native, real data or deployment.
