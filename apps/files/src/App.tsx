@@ -22,6 +22,10 @@ import { checkpointNameShown } from "./checkpointName";
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
+function readableBookmarks(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(path => typeof path === "string");
+}
+
 function readableCheckpoint(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const cp = value as Partial<Checkpoint>;
@@ -419,7 +423,7 @@ export function App() {
     try {
       const result = await api.bookmarks();
       if (!current()) return;
-      if (!Array.isArray(result.bookmarks)) { setBookmarkRead({ kind: "error", workspace }); return; }
+      if (!readableBookmarks(result?.bookmarks)) { setBookmarkRead({ kind: "error", workspace }); return; }
       setBookmarks(result.bookmarks);
       setBookmarkRead({ kind: "ready", workspace });
     } catch {
@@ -1140,7 +1144,7 @@ export function App() {
       const adding = !bookmarks.includes(path);
       const result = adding ? await api.addBookmark(path) : await api.removeBookmark(path);
       if (!mounted.current || workspace !== mini.context?.workspace) return;
-      if (!Array.isArray(result?.bookmarks) || result.bookmarks.includes(path) !== adding) {
+      if (!readableBookmarks(result?.bookmarks) || result.bookmarks.includes(path) !== adding) {
         throw new Error("Files could not confirm this bookmark change.");
       }
       setBookmarks(result.bookmarks);

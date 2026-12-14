@@ -193,3 +193,37 @@ it.each(["add", "remove"] as const)("checks a bookmark %s reply that does not co
     root.remove();
   }
 });
+
+it.each(["read", "add", "remove"] as const)("keeps Files bookmarks unconfirmed after incomplete entries: %s", async route => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const before = route === "remove" ? [""] : [];
+  const after = route === "remove" ? [] : [""];
+  const malformed = { bookmarks: [...after, 42] };
+  api.bookmarks.mockReset().mockResolvedValueOnce(route === "read" ? malformed : { bookmarks: before })
+    .mockResolvedValueOnce({ bookmarks: after });
+  api.addBookmark.mockReset().mockResolvedValue(malformed);
+  api.removeBookmark.mockReset().mockResolvedValue(malformed);
+  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const initial = route === "remove" ? "Remove folder bookmark" : "Bookmark this folder";
+  const verified = route === "remove" ? "Bookmark this folder" : "Remove folder bookmark";
+  try {
+    await act(() => render(<App />, root));
+    if (route !== "read") {
+      await vi.waitFor(() => expect(find(initial)?.disabled).toBe(false));
+      await act(() => find(initial)?.click());
+    }
+    await vi.waitFor(() => expect(root.textContent).toContain(route === "read" ?
+      "Saved folder bookmarks could not be loaded." : "Bookmark change not confirmed."));
+    expect(find(initial)?.disabled).toBe(true);
+    expect(find(verified)).toBeUndefined();
+    const retry = required(find("Retry bookmarks") ?? null);
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(find(verified)?.disabled).toBe(false));
+    expect(api.bookmarks).toHaveBeenCalledTimes(2);
+    expect(api.addBookmark.mock.calls).toEqual(route === "add" ? [[""]] : []);
+    expect(api.removeBookmark.mock.calls).toEqual(route === "remove" ? [[""]] : []);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
