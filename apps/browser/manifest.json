@@ -1720,6 +1720,70 @@
       "handler": "worker"
     },
     {
+      "id": "browser.tabs.close.v1",
+      "title": "Close tabs the agent picked",
+      "description": "Closes the person's open tabs by id, after they approve it. Get the ids from browser.tabs.list.v1 and pick by title and site. Pinned, snoozed, private and agent tabs are never closed, at most 10 tabs are closed per call, and every closed tab goes to recently closed tabs so the person can bring it back. Say which tabs you mean to close and why before you call it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the tabs to close."
+          },
+          "runId": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The id of the task you are running. Approvals to use the person's own tabs last for this task; leave it out and they last until the agent has been idle for 15 minutes."
+          }
+        },
+        "required": [
+          "tabIds"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "integer"
+          },
+          "closedIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "One of not_found, agent, pinned, snoozed, blank, too_many, in_use."
+                }
+              }
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "destructive",
+      "handler": "ui"
+    },
+    {
       "id": "browser.history.search.v1",
       "title": "Search history",
       "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",

@@ -59,6 +59,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.agent_storage.set.v1",
   "browser.agent_storage.remove.v1",
   "browser.agent_storage.list.v1",
+  "browser.tabs.close.v1",
 ] as const;
 
 let actions: Promise<typeof import("./agentActions")> | undefined;
