@@ -413,8 +413,9 @@ export function normalizeWebUrl(raw: string): string | null {
   return p.kind === "url" ? p.url : null;
 }
 
-/** What a tab is called in lists: its title, else its host, else the address. Internal pages have fixed names. */
-export function pageTitle(t: { title: string; url: string }): string {
+/** What a tab is called in lists: the name the person gave it, else its title, else its host, else the address. Internal pages have fixed names. */
+export function pageTitle(t: { title: string; url: string; name?: string }): string {
+  if (t.name) return t.name;
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
     return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";

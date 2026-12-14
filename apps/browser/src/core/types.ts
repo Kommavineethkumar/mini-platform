@@ -5,6 +5,11 @@ export interface Tab {
   id: string;
   url: string;
   title: string;
+  /**
+   * A name the person gave this tab with "Rename tab…": shown instead of the page title wherever the tab is listed, kept across
+   * navigation and restart until they clear it. Not carried through Undo close or Reopen yet. Never on a private or agent tab.
+   */
+  name?: string;
   group?: string | null;
   pinned: boolean;
   private: boolean;

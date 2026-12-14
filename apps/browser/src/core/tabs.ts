@@ -240,8 +240,32 @@ export const isTabHome = (v: unknown): v is NonNullable<Tab["home"]> =>
   isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
   && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
 
+/** The longest name a person can give a tab, in characters. */
+export const MAX_TAB_NAME = 60;
+
+/** Invisible format characters (zero-width space, bidi marks and overrides, soft hyphen, BOM...) are dropped; joiners and emoji tags stay because emoji need them. */
+const HIDDEN_FORMAT = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])\p{Cf}/gu;
+/** Control characters, white space and the blank "filler" letters (Hangul fillers, Braille blank) all read as a space. */
+const SPACE_LIKE = /[\p{Cc}\s\u115f\u1160\u3164\uffa0\u2800]+/gu;
+/** Anything that can be seen: not a joiner or an emoji tag on its own. */
+const VISIBLE = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])[\s\S]/u;
+
+/**
+ * A name as it is kept: invisible format characters are removed, control characters, blank filler letters and runs of white
+ * space become one space, the ends are trimmed, and it is cut to MAX_TAB_NAME whole characters (never half of an emoji).
+ * Anything that is not text, or has nothing visible in it, gives "", which means no name.
+ */
+export function tabName(v: unknown): string {
+  if (!str(v)) return "";
+  const clean = v.replace(HIDDEN_FORMAT, "").replace(SPACE_LIKE, " ").trim();
+  if (!VISIBLE.test(clean)) return "";
+  const chars = Array.from(clean);
+  return chars.length > MAX_TAB_NAME ? chars.slice(0, MAX_TAB_NAME).join("").trim() : clean;
+}
+
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
+  name: (v) => str(v) && v !== "" && tabName(v) === v,
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
   parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
@@ -257,6 +281,8 @@ function restoreTab(raw: unknown): Tab | null {
   for (const [key, ok] of optionalFields) {
     if (raw[key] !== undefined && ok(raw[key])) (tab as unknown as Record<string, unknown>)[key] = raw[key];
   }
+  // A private or agent tab is never named, whatever the saved value says.
+  if (tab.name !== undefined && (tab.private || tab.agent)) delete tab.name;
   return tab;
 }
 
@@ -322,6 +348,8 @@ export type TabAction =
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
+  /** The person's own name for a tab (see `tabName` for how it is cleaned). An empty name removes it. Private and agent tabs are left alone. */
+  | { type: "rename"; id: string; name: string }
   /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
   | { type: "pin"; id: string; pinned: boolean; now?: number }
   /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
@@ -709,6 +737,16 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (!changed) return s;
       const patch = title === undefined ? p : { ...p, title };
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, ...patch }) });
+    }
+    case "rename": {
+      const idx = findTabIndex(s.tabs, a.id);
+      const t = s.tabs[idx];
+      if (!t || t.private || t.agent) return s;
+      const name = tabName(a.name);
+      if (name === (t.name ?? "")) return s;
+      if (name) return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, name }) });
+      const { name: _removed, ...unnamed } = t;
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, unnamed) });
     }
     case "pin": {
       const idx = findTabIndex(s.tabs, a.id);

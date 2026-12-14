@@ -3,7 +3,7 @@
 import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
-import { getSingleReplace, tabSummary, type TabAction } from "./tabs";
+import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
@@ -120,6 +120,18 @@ export interface EntryEnv {
 export const REOPEN_ALL_ACTION = "reopenClosedAll";
 export const REOPEN_ALL_MIN = 2;
 
+/**
+ * The tab-menu row "Rename tab…": `sidebar.action {id, action: "rename", name}` gives the tab the person's own name (an empty
+ * name takes it away again, so the page title shows). Offered in the sidebar's menu, not in the Browser strip's own.
+ */
+export const RENAME_ACTION = "rename";
+/**
+ * Offered beside it only on a tab the person has already named: `sidebar.action {id, action: "renameReset"}` takes the name
+ * away. The shell keeps it out of the menu and shows it as "Reset name" in the rename dialog; that it is offered at all is how
+ * the shell knows the tab has a name of its own.
+ */
+export const RENAME_RESET_ACTION = "renameReset";
+
 /** The tab-menu row that closes the inactive tabs in one step (core/tidy.ts), with one "Bring back" for all of them. */
 export const TIDY_ACTION = "tidyInactive";
 
@@ -128,7 +140,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -138,6 +150,10 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   // At its place with a kept spot: back to where the person was on the page (the page may have been scrolled since).
   else if (hasSpot(t) && atPlace(t) && !isMoved(t)) out.push({ id: "place", label: "Back to where you were" });
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
+  if (withRename && !t.private && !t.agent) {
+    out.push({ id: RENAME_ACTION, label: "Rename tab…" });
+    if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
+  }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
   if (canAddPlace(t)) out.push({ id: ADD_PLACE, label: "Keep another place on this page" });
@@ -216,7 +232,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -1104,8 +1120,24 @@ function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
 }
 
+/**
+ * The person's name for a tab (`sidebar.action rename`): cleaned and cut as `tabName` says, an empty one takes the name away.
+ * Nothing is planned when it changes nothing, so a dialog handed back unchanged leaves an unnamed tab on its page title.
+ */
+function renamePlan(t: Tab, raw: unknown): Plan {
+  if (t.private) throw new CommandError("conflict", "Private tabs can't be renamed.");
+  if (t.agent) throw new CommandError("conflict", "Agent tabs can't be renamed.");
+  if (typeof raw !== "string") throw new CommandError("invalid_input", "Give the tab a name, or leave it empty to use the page title again.");
+  if (raw.length > 200) throw new CommandError("invalid_input", `That name is too long. Use up to ${MAX_TAB_NAME} characters.`);
+  const name = tabName(raw);
+  if (name === (t.name ?? "") || (!t.name && name === tabName(pageTitle(t)))) return { actions: [], effects: [] };
+  return { actions: [{ type: "rename", id: t.id, name }], effects: [] };
+}
+
 export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
+  if (action === RENAME_ACTION) return renamePlan(t, args.name);
+  if (action === RENAME_RESET_ACTION) return renamePlan(t, "");
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
