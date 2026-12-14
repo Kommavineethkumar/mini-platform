@@ -24244,3 +24244,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If another view clears an already-sent comment and saves a newer draft at the same key, let Retry local cleanup recover the exact valid newer draft without deleting or sending it. Keep stale view and same-send checks.
 
 **Verification:** Old rendered case kept displaying the sent text. Both exact final regression cases and Canvas TypeScript passed; 75 comments tests passed before the type-only correction. Simulated teammate received just the original comment; no native/deployed check.
+
+## Prompt 2834: Keep the current Team Board card open while a followed card is still unloaded
+
+**Status:** Verified on main (dd430c897087f3cb42879a13aa8769607390d145). Not deployed.
+
+**Prompt:** If a followed teammate points at a card not loaded in this Board, keep the current sheet open. Follow once the exact card is loaded and a fresh selection arrives. Do not implicitly refresh, route or write, and preserve dirty draft handling.
+
+**Verification:** Old rendered fixture lost the open sheet. All 67 focused tests and scoped TypeScript passed; two opt-ins skipped. A simulated fresh selection opened the exact now-loaded card with no write.
+
+## Prompt 2835: Show fresh loading state when reopening Reader PDF Properties
+
+**Status:** Verified on main (88208a997f51445b6d24bb49635242f5abf6b7ea). Not deployed.
+
+**Prompt:** Scope metadata results to the exact Properties opening and PDF. Do not show the previous failure or finished state while a new read is pending. Show the matching recovered title when that read succeeds.
+
+**Verification:** Old synthetic fixture presented unavailable fields instead of loading. All 120 focused tests and scoped TypeScript passed on exact source. No native or deployed check.
+
+## Prompt 2836: Tell Portal publishers when a Catalog submission is unconfirmed
+
+**Status:** Verified on main (1d2f579b7875b19778a07042fcd0d6ad912a7f98). Not deployed.
+
+**Prompt:** Do not claim a publish succeeded without a known result. Leave the original inputs visible and block another upload in the same dialog after an ambiguous reply. Direct private submissions to Mini Library and shared submissions to Requests for checking.
+
+**Verification:** Old rendered cases falsely claimed success or re-enabled submit. All 9 focused tests and scoped TypeScript passed on 200 exact inputs. No repeated synthetic upload, actual install, native or deployed check.
