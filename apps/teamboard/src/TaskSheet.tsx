@@ -635,7 +635,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
-            <select id="ts-col" class="inp" value={column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
+            <select id="ts-col" class="inp" value={!personal && !canEdit ? task.column : column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
               {data.board.columns.map((c) => {
                 const reason = reviewMoveReason(data.board, task.column, c.id, meId, completionAuthority);
                 return <option value={c.id} disabled={!!reason}>{c.name}{reason ? ` · ${reason}` : ""}</option>;

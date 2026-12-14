@@ -681,6 +681,51 @@ it.each([
   expect(fx.closed).not.toHaveBeenCalled();
 });
 
+it.each([
+  { from:"doing", to:"done", label:"Done" },
+  { from:"done", to:"doing", label:"Doing" },
+])("shows the accepted workflow status in a view-only shared task when a teammate moves it from $from to $to", async ({ from, to, label }) => {
+  const fx = await sharedTitleFixture(false);
+  const old = { ...fx.first, column:from };
+  const status = () => must(root.querySelector<HTMLSelectElement>("#ts-col"));
+  const header = () => root.querySelector(".sheet-sub")?.textContent;
+  await fx.show(old);
+  const field = status();
+  expect(field.disabled).toBe(true);
+  expect(field.value).toBe(from);
+
+  await fx.show({ ...old, column:to, updatedAt:old.updatedAt + 1 });
+  expect(status()).toBe(field);
+  expect(field.disabled).toBe(true);
+  expect(header()).toContain(label);
+  expect(field.value).toBe(to);
+  expect(field.selectedOptions[0]?.textContent).toBe(label);
+  expect(button("Save")).toBeUndefined();
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+});
+
+it("keeps a writable workflow status draft when the same task gets a teammate move", async () => {
+  const fx = await sharedTitleFixture();
+  const old = { ...fx.first, column:"todo" };
+  const status = () => must(root.querySelector<HTMLSelectElement>("#ts-col"));
+  await fx.show(old);
+  const field = status();
+  await act(() => {
+    field.value = "done";
+    field.dispatchEvent(new Event("change", { bubbles:true }));
+  });
+  await fx.show({ ...old, column:"doing", updatedAt:old.updatedAt + 1 });
+  expect(status()).toBe(field);
+  expect(field.disabled).toBe(false);
+  expect(field.value).toBe("done");
+  expect(button("Save")?.disabled).toBe(false);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+});
+
 it("keeps a writable due date draft when the same shared task gets a teammate deadline update", async () => {
   const fx = await sharedTitleFixture();
   const old = { ...fx.first, due: "2040-04-05" };
