@@ -26710,3 +26710,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Select and consume the eligible session tabs from one complete history read. If unreadable, leave the stored list unchanged and report that reopen could not be confirmed. Keep single Undo behavior unchanged.
 
 **Verification:** 103 focused tests and Browser TypeScript passed. Malformed and unavailable reads preserved exact fixture bytes; retry with a complete history reopened only eligible entries. No native testing.
+
+## Prompt 3141: Canvas sidebar Unpin preserves a newer saved spot
+
+**Status:** Verified on main (8305cdd39556bdca13c08fb25c25be29a5291fb3). Not deployed.
+
+**Prompt:** Recheck the exact sidebar pin on every retry; if another pane updated it, keep and show the newer spot until the user deliberately unpins the refreshed row.
+
+**Verification:** 48 focused tests and Canvas TypeScript passed. Rendered two-pane compare fixture preserved the newer and unrelated pins and produced no board writes. No installed or native check.
+
+## Prompt 3142: Team Board retains latest custom-field layout draft
+
+**Status:** Verified on main (d7b40cfc9cd953c5a0cdb353bada88e1b999c780). Not deployed.
+
+**Prompt:** Do not let an older footer Save or Close lose a just-staged field Hide, Show, or reorder. Preserve the draft and existing discard review until explicitly acted on.
+
+**Verification:** 143 focused offline tests and Team Board TypeScript passed. Three old-code regressions reproduced; fresh Save writes the exact intended changes once. No live or installed check.
+
+## Prompt 3143: Files Retry folder keeps keyboard focus usable
+
+**Status:** Verified on main (e4d85c166b9c2b192f1eafbd88b485df13ae4f7a). Not deployed.
+
+**Prompt:** When same-folder Retry removes the focused button, move focus to the workspace filter immediately. Do not steal focus from another control or after the read finishes.
+
+**Verification:** 182 focused offline tests and Files TypeScript passed. Checked focused and unfocused retry, read deduplication, and pending-to-settled focus ownership. No native check.
