@@ -11,6 +11,7 @@ import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { canPlace } from "./core/ownership";
+import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
@@ -287,6 +288,39 @@ export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, a
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
 export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
+
+/**
+ * Which tabs may count as copies of a page for "Close duplicate tabs": the ones this pane could close and the ring can keep. A pinned tab
+ * is not left out, so a pinned twin still counts as the page being shown. `mine` are the batch's own tabs, which `closeBatch` has
+ * already reserved as closing, so they are not refused here.
+ */
+function dupEligible(mine?: ReadonlySet<string>): (t: Tab) => boolean {
+  const held = owners.peek(), me = viewInstance(), now = Date.now(), { groups } = tabs.peek();
+  return (t) => (!!mine?.has(t.id) || !pagesClosing.has(t.id)) && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
+}
+
+/** What "Close duplicate tabs" would close now (see core/sameTabs.ts): the extra tabs on a page another tab shows, oldest first, at most what recently closed tabs can hold. */
+export function duplicatesToCloseNow(): DuplicatePick {
+  const { tabs: list, activeId } = tabs.peek();
+  return duplicatesToClose(list, activeId, dupEligible());
+}
+
+/** Whether `duplicatesToCloseNow` finds anything, for the menus' row. */
+export function canCloseDuplicateTabs(): boolean {
+  const { tabs: list, activeId } = tabs.peek();
+  return canCloseDuplicates(list, activeId, dupEligible());
+}
+
+/**
+ * Close duplicate tabs: a tab stays open if it was pinned, renamed, snoozed, used or brought to the front, or moved to another address
+ * since it was picked, or if no other tab shows its page any more (the batch's own tabs do not count as gone).
+ */
+export const closeDuplicateTabs = (ids: readonly string[]) => {
+  const mine = new Set(ids);
+  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent
+    && !(typeof cur.name === "string" && cur.name.trim() !== "") && cur.url === was.url && cur.lastActive === was.lastActive
+    && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));
+};
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
 export const UNDO_CLOSE_ACTION = "undoClose";
