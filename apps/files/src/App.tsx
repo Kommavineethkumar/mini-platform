@@ -295,16 +295,19 @@ export function App() {
     void quietly(() => mini.kv?.set(FOLDER_SEEN_KEY, true, workspace));
   }
   /** Show the empty state for the host's no-folder refusal, worded for never had one, moved or removed, or a team workspace. */
-  async function showNoFolder(reason: NoFolderReason) {
+  async function showNoFolder(reason: NoFolderReason, listing?: { folder: string; request: number }) {
     const lookup = ++noFolderLookup.current;
     const workspace = mini.context?.workspace;
     const known = seenLookup.current?.workspace === workspace ? seenLookup.current.seen : undefined;
     const hadFolder = folderSeen.current || (known ?? (await quietly(() => mini.kv?.get<boolean>(FOLDER_SEEN_KEY, workspace))) === true);
     seenLookup.current = { workspace, seen: hadFolder };
-    if (lookup !== noFolderLookup.current || workspace !== mini.context?.workspace) return;
-    // A listing can start before the person types. Keep the draft accessible rather than swapping out the whole pane.
+    if (!mounted.current || lookup !== noFolderLookup.current || workspace !== mini.context?.workspace ||
+        (listing && listing.request !== folderRequest.current)) return;
+    // Keep the draft visible; only a read of its displayed folder can offer an in-place Retry.
     if (dirtyRef.current || fileTextComposing()) {
-      setError("The workspace folder couldn't be opened. Your draft is still open.");
+      const message = "The workspace folder couldn't be opened. Your draft is still open.";
+      if (listing && listing.folder === pathRef.current) setFolderFailure({ folder: listing.folder, workspace, message });
+      else setError(message);
       return;
     }
     setError(""); setEntries([]); setPath("");
@@ -352,7 +355,7 @@ export function App() {
     } catch (e) {
       if (!current()) return [];
       const reason = noFolderReason(e);
-      if (reason) void showNoFolder(reason); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
+      if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
