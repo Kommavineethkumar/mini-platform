@@ -162,6 +162,23 @@ describe("forgetting a page from its History row", () => {
     expect(await L.snapshots().read(STORY)).toBeDefined();
   });
 
+  it("does not move focus back into a Forget review after the user moves to another row", async () => {
+    await unseenChanges();
+    await show();
+    const opener = must(forgetButton("Harbour story"));
+    const other = must(forgetButton("Other start"));
+    opener.focus();
+    await act(async () => {
+      opener.click();
+      other.focus();
+    });
+    expect(asked()?.textContent).toContain("Forget the text Mini kept");
+    expect(document.activeElement).toBe(other);
+    expect(await L.snapshots().read(STORY)).toBeDefined();
+    expect(await L.snapshots().read(OTHER)).toBeDefined();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("Escape leaves the question", async () => {
     await unseenChanges();
     await show();
