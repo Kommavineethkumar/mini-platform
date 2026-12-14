@@ -171,6 +171,35 @@ describe("TabStrip sequential focus", () => {
     } finally { otherPane.remove(); }
   });
 
+  it.each(["another pane", "no tabs left", "newer focus"] as const)(
+    "repairs actual keyboard focus when the tab leaves the strip (%s)", async outcome => {
+      const a = tab("a"), b = tab("b");
+      tabs.value = { tabs: [a, b], groups: [] };
+      activeTab.value = a;
+      await show();
+      const focused = chip("b");
+      const somewhereElse = document.body.appendChild(document.createElement("input"));
+      try {
+        await act(() => focused.focus());
+        expect(document.activeElement).toBe(focused);
+        await act(() => {
+          if (outcome === "newer focus") somewhereElse.focus();
+          if (outcome === "no tabs left") {
+            tabs.value = { tabs: [], groups: [] };
+            activeTab.value = null;
+          } else owners.value = { b: { instance: "other-pane", at: Date.now() } };
+        });
+        expect(focused.isConnected).toBe(false);
+        const fallback = outcome === "no tabs left" ? root.querySelector('button[aria-label="New tab"]')
+          : outcome === "another pane" ? chip("a") : somewhereElse;
+        expect(fallback).not.toBeNull();
+        expect(document.activeElement === fallback).toBe(true);
+        expect(activate).not.toHaveBeenCalled();
+        expect(closeTabWithUndo).not.toHaveBeenCalled();
+      } finally { somewhereElse.remove(); }
+    },
+  );
+
   it("falls back to the first visible chip and forgets a focused candidate that leaves this pane", async () => {
     const a = tab("a"), b = tab("b"), c = tab("c");
     tabs.value = { tabs: [a, b, c], groups: [] };

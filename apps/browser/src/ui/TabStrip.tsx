@@ -97,6 +97,7 @@ export const TabStrip = memo(function TabStrip() {
     const now = Date.now();
     return rawTabs.filter((t) => shownInStrip(t, held, local, cur, now));
   }, [rawTabs, held, local, cur]);
+  const stripRef = useRef<HTMLDivElement>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [scrollWindow, setScrollWindow] = useState<{ left: number; width: number }>({ left: 0, width: 1200 });
   const focusedIndex = useMemo(() => (focusedId ? findTabIndex(shown, focusedId) : -1), [shown, focusedId]);
@@ -106,8 +107,14 @@ export const TabStrip = memo(function TabStrip() {
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
-    if (focusedId !== null && !visibleFocusId) setFocusedId(null);
-  }, [focusedId, visibleFocusId]);
+    if (focusedId === null || visibleFocusId) return;
+    setFocusedId(null);
+    const strip = stripRef.current;
+    if (!strip?.isConnected || strip.ownerDocument.activeElement !== strip.ownerDocument.body) return;
+    // A pane move or external close can remove the focused chip without going through its Close button.
+    const chip = entryId && strip.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${CSS.escape(entryId)}"]`);
+    (chip || strip.closest(".br-tabs-row")?.querySelector<HTMLElement>('button[aria-label="New tab"]'))?.focus();
+  }, [focusedId, visibleFocusId, entryId]);
   const mt = menu ? findTab(shown, menu.id) : undefined;
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
@@ -115,7 +122,6 @@ export const TabStrip = memo(function TabStrip() {
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
-  const stripRef = useRef<HTMLDivElement>(null);
   const virtualized = shown.length > VIRTUAL_TAB_THRESHOLD;
   const moveFocus = useCallback((from: HTMLElement, key: StripFocusKey) => {
     const strip = stripRef.current;
