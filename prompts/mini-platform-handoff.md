@@ -27750,3 +27750,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an invite acceptance returns the exact account but its workspace lookup fails or lags, offer Check workspace without repeating registration. Only use the exact connected account result. Do not persist credentials or automatically activate another account; preserve genuine join failures and historical response behavior.
 
 **Verification:** 40 offline onboarding tests and scoped Shell TypeScript passed. Old fixture exposed a second registration. Corrected fixture coalesces one deliberate read and issues no repeat join or activation; no live account used.
+
+## Prompt 3271: Agent rehearsal: retire stale dismissal confirmation during a fresh result check
+
+**Status:** Verified on main (e8d9e267d890c7a753a80118ec7b385965fe4b6a). Not deployed.
+
+**Prompt:** Clear earlier absence and the matching dismissal confirmation when explicitly checking the rehearsal result again. Pending and failed checks must not authorize a dismissal. Fresh absence lets the user review a new dismissal; a recovered receipt is shown normally. Do not touch journal semantics or invoke an action.
+
+**Verification:** 10 offline Agent tests and TypeScript passed. Two failed old UI cases reproduced; fixture makes exactly three reads and no dismiss, preview or run calls.
+
+## Prompt 3272: Browser: keep delayed page recovery errors on the right visit
+
+**Status:** Verified on main (3c35f618a1c0ed359a9622fffdb02d2822d9787c). Not deployed.
+
+**Prompt:** Display a failed retry or fallback error only for the exact current visit and pending recovery. A different tab or a newer visit to the same address must not inherit it. Keep honest feedback and deliberate retry for the same visit without adding engine actions.
+
+**Verification:** 106 offline Browser tests and TypeScript passed. Two old regressions reproduced with fake actions; no engine, native focus or network coverage.
+
+## Prompt 3273: Canvas Next Version: skip a completion reply to feedback already resolved
+
+**Status:** Verified on main (2a6d821891fb413ae594701b5d55dd6c792c2e78). Not deployed.
+
+**Prompt:** After placing a version, do not post an automatic completion note to the exact feedback thread if a teammate resolved it while the version was pending. Keep the placed version and unrelated open replies, including the existing retained-thread behavior, and report the skipped thread separately. Do not reopen, resend or run the Agent again.
+
+**Verification:** 66 offline Canvas tests and TypeScript passed. A two-actor fixture reproduced the old unwanted reply and verified only the still-open thread received one; no live Portal or provider.
