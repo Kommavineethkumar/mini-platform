@@ -76,6 +76,25 @@ describe("Omnibox typing", () => {
   beforeEach(() => { history.value = visits; suggestCalls.length = 0; vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); history.value = []; });
 
+  it.each(["", "   "])("keeps a cleared in-pane address editable after Enter with %j", async (draft) => {
+    const go = vi.fn();
+    await show("https://current.fixture.invalid/page", go);
+    await act(() => input().focus());
+    await type(draft);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(shownRows().length).toBeGreaterThan(0);
+    const enter = () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await act(() => { enter(); });
+    expect(go).not.toHaveBeenCalled();
+    expect(document.activeElement === input()).toBe(true);
+    expect(input().value).toBe(draft);
+
+    const exact = "https://next.fixture.invalid/path";
+    await type(exact);
+    await act(() => { enter(); });
+    expect(go).toHaveBeenCalledExactlyOnceWith(exact);
+  });
+
   it("keeps a local tab search editable when no tabs match", async () => {
     const go = vi.fn();
     await show("https://example.com", go);
