@@ -23988,3 +23988,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep old registry transfer errors from hiding the current preparation, warm-up, or switch progress. Offer Cancel only as appropriate to that phase and keep Retry for actual failures.
 
 **Verification:** Three old-state fixtures failed, then 46 focused Browser tests and scoped TypeScript passed on the exact tracked closure. Not verified in a native Mini build.
+
+## Prompt 2802: Deliberately clear a shared Canvas sticky label in Inspect
+
+**Status:** Verified on main (e54313fe2475070d28e67df24c59e171686ed012). Not deployed.
+
+**Prompt:** Allow the user to clear a non-text shape label via explicit Clear label or reviewed Apply without deleting the shape. Blur never writes the blank draft. Keep standalone text cancellation, and let Undo recover the exact preceding label.
+
+**Verification:** Two old rendered sticky-note cases failed; 39 focused tests and scoped TypeScript passed on pinned source. A simulated teammate observed exactly one clear write, and Undo recovered the previous label. No native, package, or deployment check.
+
+## Prompt 2803: Retain a copyable draft when a Team Board milestone disappears
+
+**Status:** Verified on main (25c85ebeab1af5179233d28d9c9a3db5ffd604af). Not deployed.
+
+**Prompt:** When a same-board refresh removes the milestone being edited, retain the local draft so title and notes can be copied. Disable writes to the missing item, preserve deliberate discard, and keep earlier save completions from closing a later view.
+
+**Verification:** Old rendered regression lost the title. All 106 focused tests and scoped TypeScript passed; late settlement and same-title sibling were covered. No live, native, package, or deployment check.
