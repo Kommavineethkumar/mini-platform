@@ -97,7 +97,16 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
     const unsent = proof ? { visit, proof, choices:{ ...currentChoices.current } } : undefined;
     reset(true);
     setSupportsReceipts(undefined);
-    const held = await receiptStore?.read();
+    const held = await receiptStore?.read().catch((e: unknown) => {
+      if (current()) {
+        const code = (e as { code?: string } | null)?.code;
+        const restorable = unsent ?? heldChoices.current;
+        // A temporary local read failure is still unknown, never permission to compare or apply.
+        heldChoices.current = (code === "timeout" || code === "network_error") &&
+          restorable?.visit === visit && choiceVisit.current === visit && canKeepChoices() ? restorable : undefined;
+      }
+      throw e;
+    });
     if (!current()) return;
     if (held) heldChoices.current = undefined;
     setPending(held);
