@@ -551,6 +551,13 @@ function PinnedComments(p: ReviewPanelProps & {
       ))}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
+      {room?.capabilities.canRead && frame && p.comments.full && !p.comments.readOnly &&
+        (status === "live" || status === "offline") && !busy && text.trim() &&
+        <div class="chat-compose">
+          <label class="chat-input">Unsent comment for this shape
+            <textarea rows={2} aria-label="Unsent comment for this shape" value={text} readOnly />
+          </label>
+        </div>}
       {earlier.length > 0 && <details class="chat-note">
         <summary>Private comment drafts from another frame</summary>
         <p>These drafts were kept on this canvas and were not moved or posted.</p>

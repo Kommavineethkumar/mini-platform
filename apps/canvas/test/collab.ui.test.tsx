@@ -5174,6 +5174,48 @@ describe("Comments on frames", () => {
     expect(comments.entries()).toEqual([]);
   });
 
+  it("keeps the exact unsent Inspect shape comment copyable when a teammate fills the room", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const compose = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label^="Comment on this"]');
+    const copy = () => field("Unsent comment for this shape");
+    const send = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent === "Comment");
+    await waitFor(() => expect(compose()).toBeTruthy());
+    const draft = "  Keep this shape review\nexactly as typed  ";
+    await act(() => {
+      const input = must(compose());
+      input.value = draft;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const peer = Array.from({ length: COLLAB_LIMITS.roomEntries }, (_, i) => ({
+      op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
+    }));
+    await act(async () => { await notes.batch(peer); });
+    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("This canvas holds the most comments"));
+    expect(compose()).toBeNull();
+    expect(send()).toBeUndefined();
+    expect(copy()?.value, "the same shape must still show the exact private unsent text").toBe(draft);
+    expect(copy()?.readOnly).toBe(true);
+    await pickFrame(2);
+    expect(copy()).toBeNull();
+    await pickFrame(1);
+    expect(copy()?.value).toBe(draft);
+    expect(relay.log).toEqual(peer.map(({ id }) => expect.objectContaining({ op: "set", id })));
+
+    await act(async () => { await notes.remove(must(peer.at(-1)).id); });
+    await waitFor(() => expect(compose()?.value).toBe(draft));
+    expect(compose()?.readOnly).toBe(false);
+    expect(copy()).toBeNull();
+    expect(send()?.disabled).toBe(false);
+    expect(relay.log).toHaveLength(peer.length + 1); // Only the teammate filled the room and freed a slot.
+  });
+
   it.each(["moved", "mixed threads", "original frame removed"] as const)("opens the filed comments for a teammate’s reviewed shape (%s)", async change => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
