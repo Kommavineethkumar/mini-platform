@@ -23144,3 +23144,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not close the research-packet composer when its title or note is still composing. Keep the same editor and explain how to finish first; a new Close after composition should work normally.
 
 **Verification:** Three intended failures before the fix; 63 offline tests and Browser TypeScript passed. Synthetic Close, Cancel, and Escape; no actual send, native IME, or live Portal claim.
+
+## Prompt 2697: Portal exact project links show an access check in progress
+
+**Status:** Verified on main (6e3c833ac6e30d976fb668dfd1dcd16895f64574). Not deployed.
+
+**Prompt:** When opening or retrying a project link that is not in the current list, explain that Portal is checking it rather than leaving a blank screen. Preserve all existing refusal and error behavior.
+
+**Verification:** One intended failure before the fix; five offline tests and Portal TypeScript passed. One exact read per attempt; no grants or live service changes.
