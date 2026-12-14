@@ -193,6 +193,13 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       throw err;
     }
     if (!current()) return;
+    const status = sentError === undefined ? 0 : toPortalError(sentError).status;
+    // A readable review with no decision is not evidence that a submitted response did not arrive.
+    if (fresh.decision === null && (!status || status === 408 || status >= 500)) {
+      setResponseCheck(entry);
+      setRecheck("blocked");
+      return;
+    }
     showDecision(entry, fresh);
     if (fresh.decision?.choice !== choice || (fresh.decision?.reason ?? null) !== comment || fresh.decision.changesApplied !== false) {
       throw sentError ?? new Error("Portal did not confirm the exact decision. Refresh the review before deciding again.");

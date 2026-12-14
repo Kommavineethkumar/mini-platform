@@ -470,3 +470,41 @@ it.each(["typed","composing","empty"] as const)("protects only unsent Goal Revie
   expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   expect(fresh).not.toHaveBeenCalled();
 });
+
+it.each(["lost","acknowledged"] as const)("keeps Goal Review check-only when a response read shows no decision after %s submission", async reply => {
+  const account = "recipient-fixture", workspace = "support", shareId = "pending-fixture";
+  const path = "/workspaces/support/goal-reviews";
+  const entry = { shareId, proposalRevision:3, portfolioName:"Pilot", requesterName:"Engineering", currentProposal:true, decision:null };
+  const detail = { shareId, currentProposal:true, decisionBinding:"a".repeat(64), decision:null,
+    proposal:{ portfolio:{ name:"Pilot" }, recipient:{ id:workspace }, proposalRevision:3,
+      proposedGoal:"Review the new pilot", changesApplied:false, impact:[] } };
+  const recorded = { ...detail, decision:{ choice:"acknowledged", reason:null, changesApplied:false } };
+  request.mockImplementation(async (_account, method, route) => {
+    if (method === "POST" && route === `${path}/${shareId}/decision`) {
+      if (reply === "lost") throw { status:503, code:"unavailable", message:"Submission reply lost." };
+      return { decision:recorded.decision };
+    }
+    if (method === "GET" && route === path) return { workspaceId:workspace, reviews:[entry], next:null };
+    if (method === "GET" && route === `${path}/${shareId}`) return detail;
+    throw new Error("Unexpected Goal Review request");
+  });
+  fresh.mockResolvedValueOnce(detail).mockResolvedValueOnce(recorded);
+  await show(workspace);
+  await click("Review Pilot · revision 3 · Engineering");
+  await click("Review acknowledgement");
+  const confirm = need(button("Record team response"), "original confirmation");
+  await click("Record team response");
+  await vi.waitFor(() => expect(request.mock.calls.filter(([,,route]) => route === `${path}/${shareId}`)).toHaveLength(2));
+  expect(button("Check team response"), "A read without a decision must not unlock another response").toBeDefined();
+  expect(button("Review acknowledgement")).toBeUndefined();
+  await click("Check team response");
+  expect(button("Check team response")).toBeDefined();
+  expect(button("Review request for changes")).toBeUndefined();
+  await act(() => confirm.click());
+  await click("Check team response");
+  await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged"));
+  expect(button("Check team response")).toBeUndefined();
+  expect(request.mock.calls.filter(([,method]) => method === "POST")).toHaveLength(1);
+  expect(fresh.mock.calls).toEqual(Array.from({ length:2 }, () =>
+    ["GET", `/api/v1/portal/${account}${path}/${shareId}`, undefined, { cache:"no-store" }]));
+});
