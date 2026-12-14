@@ -308,8 +308,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const mine = m
             ? c.mine.map((x) => {
               if (x.address !== me) return x;
-              if (m.from === me || openIdRef.current === cid) return { ...x, readSeq: Math.max(x.readSeq, head), unread: 0 };
-              return { ...x, unread: x.unread + (head - c.head) };
+              if (m.from === me) return { ...x, readSeq: Math.max(x.readSeq, head), unread: 0 };
+              return { ...x, unread: x.unread + Math.max(0, head - Math.max(c.head, x.readSeq)) };
             })
             : c.mine;
           const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
@@ -331,8 +331,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [msgs, load]);
 
   const markedRead = useCallback((cid: string, seq: number) => {
+    if (!navigation.open) return;
     setConvs((list) => list.map((c) => (c.id !== cid ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
-  }, [me]);
+  }, [me, navigation]);
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
@@ -550,19 +551,36 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
-  // Read on view: while the thread is shown, the reader's own mark follows the newest message.
+  // A visible message is not yet a confirmed read mark.
   const latest = latestSeq(items);
+  const readMark = useRef<{ handle: ConversationHandle; confirmed: number; busy: boolean; refused: boolean }>();
+  const [readMarkFailed, setReadMarkFailed] = useState(false);
+  const mark = async (retry = false) => {
+    const h = handle.current;
+    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
+    const scope = readMark.current?.handle === h ? readMark.current
+      : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
+    if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
+    const seq = latest;
+    scope.busy = true;
+    setReadMarkFailed(false);
+    try {
+      await h.markRead({ seq });
+      scope.confirmed = seq;
+      scope.refused = false;
+      // The original row can settle after a thread switch; only update thread-local state for this open handle.
+      onRead(cid, seq);
+      if (handle.current === h) setReadSeq(current => Math.max(seq, current));
+    } catch {
+      scope.refused = true;
+      if (handle.current === h) setReadMarkFailed(true);
+    } finally { scope.busy = false; }
+  };
   useEffect(() => {
-    const mark = () => {
-      const h = handle.current;
-      if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
-      setReadSeq(latest);
-      onRead(cid, latest);
-      h.markRead({ seq: latest }).catch(() => { /* the next view marks it again */ });
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    const visible = () => { void mark(); };
+    visible();
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
 
   const send = async (body: string, subject?: string) => {
@@ -599,6 +617,9 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
       {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
+      {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
+        Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button>
+      </div>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
         {status === "loading" && <p class="tb-in-note"><Spinner /> Loading messages</p>}

@@ -342,6 +342,61 @@ describe("a team workspace", () => {
     expect(need(rows()[0]).getAttribute("aria-label")).toContain("1 unread");
   });
 
+  it.each(["opening the channel", "new teammate message"] as const)(
+    "keeps Team Board unread until Portal confirms the read mark for %s", async mode => {
+      seedTeam();
+      let refuse!: (error: Error) => void;
+      const held = new Promise<void>((_, reject) => { refuse = reject; });
+      void held.catch(() => {});
+      let finish!: () => void;
+      const confirmed = new Promise<void>(resolve => { finish = resolve; });
+      const seq = mode === "opening the channel" ? 3 : 4;
+      const read = vi.fn<(arg: { seq?: number }) => Promise<void>>().mockImplementation(({ seq: received }) =>
+        received === seq ? held : Promise.resolve());
+      const open = sdk.mini.messages.open;
+      const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({ ...open(id), markRead: read }));
+      const row = () => need(host.querySelector<HTMLButtonElement>('[data-conversation="c1"]'));
+      const visibility = () => act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      try {
+        await mount(TEAM);
+        await click(row());
+        if (mode === "new teammate message") {
+          expect(row().getAttribute("data-unread")).toBeNull();
+          const live = msg("c1", 4, PRIYA, "New approval is ready", 5_000);
+          await act(async () => {
+            sdk.emitMsg("c1", live);
+            for (const callback of fake.host.get("portal.message.created") ?? []) {
+              callback({ account: "acct", orgId: "org1", data: { conversation: "c1", seq: 4, message: live } });
+            }
+          });
+        }
+        const unread = mode === "opening the channel" ? "2 unread" : "1 unread";
+        expect(read).toHaveBeenLastCalledWith({ seq });
+        const attempts = read.mock.calls.length;
+        expect(row().getAttribute("aria-label")).toContain(unread);
+        await visibility();
+        expect(read).toHaveBeenCalledTimes(attempts);
+        await act(async () => refuse(new Error("Fixture read mark refused")));
+        await vi.waitFor(() => expect(host.textContent).toContain("Portal did not mark this conversation as read."));
+        expect(row().getAttribute("aria-label")).toContain(unread);
+        await visibility();
+        expect(read).toHaveBeenCalledTimes(attempts);
+        read.mockReturnValueOnce(confirmed);
+        await act(() => { const retry = need(btn("Retry read mark")); retry.click(); retry.click(); });
+        expect(read).toHaveBeenCalledTimes(attempts + 1);
+        expect(read).toHaveBeenLastCalledWith({ seq });
+        expect(row().getAttribute("aria-label")).toContain(unread);
+        await act(async () => { finish(); await confirmed; });
+        await vi.waitFor(() => expect(row().getAttribute("data-unread")).toBeNull());
+        expect(fake.sent).toEqual([]);
+      } finally {
+        refuse(new Error("End of fixture"));
+        finish();
+        spy.mockRestore();
+      }
+    },
+  );
+
   it("pages older messages on demand and shows a queued send in place", async () => {
     seedTeam();
     fake.convs[0] = conv({ id: "c1", kind: "channel", title: "design", head: 60, lastAt: 3_000 });
