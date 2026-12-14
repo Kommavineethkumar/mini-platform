@@ -42,6 +42,26 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(finishRegion).toHaveBeenCalledWith({ x: 120, y: 308, w: 620, h: 204 });
   });
 
+  it.each([false, true])("respects focus moved while preparing the lasso picture (moved: %s)", async (moved) => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    const address = document.body.appendChild(document.createElement("input"));
+    const original = { tabId: "t1", url: "https://h.example/", bounds };
+    try {
+      opener.focus();
+      regionLasso.value = { ...original, phase: "starting" };
+      await show();
+      expect(root.querySelector(".region-layer")).toBeNull();
+      if (moved) address.focus();
+      await act(() => { regionLasso.value = { ...original, phase: "picking", page }; });
+      const layer = root.querySelector(".region-layer");
+      expect(layer).not.toBeNull();
+      expect(document.activeElement === (moved ? address : layer)).toBe(true);
+    } finally {
+      opener.remove();
+      address.remove();
+    }
+  });
+
   it.each([false, true])("focuses the new action card without taking focus from elsewhere (moved: %s)", async (moved) => {
     const original = { tabId: "t1", url: "https://h.example/", bounds, page };
     regionLasso.value = { ...original, phase: "picking" };

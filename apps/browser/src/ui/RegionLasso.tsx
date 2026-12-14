@@ -10,6 +10,11 @@ import { activeTab, tabs } from "../state";
 
 export function RegionLasso() {
   const st = regionLasso.value;
+  const captureFocus = useRef<Element | null>();
+  useLayoutEffect(() => {
+    if (st?.phase === "starting") captureFocus.current = document.activeElement;
+    else if (!st) captureFocus.current = undefined;
+  }, [st]);
   // Another tab in front, or this one moved on: the pictures go.
   const front = activeTab.value?.id;
   void tabs.value;
@@ -26,17 +31,22 @@ export function RegionLasso() {
     return () => window.removeEventListener("keydown", onKey);
   }, [!!st]);
   if (!st || st.phase === "starting") return null;
-  return <Layer key={st.tabId + st.url} />;
+  return <Layer key={st.tabId + st.url} focusFrom={captureFocus.current} />;
 }
 
-function Layer() {
+function Layer({ focusFrom }: { focusFrom?: Element | null }) {
   const st = regionLasso.value;
   useLayoutEffect(() => occlude("Lasso a region"), []);
   const drag = useRef<{ pointer: number; from: Point }>();
   const [to, setTo] = useState<Point | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (regionLasso.peek()?.phase !== "picked") root.current?.focus(); }, []);
+  useEffect(() => {
+    const active = document.activeElement;
+    // The picture can arrive after the person has moved to a different Browser control.
+    if (regionLasso.peek()?.phase === "picking" &&
+        (focusFrom === undefined || !active || active === document.body || active === focusFrom)) root.current?.focus();
+  }, []);
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (st?.phase === "picked" && (active === root.current || active === document.body)) card.current?.focus();
