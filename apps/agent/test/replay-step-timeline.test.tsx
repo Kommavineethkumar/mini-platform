@@ -250,3 +250,33 @@ it.each(["visible", "pending"] as const)("does not carry a %s disk comparison ov
   expect(file()?.textContent).toContain(current.summary);
   expect(file()?.textContent).not.toContain(old.summary);
 });
+
+it("keeps a prior disk comparison labelled as last confirmed until a fresh read succeeds", async () => {
+  const current = conv();
+  let fail!: (reason: Error) => void;
+  const held = new Promise<DiskRead>((_, reject) => { fail = reject; });
+  const earlier: DiskRead = { label: "src/a.ts", state: "changed", at: 1, summary: "Earlier disk comparison." };
+  const next: DiskRead = { label: "src/a.ts", state: "same", at: 2, summary: "New disk comparison." };
+  const read = vi.fn().mockResolvedValueOnce(earlier).mockReturnValueOnce(held).mockResolvedValueOnce(next);
+  const src = { replayWorld: (cv: Conversation, cut: WorldCut) => worldAt(store(), cv, runs, cut), replayReadNow: read };
+  const file = () => [...root.querySelectorAll(".ag-replay-world-file")].find(el => el.querySelector(".p")?.textContent === "src/a.ts");
+  const button = () => file()?.querySelector<HTMLButtonElement>(".ag-replay-world-disk button");
+  await act(() => render(<ReplayWorld c={src} conv={current} runs={runs} turn={2} />, root));
+  await vi.waitFor(() => expect(button()?.textContent?.trim()).toBe("Read the file now"));
+  try {
+    await act(() => button()?.click());
+    await vi.waitFor(() => expect(file()?.textContent).toContain(earlier.summary));
+    await act(() => { button()?.click(); button()?.click(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(file()?.textContent).toContain("Last confirmed comparison: Earlier disk comparison.");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => { fail(new Error("Fixture disk read unavailable")); await held.catch(() => undefined); });
+    expect(file()?.textContent).not.toContain(earlier.summary);
+    expect(file()?.textContent).toContain("Fixture disk read unavailable");
+    await act(() => button()?.click());
+    await vi.waitFor(() => expect(file()?.textContent).toContain(next.summary));
+    expect(file()?.textContent).not.toContain("Last confirmed comparison:");
+    expect(file()?.textContent).not.toContain(earlier.summary);
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { fail(new Error("Fixture finished")); await held.catch(() => undefined); }
+});
