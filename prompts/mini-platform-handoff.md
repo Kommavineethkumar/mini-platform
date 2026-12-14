@@ -27654,3 +27654,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not treat an unavailable result-share list as confirmed empty. Offer a read-only recheck for this agreement, first looking for its saved attachment and only then refreshing the exact eligible list. Do not select, preview, attach, message, or write automatically; retire the control on close.
 
 **Verification:** 30 offline Portal tests and TypeScript passed. Four intended regressions reproduced before the fix, including stale control and availability behavior. No actual Portal or contact call.
+
+## Prompt 3259: Agent Share Answer: retire the outdated review if the exact reply changes
+
+**Status:** Verified on main (e3fe454f3ee94c71d8a8d50d37230b86baea99aa). Not deployed.
+
+**Prompt:** Keep the review tied to the exact answer text in addition to the run. A changed answer under the same run must close the old ready or pending review and suppress late feedback. An unchanged repaint leaves it open; a deliberate reopen shows only the new text. Do not change durable journal or send guards.
+
+**Verification:** 7 offline tests and Agent TypeScript passed; 1 live opt-in skipped. Two old failures reproduced. Regression issued fake reads only, no opens, writes or sends.
+
+## Prompt 3260: Browser Walkthrough: keep keyboard focus in the bar during retry
+
+**Status:** Verified on main (c75731c5d28ba0cec0d120dbafccb62125a3067e). Not deployed.
+
+**Prompt:** When retrying the exact failed teammate step removes the focused Retry, move keyboard focus to the existing Explore control without activating it. Do so only for the active matching session and step when Retry still owns focus; preserve newer focus or Leave and do not change retry/navigation semantics.
+
+**Verification:** 77 offline Walkthrough tests, one installed-client opt-in skipped, and Browser TypeScript passed. The prior focus loss reproduced with a fake follower. No native address-bar or real Portal claim.
+
+## Prompt 3261: Canvas annotations: remove only the intended note across panes
+
+**Status:** Verified on main (e385d3fe959a522d6fea0ce9e11f7331cc7d16c2). Not deployed.
+
+**Prompt:** Refresh the exact private queue and delete only the unchanged selected note. Keep notes added in another pane and recalculate their display numbers. Retry only a definite conflict; uncertain updates retain the last confirmed view, never triggering a blind overwrite. Retain the guarded older-host path without promising atomic writes there.
+
+**Verification:** 66 offline Canvas annotation tests and TypeScript passed. Five old paths reproduced erasing another note. No native, live collaboration, or Agent call.
