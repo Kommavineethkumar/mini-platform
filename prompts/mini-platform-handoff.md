@@ -25140,3 +25140,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On an exact manual checkpoint receipt, show confirmation and open Rewind with its existing loading state. Closing the sheet remains final; history retry does not write a second checkpoint.
 
 **Verification:** Old renderer hid Rewind while the checkpoint history request was held. 156 candidate tests and Files TypeScript passed; no native or live test.
+
+## Prompt 2946: Keep an unsaved Bot Studio memory edit when clicking another key
+
+**Status:** Verified on main (84de7d13859999ddd02009fb1e95940673f99a02). Not deployed.
+
+**Prompt:** When a different memory key is clicked during an active edit, keep the exact draft, focus its editor and explain Save or Cancel. Do not switch or write silently.
+
+**Verification:** Original renderer replaced the private draft. 25 candidate tests and Agent TypeScript passed. No live memory write, provider or native test.
+
+## Prompt 2947: Browser Walkthrough uses the actual submitted teammate name
+
+**Status:** Verified on main (4a3947be81cd05e3e1ffb82fc5a7a74e50d8937e). Not deployed.
+
+**Prompt:** Use the latest pasted or typed name when the search is activated before repaint. Do not open a candidate from an older lookup after the name changes. Preserve explicit teammate review.
+
+**Verification:** Old lookup used the earlier name. 123 candidate tests and TypeScript passed; one opt-in skipped. Fake invite only, no live send.
+
+## Prompt 2948: Keep an unsent Canvas annotation when its shape is removed
+
+**Status:** Verified on main (065593c7c4a01ea06cff81f40f857de50b5b8ac9). Not deployed.
+
+**Prompt:** When a teammate removes the selected shape, retain the exact local unsent annotation as copy-only until explicit Close. A retained Send must not send it, write the board, or discard it.
+
+**Verification:** Both normal and same-turn deletion fixtures lost the draft on old code. 56 candidate tests and Canvas TypeScript passed; no Agent/provider calls or native proof.
