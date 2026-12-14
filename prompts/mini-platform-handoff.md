@@ -25326,3 +25326,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the active pointer loses capture, clear the shared drag preview and retire the gesture. Ignore unrelated pointers and late release, keep text editing open, and preserve ordinary drags.
 
 **Verification:** Original two-teammate fixture saved the unintended move. 221 candidate tests and Canvas TypeScript passed; three opt-ins skipped. No native pointer verification.
+
+## Prompt 2969: Prevent a canceled Team Board reply from posting as a top-level comment
+
+**Status:** Verified on main (06944e3a16d58c6982312227990dde3c4986e1e9). Not deployed.
+
+**Prompt:** When Cancel reply retains the draft, ignore a stale Post click or Enter from the previous reply form. Fresh Post or deliberate reselect still sends once to the reviewed destination.
+
+**Verification:** Both originals sent a root comment. 101 candidate tests and Team Board TypeScript passed, with two opt-ins skipped and no actual send.
+
+## Prompt 2970: Return Reader focus to the typed path after a missing-file error
+
+**Status:** Verified on main (783755930d17ddd243fa04b23d8e6a7fa248b7e1). Not deployed.
+
+**Prompt:** If the exact workspace path can still be recovered, move focus from the used Back control to the preserved editable path. Do not steal newer focus, restore a retired path, or open a file.
+
+**Verification:** The original same-visit case dropped focus. 49 candidate tests and Reader TypeScript passed; no additional filesystem read or native verification.
+
+## Prompt 2971: Tie a Portal import name to the exact reviewed project export
+
+**Status:** Verified on main (a86338228c83d947b6fadbc6fd4fe5da3d44a089). Not deployed.
+
+**Prompt:** Keep the custom name on an exact retry of the same bundle, but clear it for a distinct valid replacement even when the visible title matches. Preserve the chosen destination workspace.
+
+**Verification:** The original reused the old name for a replacement. All 18 candidate tests and Portal TypeScript passed; no actual import or deployment.
