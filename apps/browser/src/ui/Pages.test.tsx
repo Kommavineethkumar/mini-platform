@@ -973,6 +973,43 @@ describe("StartPage", () => {
       expect(bg).toHaveBeenCalledTimes(3);
     });
 
+    it.each(["unmounted", "another Bookmarks tab", "workspace changed and returned"] as const)(
+      "ends an old Open all batch when its viewer is %s", async (change) => {
+        folderOf(3);
+        context.workspace = "fixture-main";
+        let resolveFirst!: (id: string) => void;
+        let rejectFirst!: (reason: Error) => void;
+        const held = new Promise<string>((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; });
+        const bg = vi.fn(async (u: string, _after?: string) => `tab:${u}`).mockReturnValueOnce(held);
+        const view = (id: string) => <P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} viewer={{ id, agent: false, private: false }} />;
+        try {
+          await act(() => { render(view("first"), root); });
+          await showFolder();
+          await act(() => { must(openAllBtn()).click(); });
+          expect(bg).toHaveBeenCalledExactlyOnceWith("https://p0.fixture.invalid/", undefined);
+
+          await act(async () => {
+            if (change === "unmounted") render(null, root);
+            else if (change === "another Bookmarks tab") render(view("second"), root);
+            else {
+              context.workspace = "fixture-other"; announceFrameContext();
+              context.workspace = "fixture-main"; announceFrameContext();
+            }
+          });
+          await act(async () => {
+            if (change === "another Bookmarks tab") rejectFirst(new Error("Fixture delayed failure"));
+            else resolveFirst("first-tab");
+            await held.catch(() => {});
+          });
+          await flush();
+
+          expect(bg).toHaveBeenCalledOnce();
+          expect(q("[role=alert]")).toBeNull();
+          if (change !== "unmounted") expect(must(openAllBtn()).disabled).toBe(false);
+        } finally { resolveFirst("cleanup"); delete context.workspace; }
+      },
+    );
+
     it("re-enables Open all after a failed open and says so", async () => {
       folderOf(2);
       const bg = vi.fn(async () => { throw new Error("nope"); });

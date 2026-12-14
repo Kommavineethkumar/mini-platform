@@ -411,7 +411,7 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
 }
 
 /** The tab a list of pages is shown in (Look again's chips read in its profile), with its id so a list shown in another tab looks again. */
-type ListViewer = (NonNullable<TileViewer> & { id?: string }) | null;
+type ListViewer = (NonNullable<TileViewer> & { id?: string; openedAt?: number }) | null;
 
 function previewClick(e: MouseEvent, url: string, profile?: string | null) {
   if (!e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.button !== 0) return false;
@@ -791,6 +791,20 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
+  const bulkOpenVisit = useRef<symbol>();
+  const bulkOpenScope = () => {
+    const { account, org, workspace, project } = mini.context ?? {};
+    return JSON.stringify([account, org, workspace, project]);
+  };
+  useLayoutEffect(() => {
+    let scope = bulkOpenScope();
+    bulkOpenVisit.current = Symbol();
+    const off = mini.on("context", () => {
+      const next = bulkOpenScope();
+      if (next !== scope) { scope = next; bulkOpenVisit.current = Symbol(); }
+    });
+    return () => { bulkOpenVisit.current = undefined; off(); };
+  }, [viewer?.id, viewer?.openedAt, viewer?.profile]);
   const [opening, setOpening] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(BOOKMARKS_PAGE_STEP);
   const [name, paintName] = useState("");
@@ -847,18 +861,26 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
   const openAll = async (urls: string[]) => {
-    const open = onOpenBackground;
-    if (!open || openingAll.current) return;
+    const open = onOpenBackground, visit = bulkOpenVisit.current, scope = bulkOpenScope();
+    const current = () => visit !== undefined && bulkOpenVisit.current === visit && bulkOpenScope() === scope;
+    if (!open || openingAll.current || !current()) return;
     openingAll.current = true;
     setOpening(true);
     setOpenAllAsk(null);
     setOpenProblem("");
     try {
       let after: string | undefined;
-      for (const url of urls.slice(0, OPEN_ALL_CAP)) after = await open(url, after);
+      for (const url of urls.slice(0, OPEN_ALL_CAP)) {
+        // An already-issued open may finish, but this visit owns only the remaining opens.
+        if (!current()) break;
+        after = await open(url, after);
+      }
     } catch {
-      setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
-    } finally { openingAll.current = false; setOpening(false); }
+      if (current()) setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
+    } finally {
+      openingAll.current = false;
+      if (bulkOpenVisit.current !== undefined) setOpening(false);
+    }
   };
   const confirmOpenAll = () => {
     if (!openAllAsk) return;
