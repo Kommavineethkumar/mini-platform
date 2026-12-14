@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 import type { Person } from "./types";
 
-const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false, members: vi.fn(), directory: vi.fn(async () => [] as Person[]) }));
+const calls = vi.hoisted(() => ({ network: vi.fn(), patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false, members: vi.fn(), directory: vi.fn(async () => [] as Person[]) }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   members: calls.members,
@@ -22,6 +22,11 @@ vi.mock("./portal", async (orig) => ({
   addScopeMember: async (...a: unknown[]) => { calls.staffing.push(["add", ...a]); return calls.oldPortal ? null : []; },
   removeScopeMember: async (...a: unknown[]) => { calls.staffing.push(["remove", ...a]); return calls.oldPortal ? null : []; },
   putScopeMembers: async (...a: unknown[]) => { calls.staffing.push(["put", ...a]); return {}; },
+}));
+
+vi.mock("./network", async (orig) => ({
+  ...(await orig<typeof import("./network")>()),
+  fetchNetwork: calls.network,
 }));
 
 const people: Person[] = [
@@ -330,5 +335,46 @@ it("uses the current local Org Chart filter before any debounced member-list rea
     await act(() => render(null, root));
     calls.directory.mockClear();
     calls.members.mockReset();
+  }
+});
+
+
+it.each(["empty", "unsupported"] as const)("does not present cached Network %s during a new check", async kind => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "network-fixture", role: "member", isAdmin: false, org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "dee", name: "Dee" }, orgs: [] }, people: [],
+    nav: { section: "people", params: { view: "network" } }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  const empty = { people: [], bots: [], links: [], generatedAt: 1, canManage: false, viewerUserId: "dee" };
+  const cached = kind === "empty" ? empty : null;
+  const previous = kind === "empty" ? "Nobody here yet" : "Network isn't available";
+  let reject!: (reason: unknown) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  calls.directory.mockClear().mockResolvedValueOnce(people);
+  calls.members.mockReset().mockResolvedValue([]);
+  calls.network.mockReset().mockResolvedValueOnce(cached).mockReturnValueOnce(pending).mockResolvedValueOnce(empty);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
+    await vi.waitFor(() => expect(root.textContent).toContain(previous));
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(calls.network).toHaveBeenCalledTimes(2));
+    expect(root.textContent, "Cached Network absence must be hidden during a new check").not.toContain(previous);
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(() => reject({ code: "unavailable", message: "Network temporarily offline" }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Network temporarily offline"));
+    expect(root.textContent).not.toContain(previous);
+    await act(() => button(/^Try again$/).click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Nobody here yet"));
+    expect(root.textContent).not.toContain("Network temporarily offline");
+    expect(calls.network.mock.calls).toEqual([["org1"], ["org1"], ["org1"]]);
+    expect(calls.patch).toEqual([]);
+    expect(calls.staffing).toEqual([]);
+  } finally {
+    await act(() => { reject(new Error("Finished synthetic network check")); render(null, root); });
+    calls.directory.mockClear();
+    calls.members.mockReset();
+    calls.network.mockReset();
   }
 });

@@ -88,6 +88,9 @@ export function People() {
   const narrow = width > 0 && width < 600;
   // The network loads only while it is open, and follows task and membership changes one reload at a time.
   const net = useResource(() => fetchNetwork(org), [org], view !== "network" || guest);
+  const netEmpty = (data: NetworkData | null | undefined) => !data || (data.people.length === 0 && data.bots.length === 0);
+  // A cached empty or unsupported response is not a verdict about a pending or failed check.
+  const visibleNet = (net.loading || net.error) && netEmpty(net.data) ? { ...net, data: undefined } : net;
   const netReload = useRef(coalesce(() => net.reload())).current;
   useLive(["tasks", "members"], () => (view === "network" ? netReload() : undefined));
   const [selected, setSelected] = useState<Selection>(null);
@@ -138,7 +141,7 @@ export function People() {
       <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
         right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
       {view === "network" && hasChart ? (
-        <Async res={net} rows={6} isEmpty={(d) => !d || (d.people.length === 0 && d.bots.length === 0)}
+        <Async res={visibleNet} rows={6} isEmpty={netEmpty}
           empty={net.data === null
             ? <EmptyState icon="users" title="Network isn't available" sub="This portal doesn't have the network yet. Use the list or the org chart." />
             : <EmptyState icon="users" title="Nobody here yet" sub="People and their bots appear here once they join." />}>
