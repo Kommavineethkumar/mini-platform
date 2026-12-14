@@ -23940,3 +23940,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When its own presentation has already started, ignore a queued teammate Follow from the still-painted notice. Start Follow only if the peer is still presenting. Do not make board edits.
 
 **Verification:** The old same-turn fixture replaced a live local show while the Follow button was still connected. All 106 focused tests and Canvas TypeScript passed with teammate presence preserved. Not native or deployed.
+
+## Prompt 2796: Team Board: keep incoming Inbox messages while earlier history loads
+
+**Status:** Verified on main (5be05aaa0d89bdd8c0ba80998bcb5efd9555b10e). Not deployed.
+
+**Prompt:** Merge an already-started earlier-page read with current messages, including a teammate’s new arrival from the same turn. Keep chronological order and the unsent draft, and do not introduce additional reads or sends.
+
+**Verification:** The old rendered fixture lost the live-first message; reverse ordering already worked. All 84 focused Inbox/collaboration tests and TypeScript passed on the new shared kit. Not native or deployed.
+
+## Prompt 2797: Browser: protect Design Pick notes while text composition is active
+
+**Status:** Verified on main (c0fc1f07f770067e1f7dbff2fd9c12422b494073). Not deployed.
+
+**Prompt:** Keep the exact note editor open if the user clicks Cancel, Close, the backdrop or a stale Discard while composing text. After composition ends, allow a fresh deliberate discard.
+
+**Verification:** Four old cases dropped the draft. All 36 focused tests and Browser TypeScript passed with the new shared kit; final Japanese text and deliberate discard were verified in the synthetic UI. No native or provider use.
+
+## Prompt 2798: Files: retire save failure feedback when the draft is discarded
+
+**Status:** Verified on main (3ded2fd1f4aeae982a9d5803fdc2feb721965cc5). Not deployed.
+
+**Prompt:** Deliberate discard clears the old draft’s save warning and recovery card before the next edit. Choosing Keep editing leaves both the draft and its failure information intact.
+
+**Verification:** Both old error presentations remained after discard. 194 focused offline tests and Files TypeScript passed. No actual file, native app, or deployment test.
