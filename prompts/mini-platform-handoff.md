@@ -25912,3 +25912,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep Agent Liveboard Apply tied to exact undoable Canvas write receipts. A full or partial refusal must not create a positive result, task entry, cursor, or edit delivery. Preserve accepted board content and teammate work; deliberate retry after a full refusal can succeed.
 
 **Verification:** Prior source failed the targeted rendered regression. Exact final rendered suite 7 passed, three neighboring suites 74 passed, and independent Canvas TypeScript passed. Synthetic local collaboration only; no installed Mini or live provider.
+
+## Prompt 3042: Team Board keeps blocker search after a newer removal
+
+**Status:** Verified on main (5690ba5caa92897af2cf5d104bb90d1371644a93). Not deployed.
+
+**Prompt:** When an older Add reply arrives after a newer confirmed card update no longer contains the exact blocker, explain that and preserve the search. Keep the exact-blocker-still-present case unchanged. Do not issue another write or replace the newer card.
+
+**Verification:** Intended baseline regression failed. 114 focused offline tests passed (2 opt-ins skipped) and independent Team Board TypeScript passed. No installed or live verification.
+
+## Prompt 3043: Files Recent waits for saved history before showing its count
+
+**Status:** Verified on main (d194f1166e3bfe5fd51e2007d98840bdf422643d). Not deployed.
+
+**Prompt:** Keep known recent rows visible but hide the count and empty state until the current workspace history is confirmed. Keep read-only Retry, valid zero and the ordinary folder count.
+
+**Verification:** Baseline showed a partial count and failed. Candidate 172 offline tests and Files TypeScript passed; no installed or live verification.
+
+## Prompt 3044: New Portal mail waits for finished subject and message text
+
+**Status:** Verified on main (24590202fe1e3994c5fe9bfb0732ad15c97cbb3b). Not deployed.
+
+**Prompt:** Block Send while either field in a new mail draft is composing. Preserve the draft and original recipients when a link arrives. Send only the current finished wording after deliberate confirmation. Keep existing-thread reply coverage separate.
+
+**Verification:** Both old cases failed with premature synthetic sends. Candidate 49 focused tests passed (1 opt-in skipped) and independent Portal TypeScript passed. No real mail or native verification.
