@@ -1441,6 +1441,91 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.write.mock.calls).toHaveLength(writes);
   });
 
+  it.each(["keep editing", "discard", "clean", "workspace history"] as const)(
+    "opens a Files history link only after the applicable draft decision (%s)",
+    async route => {
+      await mount();
+      await click(byText("Edit"));
+      const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+      const dirty = route !== "clean";
+      const draft = "# Unsent workshop notes";
+      if (dirty) await type(editor, draft);
+      const target = "workshop/notes.md";
+      const currentPath = () => host.querySelector(".preview-path")?.textContent;
+      const history = () => host.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+      const before = {
+        checkpoints: apiMocks.checkpoints.mock.calls.length, read: apiMocks.read.mock.calls.length, list: apiMocks.list.mock.calls.length,
+        write: apiMocks.write.mock.calls.length, restore: apiMocks.restore.mock.calls.length, diff: apiMocks.diff.mock.calls.length,
+      };
+      const newReads = () => ({
+        checkpoints: apiMocks.checkpoints.mock.calls.slice(before.checkpoints),
+        read: apiMocks.read.mock.calls.slice(before.read),
+        list: apiMocks.list.mock.calls.slice(before.list),
+      });
+      const selectTarget = () => {
+        const text = "# Workshop file";
+        apiMocks.list.mockResolvedValueOnce({ path: "workshop", entries: [
+          { path: target, name: "notes.md", kind: "file", size: 15, mtime: 1, hidden: false, blocked: false },
+        ] });
+        apiMocks.read.mockResolvedValueOnce({ preview: previewOf(target, text), revision: contentHash(text) });
+      };
+      const mockHistory = (path = target) => apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: [
+        { ...CPS[0]!, id: "cp_workshop", path, label: "Workshop checkpoint" },
+      ] });
+      const sendLink = (path?: string) => act(() => {
+        // This is the open.params pair emitted by files.widget.checkpoints.v1 for an ordinary checkpoint card.
+        sdkMocks.command?.({ name: "view.params", args: { ...(path ? { path } : {}), checkpoints: true } });
+      });
+      const kept = () => {
+        expect(currentPath()).toBe("README.md");
+        expect(host.querySelector("textarea")).toBe(editor);
+        expect(editor.value).toBe(draft);
+      };
+      const waitingForDecision = () => {
+        kept();
+        expect({ ...newReads(), historyOpen: !!history() }).toEqual({ checkpoints: [], read: [], list: [], historyOpen: false });
+      };
+
+      if (route === "workspace history") {
+        mockHistory("README.md");
+        await sendLink();
+        await vi.waitFor(() => expect(history()?.textContent).toContain("Workshop checkpoint"));
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(newReads()).toEqual({ checkpoints: [[undefined]], read: [], list: [] });
+        kept();
+      } else if (route === "clean") {
+        selectTarget();
+        mockHistory();
+        await sendLink(target);
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+      } else {
+        await sendLink(target);
+        expect(host.textContent).toContain("Discard unsaved changes?");
+        waitingForDecision();
+        if (route === "keep editing") {
+          await click(byText("Keep editing"));
+          waitingForDecision();
+          expect(host.textContent).not.toContain("Discard unsaved changes?");
+        } else {
+          selectTarget();
+          mockHistory();
+          await click(byText("Discard changes"));
+        }
+      }
+
+      if (route === "discard" || route === "clean") {
+        await vi.waitFor(() => expect(history()?.textContent).toContain("Workshop checkpoint"));
+        expect(currentPath()).toBe(target);
+        expect(history()?.textContent).toContain(target);
+        expect(host.querySelector("textarea")).toBeNull();
+        expect(newReads()).toEqual({ checkpoints: [[target]], read: [[target]], list: [["workshop", true]] });
+      }
+      expect(apiMocks.write.mock.calls).toHaveLength(before.write);
+      expect(apiMocks.restore.mock.calls).toHaveLength(before.restore);
+      expect(apiMocks.diff.mock.calls).toHaveLength(before.diff);
+    },
+  );
+
   it("opens a Mini file link from an untouched editor", async () => {
     await mount();
     await click(byText("Edit"));
