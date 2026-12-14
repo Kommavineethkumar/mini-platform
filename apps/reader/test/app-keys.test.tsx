@@ -955,6 +955,29 @@ const prepareNotesPage = async () => {
 const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
 const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
 
+it("does not download a PDF from a just-dismissed Reader Save a copy control", async () => {
+  const copied = new Uint8Array([37, 80, 68, 70, 45, 49]);
+  const bytes = vi.spyOn(session(), "bytes").mockResolvedValue(copied);
+  const copy = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Save a copy")!;
+  try {
+    await act(() => more().click());
+    const old = copy();
+    expect(old).toBeDefined();
+    await act(() => { key("Escape"); old.click(); });
+    expect(copy()).toBeUndefined();
+    expect(bytes).not.toHaveBeenCalled();
+    expect(h.download).not.toHaveBeenCalled();
+
+    await act(() => more().click());
+    const current = copy();
+    expect(current).toBeDefined();
+    await act(() => { old.click(); current.click(); current.click(); });
+    expect(bytes).toHaveBeenCalledTimes(1);
+    expect(h.download).toHaveBeenCalledExactlyOnceWith(copied, "long.pdf");
+    expect(h.toasts).toEqual(["Download started: long.pdf"]);
+  } finally { bytes.mockRestore(); }
+});
+
 it.each(["successful retry", "another refusal", "same text from another action"] as const)(
   "shows the current Save a copy outcome after %s",
   async (outcome) => {
