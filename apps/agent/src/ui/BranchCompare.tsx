@@ -1,7 +1,7 @@
 // AGT-23 · Compare branches: the open thread and another one side by side from where they split, read-only, with the way
 // back to the chat. It only reads (ui/run/compare.ts): nothing here runs the agent, sends, switches or changes a branch.
 import { Button, Icon, Select } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConvItem, Run } from "../core/types";
 import type { Controller } from "./controller";
 import { replyText } from "./copy";
@@ -52,8 +52,9 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const selected = choice?.key ?? "";
   const missing = !!key && !choice;
   const options = choices.map((x) => ({ value: x.key, label: x.label }));
-  const scope = JSON.stringify([conv.id, conv.activeBranchId, selected]);
-  const [read, setRead] = useState<{ scope: string; result: Compare | { error: string } }>();
+  // Selecting the same fork does not make a read of an earlier current transcript valid.
+  const scope = useMemo(() => ({}), [c, conv.id, conv.activeBranchId, conv.title, conv.items, conv.branches, selected]);
+  const [read, setRead] = useState<{ scope: typeof scope; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
   const retried = useRef<typeof read>();
   const title = useRef<HTMLElement>(null);

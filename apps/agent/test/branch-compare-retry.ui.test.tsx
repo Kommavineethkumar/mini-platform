@@ -47,6 +47,34 @@ it("never substitutes a same-titled fork when the selected comparison disappears
   }
 });
 
+it("rechecks the exact same fork when the current transcript advances, ignoring an older read", async () => {
+  const root = document.createElement("div");
+  const before = { id: "conv", activeBranchId: "original", items: [] } as unknown as Conversation;
+  const added = { kind: "user", id: "new", text: "New saved message", at: 1 } as const;
+  const after = { ...before, items: [added] };
+  const choices: CompareChoice[] = [{ key: "fork", label: "Exact fork", detail: "Selected fork" }];
+  const result = (conv: Conversation, label: string) => ({
+    key: "fork", left: { label, items: conv.items }, right: { label: "Exact fork", items: [] },
+    split: { left: conv.items, right: [], shared: 0 }, runs: {},
+  } satisfies Comparison);
+  let finish!: (data: Comparison) => void;
+  const first = new Promise<Comparison>(resolve => { finish = resolve; });
+  const load = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(result(after, "Current saved thread"));
+  const c = { loadBranchCompare: load } as unknown as Controller;
+  const draw = (conv: Conversation) => act(() => render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root));
+  try {
+    await draw(before);
+    expect(load.mock.calls).toEqual([["fork"]]);
+    await draw(after);
+    expect(load.mock.calls).toEqual([["fork"], ["fork"]]);
+    await vi.waitFor(() => expect(root.textContent).toContain(added.text));
+    await act(async () => { finish(result(before, "Earlier saved thread")); await first; });
+    expect(root.textContent).not.toContain("Earlier saved thread");
+    expect(root.textContent).toContain(added.text);
+    expect(root.textContent).toContain("Exact fork");
+  } finally { finish(result(before, "Earlier saved thread")); await act(() => render(null, root)); }
+});
+
 it("can retry reading the same selected comparison after a transient failure", async () => {
   const root = document.createElement("div");
   const choices: CompareChoice[] = [{ key: "fork", label: "Selected fork", detail: "Forked from this chat" }, { key: "other", label: "Other fork", detail: "Forked from this chat" }];
