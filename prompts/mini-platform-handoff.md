@@ -26670,3 +26670,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not send a second due-date change for the same shared task while its first change is unsettled. Explain waiting with no auto-replay; other tasks still work, and a later deliberate drag starts from the current date. Keep exact receipts and newer teammate comparison.
 
 **Verification:** Two old fake cases dispatched competing requests. 90 focused tests and independent Team Board TypeScript passed. Signed push confirmed by both GitHub refs and the recovered local receipt.
+
+## Prompt 3136: Review recorded Agent work before retrying an attachment failure
+
+**Status:** Verified on main (93cdd9c87da86047df3cf9833a4779be38ecee50). Not deployed.
+
+**Prompt:** Keep early attachment rejections with no known actions retryable. If a failed run has recorded tool/file/delivery activity or uncertain step history, offer exact saved-run review instead of either direct retry. Decline before changing navigation, transcript or model history; never imply earlier changes were rolled back.
+
+**Verification:** Three old scripted UI/controller cases reached a repeat-style action or exposed Retry. Final 21 focused offline tests and independent Agent TypeScript passed. The synthetic counter stayed at zero; original saved run and transcript stayed unchanged. No live tool ran.
+
+## Prompt 3137: Return keyboard focus to Reader after entering a page number
+
+**Status:** Verified on main (22bb83028b018ba963fd8d4c5179093fc521b950). Not deployed.
+
+**Prompt:** When the page field owns focus, return it to the open document after valid Enter or Escape. Leave an invalid or composing field alone and never steal focus that already moved. Next-page keyboard shortcuts should work from the document.
+
+**Verification:** Two old rendered cases left focus on the body. 160 focused tests and independent Reader TypeScript passed. No native test.
