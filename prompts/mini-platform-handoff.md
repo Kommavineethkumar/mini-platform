@@ -24076,3 +24076,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Immediately retire old Approve and Send back actions when switching the selected listing or queue. A previous button must send nothing even before repaint; the current selection may act only after deliberate review.
 
 **Verification:** Old fixture sent a decision for the previous listing. All 34 focused rendered tests and scoped TypeScript passed against 206 exact inputs. No real decision, native, package, or deployment check.
+
+## Prompt 2813: Protect saved Browser bookmarks when the list is only partly readable
+
+**Status:** Verified on main (7a06750cf0c20b4e812bef579b214cab70b79841). Not deployed.
+
+**Prompt:** Do not rewrite Browser bookmarks when saved rows cannot all be read. Keep the existing bytes and the new folder draft; allow retry after a complete read, including a valid empty list.
+
+**Verification:** Old rendered fixture dropped an unreadable stored row. All 151 focused tests and scoped TypeScript passed with zero writes on the partial read. No native or deployment check.
+
+## Prompt 2814: Save an Agent Bot Studio profile once per deliberate submission
+
+**Status:** Verified on main (ff7c87de0f0f9eab83d63dc354f552ad57ee23c9). Not deployed.
+
+**Prompt:** Ignore duplicate Profile Save clicks while the same write is pending. Keep an avatar picked during the save in the private draft until the user deliberately saves again.
+
+**Verification:** Old fixture submitted twice; all 68 focused Studio tests and scoped TypeScript passed. This does not change provider calls or agent execution.
+
+## Prompt 2815: Keep unsent Canvas text when a teammate removes the shape
+
+**Status:** Verified on main (81abe8609678f3e9d38a8e66b77a8c8395432a98). Not deployed.
+
+**Prompt:** Preserve the exact changed inline text as a private, copyable draft when a teammate removes the edited shape. Leave an untouched edit alone and do not restore or write the shape.
+
+**Verification:** Old two-editor fixture lost the draft. All 38 focused tests and scoped TypeScript passed. Only the teammate’s simulated removal reached the board; no native, package, or deployment verification.
