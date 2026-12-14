@@ -23468,3 +23468,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore second Check or Lookup activation before repaint while the first is in flight, keeping the first valid result. Preserve existing input and selection invalidation.
 
 **Verification:** The old fixture sent two checks, and the second failure could discard the first review. All four focused offline tests and Portal TypeScript passed. No live lookup, assignment or native test.
+
+## Prompt 2737: Agent: keep one Past Chats retry in flight
+
+**Status:** Verified on main (918cc4fd7487d3f795a13688298ef0f508932c9c). Not deployed.
+
+**Prompt:** Keep a single read pending when retrying the Past Chats list. Show loading, preserve later deliberate retry after a repeated failure, and leave saved chats untouched.
+
+**Verification:** The old fixture made three reads instead of two from a double activation. All 27 focused offline tests and Agent TypeScript passed. No provider, native or production account involved.
+
+## Prompt 2738: Files: keep the editor open while text is composing
+
+**Status:** Verified on main (6471db8b65bb0fdd4f2457592cca91cb7d71d0b9). Not deployed.
+
+**Prompt:** Defer ordinary file and folder navigation and Cancel while the active editor is composing. After composition, preserve the usual deliberate open, Keep Editing, and discard decisions.
+
+**Verification:** Two rendered old-source cases removed the composing textarea. All 167 offline tests and Files TypeScript passed. No save or real native composition tested.
+
+## Prompt 2739: Team Board: keep the decision draft until the exact suggestion is confirmed
+
+**Status:** Verified on main (72c2c1473ab0a319f01ab40b9a8e6eb99b13b1f7). Not deployed.
+
+**Prompt:** After an ordinary Suggest action, keep the form if Portal does not echo the exact new suggestion. Ask the person to check History rather than automatically retrying. A matching result still clears the submitted draft.
+
+**Verification:** Four intended old-source failures showed draft loss from incomplete or mismatched receipts. 123 focused offline tests and Team Board TypeScript passed, with one opt-in skipped. No scope or approval change; no live suggestion sent.
