@@ -221,6 +221,32 @@ it("announces the outcome in a status region that is there before its text, and 
   expect(document.activeElement).toBe(root.querySelector("h1.rt"));
 });
 
+it.each([
+  { mode: "shorter", label: "Shorter", newerFocus: false },
+  { mode: "plainer", label: "Plainer", newerFocus: false },
+  { mode: "shorter", label: "Shorter", newerFocus: true },
+] as const)("keeps keyboard focus when changing a $label rewrite (newer focus: $newerFocus)", async ({ mode, label, newerFocus }) => {
+  const outside = document.body.appendChild(document.createElement("input"));
+  try {
+    setAsk("t1", { mode });
+    await show(null);
+    await rewriteNow();
+    const change = must(byText("button", "Change"), "Change rewrite");
+    change.focus();
+    expect(document.activeElement === change).toBe(true);
+    await act(() => {
+      change.click();
+      if (newerFocus) outside.focus();
+    });
+    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="tab"][aria-selected="true"]'));
+    expect(selected.textContent).toBe(label);
+    expect(change.isConnected).toBe(false);
+    expect(document.activeElement === (newerFocus ? outside : selected)).toBe(true);
+    expect(rewriteFor("t1", article)?.status).toBe("asking");
+    expect(root.querySelector(".rw-wait")).toBeNull();
+  } finally { outside.remove(); }
+});
+
 it("keeps the user's new keyboard focus when a rewrite finishes in the background", async () => {
   const c = condenser("unused");
   let finish = () => {};
