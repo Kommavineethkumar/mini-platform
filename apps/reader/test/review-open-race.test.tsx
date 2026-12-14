@@ -657,7 +657,7 @@ const checkEarlierCalls = () => {
 };
 
 
-it.each(["current project", "different project"] as const)("returns to a private draft on the already-open PDF only for its %s", async scope => {
+it.each(["current project", "different project", "outside focus"] as const)("returns to a private draft on the already-open PDF only for its %s", async scope => {
   await withEarlierReview(async () => {
     const draft = historyDraft();
     await act(() => {
@@ -669,6 +669,11 @@ it.each(["current project", "different project"] as const)("returns to a private
     expect(draft.readOnly).toBe(true);
     const back = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Return to draft page");
     if (!back) throw new Error("No exact draft page control in this review");
+    const outside = host.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+    if (!outside) throw new Error("No separate Reader control");
+    const focused = scope === "outside focus" ? outside : back;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
     // This is still the visual state of the old pane, but a change of project precedes the delayed click.
     if (scope === "different project") fx.context.project = "other-fixture-project";
     // A temporary Portal outage must not prevent local movement inside the same PDF.
@@ -678,12 +683,13 @@ it.each(["current project", "different project"] as const)("returns to a private
     expect(fx.freshRequest).not.toHaveBeenCalled();
     expect(fx.actions).not.toHaveBeenCalled();
     expect(fx.historyKv?.compareExchange).not.toHaveBeenCalled();
-    expect(pageNumber()).toBe(scope === "current project" ? "2" : "1");
+    expect(pageNumber()).toBe(scope === "different project" ? "1" : "2");
     expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 3 of 3");
     expect(historyDraft()).toBe(draft);
     expect(draft.value).toBe("Private wording from page two");
     expect(draft.readOnly).toBe(scope === "different project");
-    if (scope === "current project") expect(back.isConnected).toBe(false);
+    expect(back.isConnected).toBe(scope === "different project");
+    expect(document.activeElement).toBe(scope === "current project" ? draft : focused);
   });
 });
 

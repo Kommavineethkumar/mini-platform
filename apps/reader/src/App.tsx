@@ -876,6 +876,7 @@ export function App() {
         ref.reviewId !== opened.view.review.id || ref.revision !== opened.revision || hash !== opened.verifiedHash ||
         !Number.isSafeInteger(ref.page) || ref.page < 1 || ref.page > doc.pages) return;
     placeReviewReference(ref, opened.generation);
+    return session.state.generation === opened.generation && session.state.page === ref.page;
   };
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {

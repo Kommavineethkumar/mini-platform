@@ -43,7 +43,7 @@ export interface ReviewPanelProps {
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
   /** Local return for the already-open draft and verified PDF; other review opens use onOpen. */
-  onDraftPage?: (ref: ReviewRef, hash: string) => void;
+  onDraftPage?: (ref: ReviewRef, hash: string) => boolean | void;
   earlierRevisions?: EarlierRevisions;
   onGoto: (note: Note) => void;
   matchingPage?: { forNote(note: Note): number | undefined; go(note: Note, page: number): void };
@@ -291,8 +291,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
   const returnToDraftPage = (ref: ReviewRef, hash: string) => {
     if (!currentNavigation()) return;
-    if (p.onDraftPage) p.onDraftPage(ref, hash);
-    else p.onOpen(ref);
+    if (p.onDraftPage) return p.onDraftPage(ref, hash);
+    p.onOpen(ref);
   };
   const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const matching = p.matchingPage;
@@ -788,6 +788,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
   const { draft } = p;
+  const field = useRef<HTMLTextAreaElement>(null);
   const currentDraft = useRef(draft);
   useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
   const away = !!draft && draft.ref.page !== p.page;
@@ -820,11 +821,16 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
         {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
-        {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onDraftPage(draft.ref, p.meta.sha256)}>Return to draft page</LinkButton>}
+        {away && <LinkButton size="inline" disabled={p.busy} onClick={e => {
+          const button = e.currentTarget;
+          const accepted = p.onDraftPage(draft.ref, p.meta.sha256) === true;
+          // Navigation is local and synchronous; hand focus back before the return control disappears.
+          if (accepted && button instanceof HTMLElement && button.ownerDocument.activeElement === button) field.current?.focus({ preventScroll: true });
+        }}>Return to draft page</LinkButton>}
         {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
         {!draft && !passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
-        <textarea id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
+        <textarea ref={field} id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
