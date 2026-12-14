@@ -1790,7 +1790,10 @@ export async function packetReviews(targetAccount: string, org: string, projectI
   };
 }
 /** Search this project (Prompt 24): its shared task titles, published notes and research packets only. `404` without access. */
-export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
+export const projectSearch = async (p: string, q: string, signal?: AbortSignal): Promise<ProjectSearch> => {
+  const path = `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`;
+  return normSearch(signal ? await readPortalReviewFresh(account, path, signal) : await req("GET", path), p);
+};
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>

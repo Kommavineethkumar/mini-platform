@@ -7,7 +7,17 @@ import { normSearch } from "./projectsearch";
 import { ProjectSearch } from "./sections/ProjectSearch";
 
 const { search, request } = vi.hoisted(() => ({ search: vi.fn(), request: vi.fn() }));
-vi.mock("./host", async original => ({ ...(await original<typeof import("./host")>()), mini: { portal: { request } } }));
+vi.mock("./host", async original => ({
+  ...(await original<typeof import("./host")>()), mini: { portal: { request },
+    request: (method: string, path: string, body: unknown, init: RequestInit) => {
+      const route = /^\/api\/v1\/portal\/([^/]+)(\/projects\/[^/]+\/search(?:\?.*)?)$/.exec(path);
+      if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store" || !init.signal) {
+        throw new Error("Unexpected scoped search request");
+      }
+      return request(decodeURIComponent(route[1]!), method, route[2]!, body);
+    },
+  },
+}));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
 
 it("searches the exact latest text and discards results after the query changes", async () => {
@@ -24,19 +34,60 @@ it("searches the exact latest text and discards results after the query changes"
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await act(() => { type("old"); enter(); enter(); });
-    expect(search).toHaveBeenCalledExactlyOnceWith("p1", "old");
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([["p1", "old"]]);
     await act(() => type("new"));
     await act(async () => { release(original); await held; });
     expect(root.textContent).not.toContain("Old fixture title");
     expect(input.value).toBe("new");
     expect(search).toHaveBeenCalledTimes(1);
     await act(async () => { enter(); await Promise.resolve(); });
-    expect(search.mock.calls).toEqual([["p1", "old"], ["p1", "new"]]);
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([["p1", "old"], ["p1", "new"]]);
     await vi.waitFor(() => expect(root.textContent).toContain("New fixture title"));
   } finally {
     release(original);
     await act(() => render(null, root));
     root.remove();
+  }
+});
+
+it.each(["response", "error"])("lets an explicit replacement query supersede a pending search (%s)", async oldOutcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const result = (query: string, title: string) => normSearch({ query, project,
+    results: [{ id: query, title, source: "task", projectId: "p1" }] }, "p1");
+  const late = result("old", "Obsolete task"), latest = result("new", "Current task");
+  let resolveOld!: (value: typeof late) => void;
+  let rejectOld!: (reason: unknown) => void;
+  const held = new Promise<typeof late>((resolve, reject) => { resolveOld = resolve; rejectOld = reject; });
+  search.mockReset().mockReturnValueOnce(held).mockResolvedValueOnce(latest);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]')!;
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await act(() => { type("old"); enter(); });
+    expect(search).toHaveBeenCalledTimes(1);
+    const oldSignal = search.mock.calls[0]?.[2] as AbortSignal | undefined;
+    await act(() => type("new"));
+    expect(search).toHaveBeenCalledTimes(1);
+    await act(() => { enter(); enter(); });
+    expect(search.mock.calls.map(([project, query]) => [project, query]), "A newer explicit search must not wait for an obsolete read")
+      .toEqual([["p1", "old"], ["p1", "new"]]);
+    expect(oldSignal?.aborted).toBe(true);
+    await vi.waitFor(() => expect(root.textContent).toContain("Current task"));
+    await act(async () => {
+      if (oldOutcome === "error") rejectOld(new Error("Late failed search"));
+      else resolveOld(late);
+    });
+    expect(root.textContent).toContain("Current task");
+    expect(root.textContent).not.toContain("Obsolete task");
+    expect(root.textContent).not.toContain("Search not available");
+    expect(search).toHaveBeenCalledTimes(2);
+  } finally {
+    resolveOld(late);
+    await act(() => render(null, root));
+    root.remove();
+    search.mockReset();
   }
 });
 
@@ -63,7 +114,7 @@ it("sends only the final composed project search query on explicit Search", asyn
       button.click();
       button.click();
     });
-    expect(search).toHaveBeenCalledExactlyOnceWith("p1", "計画");
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([["p1", "計画"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -96,7 +147,7 @@ it("does not show a search response for a different project", async () => {
     await act(() => button.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Current project note"));
     expect(root.textContent).not.toContain("Foreign note");
-    expect(search.mock.calls).toEqual([["p1", "brief"], ["p1", "brief"]]);
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([["p1", "brief"], ["p1", "brief"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -156,7 +207,7 @@ it.each([false, true])("does not present a cached empty search as current during
     await act(() => { type("brief"); button.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Nothing found"));
     await act(() => { button.click(); button.click(); });
-    expect(search.mock.calls).toEqual([["p1", "brief"], ["p1", "brief"]]);
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([["p1", "brief"], ["p1", "brief"]]);
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching this project…");
     expect(root.textContent).not.toContain("Nothing found");
     await act(() => type(" brief "));
@@ -206,7 +257,7 @@ it.each(["network_error", "not_found", "query_changed"])("retains only verified 
     await vi.waitFor(() => expect(pick(kept.title)).not.toBeNull());
     expect(pick(kept.title)?.checked).toBe(scenario === "network_error");
     expect(pick(retired.title)).toBeNull();
-    expect(search.mock.calls).toEqual([[projectId, "brief"], [projectId, "brief"],
+    expect(search.mock.calls.map(([project, query]) => [project, query])).toEqual([[projectId, "brief"], [projectId, "brief"],
       [projectId, scenario === "query_changed" ? "another brief" : "brief"]]);
   } finally {
     await act(() => render(null, root));
