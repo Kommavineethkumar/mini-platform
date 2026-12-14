@@ -55,8 +55,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     const out = (e: Event) => {
       const t = e.target as Element | null;
       if (ref.current?.contains(t) || t?.closest?.('[aria-label="Side question"]')) return;
-      // Let someone consult this chat without losing an idle, unsent question.
-      if (!stop.current && (composingNow.current || box.current?.value.trim())) {
+      // Consulting this chat should not discard an unsent question, including a follow-up during an answer.
+      if (composingNow.current || box.current?.value.trim()) {
         const main = ref.current?.closest('[data-mini-region="main"]');
         const thread = t?.closest?.('[data-mini-region="thread"]');
         if (main && thread?.closest('[data-mini-region="main"]') === main) return;

@@ -17,7 +17,7 @@ const type = async (text: string) => {
 };
 
 const mountTranscriptSideQuestion = async () => {
-  const askAside = vi.fn(async (): Promise<SideAnswer> => ({ ok: true, text: "Unused fixture answer" }));
+  const askAside = vi.fn(async (_question: string, _options?: { signal?: AbortSignal }): Promise<SideAnswer> => ({ ok: true, text: "Unused fixture answer" }));
   const closed = vi.fn(), threadPointer = vi.fn();
   function Panel() {
     const [open, setOpen] = useState(true);
@@ -87,6 +87,37 @@ describe("the side chat panel", () => {
     expect(closed).toHaveBeenCalledTimes(1);
     expect(root.querySelector("textarea")).toBeNull();
     expect(askAside).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unsent follow-up while checking the owning transcript during a pending answer", async () => {
+    const { box, askAside, closed, threadPointer, pointer } = await mountTranscriptSideQuestion();
+    let finish!: (answer: SideAnswer) => void;
+    const held = new Promise<SideAnswer>(resolve => { finish = resolve; });
+    askAside.mockReturnValueOnce(held);
+    try {
+      await type("First question");
+      const first = askAside.mock.calls[0];
+      expect(first?.[0]).toBe("First question");
+      const signal = first?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      const draft = "  My follow-up about that exact reply  ";
+      await act(() => {
+        box.value = draft;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(pointer("current-transcript").defaultPrevented).toBe(false);
+      });
+      expect(closed).not.toHaveBeenCalled();
+      expect(root.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe(draft);
+      expect(threadPointer).toHaveBeenCalledTimes(1);
+      expect(signal?.aborted).toBe(false);
+      await act(async () => { finish({ ok: true, text: "First saved fixture answer" }); await held; });
+      expect(root.querySelector(".ag-aside-a")?.textContent).toContain("First saved fixture answer");
+      expect(box.value).toBe(draft);
+      expect(askAside).toHaveBeenCalledTimes(1);
+    } finally {
+      finish({ ok: true, text: "Finished fixture" });
+    }
   });
 
   it("shows the question and its answer as it arrives, and clears the box", async () => {
