@@ -26276,3 +26276,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm ordinary Notes save only for the same task and board and exact expected text after Portal’s trailing whitespace handling. Preserve leading indentation and valid clear; keep unconfirmed draft editable without retrying automatically.
 
 **Verification:** Four false-close regressions failed on baseline. 117 focused offline tests and independent Team Board TypeScript passed (one opted out). No live writes.
+
+## Prompt 3087: Files shows an empty folder only after a confirmed read
+
+**Status:** Verified on main (ecfedf522df0d24b446f5bad59659c05a57d61ff). Not deployed.
+
+**Prompt:** Hide the ordinary folder count and empty state until the current displayed workspace listing is confirmed. Preserve the existing search and Recent behavior. A successful empty Retry shows zero without opening a file.
+
+**Verification:** Old held fixture displayed zero before the reply. All 185 offline tests and Files TypeScript passed. No actual files.
+
+## Prompt 3088: Portal reads the current saved decision after a lost comparison reply
+
+**Status:** Verified on main (e9467dd0ce2a2cccf2160c985591929961b61500). Not deployed.
+
+**Prompt:** For explicit decision recovery, bypass the initial comparison cache and read the exact reviewed pair and binding. Recover the recorded choice without resending; when a report revision changes, preserve rationale and remove stale Save.
+
+**Verification:** Both focused scenarios reproduced missing exact recovery on old source. Three focused tests and Portal TypeScript passed. Whole file gained coverage and had no new failures; 14 baseline failures remain. Synthetic only.
+
+## Prompt 3089: Agent Compare preserves the exact selected fork when it becomes unavailable
+
+**Status:** Verified on main (f3940f40eb7cbc98c896779c5f384ec9ada030ca). Not deployed.
+
+**Prompt:** If a saved comparison branch disappears, explain that the exact choice is unavailable. Drop late old data and require a deliberate selection before reading another fork; do not substitute a matching title.
+
+**Verification:** Old rendered fixture fetched the wrong fork. Eight focused offline tests and independent Agent TypeScript passed. No native or live provider.
