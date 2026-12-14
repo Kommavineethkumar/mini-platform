@@ -26404,3 +26404,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Following a keyboard retry, keep focus in the Downloads popup while history loads. If it fails, return focus to Retry only if the user has not moved. On success leave it at the heading. Do not duplicate reads or move focus the user placed elsewhere.
 
 **Verification:** Three old rendered focus losses reproduced. 89 focused tests and independent Browser TypeScript passed; one opt-in skipped. Not the native address-bar test.
+
+## Prompt 3103: Recover an open Canvas comment draft when a teammate removes its frame
+
+**Status:** Verified on main (d913aaaecd451be2ff988516ad64e068133cc597). Not deployed.
+
+**Prompt:** In All Comments, disclose the exact private draft while the original room remains open and the board confirms the frame is gone. Do not send it, write storage, or claim delivery status. On frame restoration hide disclosure and preserve editing on deliberate selection.
+
+**Verification:** Old synthetic two-actor case hid exact text. 96 selected Comments/Review Queue tests and independent Canvas TypeScript passed; only the peer wrote remove and restore. No persistence or native claim.
+
+## Prompt 3104: Keep shared Task Sheet status current without overwriting a newer move
+
+**Status:** Verified on main (96be6b799d4733985842291650a0c2c7b083a07d). Not deployed.
+
+**Prompt:** Follow confirmed teammate status changes unless the editor has chosen a different destination. Saving unrelated notes must not send a move. When intentionally moving, compare against the last status the editor saw and preserve the draft if the teammate moved again.
+
+**Verification:** Three old rendered regressions, 120 offline tests and independent Team Board TypeScript passed; one opt-in skipped. Rechecked all 968 pinned inputs against fresh main before push.
+
+## Prompt 3105: Reject Save a copy from a retired Reader Print dialog
+
+**Status:** Verified on main (738d89267ec790d3c147f9b433901547db28b8c0). Not deployed.
+
+**Prompt:** Before closing Print or reading bytes for Save a copy, check the exact live PDF opening and dialog. A stale fallback must not read a replacement PDF; the fresh fallback still uses that current document and filename.
+
+**Verification:** Old rendered fallback issued an unexpected replacement bytes read; no old real download shown. 153 focused tests and independent Reader TypeScript passed. No native print or download.
