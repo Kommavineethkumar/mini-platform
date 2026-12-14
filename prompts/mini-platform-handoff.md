@@ -23396,3 +23396,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After an exact confirmed folder rename, update all recently opened descendants in the mounted view while leaving never-opened files, the draft and exact active preview behavior unchanged.
 
 **Verification:** Old clean preview hid a formerly opened sibling even though the fixture worker had remapped both entries. 230 offline tests and Files TypeScript passed. No extra file open or persistence; fake data only.
+
+## Prompt 2728: Portal: keep an unconfirmed partner share available to check
+
+**Status:** Verified on main (fabaeb829f9cba283571575092b2f4eef44fc8ef). Not deployed.
+
+**Prompt:** Keep the note and Check sharing record available when the unconfirmed share dialog is dismissed incidentally. Keep explicit Cancel and the one original submission unchanged.
+
+**Verification:** One old-source regression lost the receipt check. All 26 focused offline tests and Portal TypeScript passed. No resend, new persistence, live sharing or native behavior.
