@@ -25350,3 +25350,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the custom name on an exact retry of the same bundle, but clear it for a distinct valid replacement even when the visible title matches. Preserve the chosen destination workspace.
 
 **Verification:** The original reused the old name for a replacement. All 18 candidate tests and Portal TypeScript passed; no actual import or deployment.
+
+## Prompt 2972: Keep a private Agent handoff instruction copyable during an unconfirmed check
+
+**Status:** Verified on main (801e516723d253e705661686285ea75e9be44f5a). Not deployed.
+
+**Prompt:** Preserve the exact local instruction while Check Portal is pending or fails after a lost Prepare reply. Do not claim it was saved or resend; restore the editor only if a current same-handoff read confirms no step.
+
+**Verification:** Both original rendered cases hid the wording. Six candidate tests and Agent TypeScript passed; no live sends, provider calls or native verification.
+
+## Prompt 2973: Keep a freshly saved Browser Reader note when an older sync arrives late
+
+**Status:** Verified on main (89299732ca8cce73b9be10fcc495796840646424). Not deployed.
+
+**Prompt:** Do not let a sync read that started before a confirmed highlight note save replace its text. Keep later cross-pane sync working without extra reads or writes.
+
+**Verification:** Old renderer showed the older note despite confirmed new storage. All 137 candidate tests and Browser TypeScript passed; no native verification.
+
+## Prompt 2974: Let Canvas Review Queue switch frames without dropping a closed reply draft
+
+**Status:** Verified on main (f68d3fc948b8ea25be4de50e5e20a9b315afd4a3). Not deployed.
+
+**Prompt:** Keep blocking a currently open editor. After it is deliberately closed, let Review Queue open the exact other frame and retain the original private draft without posting.
+
+**Verification:** Both old fixtures kept the queue action disabled. 88 candidate comments tests and Canvas TypeScript passed; synthetic two-actor only.
