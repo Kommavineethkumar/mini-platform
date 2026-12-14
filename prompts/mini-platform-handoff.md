@@ -22736,3 +22736,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a retry for the exact selected portfolio after a temporary detail error; keep one in-flight read and ignore late responses from previous selections.
 
 **Verification:** Two intended failures; 35 focused offline tests and Team Board TypeScript passed. Permissions and writes unchanged.
+
+## Prompt 2646: Canvas Workshop distinguishes unconfirmed sharing from unshared local ideas
+
+**Status:** Verified on main (a7739a1879e4c2d27213a09548c98104a292c888). Not deployed.
+
+**Prompt:** Describe a retained local copy without declaring it was never shared when confirmation is missing. Keep the original labels for definitely unshared ideas and preserve recovery and discard.
+
+**Verification:** One intended offline failure; 95 active tests and Canvas TypeScript passed, five opt-ins skipped. No live room, policy or storage change.
