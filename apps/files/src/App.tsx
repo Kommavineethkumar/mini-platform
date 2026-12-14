@@ -265,6 +265,7 @@ export function App() {
   const previewPane = useRef<HTMLElement>(null);
   const previewBody = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+  const resumeLinkedDraft = useRef<(file: string) => boolean>(() => false);
   const folderRequest = useRef(0);
   type FolderFailure = { folder: string; workspace?: string; message: string };
   const [folderFailure, paintFolderFailure] = useState<FolderFailure>();
@@ -614,6 +615,7 @@ export function App() {
         }
         try {
           const file = normalizePath(next.path);
+          if (!checkpoints && resumeLinkedDraft.current(file)) return;
           guard(() => {
             // Retire the previous file's history only after this navigation is accepted.
             closeCheckpoints();
@@ -735,6 +737,15 @@ export function App() {
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
   const renderedListing = settledListing.current;
   const renderedPreview = previewRequest.current;
+  // Activating the exact loaded draft is not navigation. Reveal it only if Back to files hid it.
+  const resumeOpenDraft = (file: string, focusPreview = false) => {
+    if (!edit || !preview || !dirtyRef.current || file !== selection || !mounted.current ||
+        renderedPreview !== previewRequest.current || renderedEditEpoch !== editActionEpoch.current ||
+        openedWorkspace.current === undefined || openedWorkspace.current !== mini.context?.workspace || currentPendingNav.current) return false;
+    if (narrow && !showPreview) showFilePreview(focusPreview);
+    return true;
+  };
+  resumeLinkedDraft.current = resumeOpenDraft;
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }, focusPreview = false) => {
     if (!searching && (!renderedListing || renderedListing !== settledListing.current || renderedListing.entries !== entries ||
         renderedListing.workspace !== mini.context?.workspace)) return;
@@ -750,13 +761,7 @@ export function App() {
       });
       return;
     }
-    // Activating the exact open draft is not navigation. Reveal it only if Back to files hid it.
-    if (edit && preview && dirtyRef.current && entry.path === selection &&
-        mounted.current && renderedPreview === previewRequest.current && renderedEditEpoch === editActionEpoch.current &&
-        openedWorkspace.current !== undefined && openedWorkspace.current === mini.context?.workspace && !currentPendingNav.current) {
-      if (narrow && !showPreview) showFilePreview(focusPreview);
-      return;
-    }
+    if (resumeOpenDraft(entry.path, focusPreview)) return;
     void openFile(entry.path, false, focusPreview ? "preview" : undefined);
   };
   const goBack = () => { void loadFolder(parent(path)); };

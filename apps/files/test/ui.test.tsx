@@ -786,6 +786,49 @@ describe("Checkpoints rewind", () => {
     } finally { sdkMocks.currentWorkspace = workspace; }
   });
 
+  it.each(["compact hidden", "already visible", "other file", "other workspace", "checkpoint link", "composition"] as const)(
+    "resumes an exact Files draft from a plain Mini file link: %s", async route => {
+      sdkMocks.slot = "sidebar-panel";
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+        { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      ] });
+      await mount();
+      await click(host.querySelector('[role="option"][title="README.md"]'));
+      await click(byText("Edit"));
+      const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+      await type(editor, "# Keep this exact synthetic draft");
+      const pane = must(host.querySelector('[aria-label="File preview"]'));
+      if (route !== "already visible" && route !== "composition") await click(host.querySelector('[aria-label="Back to files"]'));
+      if (route === "composition") await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      const toolbar = must(host.querySelector<HTMLElement>('button[aria-label="New file"]'));
+      if (route !== "composition") toolbar.focus();
+      const calls = () => [apiMocks.read.mock.calls.length, apiMocks.list.mock.calls.length, apiMocks.checkpoints.mock.calls.length, apiMocks.write.mock.calls.length];
+      const before = calls();
+      sdkMocks.toast.mockClear();
+      const workspace = sdkMocks.currentWorkspace;
+      if (route === "other workspace") sdkMocks.currentWorkspace = "fixture-two";
+      try {
+        await act(() => {
+          sdkMocks.command?.({ name: "view.params", args: {
+            path: route === "other file" ? "other.md" : "README.md",
+            ...(route === "checkpoint link" ? { checkpoints: true } : {}),
+          } });
+        });
+      } finally { sdkMocks.currentWorkspace = workspace; }
+      const resumes = route === "compact hidden" || route === "already visible";
+      expect(!!byText("Keep editing")).toBe(route === "other file" || route === "other workspace" || route === "checkpoint link");
+      if (resumes) {
+        expect(pane.classList.contains("hidden-narrow")).toBe(false);
+        expect(document.activeElement).toBe(toolbar);
+      }
+      if (route === "composition") expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith("Finish composing your text, then open the file again.");
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe("# Keep this exact synthetic draft");
+      expect(calls()).toEqual(before);
+      expect(host.querySelector('[aria-label="Checkpoints / Rewind"]')).toBeNull();
+    },
+  );
+
   it.each(["Control", "Meta"] as const)("does not take %s+Shift+Z away from the editor or filter", async modifier => {
     await mount();
     await click(byText("Edit"));
