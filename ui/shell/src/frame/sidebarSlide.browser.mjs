@@ -7,13 +7,19 @@ try {
   const page = await browser.newPage({ viewport: { width: 2016, height: 1114 } });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/apps/dev.mini.island/**", route => route.fulfill({ contentType: "text/html", body: "<button>Mini and Voice</button>" }));
   await page.route("**/apps/dev.mini.browser/**", route => route.fulfill({ contentType: "text/html", body: "<p>Page</p>" }));
   await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: {} }));
   await page.route("**/api/v1/dev/shell-token", route => route.fulfill({ json: { token: "lab" } }));
   await page.goto(process.env.TEST_BASE_URL + "/lab/band/index.html");
   await page.waitForSelector(".shell");
   await page.evaluate(async () => {
-    const { store } = window.__lab;
+    const { store, toolbar, parseToolbarState } = window.__lab;
+    window.__MINI__ = { token: "lab", platform: "macos" };
+    toolbar.toolbarStates.value = { b1: parseToolbarState({
+      v: 1, url: "https://example.org/", text: "example.org", security: "secure", web: true,
+      private: false, agent: false, canBack: true, canForward: true, loading: false, tabs: 1, items: [], menu: [],
+    }) };
     store.sidebarToggleStyle.value = "slide";
     store.hideSidebarOnCollapse.value = true;
     store.sidebarWidth.value = 276;
@@ -22,27 +28,74 @@ try {
     window.toggle = (await import("/src/frame/TopBand.tsx")).toggleSidebar;
   });
   await page.waitForSelector(".fl-host");
+  await page.waitForSelector(".traffic .bb-left");
+  await page.evaluate(async () => {
+    const { store } = window.__lab;
+    const { presenter } = await import("/src/state/islandWire.ts");
+    const { dock, pillW } = await import("/src/frame/voice/hostState.ts");
+    const browser = store.apps.value[0];
+    store.apps.value = [...store.apps.value, { ...browser, id: "dev.mini.island", version: "1.0.0",
+      manifest: { ...browser.manifest, name: "Island", views: [{ id: "bar", title: "Mini", slots: ["topbar-island"] }] } }];
+    await new Promise(requestAnimationFrame);
+    presenter.value = "app";
+    pillW.value = 142;
+    dock.value = { w: 142, h: 30 };
+  });
+  await page.waitForSelector('.vi-host[data-box="dock"]', { timeout: 5000 });
   for (const width of [2016, 1440, 1100]) {
     await page.setViewportSize({ width, height: 913 });
-    await page.waitForFunction(() => document.querySelector(".fl-host").getBoundingClientRect().right === innerWidth - 3);
+    await page.waitForFunction(() => [".main", ".fl-host"].every(q => document.querySelector(q).getBoundingClientRect().right === innerWidth - 3));
     const result = await page.evaluate(async () => {
       const { store } = window.__lab;
       const shell = document.querySelector(".shell");
       const box = q => document.querySelector(q)?.getBoundingClientRect();
       const { top, right, bottom } = box(".main");
+      const { frameById } = await import("/src/frame/bridge.ts");
+      const frame = frameById("b1");
+      window.__MINI__.desktop = true;
+      let native;
+      window.ipc = { postMessage(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type === "webview.bounds" && msg.id === "cef_test") native = msg.bounds;
+      } };
+      const { x, y, width: w, height: h } = box(".fl-host");
+      await frame.handler({ type: "webview.bounds.clear" });
+      await frame.handler({ type: "requestRect" });
+      await frame.handler({ type: "webview.bounds", pageId: "cef_test", bounds: { x, y, w, h } });
       let frames = 0;
       const failures = [];
       for (const step of ["close", "changeWidth", "reverse", "close", "open", "reverse"]) {
+        let previous = { left: box(".main").left, nav: box(".bb-left").left };
         window.toggle();
         for (let i = 0; i < 90; i++) {
           await new Promise(requestAnimationFrame);
           frames++;
           const edge = box(".sidebar:not(.sheet)")?.right ?? 0;
           const left = Math.max(3, edge);
+          for (const q of [".island-wrap", '.vi-host[data-box="dock"]']) {
+            const island = box(q);
+            if (!island || Math.abs(island.left + island.width / 2 - (left + right) / 2) > 0.51)
+              failures.push({ step, i, q, left, right, island: island?.toJSON() });
+          }
+          // The native sibling presents immediately while the shell presents
+          // the previous layout. Compare edges at presentation, in both directions.
+          if (!native || native.x !== previous.left || native.x + native.w !== right || native.y !== top || native.y + native.h !== bottom)
+            failures.push({ step, i, left, previous, native });
+          const band = box(".topband");
+          const plate = parseFloat(getComputedStyle(shell, "::before").left);
+          const nav = box(".bb-left").left;
+          if (band.left !== left || band.right !== right || band.bottom !== top || plate !== left)
+            failures.push({ step, i, left, band: band.left, plate });
+          // The navigation folds around the traffic lights without reversing or jumping on mount/unmount.
+          const delta = left - previous.left;
+          const move = nav - previous.nav;
+          if (nav < 80 || move < Math.min(0, delta) - 0.1 || move > Math.max(0, delta) + 0.1)
+            failures.push({ step, i, left, nav, previous });
+          previous = { left, nav };
           const sidebar = document.querySelector(".sidebar:not(.sheet)");
           if (sidebar && shell.classList.contains("sb-sliding")) {
             const opacity = Number(getComputedStyle(sidebar).opacity);
-            if (Math.abs(opacity - edge / sidebar.offsetWidth) > 0.001) failures.push({ step, i, edge, opacity });
+            if (opacity !== 1) failures.push({ step, i, edge, opacity });
           }
           for (const q of [".main", ".fl-slot", ".fl-host"]) {
             const r = box(q);
@@ -54,12 +107,14 @@ try {
           if (i === 2 && step === "reverse") window.toggle();
           if (i >= 3 && !shell.classList.contains("sb-sliding")) break;
         }
+        await new Promise(requestAnimationFrame);
         const expected = store.sidebarMode.value === "hidden" ? 3 : store.sidebarWidth.value;
-        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected) failures.push({ step, expected });
+        if (shell.classList.contains("sb-sliding") || box(".fl-host").left !== expected || native?.x !== expected) failures.push({ step, expected, native });
       }
+      window.__MINI__.desktop = false;
       return { frames, failures };
     });
-    assert.deepEqual(result.failures, []);
+    assert.deepEqual(result.failures.slice(0, 5), []);
     console.log(width, result.frames, "frames checked");
   }
   assert.deepEqual(errors, []);

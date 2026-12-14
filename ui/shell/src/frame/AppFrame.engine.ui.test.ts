@@ -84,3 +84,44 @@ it("flushes the last predicted page rect once even if the slide rounded to its e
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "rect", x: 3, w: 1197 }), "*");
   expect(post.mock.calls.filter(([m]) => m.type === "rect")).toHaveLength(1);
 });
+
+it.each([
+  ["macos", "cef_test", true],
+  ["macos", "system", false],
+  ["linux", "cef_test", false],
+] as const)("aligns slide IPC with presentation on %s for %s", async (platform, pageId, deferred) => {
+  vi.stubGlobal("__MINI__", { desktop: true, platform });
+  const edges: number[] = [];
+  vi.stubGlobal("ipc", { postMessage(raw: string) {
+    const msg = JSON.parse(raw);
+    if (msg.type === "webview.bounds") edges.push(msg.bounds.x);
+  } });
+  root.className = "shell sb-sliding";
+  await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
+  const frame = frameById(item.id)!;
+  vi.spyOn(root.querySelector("iframe")!, "getBoundingClientRect").mockReturnValue(new DOMRect(3, 48, 1197, 650));
+  await frame.handler({ type: "requestRect" });
+  await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1197, h: 650 } });
+  const pending = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { pending.set(++next, fn); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+  const tick = () => {
+    const callbacks = [...pending.values()];
+    pending.clear();
+    for (const fn of callbacks) fn(performance.now());
+  };
+  const place = (left: number) => notifyPlaced(item.id, { left, top: 48, right: 1200, bottom: 698 });
+  place(99);
+  expect(edges).toEqual(deferred ? [3] : [3, 99]);
+  tick();
+  place(118);
+  tick();
+  place(99);
+  tick();
+  expect(edges).toEqual([3, 99, 118, 99]);
+  place(55);
+  await frame.handler({ type: "webview.bounds.clear" });
+  tick();
+  expect(edges.at(-1)).toBe(deferred ? 99 : 55);
+});

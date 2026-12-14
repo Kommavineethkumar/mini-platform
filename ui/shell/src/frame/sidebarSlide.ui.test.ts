@@ -25,12 +25,20 @@ describe("planSidebarSlide", () => {
     expect(planSidebarSlide(252, 0, false, true)).toBeNull();
   });
 
-  it("eases smoothly from 0 to 1 with symmetric easeInOutCubic S-curve", () => {
+  it("eases smoothly from 0 to 1 with symmetric smoothstep", () => {
     expect(easeSidebarGlide(0)).toBe(0);
-    expect(easeSidebarGlide(0.25)).toBeCloseTo(0.0625, 5);
+    expect(easeSidebarGlide(0.25)).toBeCloseTo(0.15625, 5);
     expect(easeSidebarGlide(0.5)).toBeCloseTo(0.5, 5);
-    expect(easeSidebarGlide(0.75)).toBeCloseTo(0.9375, 5);
+    expect(easeSidebarGlide(0.75)).toBeCloseTo(0.84375, 5);
     expect(easeSidebarGlide(1)).toBe(1);
+    for (const hz of [60, 90, 120, 144]) {
+      const dt = 1000 / hz / SLIDE_DURATION_MS;
+      for (let t = 0; t < 1; t += dt) {
+        const step = easeSidebarGlide(t + dt) - easeSidebarGlide(t);
+        expect(step).toBeGreaterThanOrEqual(0);
+        expect(step).toBeLessThanOrEqual(1.5 * dt);
+      }
+    }
   });
 });
 
@@ -110,7 +118,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(root.querySelector(".sb-scrim.sb-scrim-clear.open")).toBeNull();
   });
 
-  it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding & fading smoothly and unfolds .tb-sb-slot via --sb-p", () => {
+  it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding smoothly and unfolds .tb-sb-slot via --sb-p", () => {
     const sbBefore = root.querySelector<HTMLElement>(".sidebar:not(.sheet)")!;
     expect(sbBefore).not.toBeNull();
 
@@ -128,7 +136,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     // Show sidebar button is wrapped in .tb-sb-slot (starts at --sb-p = 1 -> 0px width, 0 opacity).
     expect(root.querySelector(".topband .tb-sb-slot")).not.toBeNull();
 
-    // Mid-glide (t = 90ms / 180ms = 0.5 -> ease = 0.5 -> w = 126px, opacity = 0.5)
+    // Mid-glide (t = 90ms / 180ms = 0.5 -> ease = 0.5 -> w = 126px, progress = 0.5)
     act(() => flushRaf(1000));
     act(() => flushRaf(1000 + SLIDE_DURATION_MS / 2));
     const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
@@ -147,7 +155,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(root.querySelector(".sidebar:not(.sheet)")).toBeNull();
   });
 
-  it("expand (0 -> 252) glides --sbw, fades sidebar in, and folds .tb-sb-slot cleanly without popping", () => {
+  it("expand (0 -> 252) glides --sbw, slides sidebar in, and folds .tb-sb-slot cleanly without popping", () => {
     // First collapse and finish
     act(() => toggleSidebar());
     act(() => flushRaf(1000));

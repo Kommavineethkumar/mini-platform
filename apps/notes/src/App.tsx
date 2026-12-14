@@ -78,10 +78,6 @@ export function notesTitle(sel: Sel["kind"], draft: string, count: number | unde
   return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
 }
 
-function copyText(text: string, ta: HTMLTextAreaElement | null): Promise<void> {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => legacyCopy(ta));
-  return legacyCopy(ta);
-}
 function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
   if (!ta) return Promise.reject(new Error("nothing to copy"));
   ta.select();
@@ -590,6 +586,13 @@ export function App() {
       if (!current()) return { done: false };
       try {
         const saved = await source.update(id, { pinned: false }, ws);
+        if (source === api) {
+          if (!current()) return { done: false };
+          if (saved?.id !== id || saved.pinned !== false) {
+            setError("Notes could not confirm the unpin. Check the note before trying again.");
+            return { done: false };
+          }
+        }
         if (current()) upsert(saved);
       } catch (e) {
         if (current()) setError(explain(e));
@@ -971,7 +974,19 @@ export function App() {
   const { openWebLink, openLinkInWrite } = useKin(refs, keepsSpots);
 
   const copy = async () => {
-    try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
+    const ta = taRef.current, nav = navigation.current, ws = workspace.current;
+    const account = mini.context?.account, source = store.current;
+    const stillCopying = () => nav === navigation.current && taRef.current === ta && draftRef.current === draft &&
+      (!ta || (ta.isConnected && ta.value === draft)) &&
+      ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account && source === store.current;
+    try {
+      if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(draft); return true; }
+        catch { if (!stillCopying()) return false; }
+      }
+      await legacyCopy(ta);
+      return true;
+    } catch { mini.ui.toastError("Could not copy"); return false; }
   };
   /** Pre-mended: the failed save's card while it still describes the save state shown. */
   const failCard = premended && save === "error" && saveFail && saveFail.err === saveErr ? saveFail.card : null;

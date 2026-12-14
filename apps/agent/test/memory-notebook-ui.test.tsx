@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryItem } from "../src/core/memory";
+import type { Run } from "../src/core/types";
 import type { Controller, UiState } from "../src/ui/controller";
 import { MemorySheet } from "../src/ui/MemorySheet";
 import { lastAnswerUsed } from "../src/ui/Notebook";
@@ -23,7 +24,8 @@ const items: MemoryItem[] = [
   item({ id: "m_old", text: "I used to like long answers", author: "person", source: { kind: "sheet", at: T0 }, struck: T0 }),
 ];
 
-function make(settings: Record<string, unknown>, used?: string[]) {
+type NotebookEvidence = { lastRunId?: string; runs: Record<string, Pick<Run, "memory">> };
+function make(settings: Record<string, unknown>, used?: string[], evidence?: NotebookEvidence) {
   const c = {
     mini: { settings },
     editMemory: vi.fn(async () => true), addMemory: vi.fn(async () => true), exportMemory: vi.fn(async () => ""), closeMemory: vi.fn(),
@@ -33,8 +35,8 @@ function make(settings: Record<string, unknown>, used?: string[]) {
   const s = {
     memory: { open: true, loading: false, items, files: [], commits: [], personWide: false, ctx: {} },
     convs: [{ id: "c1", title: "Trip planning" }],
-    conv: { id: "c1", lastRunId: "r1" },
-    runs: used ? { r1: { memory: { used: used.length, saved: 0, proposed: 0, ids: used } } } : {},
+    conv: { id: "c1", lastRunId: evidence ? evidence.lastRunId : "r1" },
+    runs: evidence?.runs ?? (used ? { r1: { memory: { used: used.length, saved: 0, proposed: 0, ids: used } } } : {}),
   };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -196,11 +198,51 @@ describe("the Notebook tab", () => {
     expect(root.textContent).toContain("1 of these lines were used.");
   });
 
-  it("says so when no answer here has used memory yet", async () => {
-    await show(make({ labsNotebook: true }).ui);
-    expect(button("Show what the last answer used")!.disabled).toBe(true);
-    expect(root.textContent).toContain("No answer in this chat has used memory yet.");
-    expect(lastAnswerUsed(undefined, {})).toBeUndefined();
+  describe("latest Notebook evidence", () => {
+    const older = { memory: { used: 1, saved: 0, proposed: 0, ids: ["m_inf"] } };
+    const status = () => root.querySelector(".nb-count")?.textContent;
+    const toggle = () => button("Show what the last answer used")!;
+    const noActions = ({ mini: _mini, ...actions }: ReturnType<typeof make>["c"]) => {
+      for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+    };
+
+    it.each(["missing record", "aggregate without Notebook IDs"] as const)(
+      "keeps missing latest-run memory details honest (%s)",
+      async kind => {
+        const runs: NotebookEvidence["runs"] = { older };
+        if (kind === "aggregate without Notebook IDs") runs.latest = { memory: { used: 2, saved: 0, proposed: 0 } };
+        const { c, ui } = make({ labsNotebook: true }, undefined, { lastRunId: "latest", runs });
+        await show(ui);
+        expect(toggle().disabled).toBe(true);
+        expect(status()).toBe("Memory details for the latest run aren’t available.");
+        expect(root.querySelector(".nb-line.used")).toBeNull();
+        expect(root.textContent).not.toContain("No answer in this chat has used memory");
+        noActions(c);
+      },
+    );
+
+    it("distinguishes a chat without a latest run rather than substituting a loaded run", async () => {
+      const { c, ui } = make({ labsNotebook: true }, undefined, { runs: { older } });
+      await show(ui);
+      expect(toggle().disabled).toBe(true);
+      expect(status()).toBe("No latest run to check.");
+      expect(root.querySelector(".nb-line.used")).toBeNull();
+      expect(lastAnswerUsed(undefined, { older })).toBeUndefined();
+      noActions(c);
+    });
+
+    it("describes an explicitly empty latest list without highlighting the older note", async () => {
+      const { c, ui } = make({ labsNotebook: true }, undefined, {
+        lastRunId: "latest", runs: { older, latest: { memory: { used: 0, saved: 0, proposed: 0, ids: [] } } },
+      });
+      await show(ui);
+      expect(toggle().disabled).toBe(false);
+      expect(status()).toBe("No Notebook lines were listed for the latest run.");
+      await click(toggle());
+      expect(status()).toBe("No Notebook lines were listed for the latest run.");
+      expect(root.querySelector(".nb-line.used")).toBeNull();
+      noActions(c);
+    });
   });
 
   it("marks a struck line on the Items tab too", async () => {

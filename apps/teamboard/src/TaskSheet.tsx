@@ -329,9 +329,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   }, [title, titleBase, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
   const textBase = (change: Pick<TaskPatch, "title">) =>
     change.title !== undefined && titleBase !== baseTask.title ? { ...baseTask, title: titleBase } : baseTask;
-  const decision = isDecision({ labels: parseLabels(labels) });
+  const draftDecision = { labels: parseLabels(labels), notes };
+  const decision = isDecision(draftDecision);
   const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
-  const reviewDate = decision ? parseReviewDate(notes) : null;
+  const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
+  const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
   const dirty = Object.keys(patch).length > 0;
   const canReview = !data.board.personal && !!api.readTaskReview && dirty && Object.keys(patch).every(k => k === "title" || k === "notes");
   // a required value can be changed but not cleared (tasks made before the field existed may lack it and still be edited)
@@ -730,9 +732,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 <Button size="sm" onClick={() => editDraft(() => setNotes(applyDecisionTemplate))} disabled={!decision || saving}>Insert decision template</Button>
               </div>
             )}
-            {decision && reviewOverdue({ labels: parseLabels(labels), notes }, today) && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
+            {reviewDate && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
             <label class="lbl" for="ts-notes">Notes</label>
-            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
+            <textarea id="ts-notes" class="inp notes" rows={4} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", e.currentTarget.value)} />
           </div>
 

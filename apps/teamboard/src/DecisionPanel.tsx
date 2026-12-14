@@ -367,6 +367,11 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   useEffect(() => { void load(); }, []);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
+  const availablePick = decisions.some(d => d.id === pick) ? pick : "";
+  useLayoutEffect(() => {
+    // A previously removed decision should not come back as an already chosen option.
+    if (pick && !availablePick && selected.current === pick) setPick("");
+  }, [pick, availablePick]);
   if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
 
   const record = async () => {
@@ -408,11 +413,11 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
       )}
       {canEdit && decisions.length > 0 && (
         <div class="t-labels">
-          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} disabled={busy} onChange={(e) => { if (!active.current) setPick(e.currentTarget.value); }}>
+          <select class="inp" aria-label="Decision this work was reviewed under" value={availablePick} disabled={busy} onChange={(e) => { if (!active.current) setPick(e.currentTarget.value); }}>
             <option value="">Reviewed under a decision…</option>
             {decisions.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
-          <Button size="sm" disabled={busy || reading || !!loadError || !pick} onClick={() => void record()}>Record review</Button>
+          <Button size="sm" disabled={busy || reading || !!loadError || !availablePick} onClick={() => void record()}>Record review</Button>
         </div>
       )}
       {loadError && <>

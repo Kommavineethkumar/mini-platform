@@ -150,6 +150,48 @@ it.each([false, true])("shows a manually written preview and sends only after ex
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it.each([
+  ["missing", {}],
+  ["null", { members: null }],
+] as const)("leaves a %s project teammate roster unconfirmed until an explicit recheck", async (_case, incomplete) => {
+  const f = await fixture();
+  const roster = "/projects/project/members";
+  const onSaved = vi.fn();
+  let rosterReads = 0;
+  const request = vi.fn(async (_account: string, method: string, path: string): Promise<unknown> => {
+    if (method !== "GET") throw new Error("Unexpected fixture write");
+    if (path === "/me") return { user: { id: "sender" } };
+    if (path !== roster) throw new Error("Unexpected fixture read");
+    const attempt = ++rosterReads;
+    if (attempt === 1) return incomplete;
+    if (attempt === 2) return { members: [] };
+    return { members: [{ userId: "recipient", role: "member", name: "Recipient", email: "recipient@fixture.test" }] };
+  });
+  const mini = { ...f.mini, portal: { request: request as never } };
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  const label = () => panel.querySelector('[role="alert"], [role="status"]')?.textContent;
+  await act(() => render(<GraphHandoffOffer mini={mini} store={f.kv} graph={f.graph} onSaved={onSaved} />, panel));
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(label()).toMatch(/Could not read|There is no other/));
+  expect(rosterReads).toBe(1);
+  expect(label()).toBe("Could not read project teammates.");
+  expect(panel.textContent).not.toContain("There is no other member or manager");
+  expect(panel.querySelector("select")).toBeNull();
+
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(label()).toContain("There is no other member or manager"));
+  expect(panel.querySelector('[role="alert"]')).toBeNull();
+  await act(() => button("Check teammates again").click());
+  await vi.waitFor(() => expect(panel.querySelector('option[value="recipient"]')?.textContent).toContain("Recipient"));
+  expect(panel.querySelector("select")?.value).toBe("");
+  expect(button("Review offer").disabled).toBe(true);
+  expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => [
+    [ctx.account, "GET", "/me"], [ctx.account, "GET", roster],
+  ]).flat());
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(await f.read()).toEqual(f.graph);
+});
+
 it("finds a newly eligible teammate while the parked offer remains open", async () => {
   const f = await fixture();
   const original = need(f.request.getMockImplementation(), "fixture request");

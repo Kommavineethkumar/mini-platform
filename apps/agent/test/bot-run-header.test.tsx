@@ -209,6 +209,49 @@ describe("Run Details individual Trace timing", () => {
   });
 });
 
+describe("Run Details Attempts", () => {
+  const at = 1_700_000_000_000;
+  const previous = { attempt: 1, model: "fixture-primary", startedAt: at, endedAt: at + 2_000,
+    errorClass: "transient", error: "Temporary fixture failure." } as const;
+  const next = { attempt: 2, model: "fixture-backup", startedAt: at + 2_000, fallback: true } as const;
+  const attempts = () => [...root.querySelectorAll('[aria-label="Attempts"] li')];
+  const timing = (row: Element) => row.querySelector(".muted.num")?.textContent;
+
+  it.each(["interrupted", "stopped"] as const)("does not call an unrecorded attempt ongoing in a saved %s run", async (status) => {
+    const { c, id, mini } = await setup();
+    const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+    // The run's last observed time is not evidence of when this attempt ended.
+    await started(c, run("unrecorded-attempt", id, {
+      status, startedAt: at, endedAt: at + 6_000, attempts: [previous, next],
+    }));
+    const rows = attempts();
+    expect(rows).toHaveLength(2);
+    expect(timing(rows[0]!)).toBe("fixture-primary · 2s");
+    expect(rows[0]!.textContent).toContain("Temporary error");
+    expect(rows[1]!.textContent).toContain("Fallback model");
+    expect(rows[1]!.textContent).not.toMatch(/\b(?:OK|Error|failed)\b/i);
+    expect(tool).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+    expect(timing(rows[1]!)).toBe("fixture-backup · No end recorded");
+  });
+
+  it.each(["running", "done"] as const)("keeps the recorded or ongoing attempt's existing display in a %s run", async (status) => {
+    const { c, id, mini } = await setup();
+    const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+    const end = status === "done" ? at + 7_000 : undefined;
+    await started(c, run("known-attempt", id, {
+      status, startedAt: at, endedAt: end, attempts: [previous, { ...next, endedAt: end }],
+    }));
+    const rows = attempts();
+    expect(rows).toHaveLength(2);
+    expect(timing(rows[1]!)).toBe(status === "done" ? "fixture-backup · 5s" : "fixture-backup · going");
+    expect(rows[1]!.textContent).toContain("Fallback model");
+    expect(rows[1]!.textContent?.includes("OK")).toBe(status === "done");
+    expect(tool).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+  });
+});
+
 it("keeps the Run Details outside-effect receipt consistent with the verdict after a failed share", async () => {
   const { c, id, mini } = await setup();
   const tool = vi.spyOn(mini, "invoke");

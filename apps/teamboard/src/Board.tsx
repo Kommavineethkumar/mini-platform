@@ -1122,7 +1122,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       wasFiltering.current = filtering;
     }, 500);
     return () => window.clearTimeout(t);
-  }, [shown.length, filtering]);
+  }, [shown.length, tasks.length, filtering]);
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
@@ -1278,7 +1278,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && view === "table" && (
-        <TableView tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
+        <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}

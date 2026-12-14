@@ -85,7 +85,7 @@ export function skillFromReadOutput(output: unknown, listed: SkillInfo[]): Skill
  * - `superseded`: a newer version has been published since;
  * - `retracted`: that version is no longer live (the skill is gone, or the latest live version is older);
  * - `unversioned`: a profile or app skill, which has no portal version;
- * - `unknown`: the current list could not be loaded.
+ * - `unknown`: the current list could not be loaded, or the matching skill has no recorded current version.
  */
 export type RunSkillStatus = "current" | "superseded" | "retracted" | "unversioned" | "unknown";
 
@@ -93,7 +93,9 @@ export function runSkillStatus(recorded: RunSkill, current: SkillInfo[] | undefi
   if (recorded.version === undefined) return "unversioned";
   if (!current) return "unknown";
   const live = current.find((s) => s.id === recorded.id);
-  if (!live || live.version === undefined || live.version < recorded.version) return "retracted";
+  if (!live) return "retracted";
+  if (live.version === undefined) return "unknown";
+  if (live.version < recorded.version) return "retracted";
   return live.version > recorded.version ? "superseded" : "current";
 }
 

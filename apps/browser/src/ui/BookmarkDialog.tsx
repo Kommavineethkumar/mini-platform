@@ -83,7 +83,7 @@ export function BookmarkDialog(props: {
   };
   return (
     <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} onClose={close}
-      footer={<>{props.editing && <Button kind="danger" onClick={remove} disabled={busy} aria-disabled={removeNeedsReview || undefined}>Remove</Button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      footer={<>{props.editing && <button type="button" class="btn danger" onClick={remove} disabled={busy} aria-disabled={removeNeedsReview || undefined}>Remove</button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
       <div ref={nameBox}>
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />

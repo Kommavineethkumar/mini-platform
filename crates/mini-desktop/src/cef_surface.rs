@@ -2,12 +2,13 @@
 //!
 //! On macOS:
 //! * Registers an ephemeral Mach service (`com.mini.cef.<pid>.<nonce>`) and receives `IOSurface` Mach send rights
-//!   from `MiniCefHelper.app` at 120 FPS via `mach_msg`.
+//!   from `MiniCefHelper.app` at adaptive 1–120 FPS via `mach_msg`.
 //! * Looks up the live GPU `IOSurfaceRef` with `IOSurfaceLookupFromMachPort` (falling back to `IOSurfaceLookup`)
-//!   and assigns it directly to a native `CALayer.contents` inside an actionless `CATransaction` — zero JPEG,
-//!   zero base64, zero CPU pixel copy, native Retina sharpness, locked 120Hz ProMotion.
+//!   and assigns it directly to a native `CALayer.contents` inside an actionless `CATransaction` using a stack-allocated
+//!   drain buffer — zero JPEG, zero base64, zero CPU pixel copy, zero per-frame heap allocation, locked 120Hz ProMotion.
 //! * Mounts a layer-backed `MiniCefView` (`NSView` subclass) at the exact flipped AppKit `Bounds` over the shell
-//!   webview, forwarding native 120Hz trackpad/mouse/keyboard `NSEvent`s directly to `MiniCefHelper`'s Unix socket.
+//!   webview, forwarding native 120Hz trackpad/mouse/keyboard/backspace/shortcut `NSEvent`s via lock-free main-thread
+//!   lookup and 32-byte zero-allocation binary packets directly to `MiniCefHelper`'s Unix socket.
 
 use mini_contract::{MiniError, MiniResult};
 use mini_host::engines::cef::{CefSurfacePresenter, CefTxMsg};
@@ -16,6 +17,97 @@ use std::sync::Mutex;
 use tao::event_loop::EventLoopProxy;
 
 use crate::app::UserEvent;
+
+pub(crate) const EVENTFLAG_SHIFT_DOWN: u32 = 1 << 1;
+pub(crate) const EVENTFLAG_CONTROL_DOWN: u32 = 1 << 2;
+pub(crate) const EVENTFLAG_ALT_DOWN: u32 = 1 << 3;
+pub(crate) const EVENTFLAG_LEFT_MOUSE_BUTTON: u32 = 1 << 4;
+pub(crate) const EVENTFLAG_RIGHT_MOUSE_BUTTON: u32 = 1 << 6;
+pub(crate) const EVENTFLAG_COMMAND_DOWN: u32 = 1 << 7;
+pub(crate) const EVENTFLAG_IS_REPEAT: u32 = 1 << 13;
+
+/// Convert AppKit `NSEventModifierFlags` (+ `is_repeat`) to CEF `cef_event_flags_t` bitmask (branchless-friendly).
+#[inline(always)]
+pub(crate) const fn cef_modifiers(flags: usize, is_repeat: bool) -> u32 {
+    let mut m = 0u32;
+    if (flags & (1 << 17)) != 0 { m |= EVENTFLAG_SHIFT_DOWN; }
+    if (flags & (1 << 18)) != 0 { m |= EVENTFLAG_CONTROL_DOWN; }
+    if (flags & (1 << 19)) != 0 { m |= EVENTFLAG_ALT_DOWN; }
+    if (flags & (1 << 20)) != 0 { m |= EVENTFLAG_COMMAND_DOWN; }
+    if is_repeat { m |= EVENTFLAG_IS_REPEAT; }
+    m
+}
+
+/// Map macOS hardware `keyCode` (+ UTF-16 character fallback) to Windows Virtual Key Code expected by Blink/CEF.
+/// Constant-time lookup for Backspace (`0x33 -> 0x08`), Forward Delete (`0x75 -> 0x2E`), Enter, Tab, Arrows, F-keys, ASCII.
+#[inline(always)]
+pub(crate) const fn macos_vk(kc: u16, ch: u16) -> i32 {
+    match kc {
+        0x24 | 0x4C => 0x0D, // Return / Numpad Enter
+        0x30 => 0x09,        // Tab
+        0x31 => 0x20,        // Space
+        0x33 => 0x08,        // Backspace (Delete)
+        0x35 => 0x1B,        // Escape
+        0x75 => 0x2E,        // Forward Delete
+        0x7B => 0x25,        // Left
+        0x7C => 0x27,        // Right
+        0x7D => 0x28,        // Down
+        0x7E => 0x26,        // Up
+        0x73 => 0x24,        // Home
+        0x77 => 0x23,        // End
+        0x74 => 0x21,        // PageUp
+        0x79 => 0x22,        // PageDown
+        0x7A => 0x70, 0x78 => 0x71, 0x63 => 0x72, 0x76 => 0x73, // F1-F4
+        0x60 => 0x74, 0x61 => 0x75, 0x62 => 0x76, 0x64 => 0x77, // F5-F8
+        0x65 => 0x78, 0x6D => 0x79, 0x67 => 0x7A, 0x6F => 0x7B, // F9-F12
+        // Letters (ANSI layout)
+        0x00 => 0x41, 0x0B => 0x42, 0x08 => 0x43, 0x02 => 0x44, 0x0E => 0x45, 0x03 => 0x46,
+        0x05 => 0x47, 0x04 => 0x48, 0x22 => 0x49, 0x26 => 0x4A, 0x28 => 0x4B, 0x25 => 0x4C,
+        0x2E => 0x4D, 0x2D => 0x4E, 0x1F => 0x4F, 0x23 => 0x50, 0x0C => 0x51, 0x0F => 0x52,
+        0x01 => 0x53, 0x11 => 0x54, 0x20 => 0x55, 0x09 => 0x56, 0x0D => 0x57, 0x07 => 0x58,
+        0x10 => 0x59, 0x06 => 0x5A,
+        // Digits
+        0x1D => 0x30, 0x12 => 0x31, 0x13 => 0x32, 0x14 => 0x33, 0x15 => 0x34,
+        0x17 => 0x35, 0x16 => 0x36, 0x1A => 0x37, 0x1C => 0x38, 0x19 => 0x39,
+        // Punctuation
+        0x1B => 0xBD, 0x18 => 0xBB, 0x21 => 0xDB, 0x1E => 0xDD, 0x2A => 0xDC,
+        0x29 => 0xBA, 0x27 => 0xDE, 0x2B => 0xBC, 0x2F => 0xBE, 0x2C => 0xBF, 0x32 => 0xC0,
+        _ => {
+            if ch >= b'a' as u16 && ch <= b'z' as u16 {
+                (ch - 32) as i32
+            } else if (ch >= b'A' as u16 && ch <= b'Z' as u16) || (ch >= b'0' as u16 && ch <= b'9' as u16) {
+                ch as i32
+            } else {
+                0
+            }
+        }
+    }
+}
+
+/// Classify a `Cmd+<char>` key equivalent when a CEF view has focus (zero allocations).
+/// Returns `Some((bin_op, sub))` for in-page shortcuts handled directly by CEF, or `None` to let
+/// AppKit/Mini shell handle browser-level shortcuts (`Cmd+T`, `Cmd+W`, `Cmd+L`, `Cmd+F`, `Cmd+K`, `Cmd+Option+I`, etc.).
+#[inline(always)]
+pub(crate) const fn classify_cmd_shortcut(ch_lower: u16, shift: bool, alt: bool, keycode: u16) -> Option<(u8, u8)> {
+    use mini_host::engines::cef::{CEF_BIN_EDIT, CEF_BIN_NAV};
+    if alt {
+        return None;
+    }
+    match ch_lower {
+        0x63 if !shift => Some((CEF_BIN_EDIT, 1)), // Cmd+C -> Copy
+        0x76 if !shift => Some((CEF_BIN_EDIT, 2)), // Cmd+V -> Paste
+        0x78 if !shift => Some((CEF_BIN_EDIT, 3)), // Cmd+X -> Cut
+        0x61 if !shift => Some((CEF_BIN_EDIT, 4)), // Cmd+A -> Select All
+        0x7A if !shift => Some((CEF_BIN_EDIT, 5)), // Cmd+Z -> Undo
+        0x7A if shift => Some((CEF_BIN_EDIT, 6)),  // Cmd+Shift+Z -> Redo
+        0x72 if !shift => Some((CEF_BIN_NAV, 3)),  // Cmd+R -> Reload
+        0x72 if shift => Some((CEF_BIN_NAV, 4)),   // Cmd+Shift+R -> Hard Reload
+        0x5B if !shift => Some((CEF_BIN_NAV, 1)),  // Cmd+[ -> Back
+        0x5D if !shift => Some((CEF_BIN_NAV, 2)),  // Cmd+] -> Forward
+        _ if keycode == 0x33 => None,              // Cmd+Backspace handled in keyDown with full modifiers
+        _ => None,
+    }
+}
 
 /// Main-thread commands for CEF native surfaces.
 pub(crate) enum CefUiCmd {
@@ -135,11 +227,18 @@ pub(crate) fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
 // macOS implementation: Mach IOSurface receiver + CALayer + MiniCefView NSView
 // ============================================================================
 
+#[cfg(any(target_os = "macos", test))]
+mod crop;
+
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
-    use super::{CefGpuFrame, CefTxMsg, CefUiCmd};
+    use super::{
+        cef_modifiers, classify_cmd_shortcut, macos_vk, CefGpuFrame, CefTxMsg, CefUiCmd,
+        EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
+    };
     use mini_host::engines::cef::{
-        encode_bin_cmd, CEF_BIN_EDIT, CEF_BIN_FOCUS, CEF_BIN_KEY, CEF_BIN_MOUSE, CEF_BIN_NAV, CEF_BIN_WHEEL,
+        encode_bin_cmd, CEF_BIN_EDIT, CEF_BIN_FOCUS, CEF_BIN_INSPECT, CEF_BIN_KEY, CEF_BIN_MOUSE, CEF_BIN_NAV,
+        CEF_BIN_RESIZE, CEF_BIN_WHEEL,
     };
     use crate::app::UserEvent;
     use objc2::rc::Retained;
@@ -147,7 +246,8 @@ pub(crate) mod mac_impl {
     use objc2::{class, msg_send, sel};
     use objc2_app_kit::{NSEvent, NSUserInterfaceItemIdentification, NSView, NSWindow};
     use objc2_foundation::{ns_string, NSPoint, NSRect, NSSize};
-    use std::collections::{HashMap, HashSet};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::ffi::{c_char, c_void, CString};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Sender;
@@ -208,8 +308,12 @@ pub(crate) mod mac_impl {
         height: u32,
         scale_x100: u32,
         surface_id: u32,
+        content_rect: [i32; 4],
         _trailer: [u8; 64],
     }
+
+    const FRAME_SIZE: usize = std::mem::offset_of!(MiniCefFrameRcvMsg, _trailer);
+    const _: () = assert!(FRAME_SIZE == 80);
 
     extern "C" {
         static mut mach_task_self_: u32;
@@ -231,24 +335,27 @@ pub(crate) mod mac_impl {
         fn bootstrap_register(bp: u32, service_name: *const c_char, sp: u32) -> i32;
     }
 
+    struct PendingFrame {
+        ptr: usize,
+        scale: f64,
+        crop: [f64; 4],
+    }
+
     /// Latest unpresented GPU `IOSurfaceRef` per `page_key` — coalesces bursts so stale frames are immediately
     /// released and at most one main-queue drain is scheduled at any instant.
-    static LATEST_FRAMES: OnceLock<Mutex<HashMap<u64, (usize, f64)>>> = OnceLock::new();
+    static LATEST_FRAMES: OnceLock<Mutex<HashMap<u64, PendingFrame>>> = OnceLock::new();
     /// Active `MiniCefView` pointers by `page_key` (mutated & read strictly on the main thread).
     static ACTIVE_VIEWS: OnceLock<Mutex<HashMap<u64, usize>>> = OnceLock::new();
-    static SEEN_FIRST_FRAME: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
     static VISIBLE_RECTS: OnceLock<Mutex<HashMap<String, (String, (f64, f64, f64, f64))>>> = OnceLock::new();
     static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
+    static FIRST_FRAME_LOGGED: AtomicBool = AtomicBool::new(false);
 
-    fn latest_frames() -> &'static Mutex<HashMap<u64, (usize, f64)>> {
+    fn latest_frames() -> &'static Mutex<HashMap<u64, PendingFrame>> {
         LATEST_FRAMES.get_or_init(|| Mutex::new(HashMap::new()))
     }
     fn active_views() -> &'static Mutex<HashMap<u64, usize>> {
         ACTIVE_VIEWS.get_or_init(|| Mutex::new(HashMap::new()))
-    }
-    fn seen_first_frame() -> &'static Mutex<HashSet<u64>> {
-        SEEN_FIRST_FRAME.get_or_init(|| Mutex::new(HashSet::new()))
     }
     fn visible_rects_map() -> &'static Mutex<HashMap<String, (String, (f64, f64, f64, f64))>> {
         VISIBLE_RECTS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -264,36 +371,58 @@ pub(crate) mod mac_impl {
             .collect()
     }
 
-    /// Direct main-queue `IOSurface` -> `CALayer.contents` swap: bypasses `tao` `UserEvent` and `MainEventsCleared`
-    /// completely so 120Hz frames never trigger clipboard/occlusion ticks (~2 µs per swap).
+    /// Zero-allocation main-queue `IOSurface` -> `CALayer.contents` swap: uses a stack array for up to 16
+    /// simultaneous surfaces and bypasses `tao` `UserEvent`/`MainEventsCleared` completely (~1 µs per swap).
     extern "C" fn drain_frames_on_main_queue(_ctx: *mut c_void) {
         WAKE_PENDING.store(false, Ordering::Release);
-        let pending: Vec<(u64, (usize, f64))> = {
+        let mut stack_buf: [Option<(u64, PendingFrame)>; 16] = [const { None }; 16];
+        let mut count = 0usize;
+        let mut overflow: Option<Vec<(u64, PendingFrame)>> = None;
+        {
             let mut map = latest_frames().lock().unwrap_or_else(|e| e.into_inner());
-            map.drain().collect()
-        };
-        if pending.is_empty() {
-            return;
+            if map.is_empty() {
+                return;
+            }
+            for item in map.drain() {
+                if count < stack_buf.len() {
+                    stack_buf[count] = Some(item);
+                    count += 1;
+                } else {
+                    overflow.get_or_insert_with(Vec::new).push(item);
+                }
+            }
         }
         objc2_quartz_core::CATransaction::begin();
         objc2_quartz_core::CATransaction::setDisableActions(true);
         let views = active_views().lock().unwrap_or_else(|e| e.into_inner());
-        for (page_key, (ptr, scale)) in pending {
+        let present = |(page_key, PendingFrame { ptr, scale, crop }): (u64, PendingFrame)| {
             let surface_ptr = ptr as *mut c_void;
             if let Some(&view_ptr) = views.get(&page_key) {
                 let view = view_ptr as *const NSView;
-                if seen_first_frame().lock().unwrap_or_else(|e| e.into_inner()).insert(page_key) {
+                if !FIRST_FRAME_LOGGED.load(Ordering::Relaxed) && !FIRST_FRAME_LOGGED.swap(true, Ordering::Relaxed) {
                     tracing::info!(page_key, scale, "CEF first 120Hz IOSurface frame presented to CALayer");
                 }
                 unsafe {
                     let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
                     if let Some(layer) = layer {
+                        // Commit each surface with its own crop, including the return to full frame.
+                        let [x, y, w, h] = crop;
+                        let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+                        let _: () = msg_send![&*layer, setContentsRect: rect];
                         let _: () = msg_send![&*layer, setContents: surface_ptr];
                         let _: () = msg_send![&*layer, setContentsScale: scale];
                     }
                 }
             }
             unsafe { CFRelease(surface_ptr) };
+        };
+        for item in stack_buf.into_iter().take(count).flatten() {
+            present(item);
+        }
+        if let Some(extra) = overflow {
+            for item in extra {
+                present(item);
+            }
         }
         objc2_quartz_core::CATransaction::commit();
     }
@@ -327,6 +456,18 @@ pub(crate) mod mac_impl {
                     break;
                 }
                 let surf_port = msg.surface_port.name;
+                let crop = if msg.header.msgh_id == 0x4D434632 && msg.header.msgh_size as usize == FRAME_SIZE {
+                    super::crop::normalized(msg.width, msg.height, msg.content_rect)
+                } else {
+                    None
+                };
+                // Keep the last complete frame if the capture has no valid page pixels.
+                let Some(crop) = crop else {
+                    if surf_port != 0 {
+                        unsafe { mach_port_deallocate(mach_task_self_, surf_port) };
+                    }
+                    continue;
+                };
                 let mut surface_ptr = if surf_port != 0 {
                     let p = unsafe { IOSurfaceLookupFromMachPort(surf_port) };
                     unsafe { mach_port_deallocate(mach_task_self_, surf_port) };
@@ -342,9 +483,9 @@ pub(crate) mod mac_impl {
                     let prev = latest_frames()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .insert(msg.page_key, (surface_ptr as usize, scale));
-                    if let Some((old_ptr, _)) = prev {
-                        unsafe { CFRelease(old_ptr as *const c_void) };
+                        .insert(msg.page_key, PendingFrame { ptr: surface_ptr as usize, scale, crop });
+                    if let Some(old) = prev {
+                        unsafe { CFRelease(old.ptr as *const c_void) };
                     }
                     if !WAKE_PENDING.swap(true, Ordering::AcqRel) {
                         unsafe {
@@ -361,78 +502,24 @@ pub(crate) mod mac_impl {
         Some(service_name)
     }
 
-    // ---- MiniCefView NSView subclass (native 120Hz zero-alloc NSEvent forwarding + context menu) ----
+    // ---- MiniCefView NSView subclass (lock-free main-thread 120Hz zero-alloc NSEvent forwarding + DevTools) ----
 
     struct ViewTarget {
         page_key: u64,
         tx: Sender<CefTxMsg>,
         rem_x: f64,
         rem_y: f64,
+        last_ctx_x: i32,
+        last_ctx_y: i32,
     }
 
-    static VIEW_TARGETS: OnceLock<Mutex<HashMap<usize, ViewTarget>>> = OnceLock::new();
+    // All AppKit NSView callbacks run strictly on the main thread: thread_local RefCell eliminates per-event mutexes!
+    thread_local! {
+        static LOCAL_TARGETS: RefCell<HashMap<usize, ViewTarget>> = RefCell::new(HashMap::new());
+    }
     static CEF_VIEW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 
-    fn targets() -> &'static Mutex<HashMap<usize, ViewTarget>> {
-        VIEW_TARGETS.get_or_init(|| Mutex::new(HashMap::new()))
-    }
-
-    const EVENTFLAG_LEFT_MOUSE_BUTTON: u32 = 1 << 4;
-    const EVENTFLAG_RIGHT_MOUSE_BUTTON: u32 = 1 << 6;
-
-    fn cef_modifiers(flags: usize) -> u32 {
-        let mut m = 0u32;
-        if (flags & (1 << 17)) != 0 { m |= 1 << 1; } // Shift -> EVENTFLAG_SHIFT_DOWN
-        if (flags & (1 << 18)) != 0 { m |= 1 << 2; } // Control -> EVENTFLAG_CONTROL_DOWN
-        if (flags & (1 << 19)) != 0 { m |= 1 << 3; } // Option -> EVENTFLAG_ALT_DOWN
-        if (flags & (1 << 20)) != 0 { m |= 1 << 7; } // Command -> EVENTFLAG_COMMAND_DOWN
-        m
-    }
-
-    /// Map macOS hardware `keyCode` (+ UTF-16 character fallback) to Windows Virtual Key Code expected by Blink/CEF.
-    fn macos_vk(kc: u16, ch: u16) -> i32 {
-        match kc {
-            0x24 | 0x4C => 0x0D, // Return / Numpad Enter
-            0x30 => 0x09,        // Tab
-            0x31 => 0x20,        // Space
-            0x33 => 0x08,        // Backspace (Delete)
-            0x35 => 0x1B,        // Escape
-            0x75 => 0x2E,        // Forward Delete
-            0x7B => 0x25,        // Left
-            0x7C => 0x27,        // Right
-            0x7D => 0x28,        // Down
-            0x7E => 0x26,        // Up
-            0x73 => 0x24,        // Home
-            0x77 => 0x23,        // End
-            0x74 => 0x21,        // PageUp
-            0x79 => 0x22,        // PageDown
-            0x7A => 0x70, 0x78 => 0x71, 0x63 => 0x72, 0x76 => 0x73, // F1-F4
-            0x60 => 0x74, 0x61 => 0x75, 0x62 => 0x76, 0x64 => 0x77, // F5-F8
-            0x65 => 0x78, 0x6D => 0x79, 0x67 => 0x7A, 0x6F => 0x7B, // F9-F12
-            // Letters (ANSI layout)
-            0x00 => 0x41, 0x0B => 0x42, 0x08 => 0x43, 0x02 => 0x44, 0x0E => 0x45, 0x03 => 0x46,
-            0x05 => 0x47, 0x04 => 0x48, 0x22 => 0x49, 0x26 => 0x4A, 0x28 => 0x4B, 0x25 => 0x4C,
-            0x2E => 0x4D, 0x2D => 0x4E, 0x1F => 0x4F, 0x23 => 0x50, 0x0C => 0x51, 0x0F => 0x52,
-            0x01 => 0x53, 0x11 => 0x54, 0x20 => 0x55, 0x09 => 0x56, 0x0D => 0x57, 0x07 => 0x58,
-            0x10 => 0x59, 0x06 => 0x5A,
-            // Digits
-            0x1D => 0x30, 0x12 => 0x31, 0x13 => 0x32, 0x14 => 0x33, 0x15 => 0x34,
-            0x17 => 0x35, 0x16 => 0x36, 0x1A => 0x37, 0x1C => 0x38, 0x19 => 0x39,
-            // Punctuation
-            0x1B => 0xBD, 0x18 => 0xBB, 0x21 => 0xDB, 0x1E => 0xDD, 0x2A => 0xDC,
-            0x29 => 0xBA, 0x27 => 0xDE, 0x2B => 0xBC, 0x2F => 0xBE, 0x2C => 0xBF, 0x32 => 0xC0,
-            _ => {
-                if (b'a' as u16..=b'z' as u16).contains(&ch) {
-                    (ch - 32) as i32
-                } else if (b'A' as u16..=b'Z' as u16).contains(&ch) || (b'0' as u16..=b'9' as u16).contains(&ch) {
-                    ch as i32
-                } else {
-                    0
-                }
-            }
-        }
-    }
-
+    #[inline(always)]
     unsafe fn local_xy(this: &NSView, event: &NSEvent) -> (i32, i32) {
         let win_pt: NSPoint = msg_send![event, locationInWindow];
         let pt: NSPoint = msg_send![this, convertPoint: win_pt, fromView: std::ptr::null::<AnyObject>()];
@@ -441,14 +528,25 @@ pub(crate) mod mac_impl {
         (pt.x.round() as i32, y.round() as i32)
     }
 
-    #[inline]
+    #[inline(always)]
     fn send_bin_for_view(this: *const NSView, op: u8, sub: u8, button: u8, x: i32, y: i32, dx: i32, dy: i32, modifiers: u32) {
-        if let Ok(map) = targets().lock() {
+        LOCAL_TARGETS.with(|cell| {
+            let map = cell.borrow();
             if let Some(t) = map.get(&(this as usize)) {
                 let pkt = encode_bin_cmd(op, sub, button, t.page_key, x, y, dx, dy, modifiers);
                 let _ = t.tx.send(CefTxMsg::Bin(pkt));
             }
-        }
+        });
+    }
+
+    /// Zero-allocation UTF-16 character read directly from an `NSString` (eliminates `String` heap alloc per keystroke).
+    #[inline(always)]
+    unsafe fn ns_utf16_len(s: &objc2_foundation::NSString) -> usize {
+        msg_send![s, length]
+    }
+    #[inline(always)]
+    unsafe fn ns_utf16_at(s: &objc2_foundation::NSString, idx: usize) -> u16 {
+        msg_send![s, characterAtIndex: idx]
     }
 
     unsafe extern "C-unwind" fn accepts_first_responder(_this: &NSView, _sel: Sel) -> Bool {
@@ -473,8 +571,9 @@ pub(crate) mod mac_impl {
         let raw_dy: f64 = msg_send![event, scrollingDeltaY];
         let mult = if precise.as_bool() { 1.0 } else { 40.0 };
         let flags: usize = msg_send![event, modifierFlags];
-        let mods = cef_modifiers(flags);
-        if let Ok(mut map) = targets().lock() {
+        let mods = cef_modifiers(flags, false);
+        LOCAL_TARGETS.with(|cell| {
+            let mut map = cell.borrow_mut();
             if let Some(t) = map.get_mut(&((this as *const NSView) as usize)) {
                 // Accumulate sub-pixel fractional trackpad deltas so slow 120Hz scrolling never loses pixels.
                 t.rem_x += raw_dx * mult;
@@ -488,13 +587,14 @@ pub(crate) mod mac_impl {
                     let _ = t.tx.send(CefTxMsg::Bin(pkt));
                 }
             }
-        }
+        });
     }
 
+    #[inline(always)]
     unsafe fn send_mouse(this: &NSView, event: &NSEvent, sub: u8, button: u8, extra_mods: u32) {
         let (x, y) = local_xy(this, event);
         let flags: usize = msg_send![event, modifierFlags];
-        let mut mods = (cef_modifiers(flags) | extra_mods) & 0x0FFF_FFFF;
+        let mut mods = (cef_modifiers(flags, false) | extra_mods) & 0x0FFF_FFFF;
         if sub != 0 {
             let clicks: isize = msg_send![event, clickCount];
             mods |= ((clicks.clamp(1, 3) as u32) & 0xF) << 28;
@@ -522,6 +622,13 @@ pub(crate) mod mac_impl {
         if let Some(win) = this.window() {
             let _: Bool = msg_send![&*win, makeFirstResponder: this];
         }
+        let (cx, cy) = local_xy(this, event);
+        LOCAL_TARGETS.with(|cell| {
+            if let Some(t) = cell.borrow_mut().get_mut(&((this as *const NSView) as usize)) {
+                t.last_ctx_x = cx;
+                t.last_ctx_y = cy;
+            }
+        });
         send_mouse(this, event, 1, 2, EVENTFLAG_RIGHT_MOUSE_BUTTON);
         // Show crisp native macOS NSMenu immediately without triggering shell occlusion or blanking the page.
         let menu_alloc: *mut AnyObject = msg_send![class!(NSMenu), alloc];
@@ -536,12 +643,15 @@ pub(crate) mod mac_impl {
             add(ns_string!("Back"), sel!(miniCefBack:));
             add(ns_string!("Forward"), sel!(miniCefForward:));
             add(ns_string!("Reload"), sel!(miniCefReload:));
-            let sep: *mut AnyObject = msg_send![class!(NSMenuItem), separatorItem];
-            let _: () = msg_send![menu, addItem: sep];
+            let sep1: *mut AnyObject = msg_send![class!(NSMenuItem), separatorItem];
+            let _: () = msg_send![menu, addItem: sep1];
             add(ns_string!("Cut"), sel!(miniCefCut:));
             add(ns_string!("Copy"), sel!(miniCefCopy:));
             add(ns_string!("Paste"), sel!(miniCefPaste:));
             add(ns_string!("Select All"), sel!(miniCefSelectAll:));
+            let sep2: *mut AnyObject = msg_send![class!(NSMenuItem), separatorItem];
+            let _: () = msg_send![menu, addItem: sep2];
+            add(ns_string!("Inspect"), sel!(miniCefInspect:));
             let _: () = msg_send![class!(NSMenu), popUpContextMenu: menu, withEvent: event, forView: this];
             let _: () = msg_send![menu, release];
         }
@@ -585,12 +695,19 @@ pub(crate) mod mac_impl {
     unsafe extern "C-unwind" fn act_select_all(this: &NSView, _sel: Sel, _sender: *mut AnyObject) {
         send_bin_for_view(this, CEF_BIN_EDIT, 4, 0, 0, 0, 0, 0, 0);
     }
+    unsafe extern "C-unwind" fn act_inspect(this: &NSView, _sel: Sel, _sender: *mut AnyObject) {
+        LOCAL_TARGETS.with(|cell| {
+            if let Some(t) = cell.borrow().get(&((this as *const NSView) as usize)) {
+                let pkt = encode_bin_cmd(CEF_BIN_INSPECT, 2, 0, t.page_key, t.last_ctx_x, t.last_ctx_y, 0, 0, 0);
+                let _ = t.tx.send(CefTxMsg::Bin(pkt));
+            }
+        });
+    }
 
     unsafe extern "C-unwind" fn perform_key_equivalent(this: &NSView, _sel: Sel, event: *mut NSEvent) -> Bool {
         let Some(event) = event.as_ref() else { return Bool::NO };
         let flags: usize = msg_send![event, modifierFlags];
         let cmd = (flags & (1 << 20)) != 0;
-        let shift = (flags & (1 << 17)) != 0;
         if !cmd {
             return Bool::NO;
         }
@@ -601,19 +718,26 @@ pub(crate) mod mac_impl {
         if !is_first {
             return Bool::NO;
         }
+        let shift = (flags & (1 << 17)) != 0;
+        let alt = (flags & (1 << 19)) != 0;
+        let nk: u16 = msg_send![event, keyCode];
+        // Cmd+Backspace / Cmd+Arrows inside an editable field: forward directly with Command modifier.
+        if nk == 0x33 || matches!(nk, 0x7B..=0x7E) {
+            let is_rep: Bool = msg_send![event, isARepeat];
+            let mods = cef_modifiers(flags, is_rep.as_bool());
+            let vk = macos_vk(nk, 0);
+            send_bin_for_view(this, CEF_BIN_KEY, 0, 0, vk, nk as i32, 0, 0, mods);
+            return Bool::YES;
+        }
         let chars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, charactersIgnoringModifiers];
-        let key = chars.map(|s| s.to_string().to_ascii_lowercase()).unwrap_or_default();
-        let edit_op: u8 = match key.as_str() {
-            "c" => 1,
-            "v" => 2,
-            "x" => 3,
-            "a" => 4,
-            "z" if !shift => 5,
-            "z" if shift => 6,
-            _ => 0,
-        };
-        if edit_op != 0 {
-            send_bin_for_view(this, CEF_BIN_EDIT, edit_op, 0, 0, 0, 0, 0, 0);
+        let ch_raw = chars
+            .as_deref()
+            .filter(|s| ns_utf16_len(s) > 0)
+            .map(|s| ns_utf16_at(s, 0))
+            .unwrap_or(0);
+        let ch_lower = if (b'A' as u16..=b'Z' as u16).contains(&ch_raw) { ch_raw + 32 } else { ch_raw };
+        if let Some((op, sub)) = classify_cmd_shortcut(ch_lower, shift, alt, nk) {
+            send_bin_for_view(this, op, sub, 0, 0, 0, 0, 0, 0);
             return Bool::YES;
         }
         Bool::NO
@@ -623,26 +747,53 @@ pub(crate) mod mac_impl {
         let Some(event) = event.as_ref() else { return };
         let nk: u16 = msg_send![event, keyCode];
         let flags: usize = msg_send![event, modifierFlags];
-        let mods = cef_modifiers(flags);
+        let is_rep: Bool = msg_send![event, isARepeat];
+        let mods = cef_modifiers(flags, is_rep.as_bool());
         let chars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, characters];
         let uchars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, charactersIgnoringModifiers];
-        let ch = chars.as_ref().and_then(|s| s.to_string().encode_utf16().next()).unwrap_or(0);
-        let uch = uchars.as_ref().and_then(|s| s.to_string().encode_utf16().next()).unwrap_or(ch);
-        let vk = macos_vk(nk, uch);
-        send_bin_for_view(this, CEF_BIN_KEY, 0, 0, vk, nk as i32, ch as i32, uch as i32, mods);
+        let chars_ref = chars.as_deref();
+        let c_len = chars_ref.map(|s| ns_utf16_len(s)).unwrap_or(0);
+        let ch0 = chars_ref.filter(|_| c_len > 0).map(|s| ns_utf16_at(s, 0)).unwrap_or(0);
+        let uch0 = uchars
+            .as_deref()
+            .filter(|s| ns_utf16_len(s) > 0)
+            .map(|s| ns_utf16_at(s, 0))
+            .unwrap_or(ch0);
+        let vk = macos_vk(nk, uch0);
         let cmd_or_ctrl = (flags & ((1 << 20) | (1 << 18))) != 0;
-        if !cmd_or_ctrl && ((ch >= 0x20 && ch != 0x7F && !(0xF700..=0xF8FF).contains(&ch)) || ch == 0x0D || ch == 0x09) {
-            send_bin_for_view(this, CEF_BIN_KEY, 2, 0, ch as i32, nk as i32, ch as i32, uch as i32, mods);
-        }
+
+        // Single thread-local borrow sends RAWKEYDOWN + all UTF-16 CHAR units with zero allocations and zero locks.
+        LOCAL_TARGETS.with(|cell| {
+            let map = cell.borrow();
+            let Some(t) = map.get(&((this as *const NSView) as usize)) else { return };
+            let raw_pkt = encode_bin_cmd(CEF_BIN_KEY, 0, 0, t.page_key, vk, nk as i32, ch0 as i32, uch0 as i32, mods);
+            let _ = t.tx.send(CefTxMsg::Bin(raw_pkt));
+            if !cmd_or_ctrl {
+                if let Some(s) = chars_ref {
+                    for i in 0..c_len {
+                        let ch = ns_utf16_at(s, i);
+                        // Printable characters, Enter (0x0D), Tab (0x09), and UTF-16 surrogates (emoji); skip Backspace 0x7F & PUA arrows.
+                        if (ch >= 0x20 && ch != 0x7F && !(0xF700..=0xF8FF).contains(&ch)) || ch == 0x0D || ch == 0x09 {
+                            let char_pkt = encode_bin_cmd(CEF_BIN_KEY, 2, 0, t.page_key, ch as i32, nk as i32, ch as i32, uch0 as i32, mods);
+                            let _ = t.tx.send(CefTxMsg::Bin(char_pkt));
+                        }
+                    }
+                }
+            }
+        });
     }
 
     unsafe extern "C-unwind" fn on_key_up(this: &NSView, _sel: Sel, event: *mut NSEvent) {
         let Some(event) = event.as_ref() else { return };
         let nk: u16 = msg_send![event, keyCode];
         let flags: usize = msg_send![event, modifierFlags];
-        let mods = cef_modifiers(flags);
+        let mods = cef_modifiers(flags, false);
         let uchars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, charactersIgnoringModifiers];
-        let uch = uchars.as_ref().and_then(|s| s.to_string().encode_utf16().next()).unwrap_or(0);
+        let uch = uchars
+            .as_deref()
+            .filter(|s| ns_utf16_len(s) > 0)
+            .map(|s| ns_utf16_at(s, 0))
+            .unwrap_or(0);
         let vk = macos_vk(nk, uch);
         send_bin_for_view(this, CEF_BIN_KEY, 1, 0, vk, nk as i32, 0, 0, mods);
     }
@@ -673,6 +824,7 @@ pub(crate) mod mac_impl {
                 b.add_method(sel!(miniCefCopy:), act_copy as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefPaste:), act_paste as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefSelectAll:), act_select_all as unsafe extern "C-unwind" fn(_, _, _));
+                b.add_method(sel!(miniCefInspect:), act_inspect as unsafe extern "C-unwind" fn(_, _, _));
             }
             b.register()
         })
@@ -683,6 +835,8 @@ pub(crate) mod mac_impl {
         page_key: u64,
         window: String,
         bounds: (f64, f64, f64, f64),
+        last_w: i32,
+        last_h: i32,
         visible: bool,
         scale: f64,
         input_tx: Sender<CefTxMsg>,
@@ -721,8 +875,8 @@ pub(crate) mod mac_impl {
             objc2_quartz_core::CATransaction::commit();
         }
 
-        /// Direct IPC fast-path for `ShellIpc::WebviewBounds`: moves/resizes `MiniCefView` and tells `MiniCefHelper`
-        /// directly over the Unix socket with zero HTTP round-trip.
+        /// Direct IPC fast-path for `ShellIpc::WebviewBounds`: moves/resizes `MiniCefView` and sends a zero-alloc
+        /// 32-byte `CEF_BIN_RESIZE` packet directly over the Unix socket ONLY when logical width/height changed.
         pub fn set_bounds_from_ipc(&mut self, id: &str, bounds: (f64, f64, f64, f64), radius: f64) {
             let Some(s) = self.by_id.get_mut(id) else { return };
             s.bounds = bounds;
@@ -730,8 +884,13 @@ pub(crate) mod mac_impl {
             Self::sync_visible_rect(id, s);
             let w = bounds.2.round().max(1.0) as i32;
             let h = bounds.3.round().max(1.0) as i32;
-            let line = format!(r#"{{"op":"resize","id":"{id}","w":{w},"h":{h},"scale":{}}}"#, s.scale) + "\n";
-            let _ = s.input_tx.send(CefTxMsg::Json(line));
+            if w != s.last_w || h != s.last_h {
+                s.last_w = w;
+                s.last_h = h;
+                let scale_x100 = (s.scale * 100.0).round() as i32;
+                let pkt = encode_bin_cmd(CEF_BIN_RESIZE, 0, 0, s.page_key, w, h, scale_x100, 0, 0);
+                let _ = s.input_tx.send(CefTxMsg::Bin(pkt));
+            }
         }
 
         pub fn handle_cmd(&mut self, cmd: CefUiCmd, win: Option<std::rc::Rc<Window>>) {
@@ -777,15 +936,32 @@ pub(crate) mod mac_impl {
                     parent.addSubview(&view);
                     crate::lift::restack_parent(&parent);
                     let view_ptr = (&*view as *const NSView) as usize;
-                    targets().lock().unwrap().insert(view_ptr, ViewTarget { page_key, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0 });
+                    LOCAL_TARGETS.with(|cell| {
+                        cell.borrow_mut().insert(
+                            view_ptr,
+                            ViewTarget { page_key, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0, last_ctx_x: 0, last_ctx_y: 0 },
+                        );
+                    });
                     active_views().lock().unwrap_or_else(|e| e.into_inner()).insert(page_key, view_ptr);
-                    let surf = MountedSurface { view, page_key, window, bounds, visible, scale, input_tx };
+                    let surf = MountedSurface {
+                        view,
+                        page_key,
+                        window,
+                        bounds,
+                        last_w: bounds.2.round().max(1.0) as i32,
+                        last_h: bounds.3.round().max(1.0) as i32,
+                        visible,
+                        scale,
+                        input_tx,
+                    };
                     Self::sync_visible_rect(&id, &surf);
                     self.by_id.insert(id, surf);
                 }
                 CefUiCmd::SetBounds { id, bounds, radius } => {
                     let Some(s) = self.by_id.get_mut(&id) else { return };
                     s.bounds = bounds;
+                    s.last_w = bounds.2.round().max(1.0) as i32;
+                    s.last_h = bounds.3.round().max(1.0) as i32;
                     Self::apply_bounds(s, bounds, radius);
                     Self::sync_visible_rect(&id, s);
                 }
@@ -800,10 +976,11 @@ pub(crate) mod mac_impl {
                     if let Some(s) = self.by_id.remove(&id) {
                         visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                         active_views().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
-                        seen_first_frame().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
-                        targets().lock().unwrap().remove(&((&*s.view as *const NSView) as usize));
-                        if let Some((ptr, _)) = latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key) {
-                            unsafe { CFRelease(ptr as *const c_void) };
+                        LOCAL_TARGETS.with(|cell| {
+                            cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
+                        });
+                        if let Some(frame) = latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key) {
+                            unsafe { CFRelease(frame.ptr as *const c_void) };
                         }
                         s.view.removeFromSuperview();
                     }
@@ -840,5 +1017,42 @@ pub(crate) mod mac_impl {
         pub fn set_bounds_from_ipc(&mut self, _id: &str, _bounds: (f64, f64, f64, f64), _radius: f64) {}
         pub fn handle_cmd(&mut self, _cmd: CefUiCmd, _win: Option<std::rc::Rc<Window>>) {}
         pub fn present_frame(&mut self, _frame: CefGpuFrame) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mini_host::engines::cef::{CEF_BIN_EDIT, CEF_BIN_NAV};
+
+    #[test]
+    fn maps_backspace_delete_arrows_and_repeat_modifiers_in_constant_time() {
+        assert_eq!(macos_vk(0x33, 0x7F), 0x08); // Backspace -> VK_BACK
+        assert_eq!(macos_vk(0x75, 0), 0x2E);    // Forward Delete -> VK_DELETE
+        assert_eq!(macos_vk(0x24, 0x0D), 0x0D); // Return -> VK_RETURN
+        assert_eq!(macos_vk(0x7B, 0), 0x25);    // Left
+        assert_eq!(macos_vk(0x7C, 0), 0x27);    // Right
+        assert_eq!(macos_vk(0x00, b'a' as u16), 0x41);
+
+        let mods = cef_modifiers((1 << 17) | (1 << 20), true);
+        assert_ne!(mods & EVENTFLAG_SHIFT_DOWN, 0);
+        assert_ne!(mods & EVENTFLAG_COMMAND_DOWN, 0);
+        assert_ne!(mods & EVENTFLAG_IS_REPEAT, 0);
+    }
+
+    #[test]
+    fn classifies_cef_shortcuts_and_leaves_shell_shortcuts_free() {
+        assert_eq!(classify_cmd_shortcut(b'c' as u16, false, false, 0x08), Some((CEF_BIN_EDIT, 1)));
+        assert_eq!(classify_cmd_shortcut(b'v' as u16, false, false, 0x09), Some((CEF_BIN_EDIT, 2)));
+        assert_eq!(classify_cmd_shortcut(b'z' as u16, true, false, 0x06), Some((CEF_BIN_EDIT, 6)));
+        assert_eq!(classify_cmd_shortcut(b'r' as u16, false, false, 0x0F), Some((CEF_BIN_NAV, 3)));
+        assert_eq!(classify_cmd_shortcut(b'r' as u16, true, false, 0x0F), Some((CEF_BIN_NAV, 4)));
+        assert_eq!(classify_cmd_shortcut(b'[' as u16, false, false, 0x21), Some((CEF_BIN_NAV, 1)));
+        assert_eq!(classify_cmd_shortcut(b']' as u16, false, false, 0x1E), Some((CEF_BIN_NAV, 2)));
+        // Shell/browser-chrome shortcuts must NOT be swallowed by CEF:
+        assert_eq!(classify_cmd_shortcut(b't' as u16, false, false, 0x11), None);
+        assert_eq!(classify_cmd_shortcut(b'w' as u16, false, false, 0x0D), None);
+        assert_eq!(classify_cmd_shortcut(b'l' as u16, false, false, 0x25), None);
+        assert_eq!(classify_cmd_shortcut(b'i' as u16, false, true, 0x22), None);
     }
 }

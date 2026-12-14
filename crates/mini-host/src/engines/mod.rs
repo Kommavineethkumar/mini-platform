@@ -74,7 +74,7 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
-    "setStorePolicy", "clearStore", "clearStore.check",
+    "setStorePolicy", "clearStore", "clearStore.check", "preconnect",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
@@ -732,6 +732,7 @@ impl Engines {
             let downloaded = cef::installed_cef(&self.profile).is_some();
             let progress = downloads.get(CEF_ENGINE_ID).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
             let root = self.profile.join("engines").join("cef");
+            let st = self.cef.stats();
             out.push(json!({
                 "id": CEF_ENGINE_ID,
                 "family": "chromium",
@@ -749,14 +750,16 @@ impl Engines {
                 "download": progress,
                 "kind": "native",
                 "offscreen": false,
-                "running": if self.cef.is_running() { json!([{ "store": "personal", "pages": 0 }]) } else { json!([]) },
+                "memoryTier": st.tier.as_str(),
+                "maxLiveTabs": st.max_live_tabs,
+                "running": if self.cef.is_running() || st.total_tabs > 0 { json!([{ "store": "personal", "pages": st.live_tabs, "hibernated": st.hibernated_tabs }]) } else { json!([]) },
                 "platform": platform(),
                 "features": {
                     "drm": [],
                     "automation": {
                         "snapshot": false, "trustedInput": true, "frames": false, "console": false,
                         "network": false, "dialogs": false, "permissions": false, "auth": false,
-                        "fileChooser": false, "inspect": false, "isolatedWorld": false,
+                        "fileChooser": false, "inspect": true, "isolatedWorld": false,
                     }
                 },
             }));
@@ -1180,6 +1183,9 @@ impl Engines {
         let mut applied = self.dev_sync.lock().await;
         let want = devmode::effective(state);
         self.chromium.reconcile_developer_mode(want).await;
+        if !want {
+            self.cef.close_all_devtools();
+        }
         if *applied != Some(want) && self.system_has("devtools.mode") {
             if let (Some(system), Ok(ctx)) = (self.system.clone(), state.current_context()) {
                 let call = CapCall {
@@ -1199,6 +1205,14 @@ impl Engines {
 
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
+            "memoryPressure" => {
+                if let Some(level) = ev.payload.get("level").and_then(Value::as_str) {
+                    let evicted = self.cef.on_memory_pressure(level);
+                    if evicted > 0 {
+                        tracing::info!(level, evicted, "hibernated CEF tabs on memoryPressure");
+                    }
+                }
+            }
             "webview.event" if matches!(ev.payload.get("event").and_then(Value::as_str), Some("title" | "navigated")) && devmode::effective(state) => {
                 if let (Some(system), Some(id), Some(app)) = (self.system.clone(), ev.payload["id"].as_str(), ev.app_id.as_deref()) {
                     if let (Ok(title), Ok(context)) = (self.chromium.inspector_title(id, app), state.current_context()) {
@@ -1225,7 +1239,7 @@ impl Engines {
                 let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
                 let Some(app) = ev.payload.get("appId").and_then(Value::as_str) else { return };
                 if matches!(change, "uninstalled" | "disabled" | "stopped") {
-                    let n = self.chromium.close_owner(app).await;
+                    let n = self.chromium.close_owner(app).await + self.cef.close_owner(app);
                     if n > 0 {
                         tracing::info!(app, change, n, "closed engine pages of an app");
                     }
@@ -1844,11 +1858,25 @@ impl WebviewRouter {
             return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
         }
         refuse_agent_pick(&call.actor, &op, &args)?;
+        // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
+        if op == "preconnect" {
+            let queued = args.get("url").and_then(Value::as_str).is_some_and(|u| eng.cef.preconnect(u));
+            return Ok(CapOutput::Json(json!({ "ok": true, "queued": queued })));
+        }
         // Inspect Element (D21): never for agents, and only while developer mode is on, on every engine.
         if op == "inspect" {
             let state = eng.state()?;
             devmode::gate(&state, &call.actor, &call.context)?;
             let id = arg_str(&args, "id")?.to_string();
+            if eng.cef.has_page(&id) {
+                let mode = args.get("mode").and_then(Value::as_str).unwrap_or("open");
+                let point = match (args.get("x").and_then(Value::as_f64), args.get("y").and_then(Value::as_f64)) {
+                    (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some((x.round() as i32, y.round() as i32)),
+                    _ => None,
+                };
+                eng.cef.inspect(&id, mode, point)?;
+                return Ok(CapOutput::Json(json!({ "ok": true, "nativeCef": true })));
+            }
             if !Chromium::is_ours(&id) {
                 // The window engine opens its own inspector. `developerMode` is set here and nowhere else: whatever an app
                 // sent in its place is replaced, and the desktop refuses an inspect that does not carry `true`.

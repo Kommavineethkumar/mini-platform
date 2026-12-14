@@ -10,7 +10,7 @@ import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 
-/** The ids of the notes the last finished answer in this chat was shown, or undefined when there is none to show. */
+/** The Notebook's recorded note IDs for the exact latest run, if its recorded list is available. */
 export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: Record<string, Pick<Run, "memory">>): string[] | undefined {
   const run = conv?.lastRunId ? runs[conv.lastRunId] : undefined;
   return run?.memory?.ids;
@@ -101,6 +101,11 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
   const usedIds = lastAnswerUsed(s.conv, s.runs);
   const used = new Set(showUsed ? usedIds ?? [] : []);
   const usedHere = page.lines.filter((i) => used.has(i.id)).length;
+  const usedStatus = !s.conv?.lastRunId ? "No latest run to check."
+    : !usedIds ? "Memory details for the latest run aren’t available."
+    : usedIds.length === 0 ? "No Notebook lines were listed for the latest run."
+    : !showUsed ? ""
+    : usedHere ? `${usedHere} of these lines were used.` : "None of these lines were used.";
   return (
     <div class="nb" aria-label="Notebook">
       <div class="nb-tools">
@@ -108,7 +113,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
           <Icon name="eye" size={11} />Show what the last answer used
         </button>
         <span class="muted nb-count" role="status">
-          {!usedIds ? "No answer in this chat has used memory yet." : showUsed ? (usedHere ? `${usedHere} of these lines were used.` : "None of these lines were used.") : ""}
+          {usedStatus}
         </span>
       </div>
       {page.waiting.length > 0 && (

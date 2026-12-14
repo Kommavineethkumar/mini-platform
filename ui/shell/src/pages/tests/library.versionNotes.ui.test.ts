@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { AppDetail } from "../library/AppDetail";
 import { api } from "../../api/client";
+import { contexts } from "../../state/store";
 import type { RichEntry } from "../library/logic";
 
 const entry = (o: Partial<RichEntry> = {}): RichEntry => ({
@@ -20,8 +21,8 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const show = (e: RichEntry) => act(async () => {
-  render(h(AppDetail, { entry: e, tree: undefined, onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root);
+const show = (e: RichEntry, onClose = () => {}) => act(async () => {
+  render(h(AppDetail, { entry: e, tree: undefined, onClose, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root);
 });
 
 async function open(e: RichEntry) {
@@ -64,11 +65,110 @@ it("distinguishes a failed Portal history read from the listed version", async (
   ]);
 });
 
+const versionsPath = "/packages/dev.acme.notes/versions";
+const retryHistory = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Retry version history");
+const settledRetryHistory = async () => {
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Version history couldn’t be loaded"));
+  return retryHistory();
+};
+const activeWorkspace = (workspace: "a" | "b") => {
+  contexts.value = {
+    local: [{ id: "local:fixture-a", name: "Fixture A" }, { id: "local:fixture-b", name: "Fixture B" }],
+    accounts: [],
+    active: { workspace: `local:fixture-${workspace}` },
+  };
+};
+const deferredHistory = () => {
+  let finish!: (value: { versions: { version: string }[] }) => void;
+  const pending = new Promise<{ versions: { version: string }[] }>(resolve => { finish = resolve; });
+  return { pending, finish };
+};
+
+it("retries only once in the same Library details sheet and retains the listed version and notes while checking", async () => {
+  const next = deferredHistory();
+  const recovered = { versions: [{ version: "1.2.0" }, { version: "1.1.3" }] };
+  const portal = vi.spyOn(api, "portal").mockRejectedValueOnce(new Error("Fixture unavailable")).mockReturnValueOnce(next.pending);
+  try {
+    await show(entry({ whatsNew: "Still the listed notes." }));
+    const action = await settledRetryHistory();
+    expect(action).toBeDefined();
+    await act(() => { action?.click(); action?.click(); });
+    expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath], ["prt_1", "GET", versionsPath]]);
+    expect(document.body.querySelector('[role="status"]')?.textContent).toBe("Checking version history…");
+    expect(notes()[0]?.textContent).toBe("Still the listed notes.");
+    expect(notes()[0]?.previousElementSibling?.textContent).toContain("listed");
+    await act(async () => { next.finish(recovered); await next.pending; });
+    expect(notes()[0]?.previousElementSibling?.textContent).toContain("latest");
+    expect(document.body.textContent).toContain("1.1.3");
+    expect(document.body.textContent).not.toContain("Checking version history…");
+    expect(retryHistory()).toBeUndefined();
+    expect(portal).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => { next.finish(recovered); await next.pending; });
+  }
+});
+
+it("ignores a held retry from the previous Library version-history source", async () => {
+  const next = deferredHistory();
+  const prior = contexts.peek();
+  const originalHistory = { versions: [{ version: "1.2.0" }, { version: "1.1.3" }] };
+  const portal = vi.spyOn(api, "portal").mockRejectedValueOnce(new Error("Source A unavailable"))
+    .mockReturnValueOnce(next.pending).mockResolvedValueOnce({ versions: [{ version: "2.0.0" }, { version: "1.9.5" }] });
+  try {
+    activeWorkspace("a");
+    await show(entry({ whatsNew: "A notes" }));
+    const action = await settledRetryHistory();
+    expect(action).toBeDefined();
+    await act(() => action?.click());
+    await act(() => activeWorkspace("b"));
+    await show(entry({ source: "portal:prt_2", version: "2.0.0", whatsNew: "B notes" }));
+    await vi.waitFor(() => expect(notes()[0]?.textContent).toBe("B notes"));
+    await act(async () => { next.finish(originalHistory); await next.pending; action?.click(); });
+    expect(notes()[0]?.textContent).toBe("B notes");
+    expect(document.body.textContent).toContain("1.9.5");
+    expect(document.body.textContent).not.toContain("1.1.3");
+    expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath], ["prt_1", "GET", versionsPath], ["prt_2", "GET", versionsPath]]);
+  } finally {
+    await act(async () => { next.finish(originalHistory); await next.pending; render(null, root); contexts.value = prior; });
+  }
+});
+
+it("does not let an old Library history button retry after leaving and returning to the same context", async () => {
+  const prior = contexts.peek();
+  const portal = vi.spyOn(api, "portal").mockRejectedValue(new Error("Fixture unavailable"));
+  try {
+    activeWorkspace("a");
+    await show(entry({ whatsNew: "Original notes" }));
+    const old = await settledRetryHistory();
+    expect(old).toBeDefined();
+    await act(() => { activeWorkspace("b"); activeWorkspace("a"); old?.click(); });
+    expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath]]);
+    expect(retryHistory()).toBeUndefined();
+    expect(notes()[0]?.textContent).toBe("Original notes");
+  } finally {
+    await act(() => { render(null, root); contexts.value = prior; });
+  }
+});
+
+it("retires a failed history button synchronously when its detail sheet is dismissed", async () => {
+  const portal = vi.spyOn(api, "portal").mockRejectedValue(new Error("Fixture unavailable"));
+  const close = vi.fn();
+  await show(entry(), close);
+  const old = await settledRetryHistory();
+  const dismiss = document.body.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  expect(old).toBeDefined();
+  if (!dismiss) throw new Error("Missing detail close button");
+  await act(() => { dismiss.click(); old?.click(); });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath]]);
+});
+
 it("does not need Portal history to show the bundled version and its notes", async () => {
   const portal = vi.spyOn(api, "portal");
   await show(entry({ source: "local", whatsNew: "Bundled notes." }));
   await vi.waitFor(() => expect(notes()[0]?.textContent).toBe("Bundled notes."));
   expect(document.body.textContent).not.toContain("Version history couldn’t be loaded");
+  expect(retryHistory()).toBeUndefined();
   expect(portal).not.toHaveBeenCalled();
 });
 

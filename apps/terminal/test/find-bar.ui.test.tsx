@@ -49,6 +49,57 @@ it("does not search unfinished composition or let its keypresses move or close F
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+it.each(["Match case", "Regular expression", "Next match"])("lets Escape dismiss Terminal Find from %s", async label => {
+  const pane = document.body.appendChild(document.createElement("button"));
+  const bubbled = vi.fn();
+  window.addEventListener("keydown", bubbled);
+  const change = vi.fn(), step = vi.fn(), close = vi.fn(() => pane.focus());
+  try {
+    await act(() => render(<FindBar state={{ ...FIND_CLOSED, open: true, query: "fixture", count: 2 }}
+      focusTick={0} onChange={change} onStep={step} onClose={close} />, root));
+    const option = [...root.querySelectorAll("button")].find(button => (button.getAttribute("aria-label") ?? button.title) === label);
+    if (!option) throw new Error(`Missing Find control: ${label}`);
+    const press = (target: HTMLElement, extra: KeyboardEventInit = {}, prepare?: (event: KeyboardEvent) => void) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...extra });
+      prepare?.(event);
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    pane.focus();
+    const outside = press(pane);
+    expect(outside.defaultPrevented).toBe(false);
+    expect(bubbled).toHaveBeenLastCalledWith(outside);
+
+    option.focus();
+    expect(document.activeElement).toBe(option);
+    await act(() => {
+      expect(press(option, { isComposing: true }).defaultPrevented).toBe(false);
+      expect(press(option, {}, event => Object.defineProperty(event, "keyCode", { value: 229 })).defaultPrevented).toBe(false);
+      expect(press(option, { altKey: true }).defaultPrevented).toBe(false);
+      const claimed = press(option, {}, event => event.preventDefault());
+      expect(bubbled).toHaveBeenLastCalledWith(claimed);
+      press(option, { repeat: true });
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(option);
+
+    bubbled.mockClear();
+    await act(() => {
+      expect(press(option).defaultPrevented).toBe(true);
+      expect(bubbled).not.toHaveBeenCalled();
+      press(option); // A repeat dispatch to the retiring control can't close again.
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(pane);
+    expect(change).not.toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", bubbled);
+    pane.remove();
+  }
+});
+
 it("ignores input, match stepping and option clicks after closing the current Find bar", async () => {
   const change = vi.fn(), step = vi.fn(), close = vi.fn();
   const state = { ...FIND_CLOSED, open: true, query: "fixture" };

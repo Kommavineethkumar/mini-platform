@@ -432,7 +432,29 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
   // Nothing visited yet: the row offers suggestions (until hidden, or until there are bookmarks of the person's own) and the import line.
   const fresh = !privateTab && !recent.length;
   const starterKeys = new Set(STARTERS.map((x) => bookmarkUrlKey(x.url)));
-  const showStarters = fresh && startersHidden.value === false && marks.every((b) => starterKeys.has(bookmarkUrlKey(b.url)));
+  const hidden = startersHidden.value;
+  const showStarters = fresh && hidden === false && marks.every((b) => starterKeys.has(bookmarkUrlKey(b.url)));
+  const hideSuggestions = useRef<HTMLButtonElement>(null);
+  const showSuggestions = useRef<HTMLButtonElement>(null);
+  const suggestionFocus = useRef<{ from: HTMLButtonElement; hidden: boolean; owner: string }>();
+  const suggestionOwner = () => {
+    const { account, org, workspace, project } = mini.context ?? {};
+    return JSON.stringify([account, org, workspace, project, viewer?.id, viewer?.profile, privateTab]);
+  };
+  const toggleSuggestions = (hide: boolean, e: MouseEvent) => {
+    const from = e.currentTarget;
+    suggestionFocus.current = from instanceof HTMLButtonElement && from === document.activeElement
+      ? { from, hidden: hide, owner: suggestionOwner() } : undefined;
+    setStartersHidden(hide);
+  };
+  useLayoutEffect(() => {
+    const focus = suggestionFocus.current;
+    suggestionFocus.current = undefined;
+    if (!focus || focus.hidden !== hidden || focus.owner !== suggestionOwner()) return;
+    const active = document.activeElement;
+    if (active !== focus.from && active !== document.body) return;
+    (hidden ? showSuggestions.current : hideSuggestions.current)?.focus({ preventScroll: true });
+  }, [hidden, showStarters, fresh]);
   const lists = { recent: privateTab ? [] : recent, bookmarks: showStarters ? [] : marks.slice(0, START_TILES) };
   const both = lists.recent.length > 0 && lists.bookmarks.length > 0;
   const stored = startPick.value;
@@ -457,7 +479,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : undefined} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}
           </div>
         </section>
       )}
@@ -465,7 +487,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
         <section class="start-picks starters" aria-label="Suggested sites">
           <div class="start-picks-head">
             <span />
-            <button type="button" class="start-link" onClick={() => setStartersHidden(true)}>Hide suggestions</button>
+            <button ref={hideSuggestions} type="button" class="start-link" onClick={e => toggleSuggestions(true, e)}>Hide suggestions</button>
           </div>
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} />)}</div>
         </section>
@@ -473,7 +495,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
       {fresh && (
         <div class="start-import">
           <ImportBookmarksButton kind="ghost" label="Bring your bookmarks from another browser" />
-          {startersHidden.value === true && <Button size="sm" kind="ghost" onClick={() => setStartersHidden(false)}>Show suggestions</Button>}
+          {hidden === true && <button ref={showSuggestions} type="button" class="btn ghost sm" onClick={e => toggleSuggestions(false, e)}>Show suggestions</button>}
         </div>
       )}
     </div></div></div>

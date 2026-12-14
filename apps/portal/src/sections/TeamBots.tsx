@@ -143,6 +143,9 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
 
 export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot: TeamBot | null; workspaces: Workspace[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const [f, setF] = useState<BotForm>(() => (bot ? formFromBot(bot) : blankBot()));
+  const initial = useRef(f);
+  const latest = useRef(f);
+  const [closeBlocked, setCloseBlocked] = useState(false);
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   const closed = useRef(false);
@@ -153,8 +156,18 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
     closed.current = true;
     onClose();
   };
+  const incidentalClose = () => {
+    if (!saving.current && JSON.stringify(latest.current) !== JSON.stringify(initial.current)) {
+      setCloseBlocked(true);
+      return;
+    }
+    close();
+  };
   const errors = validateBot(f);
-  const set = <K extends keyof BotForm>(k: K, v: BotForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof BotForm>(k: K, v: BotForm[K]) => {
+    latest.current = { ...latest.current, [k]: v };
+    setF(latest.current);
+  };
   const e = (k: keyof typeof errors) => (show ? errors[k] : undefined);
   const hint = (k: keyof typeof errors, text: string) => (e(k) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{e(k)}</span> : text);
 
@@ -174,9 +187,10 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
   };
 
   return (
-    <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={close}
+    <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={incidentalClose}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+        {closeBlocked && <p role="status">Unsaved team bot changes. Keep editing or use Cancel to discard them.</p>}
         <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
         <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
         <Field label="Tagline" value={f.tagline} placeholder="One line under the name" onInput={(v) => set("tagline", oneLine(v).slice(0, TEAM_BOT_IDENTITY.tagline))} error={e("tagline")} hint={`${f.tagline.length} / ${TEAM_BOT_IDENTITY.tagline}`} />

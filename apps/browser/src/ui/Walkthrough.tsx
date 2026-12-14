@@ -867,6 +867,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode} placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
+        {busy && canConnect() && <p role="status">Connecting to the walkthrough…</p>}
         {savedReadFailed && <div>
           <p role="alert">Couldn’t load your saved walkthrough from this device.</p>
           <Button disabled={savedBusy || busy} onClick={() => retrySavedRead.current?.()}>Retry saved walkthrough</Button>
@@ -1108,7 +1109,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     <section aria-label="Live walkthrough">
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
-        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} following</span></span>
+        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
         <Button size="sm" icon="copy" onClick={async () => { if (!isCurrent()) return; const copied = await copyText(s.code, isCurrent); if (!isCurrent()) return; if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code"); }}>Copy invite code</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}

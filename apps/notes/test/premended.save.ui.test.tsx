@@ -192,6 +192,51 @@ describe("a failed save in Notes with Pre-mended", () => {
     expect(apiMocks.create).not.toHaveBeenCalled();
   });
 
+  it.each(["changed", "unchanged"] as const)("only falls back to Copy the text for the exact %s Notes draft", async condition => {
+    await say(true);
+    let refuse!: (reason: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    const writeText = vi.fn(() => held);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const copied: string[] = [];
+    const execCommand = vi.fn(() => { copied.push(editor().value); return true; });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: execCommand });
+    try {
+      apiMocks.update.mockRejectedValueOnce(fail("worker_error", "No note with id n_1"));
+      const original = "Plan\nkeep me";
+      const newer = "Plan\nnewer unsubmitted words";
+      await type(original);
+      const field = editor();
+      const select = vi.spyOn(field, "select");
+      await act(() => { must(button("Copy the text")).click(); });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(original);
+      if (condition === "changed") await act(() => {
+        field.value = newer;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => { refuse(new Error("synthetic clipboard refusal")); });
+      await tick();
+      if (condition === "changed") {
+        expect(execCommand).not.toHaveBeenCalled();
+        expect(select).not.toHaveBeenCalled();
+        expect(editor().value).toBe(newer);
+        expect(host.textContent).not.toContain("Copied the text.");
+      } else {
+        expect(execCommand).toHaveBeenCalledExactlyOnceWith("copy");
+        expect(select).toHaveBeenCalledTimes(1);
+        expect(copied).toEqual([original]);
+      }
+      expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      if (exec) Object.defineProperty(document, "execCommand", exec);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("no storage permission has no button and points to Settings", async () => {
     await say(true);
     apiMocks.update.mockRejectedValueOnce(fail("capability_not_granted", "storage.kv not granted"));

@@ -70,6 +70,27 @@ const handler = (c: string) => { const fn = sdk.sidebar.get(c); if (!fn) throw n
 type KeptPlaces = { more: { id: string }[] };
 
 describe("Notes answers the sidebar for its pinned-note rows", () => {
+  it.each([QUEUE, OTHER])("does not confirm personal sidebar Unpin from an unrelated or still-pinned receipt ($id)", async receipt => {
+    apiMocks.update.mockResolvedValueOnce(receipt);
+    await mount();
+    await command("activate", { id: "n_1" });
+    const unpinLabel = 'button[aria-label="Unpin note"]';
+    expect(host.querySelector(unpinLabel)).toBeTruthy();
+    expect(await command("action", { id: "n_1", action: "unpin" })).toEqual({ done: false });
+    expect(ta().value).toBe(QUEUE_TEXT);
+    expect(host.querySelector(unpinLabel)).toBeTruthy();
+    expect(host.textContent).toContain("Notes could not confirm the unpin.");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { pinned: false }, "local:ws_1");
+  });
+
+  it("confirms personal sidebar Unpin from the exact unpinned note", async () => {
+    await mount();
+    await command("activate", { id: "n_1" });
+    expect(await command("action", { id: "n_1", action: "unpin" })).toEqual({ done: true });
+    expect(host.querySelector('button[aria-label="Pin note"]')).toBeTruthy();
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { pinned: false }, "local:ws_1");
+  });
+
   it("activate opens that note", async () => {
     await mount();
     expect(await command("activate", { id: "n_1" })).toEqual({ opened: true });

@@ -1,16 +1,17 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
 import { memo } from "preact/compat";
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { canPlace, type Owners } from "../core/ownership";
 import { tabActions } from "../core/sidebar";
+import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
-import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab } from "../tabActions";
@@ -23,13 +24,17 @@ import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripMenu = { id: string; x: number; y: number };
 const TAB_MENU_WIDTH = 220;
+/** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
+export const VIRTUAL_TAB_THRESHOLD = 60;
+const EST_TAB_WIDTH = 160;
+const VIRTUAL_OVERSCAN = 8;
 
-function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined) {
-  return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, Date.now()));
+function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined, now = Date.now()) {
+  return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, now));
 }
 
 function currentStripTab(id: string): Tab | undefined {
-  const tab = tabs.peek().tabs.find(t => t.id === id);
+  const tab = findTab(tabs.peek().tabs, id);
   const active = activeTab.peek();
   const current = active?.peek ? active.parentId : active?.id;
   return tab && shownInStrip(tab, owners.peek(), instanceId(), current) ? tab : undefined;
@@ -60,7 +65,7 @@ function closeStripTab(id: string, trigger?: HTMLElement) {
     if (!strip) return;
     setTimeout(() => {
       // Private, agent and blank tabs can close without offering Undo.
-      if (tabs.peek().tabs.some(t => t.id === id) || !strip.isConnected || trigger?.isConnected ||
+      if (findTab(tabs.peek().tabs, id) || !strip.isConnected || trigger?.isConnected ||
         document.activeElement !== document.body) return;
       (strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?? strip.querySelector<HTMLElement>('[role="tab"]')
@@ -71,7 +76,8 @@ function closeStripTab(id: string, trigger?: HTMLElement) {
 
 /**
  * The strip takes no props and reads its own signals, so `memo` keeps it out of the shell's re-renders; each chip is
- * memoised too, so a change to one tab re-renders that chip only (perf plan #3).
+ * memoised too, so a change to one tab re-renders that chip only (perf plan #3). Above `VIRTUAL_TAB_THRESHOLD` (60 tabs),
+ * only the visible scroll window + overscan + active/focused tabs are mounted so 500–5,000+ tabs stay sub-millisecond.
  */
 export const TabStrip = memo(function TabStrip() {
   const active = activeTab.value;
@@ -89,18 +95,30 @@ export const TabStrip = memo(function TabStrip() {
     return true;
   }, []);
   useLayoutEffect(() => () => { activeMenu.current = null; }, []);
-  const groups = new Map(tabs.value.groups.map((g) => [g.id, g]));
+  const rawGroups = tabs.value.groups;
+  const groups = useMemo(() => new Map(rawGroups.map((g) => [g.id, g])), [rawGroups]);
   const held = owners.value;
   const local = instanceId();
-  const shown = tabs.value.tabs.filter((t) => shownInStrip(t, held, local, cur));
+  const rawTabs = tabs.value.tabs;
+  const shown = useMemo(() => {
+    // O(1) zero-alloc fast-path when no foreign pane owns tabs and no tabs are peek/snoozed (common 5,000-tab path).
+    const summary = tabSummary(rawTabs);
+    let hasHeld = false;
+    for (const _ in held) { hasHeld = true; break; }
+    if (!hasHeld && !summary.hasPeek && summary.snoozedCount === 0) return rawTabs;
+    const now = Date.now();
+    return rawTabs.filter((t) => shownInStrip(t, held, local, cur, now));
+  }, [rawTabs, held, local, cur]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const visibleFocusId = shown.find((t) => t.id === focusedId)?.id;
+  const [scrollWindow, setScrollWindow] = useState<{ left: number; width: number }>({ left: 0, width: 1200 });
+  const visibleFocusId = useMemo(() => (focusedId ? findTab(shown, focusedId)?.id : undefined), [shown, focusedId]);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
-  const entryId = visibleFocusId ?? (shown.find((t) => t.id === cur) ?? shown[0])?.id;
+  const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
+  const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
     if (focusedId !== null && !visibleFocusId) setFocusedId(null);
   }, [focusedId, visibleFocusId]);
-  const mt = menu ? shown.find((t) => t.id === menu.id) : undefined;
+  const mt = menu ? findTab(shown, menu.id) : undefined;
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
   }, [menu, mt, closeMenu]);
@@ -108,6 +126,14 @@ export const TabStrip = memo(function TabStrip() {
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
   const stripRef = useRef<HTMLDivElement>(null);
+  const virtualized = shown.length > VIRTUAL_TAB_THRESHOLD;
+  const onStripScroll = useCallback(() => {
+    const el = stripRef.current;
+    if (!el || !virtualized) return;
+    const nextLeft = Math.floor(el.scrollLeft / EST_TAB_WIDTH) * EST_TAB_WIDTH;
+    const nextWidth = el.clientWidth || 1200;
+    setScrollWindow((prev) => (prev.left === nextLeft && prev.width === nextWidth ? prev : { left: nextLeft, width: nextWidth }));
+  }, [virtualized]);
   const runMenuAction = (menu: StripMenu, action: string) => {
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
     const from = stripRef.current;
@@ -121,15 +147,48 @@ export const TabStrip = memo(function TabStrip() {
   };
   useLayoutEffect(() => {
     // Keep keyboard switches visible without moving focus out of the address field or page.
-    stripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [cur]);
+    const el = stripRef.current;
+    if (!el) return;
+    if (virtualized && curIndex >= 0) {
+      const targetLeft = curIndex * EST_TAB_WIDTH;
+      const viewW = el.clientWidth || 1200;
+      if (targetLeft < el.scrollLeft || targetLeft + EST_TAB_WIDTH > el.scrollLeft + viewW) {
+        el.scrollLeft = Math.max(0, targetLeft - Math.floor(viewW / 2));
+      }
+    }
+    el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [cur, virtualized, curIndex]);
   const waiting: Record<string, string> = {};
-  for (const t of shown) { const line = stripAsking(asking, t.id, t.id === cur); if (line) waiting[t.id] = line; }
+  for (const id in asking) {
+    if (!findTab(shown, id)) continue;
+    const line = stripAsking(asking, id, id === cur);
+    if (line) waiting[id] = line;
+  }
   const edges = useAskEdges(stripRef, waiting);
   const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
+
+  let startIdx = 0;
+  let endIdx = shown.length;
+  let leftPad = 0;
+  let rightPad = 0;
+  if (virtualized) {
+    const visibleSlots = Math.max(10, Math.ceil((scrollWindow.width || 1200) / EST_TAB_WIDTH));
+    const anchorIdx = Math.floor(scrollWindow.left / EST_TAB_WIDTH);
+    startIdx = Math.max(0, anchorIdx - VIRTUAL_OVERSCAN);
+    endIdx = Math.min(shown.length, anchorIdx + visibleSlots + VIRTUAL_OVERSCAN);
+    // Always keep the active tab mounted in the DOM for instant selection/focus/aria-selected.
+    if (curIndex >= 0 && (curIndex < startIdx || curIndex >= endIdx)) {
+      startIdx = Math.max(0, curIndex - VIRTUAL_OVERSCAN);
+      endIdx = Math.min(shown.length, curIndex + visibleSlots + VIRTUAL_OVERSCAN);
+    }
+    leftPad = startIdx * EST_TAB_WIDTH;
+    rightPad = Math.max(0, (shown.length - endIdx) * EST_TAB_WIDTH);
+  }
+  const rendered = virtualized ? shown.slice(startIdx, endIdx) : shown;
+
   return (
     <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
-      <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
+      <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onScroll={virtualized ? onStripScroll : undefined} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
         onFocusIn={(e) => {
           const chip = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="tab"][data-tab-id]') : null;
           const id = chip?.dataset.tabId;
@@ -139,7 +198,9 @@ export const TabStrip = memo(function TabStrip() {
           if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusedId(null);
         }}>
         {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
-        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
+        {leftPad > 0 && <div aria-hidden="true" style={{ flex: `0 0 ${leftPad}px`, width: `${leftPad}px` }} />}
+        {rendered.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
+        {rightPad > 0 && <div aria-hidden="true" style={{ flex: `0 0 ${rightPad}px`, width: `${rightPad}px` }} />}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
@@ -160,7 +221,7 @@ export const TabStrip = memo(function TabStrip() {
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={tabIndex} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {

@@ -19,9 +19,10 @@ import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
 import { seamPassages, withPassage } from "./seamPassage";
 import { KV, type Tab } from "./core/types";
+import { findTab, tabSummary } from "./core/tabs";
 import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
-import { dropThumbs, maybeCapture } from "./thumbs";
+import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
@@ -450,28 +451,38 @@ async function endUncommitted(tabId: string, txn: Transition | undefined) {
 }
 const transferPending = (id: string) => uncommitted.has(id) && pages.value[id]?.wvId !== uncommitted.get(id);
 
-/** Claim the right to place `tabId`'s page. False when another live Browser view already holds it. */
-function acquire(tabId: string): Promise<boolean> {
+type Placement = "acquired" | "elsewhere" | "unconfirmed";
+
+/** Only a live foreign entry justifies offering to move the page. A missing
+ * confirmation can also mean a concurrent cleanup or an unavailable store. */
+function acquire(tabId: string): Promise<Placement> {
   return serial(async () => {
     const me = viewInstance();
-    const o = await readOwners();
-    if (!canPlace(o, tabId, me, Date.now())) return false;
-    if (fencing === "on" && uncommitted.has(tabId)) {
-      // A take of this document is placing a replacement: only its own transaction entitles it. Once another take
-      // preempted it, the placement path must not make this view the holder behind the winner's back.
-      const rec = await readRecord(hostKv, tabId).catch(() => "corrupt" as const);
-      if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return false;
-    } else if (fencing === "on") {
-      // The record decides: a holder that is not live in the owners map may be replaced (fenced: if it runs again, its
-      // heartbeat sees it lost the tab); a live transaction of another view keeps the tab where it is.
-      const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
-        .catch((e) => (legacyHost(e) ? true : false));
-      if (!ok) return false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const o = await storedOwners();
+      if (!canPlace(o, tabId, me, Date.now())) return "elsewhere";
+      if (fencing === "on" && uncommitted.has(tabId)) {
+        // Only this document's transaction may place a replacement.
+        const rec = await readRecord(hostKv, tabId);
+        if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return "unconfirmed";
+      } else if (fencing === "on") {
+        // Recheck the fence even on retry. A concurrent take may have won.
+        const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
+          .catch((e) => legacyHost(e));
+        if (!ok) return "unconfirmed";
+      }
+      // A competing owner may have appeared since the first read or during a CAS retry.
+      const written = await updateOwners((cur) => {
+        const now = Date.now();
+        return canPlace(cur, tabId, me, now) ? claim(cur, tabId, me, now) : undefined;
+      });
+      if (written) await sleep(80);
+      const confirmed = ownerOf(await storedOwners(), tabId, Date.now());
+      if (confirmed === me) return "acquired";
+      if (confirmed) return "elsewhere";
+      if (!tabs.value.tabs.some((tab) => tab.id === tabId)) break;
     }
-    // Only this tab's entry changes; owners other views wrote meanwhile (this tab's included, checked below) stay.
-    await updateOwners((cur) => claim(cur, tabId, me, Date.now()));
-    await sleep(80);
-    return ownerOf(await readOwners(), tabId, Date.now()) === me;
+    return "unconfirmed";
   });
 }
 
@@ -600,9 +611,13 @@ export async function ownershipBeat() {
     const still = heldTabs().filter((id) => !fenced.has(id));
     const inFlightTransfer = (id: string) =>
       pendingCommits.get(id)?.kind === "transfer" || (pendingTransferOwners.has(id) && !held(id)) || transferPending(id);
+    // Between claiming a new tab and attaching its page, heldTabs() cannot
+    // see it yet. Preserve only claims already published by this view. Queued
+    // creates must never claim a tab before acquire() checks its owner record.
+    const opening = [...creating.keys()].filter((id) => o[id]?.instance === me && !fenced.has(id));
     const draft = heartbeat(
       o,
-      [...new Set([...still, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
+      [...new Set([...still, ...opening, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
       me,
       now,
       new Set(tabs.value.tabs.map((t) => t.id)),
@@ -1074,10 +1089,14 @@ export function ensurePage(tab: Tab): Promise<void> {
     if (mode.value === "unknown") await resolveMode();
     await enginesSettled();
     if (held(tab.id)) return;
-    if (!(await acquire(tab.id))) { setPage(tab.id, { elsewhere: true }); return; }
+    const placement = await acquire(tab.id).catch(() => "unconfirmed" as const);
+    if (held(tab.id) || !tabs.value.tabs.some((t) => t.id === tab.id)) return;
+    if (placement === "elsewhere") { setPage(tab.id, { elsewhere: true, failed: undefined }); return; }
+    if (placement === "unconfirmed") {
+      setPage(tab.id, { elsewhere: false, loading: false, failed: "Mini couldn’t confirm the tab’s location. Try again." });
+      return;
+    }
     if (pages.value[tab.id]?.elsewhere) setPage(tab.id, { elsewhere: false });
-    // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
-    if (held(tab.id)) return;
     const target = targetFor(tab);
     const ask = askFor(tab, target);
     if (ask) {
@@ -1354,14 +1373,39 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   void opts;
 }
 
+const MAX_SLEPT_SCROLLS = 512;
+const preconnectSeen = new Map<string, number>();
+
+/**
+ * Speculatively warm DNS + TCP/TLS/QUIC for an `http(s)` URL (30s deduplicated) on tab hover or omnibox intent
+ * so navigating or waking a hibernated tab out of 5,000 starts rendering immediately.
+ */
+export function preconnectUrl(url: string | undefined): void {
+  if (!url || standalone || !mini.cap) return;
+  if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  const slash = url.indexOf("/", url.indexOf("://") + 3);
+  const origin = slash > 0 ? url.slice(0, slash) : url;
+  const now = Date.now();
+  const prev = preconnectSeen.get(origin);
+  if (prev !== undefined && now - prev < 30_000) return;
+  if (preconnectSeen.size >= 128) preconnectSeen.clear();
+  preconnectSeen.set(origin, now);
+  void mini.cap("host.webview", "preconnect", { url: origin }).catch(() => {});
+}
+
 export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
   // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
   const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
   if (stillAllowed && !stillAllowed()) return;
   await dispatch({ type: "sleep", id: tabId });
-  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
+  const list = tabs.value.tabs;
+  if (findTab(list, tabId)?.sleeping) {
     await closePage(tabId);
-    for (const id of sleptAt.keys()) if (!tabs.value.tabs.some((t) => t.id === id)) sleptAt.delete(id);
+    for (const id of sleptAt.keys()) if (!findTab(list, id)) sleptAt.delete(id);
+    if (sleptAt.size >= MAX_SLEPT_SCROLLS) {
+      const oldest = sleptAt.keys().next().value;
+      if (oldest !== undefined) sleptAt.delete(oldest);
+    }
     sleptAt.set(tabId, worthRestoring(at) ? at : null);
   }
 }
@@ -1556,9 +1600,13 @@ export const AUDIO_POLL_MS = 5000;
 /** What the tab manager needs to know about this view's pages (tabManager.ts). */
 function lifeView(): LifeView {
   const p = pages.value, frames = iframeSrc.value;
+  const openIds = new Set<string>();
+  for (const id in p) if (p[id]?.wvId) openIds.add(id);
+  for (const id in frames) if (frames[id]) openIds.add(id);
   return {
     tabs: tabs.value,
     hasPage: (id) => !!p[id]?.wvId || !!frames[id],
+    openIds,
     hostVisit: (id) => {
       const wvId = p[id]?.wvId;
       return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
@@ -1640,12 +1688,17 @@ export function startPageEffects() {
   // Chromium reports sound with `audible` events (pageAudio.ts skips its pages); other engines are asked, but only while
   // someone can see the indicator or an agent tab may be making sound. The tab manager asks once more before a discard.
   const needsAudioPoll = computed(() => {
-    if (!shown.value && !tabs.value.tabs.some((t) => t.agent)) return false;
+    const list = tabs.value.tabs;
+    if (!shown.value && !tabSummary(list).hasAgent) return false;
     const curPages = pages.value;
-    return tabs.value.tabs.some((t) => {
-      const p = curPages[t.id];
-      return p?.wvId && !p.loading && p.adapter !== "offscreen" && (!t.muted || audible.value.has(t.id));
-    });
+    const aud = audible.value;
+    for (const id in curPages) {
+      const p = curPages[id];
+      if (!p?.wvId || p.loading || p.adapter === "offscreen") continue;
+      const t = findTab(list, id);
+      if (t && (!t.muted || aud.has(id))) return true;
+    }
+    return false;
   });
   uiTimers.push(effect(() => {
     if (!needsAudioPoll.value) return;
@@ -1675,6 +1728,7 @@ export function startPageEffects() {
   const lifecycle = createTabManager({
     view: lifeView,
     settings: () => settings.value,
+    totalMemoryBytes: () => ("hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined),
     paneBudget: (max) => {
       const local = new Set<string>();
       for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
@@ -1686,7 +1740,16 @@ export function startPageEffects() {
     onPressure: (cb) => {
       // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
       // it to apps (or a test double without an event stream) simply never calls back.
-      try { return mini.on("memoryPressure", (e: unknown) => { const l = pressureLevelOf(e); if (l) cb(l); }); } catch { return () => {}; }
+      try {
+        return mini.on("memoryPressure", (e: unknown) => {
+          const l = pressureLevelOf(e);
+          if (l) {
+            if (l === "critical") trimThumbs(0);
+            else if (l === "warning") trimThumbs(8);
+            cb(l);
+          }
+        });
+      } catch { return () => {}; }
     },
   });
   setLocalOcclusion(occludeOwnPage);

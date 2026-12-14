@@ -9,7 +9,6 @@ import { syncFrameLayerNow } from "./layer/placeNow";
 
 export const SLIDE_DURATION_MS = 180;
 export const SLIDE_REDUCED_DURATION_MS = 180;
-export const SLIDE_EASING = "cubic-bezier(.2, .9, .2, 1)";
 const RAIL_W = 68;
 
 /** True while a Collapse slide is gliding the docked sidebar off-screen so Frame keeps it mounted. */
@@ -21,6 +20,22 @@ export const sidebarSliding = signal(false);
 let liveSlideW: number | null = null;
 /** Current live --sbw (integer px) during an active Slide glide, or null when idle. */
 export function currentSlideW(): number | null { return liveSlideW; }
+
+// The Island app lives in a fixed iframe outside the band. Move it on the same
+// layout pass as the page, before the browser can paint either at the old edge.
+let placeIsland: (() => void) | null = null;
+export function onSidebarPlacement(place: () => void): () => void {
+  placeIsland = place;
+  return () => { if (placeIsland === place) placeIsland = null; };
+}
+function syncSidebarLayout() {
+  placeIsland?.();
+  syncFrameLayerNow(true);
+}
+
+function bandProgress(w: number, full: number, inset: number) {
+  return Math.max(0, Math.min(1, (w - inset) / Math.max(1, full - inset))).toFixed(4);
+}
 
 export function isReducedMotion(): boolean {
   if (typeof document === "undefined") return true;
@@ -34,12 +49,10 @@ function widthFor(mode: SidebarMode, fullW: number): number {
   return mode === "full" ? fullW : mode === "rail" ? RAIL_W : 0;
 }
 
-/** Smooth S-curve (easeInOutCubic): gentle acceleration on frame 1 (no 68px frame-1 jerk) and soft landing. */
+/** Smoothstep has zero endpoint speeds and peak slope 1.5, half the old piecewise cubic peak. */
 export function easeSidebarGlide(t: number): number {
   const clamped = t <= 0 ? 0 : t >= 1 ? 1 : t;
-  return clamped < 0.5
-    ? 4 * clamped * clamped * clamped
-    : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
+  return clamped * clamped * (3 - 2 * clamped);
 }
 
 /**
@@ -58,7 +71,7 @@ export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, 
 
 /**
  * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes in `"slide"` mode and drives a
- * synchronized 0-hop `--sbw` glide with smooth sidebar content fade/slide, smooth topbar toggle fold
+ * synchronized 0-hop `--sbw` glide with smooth sidebar translation, smooth topbar toggle fold
  * (`--sb-p`), and full support on Reduce Motion machines (180ms glide when Slide is explicitly selected).
  */
 export function useSidebarSlide(
@@ -75,6 +88,7 @@ export function useSidebarSlide(
     toW: number;
     currentW: number;
     fullW: number;
+    inset: number;
     duration: number;
     startAt: number;
     lastNow: number;
@@ -91,7 +105,7 @@ export function useSidebarSlide(
     if (!el || !prev) return;
     if (!enabled || liveDrag || sidebarToggleStyle.peek() !== "slide") {
       if (glideRef.current) glideRef.current.finish();
-      else if (prev !== mode) syncFrameLayerNow(true);
+      else if (prev !== mode) syncSidebarLayout();
       sidebarGlidingOut.value = false;
       sidebarGlidingIn.value = false;
       return;
@@ -111,7 +125,7 @@ export function useSidebarSlide(
     if (active) {
       // O(1) continuous mid-flight reversal: stay strictly in the rAF `now` clock domain (never mix
       // `performance.now()` with WebKit rAF timestamps) and keep >= 90ms duration so reversals never snap shut.
-      const fullW = Math.max(active.fullW, fullWidth, curW, 1);
+      const fullW = Math.max(active.currentW, fullWidth, curW, 1);
       active.fromW = active.currentW;
       active.toW = curW;
       active.fullW = fullW;
@@ -121,11 +135,10 @@ export function useSidebarSlide(
       liveSlideW = active.currentW;
       if (!sidebarSliding.peek()) sidebarSliding.value = true;
       // Restore classes & live CSS vars synchronously before paint so mid-flight Frame re-renders never snap.
-      const openFrac = active.currentW <= 0 ? 0 : active.currentW >= fullW ? 1 : active.currentW / fullW;
       el.classList.add("sb-anim", "sb-live", "sb-sliding");
       el.style.setProperty("--sb-full-w", `${fullW}px`);
       el.style.setProperty("--sbw", `${active.currentW}px`);
-      el.style.setProperty("--sb-p", openFrac.toFixed(4));
+      el.style.setProperty("--sb-p", bandProgress(active.currentW, fullW, active.inset));
       const hiding = curW === 0;
       if (sidebarGlidingOut.peek() !== hiding) sidebarGlidingOut.value = hiding;
       const expanding = curW > 0;
@@ -140,14 +153,14 @@ export function useSidebarSlide(
     if (!plan) {
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
-      syncFrameLayerNow(true);
+      syncSidebarLayout();
       return;
     }
 
     const toW = curW;
     const fullW = Math.max(fullWidth, fromW, toW, 1);
     const isHiding = toW === 0;
-    const isExpanding = fromW === 0 && toW > 0;
+    const isExpanding = mode === "full";
 
     liveSlideW = fromW;
     if (!sidebarSliding.peek()) sidebarSliding.value = true;
@@ -162,6 +175,7 @@ export function useSidebarSlide(
       toW,
       currentW: fromW,
       fullW,
+      inset: fromW && toW ? RAIL_W : parseFloat(getComputedStyle(el).getPropertyValue("--card-gap")) || 0,
       duration: baseDuration,
       startAt: 0,
       lastNow: 0,
@@ -174,11 +188,10 @@ export function useSidebarSlide(
       liveSlideW = w;
       if (w === state.lastW) return;
       state.lastW = w;
-      const openFrac = w <= 0 ? 0 : w >= state.fullW ? 1 : w / state.fullW;
       el.style.setProperty("--sbw", `${w}px`);
-      el.style.setProperty("--sb-p", openFrac.toFixed(4));
+      el.style.setProperty("--sb-p", bandProgress(w, state.fullW, state.inset));
       // Drive FrameLayer + 0-hop native webview.bounds exactly once per vsync.
-      syncFrameLayerNow(true);
+      syncSidebarLayout();
     };
 
     state.finish = () => {
@@ -195,7 +208,7 @@ export function useSidebarSlide(
       if (sidebarSliding.peek()) sidebarSliding.value = false;
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
-      syncFrameLayerNow(true);
+      syncSidebarLayout();
       if (typeof window !== "undefined") window.dispatchEvent(new Event("mini:sidebar-settled"));
     };
 

@@ -18,6 +18,7 @@ const BAD_RECEIPT = "Portal did not confirm this exact verification.";
 const goodId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value);
 const outcome = (value: unknown): value is Outcome => value === "passed" || value === "failed" || value === "unconfirmed";
 const person = (value: Person | undefined) => goodId(value?.id) && typeof value?.name === "string";
+const sameRevision = (a: Revision, b: Revision | null | undefined) => a.number === b?.number && a.binding === b.binding;
 const accepted = (value: Revision | null | undefined) =>
   !!value && Number.isSafeInteger(value.number) && value.number > 0 && /^[a-f0-9]{64}$/.test(value.binding);
 function valid(row: Checkpoint | undefined): row is Checkpoint {
@@ -60,7 +61,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   const [storageWarning, setStorageWarning] = useState("");
   const [working, setWorking] = useState(false);
   const [invalid, invalidate] = useState(false);
-  const [picked, pick] = useState<Outcome | "">("");
+  const [outcomeDraft, pick] = useState<{ revision: Revision; outcome: Outcome }>();
   const [proposalReview, paintProposalReview] = useState<symbol | null>(null);
   const liveProposalReview = useRef<symbol | null>(null);
   const setProposalReview = (open: boolean) => {
@@ -89,6 +90,10 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
       || typeof got.canPropose !== "boolean" || typeof got.canReview !== "boolean") throw new Error(BAD_RECEIPT);
     return { ...got, checkpoints: got.checkpoints.filter(row => row.revision === got.acceptedRevision?.number) };
   }
+  const showReadSnapshot = (next: Snapshot) => {
+    pick(draft => draft && sameRevision(draft.revision, next.acceptedRevision) ? draft : undefined);
+    setSnapshot(next);
+  };
   async function read() {
     if (!current() || running.current) return;
     running.current = true; setWorking(true); setError("");
@@ -107,7 +112,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         }
       }
       const got = await readSnapshot();
-      if (current()) { setSnapshot(got); setProposalReview(false); setSelectedReview(undefined); }
+      if (current()) { showReadSnapshot(got); setProposalReview(false); setSelectedReview(undefined); }
     } catch (e) {
       if (current()) {
         const failure = toPortalError(e);
@@ -129,7 +134,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     setSnapshot(old => old?.acceptedRevision?.number === record.revision ? ({
       ...old, checkpoints: [...old.checkpoints.filter(p => p.id !== record.id), record],
     }) : old);
-    setPending(next); allowRetry(false); allowDismiss(false); pick(""); setProposalReview(false); setSelectedReview(undefined);
+    setPending(next); allowRetry(false); allowDismiss(false); pick(undefined); setProposalReview(false); setSelectedReview(undefined);
     setNotice(action.kind === "review" && record.review?.by.id !== viewer ? "Another reviewer already reviewed this report. Your review was not recorded."
       : action.kind === "review" || record.state === "reviewed" ? "Verification review recorded separately."
       : "Verification report saved; awaiting its own review.");
@@ -150,7 +155,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
       try {
         const fresh = await readSnapshot();
         if (!current()) return;
-        setSnapshot(fresh);
+        showReadSnapshot(fresh);
         const newer = (fresh.acceptedRevision?.number ?? 0) > action.revision.number;
         setError(newer ? `${message} A newer revision is accepted. You can dismiss this check on this device.` : message);
         allowRetry(canWrite(fresh));
@@ -225,7 +230,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         return;
       }
       if (current()) {
-        setPending(undefined); pick(""); setProposalReview(false); setSelectedReview(undefined);
+        setPending(undefined); pick(undefined); setProposalReview(false); setSelectedReview(undefined);
         setNotice("Stopped checking the older revision on this device. Nothing was sent to Portal.");
       }
     } catch {
@@ -234,6 +239,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   }
 
   const revision = snapshot?.acceptedRevision;
+  const picked = outcomeDraft && sameRevision(outcomeDraft.revision, revision) ? outcomeDraft.outcome : "";
   return <section aria-label="Verification checkpoints">
     <h4>Verification checkpoints</h4>
     <Button size="sm" disabled={working} onClick={onClose}>Back to the timeline</Button>
@@ -277,7 +283,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         {viewer && snapshot.canPropose && !storageWarning && !pending && !selectedReview && <>
           <Select label="Reported verification outcome" value={picked} disabled={working || !!proposalReview}
             options={[{ value: "", label: "Choose an outcome" }, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))]}
-            onChange={value => { if (outcome(value) || value === "") pick(value); }} />
+            onChange={value => { if (current() && !running.current) pick(outcome(value) ? { revision, outcome: value } : undefined); }} />
           {proposalReview && picked ? <>
             <p>Report {OUTCOMES[picked].toLowerCase()} for revision {revision.number}? This shares only the outcome with its reviewer.</p>
             <Button size="sm" disabled={working} onClick={() => setProposalReview(false)}>Cancel report</Button>

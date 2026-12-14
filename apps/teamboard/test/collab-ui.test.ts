@@ -208,6 +208,65 @@ describe("organisation board", () => {
     expect(writes()).toEqual([]);
   });
 
+  it.each(["ordinary", "configured"] as const)("uses the saved target in both Table cells for a %s completed task", async mode => {
+    const done = mode === "ordinary" ? "done" : "doing";
+    if (mode === "configured") reviewWorkflow = { reviewColumn: "review", doneColumn: done,
+      reviewerId: "u1", revision: "table-workflow-dates", requireExactReview: true };
+    const historical = offset(-30);
+    const preferences = { view: "table", sort: { key: "due", dir: "desc" } };
+    sdk.kv.set("teamboard.view.prj_1", preferences);
+    tasks = [
+      mk("completed", "Release follow-up", done, 0, { due: historical }),
+      mk("open", "Release follow-up", mode === "ordinary" ? "doing" : "done", 1, { due: historical }),
+      mk("completed-today", "Today's target", done, 2, { due: today }),
+      mk("undated", "No target", done, 3),
+    ];
+    await mount();
+    await vi.waitFor(() => expect(host.querySelector("table.tv")).not.toBeNull());
+    const row = (id: string) => must(host.querySelector(`table [data-task="${id}"]`)?.closest("tr"));
+    const dates = (id: string) => [...row(id).querySelectorAll(".tv-sub .due, .tv-c-due .due")];
+    const assertTarget = (id: string, due: string) => {
+      const shown = dates(id);
+      expect(shown).toHaveLength(2);
+      for (const target of shown) {
+        expect.soft(target.textContent).toMatch(/^Target /);
+        expect.soft(target.getAttribute("datetime")).toBe(due);
+        expect.soft(target.classList.contains("overdue") || target.classList.contains("today")).toBe(false);
+      }
+    };
+    const assertOverdue = (id: string) => {
+      const shown = dates(id);
+      expect(shown).toHaveLength(2);
+      for (const target of shown) {
+        expect(target.classList.contains("overdue")).toBe(true);
+        expect(target.textContent).toMatch(/^Overdue /);
+      }
+    };
+    assertTarget("completed", historical);
+    assertTarget("completed-today", today);
+    assertOverdue("open");
+    expect(dates("undated")).toEqual([]);
+    expect(row("undated").querySelector(".tv-c-due")?.textContent).toBe("—");
+
+    const sortedDates = () => [...host.querySelectorAll("table [data-task]")]
+      .map(el => tasks.find(t => t.id === el.getAttribute("data-task"))?.due);
+    expect(sortedDates()).toEqual([today, historical, historical, null]);
+    expect(host.querySelector("thead .tv-c-due")?.getAttribute("aria-sort")).toBe("descending");
+    const reads = boardCalls;
+    tasks = tasks.map(t => t.id === "completed" ? { ...t, column: "todo", updatedAt: t.updatedAt + 1 } : t);
+    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    await vi.waitFor(() => expect(row("completed").querySelector("select")?.value).toBe("todo"));
+    assertOverdue("completed");
+    assertOverdue("open");
+    assertTarget("completed-today", today);
+    expect(sortedDates()).toEqual([today, historical, historical, null]);
+    expect(boardCalls).toBe(reads + 1);
+    expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
+  });
+
   it("opens a blocker the reader can see from the blocked task's sheet, and leaves one off the board as plain text", async () => {
     tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }, { id: "x", title: "Legal review" }] });
     await mount();
@@ -868,6 +927,48 @@ describe("organisation board", () => {
     await type(host.querySelector('input[aria-label="Search tasks"]') as HTMLInputElement, "login");
     await wait(650);
     expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("1 of 4 tasks shown");
+  });
+
+  it("announces the new filtered total after a teammate adds a nonmatching task", async () => {
+    await mount();
+    const liveCount = must(host.querySelector('.tb-sr[aria-live="polite"]'));
+    expect(liveCount.textContent).toBe("");
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+    search.focus();
+    await type(search, "login");
+    await vi.waitFor(() => expect(liveCount.textContent).toBe("1 of 4 tasks shown"));
+    const before = boardCalls;
+    const change = (projectId: string) => act(() => {
+      for (const cb of must(sdk.handlers.get("portal.invalidate"), "live Board listener")) {
+        cb({ type: "portal.invalidate", account: "acct", orgId: "org_1", scopes: ["tasks"],
+          workspaceIds: ["ws_1"], projectIds: [projectId] });
+      }
+    });
+
+    // An ordinary collaborator saved a new task which does not match the current local filter.
+    tasks.push(mk("peer-added", "New team checklist", "todo", 5));
+    await change("prj_7");
+    await wait(350);
+    expect(boardCalls).toBe(before);
+    expect(liveCount.textContent).toBe("1 of 4 tasks shown");
+
+    await change("prj_1");
+    await vi.waitFor(() => expect(host.querySelector(".tb-count")?.textContent).toBe("1 of 5 tasks"));
+    await wait(650);
+    expect.soft(liveCount.textContent).toBe("1 of 5 tasks shown");
+    expect(titles()).toEqual(["Fix login redirect"]);
+    expect(boardCalls).toBe(before + 1);
+    expect(search.value).toBe("login");
+    expect(document.activeElement).toBe(search);
+
+    tasks = tasks.map(t => t.id === "peer-added" ? { ...t, title: "Revised team checklist" } : t);
+    await change("prj_1");
+    await vi.waitFor(() => expect(boardCalls).toBe(before + 2));
+    await wait(650);
+    expect.soft(liveCount.textContent).toBe("1 of 5 tasks shown"); // no duplicate live-region wording
+    expect(host.querySelector(".tb-count")?.textContent).toBe("1 of 5 tasks");
+    expect(document.activeElement).toBe(search);
+    expect(sdk.mini.portal.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   });
 
   it("the refresh button is labelled", async () => {

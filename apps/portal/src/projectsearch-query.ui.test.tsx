@@ -137,3 +137,42 @@ it("fetches newer results when Search repeats the same project query", async () 
     search.mockReset();
   }
 });
+
+it.each([false, true])("does not present a cached empty search as current during a repeat (edit: %s)", async edit => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const empty = normSearch({ query: "brief", project, results: [] }, "p1");
+  const fresh = normSearch({ query: "brief", project, results: [{ id: "task-1", title: "New shared task", source: "task", projectId: "p1" }] }, "p1");
+  let release!: (result: typeof fresh) => void;
+  const held = new Promise<typeof fresh>(resolve => { release = resolve; });
+  search.mockReset().mockResolvedValueOnce(empty).mockReturnValueOnce(held);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search");
+    if (!input || !button) throw new Error("Missing search controls");
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("brief"); button.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing found"));
+    await act(() => { button.click(); button.click(); });
+    expect(search.mock.calls).toEqual([["p1", "brief"], ["p1", "brief"]]);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching this project…");
+    expect(root.textContent).not.toContain("Nothing found");
+    await act(() => type(" brief "));
+    expect(root.textContent).toContain("Searching this project…");
+    if (edit) {
+      await act(() => type("other"));
+      expect(root.textContent).not.toContain("Searching this project…");
+    }
+    await act(async () => { release(fresh); await held; });
+    expect(root.textContent).not.toContain("Searching this project…");
+    if (edit) expect(root.textContent).not.toContain("New shared task");
+    else expect(root.textContent).toContain("New shared task");
+    expect(search).toHaveBeenCalledTimes(2);
+  } finally {
+    release(fresh);
+    await act(() => render(null, root));
+    root.remove();
+    search.mockReset();
+  }
+});

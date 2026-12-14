@@ -360,9 +360,9 @@ describe("the River in Schedule", () => {
     const a = { shareId: "pfs_desktop", projectId: "prj_desktop", kind: "milestone", title: "Release check", due: "2024-02-05", done: false, notes: "Private board notes" };
     const b = { shareId: "pfs_portal", projectId: "prj_portal", kind: "milestone", title: "Release check", due: "2024-02-07", done: false };
     let milestones = [a, b];
-    let release!: () => void;
-    const held = new Promise<void>(settle => { release = settle; });
-    let holdNext = false;
+    let release = () => {};
+    let holdNext: Promise<void> | undefined;
+    const holdOneRead = () => (holdNext = new Promise<void>(settle => { release = settle; }));
     mock.org = "org_fixture";
     mock.room.mockImplementation(async (name: string) => scopedRoom(name));
     const reads = () => calls.map(c => [c.account, c.method, c.path]);
@@ -372,7 +372,7 @@ describe("the River in Schedule", () => {
       const first = context.account === "fixture";
       const portfolio = first ? portfolioA : portfolioB;
       const wait = holdNext;
-      holdNext = false;
+      holdNext = undefined;
       const data = await run(input, {
         context, actor: { kind: "app", appId: "dev.mini.schedule" }, settings: {}, log: () => {},
         invoke: async () => { throw new Error("No other actions allowed"); },
@@ -388,7 +388,7 @@ describe("the River in Schedule", () => {
           } } as T;
         },
       });
-      if (wait) await held;
+      if (wait) await wait;
       return data;
     });
 
@@ -416,12 +416,29 @@ describe("the River in Schedule", () => {
       }
 
       milestones = [{ ...a, due: "2024-02-06" }];
-      await press("Refresh shared milestones");
+      const updating = holdOneRead();
+      const refresh = need(button("Refresh shared milestones"), "refresh for the focused week");
+      await act(() => { refresh.focus(); refresh.click(); refresh.click(); });
+      expect(sharedReads()).toHaveLength(3);
+      expect(sharedChips()).toEqual([]);
+      expect.soft(document.activeElement).toBe(refresh);
+      expect.soft(root.contains(refresh)).toBe(true);
+      expect.soft(refresh.getAttribute("aria-disabled")).toBe("true");
+      expect.soft(refresh.getAttribute("aria-busy")).toBe("true");
+      expect(root.textContent).toContain("Checking this week's shared milestones…");
+      await act(() => refresh.click());
+      expect(sharedReads()).toHaveLength(3);
+      await act(async () => { release(); await updating; });
       await vi.waitFor(() => expect(sharedChips()).toEqual([
         { day: "2024-02-06", text: "Shared milestone · Desktop: Release check" },
       ]));
+      expect.soft(button("Refresh shared milestones")).toBe(refresh);
+      expect.soft(document.activeElement).toBe(refresh);
+      expect(refresh.hasAttribute("aria-disabled")).toBe(false);
+      expect(refresh.hasAttribute("aria-busy")).toBe(false);
+
       milestones = [{ ...a, title: "Late first workspace reply" }];
-      holdNext = true;
+      const held = holdOneRead();
       await press("Refresh shared milestones");
       expect(sharedChips()).toEqual([]);
       expect(sharedReads()).toHaveLength(4);

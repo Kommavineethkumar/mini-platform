@@ -89,11 +89,19 @@ export function settleHome(t: Tab): Tab {
   return { ...t, home: { ...t.home, title } };
 }
 
-/** `settleHome` over every tab; the same state object back when nothing changed. */
+/** `settleHome` over every tab; the same state object back when nothing changed (zero allocations on clean state). */
 export function settleHomes(s: TabsState): TabsState {
-  let changed = false;
-  const tabs = s.tabs.map((t) => { const n = settleHome(t); if (n !== t) changed = true; return n; });
-  return changed ? { ...s, tabs } : s;
+  const src = s.tabs;
+  let next: Tab[] | null = null;
+  for (let i = 0; i < src.length; i++) {
+    const t = src[i]!;
+    const n = settleHome(t);
+    if (n !== t) {
+      if (!next) next = src.slice();
+      next[i] = n;
+    }
+  }
+  return next ? { ...s, tabs: next } : s;
 }
 
 /** Make the page the tab is on its place (only for a tab that can have one). */

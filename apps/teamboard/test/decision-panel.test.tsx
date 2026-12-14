@@ -492,6 +492,45 @@ describe("decisions on ordinary work", () => {
     expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
   });
 
+  it("requires a new work review choice when a teammate removes the selected decision", async () => {
+    const a = api();
+    const decoy = mkTask("other-decision", decision.title, ["Decision"]);
+    const show = (tasks: Task[]) => act(() => render(h(WorkDecisionsPanel, {
+      task: workA, api: a as never, tasks: [...tasks, workA], canEdit: true,
+    }), host));
+    await show([decision, decoy]);
+    await flush();
+    const input = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+    if (!input) throw new Error("Missing work decision selector");
+    const pick = (id: string) => act(() => { input.value = id; input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await pick(decision.id);
+    expect(btn("Record review")?.disabled).toBe(false);
+
+    // A board refresh can deliver a renamed decision without changing its identity.
+    await show([{ ...decision, title: "Updated decision", updatedAt: 2 }, decoy]);
+    expect(input.value).toBe(decision.id);
+    expect(btn("Record review")?.disabled).toBe(false);
+
+    // Another actor unmarked the original as a decision; the same-title option is not a substitute.
+    await show([{ ...decision, labels: [], updatedAt: 3 }, decoy]);
+    expect.soft(input.value).toBe("");
+    expect.soft(btn("Record review")?.disabled).toBe(true);
+    await act(() => btn("Record review")?.click());
+    expect(a.recordDecisionReview).not.toHaveBeenCalled();
+
+    // Becoming a decision again is not a fresh selection by this reviewer.
+    await show([{ ...decision, updatedAt: 4 }, decoy]);
+    expect.soft(input.value).toBe("");
+    expect.soft(btn("Record review")?.disabled).toBe(true);
+    expect(a.recordDecisionReview).not.toHaveBeenCalled();
+    expect(a.taskDecisions).toHaveBeenCalledExactlyOnceWith(workA.id);
+
+    await pick(decoy.id);
+    await click(btn("Record review"));
+    expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decoy.id, "task", workA.id);
+    expect(a.taskDecisions).toHaveBeenCalledTimes(2);
+  });
+
   it("records a review under a decision on the board", async () => {
     const a = api();
     await showWork(a);

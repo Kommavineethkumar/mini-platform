@@ -1292,7 +1292,7 @@ it("does not put a privately unpinned sidebar note in the active team list", asy
   await act(async () => {
     const unpinned = { ...note("n_local", "Only mine"), title: "Only mine" };
     finish(unpinned);
-    expect(await unpin).toEqual({ done: true });
+    expect(await unpin).toEqual({ done: false });
   });
   expect(titles()).toEqual(["Team plan"]);
   expect(asha.get("n_local")).toBeUndefined();

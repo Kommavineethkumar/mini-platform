@@ -364,7 +364,9 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
   const [feedbackComposing, setFeedbackComposing] = useState(false);
   const feedbackComposition = useRef<HTMLTextAreaElement>();
   const decisionDraft = useRef<{ choice?: RehearsalAction; feedback: string }>({ feedback: "" });
+  const [feedbackNavigationBlocked, setFeedbackNavigationBlocked] = useState(false);
   const editChoice = (value?: RehearsalAction) => {
+    setFeedbackNavigationBlocked(false);
     feedbackComposition.current = undefined;
     setFeedbackComposing(false);
     decisionDraft.current = { choice: value, feedback: "" };
@@ -431,6 +433,15 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       else setPending(saved);
     }
   });
+  const openFromList = (summary: RehearsalSummary) => {
+    if (!current() || running.current) return;
+    const draft = decisionDraft.current;
+    if (draft.choice === "request_changes" && (draft.feedback !== "" || feedbackComposition.current)) {
+      setFeedbackNavigationBlocked(true);
+      return;
+    }
+    void open(summary);
+  };
   const openPrior = () => {
     if (!link || !opened || link.publicationId === opened.publication.id) return;
     const child = opened.publication;
@@ -588,10 +599,11 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     <h3>{direction === "sent" ? "Sent" : "Received"} by you</h3>
     {busy && <p role="status">Checking Portal…</p>}
     {error && <p role="alert">{error}</p>}
+    {feedbackNavigationBlocked && <p role="status">Finish or cancel this feedback draft before opening a review.</p>}
     {page?.rehearsals.length === 0 && <p>No rehearsals in this list.</p>}
     {page && page.rehearsals.length > 0 && <ul class="portal-list gap" aria-label="Saved rehearsals">
       {page.rehearsals.map(row => <li key={row.id}>
-        <Button size="sm" disabled={busy} onClick={() => open(row)}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
+        <Button size="sm" disabled={busy} onClick={() => openFromList(row)}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
         <span class="muted"> {row.otherWorkspaceName} · {fmtTime(row.publishedAt)} · {outcome(row.decision)}
           {usableDigestHint(row.digestHint) && <> · Comparison <code>{row.digestHint}</code></>}</span>
       </li>)}
@@ -645,7 +657,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
           {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
-            <textarea rows={3} maxLength={1000} value={feedback} disabled={busy}
+            <textarea rows={3} maxLength={1000} value={feedbackComposing ? undefined : feedback} disabled={busy}
               onCompositionStart={e => {
                 if (running.current || decisionDraft.current.choice !== "request_changes") return;
                 feedbackComposition.current = e.currentTarget;

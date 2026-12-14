@@ -873,6 +873,36 @@ describe("presenter", () => {
     expect(walkthroughOn()).toBe(false);
   });
 
+  it.each([0, 1, 3])("labels %s as the invited teammates in the walkthrough room, not the number following", async (count) => {
+    const roomViews: FollowerView[] = [
+      { id: "following-fixture", name: "Following guest", signal: { mode: "following", on: 2 } },
+      { id: "exploring-fixture", name: "Exploring guest", signal: { mode: "exploring" } },
+      { id: "joining-fixture", name: "Joining guest", signal: null },
+    ];
+    presenter.views = roomViews.slice(0, count);
+    presenter.waitingList = [{ id: "waiting-fixture", name: "Waiting teammate" }];
+    await start();
+
+    const header = need(root.querySelector('[aria-label="Live walkthrough"] .prompt-t'), "presenter header");
+    expect(header.textContent).toContain(`${count} invited teammate${count === 1 ? "" : "s"} in the room`);
+    const people = need(root.querySelector('[aria-label="People in this walkthrough"]'), "walkthrough people");
+    expect(people.querySelectorAll("li")).toHaveLength(count + 1);
+    expect(people.textContent).toContain("Waiting teammate wants to join");
+    if (count > 0) expect(people.textContent).toContain("Following guest on step 2");
+    if (count > 1) {
+      expect(people.textContent).toContain("Exploring guest exploring on their own");
+      expect(people.textContent).toContain("Joining guest joining");
+    }
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(presenter.invite).not.toHaveBeenCalled();
+    expect(presenter.revoke).not.toHaveBeenCalled();
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+    expect(readExactWalkthrough).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("shares the current page and selected text only when asked, and copies a code with no address in it", async () => {
     await start();
     expect(root.textContent).toContain("Presenting Onboarding");
@@ -2219,12 +2249,16 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   await type("Start a walkthrough", "One walkthrough only");
   await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
   openRoom.mockReturnValue(held);
+  const connecting = () => [...root.querySelectorAll('[role="status"]')]
+    .find(el => el.textContent === "Connecting to the walkthrough…");
+  expect(connecting()).toBeUndefined();
   try {
     await act(() => {
       press(firstAction);
       press(firstAction === "Start" ? "Join" : "Start");
     });
     expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(connecting()).toBeDefined();
     expect(presentRoom).not.toHaveBeenCalled();
     expect(follow).not.toHaveBeenCalled();
   } finally {
@@ -2235,6 +2269,7 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   expect(root.querySelector<HTMLInputElement>('input[placeholder="Walkthrough title"]')?.value).toBe("One walkthrough only");
   expect(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]')?.value).toBe("walkthrough:walkthrough-abc/u-asha");
   expect(root.textContent).toContain("Fixture refused the connection.");
+  expect(connecting()).toBeUndefined();
   expect(walkthroughOn()).toBe(false);
   await act(async () => { press(firstAction); });
   await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
@@ -2242,4 +2277,5 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   expect(firstAction === "Start" ? presentRoom : follow).toHaveBeenCalledTimes(1);
   expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
   await rerender();
+  expect(connecting()).toBeUndefined();
 });

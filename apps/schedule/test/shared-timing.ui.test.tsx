@@ -3,11 +3,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { capabilitiesFor, collabScopeKey } from "@mini/types";
-import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
-import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
+import { createCollabRoom } from "@mini/sdk";
+import type { CollabDriver, CollabDriverEvent, CollabHost, CollabRoom, CollabRoomOptions, MiniCollab } from "@mini/sdk";
+import { fakeCollab, fakeKv, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
 import { HOUR_PX } from "../src/WeekGrid";
-import { clock, rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
+import { clock, rangeLabel, PRIVATE_ROOM, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
@@ -171,6 +172,140 @@ it("shows a viewer the selected recurring occurrence, retires a skipped date, an
   expect(fx.request).toHaveBeenCalledTimes(requests);
   expect(fx.openView).not.toHaveBeenCalled();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
+// #2605 source-rendered slice: reopen a local fixture profile with a new SDK client, not a Host process or Portal invite.
+it("keeps exactly one cancelled occurrence absent when a viewer reopens their synthetic profile", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(local(9, 8, 0));
+  const net = relay(SCHEDULE_ROOM);
+  const transport = net.driver;
+  const viewerLoads: string[] = [];
+  const viewerCloses = new Set<string>();
+  const sends = vi.fn<(actor: string, ops: Parameters<CollabDriver["send"]>[0]) => void>();
+  net.driver = ctx => {
+    const actual = transport(ctx);
+    if (ctx.room !== SCHEDULE_ROOM) return actual;
+    const actor = ctx.scope.self?.id ?? "";
+    return {
+      ...actual,
+      load: since => {
+        if (actor === "viewer") viewerLoads.push(ctx.session);
+        return actual.load(since);
+      },
+      send: ops => { sends(actor, ops); return actual.send(ops); },
+      close: () => { if (actor === "viewer") viewerCloses.add(ctx.session); actual.close?.(); },
+    };
+  };
+
+  const client = (id: "viewer" | "organizer", profile: ReturnType<typeof fakeKv>): MiniCollab => {
+    const role = id === "viewer" ? "viewer" : "member";
+    const scope = { ...teamScope(role, { id, name: id }), kind: "project" as const, projectId: "prj_1",
+      capabilities: capabilitiesFor(role, "project") };
+    scope.key = collabScopeKey("project", scope);
+    const host: CollabHost = {
+      scope: () => scope, onScope: () => () => {}, kv: profile as CollabHost["kv"], appId: () => "dev.mini.schedule",
+    };
+    return { scope: host.scope, onScope: host.onScope, setMode: vi.fn(),
+      room: ((name: string, opts: CollabRoomOptions<ScheduleEvent>) => createCollabRoom(host, name, {
+        ...opts, presenceMs: 0, ...(opts.scope !== "personal" ? { driver: net.driver } : {}),
+      })) as MiniCollab["room"],
+    };
+  };
+  const viewerProfile = fakeKv(), organizerProfile = fakeKv();
+  const organizer = client("organizer", organizerProfile);
+  const viewerInitial = client("viewer", viewerProfile);
+  const span = (d: number, h: number, m: number, end: number) => ({ start:local(d, h, m), end:local(d, h, end) });
+  const original: ScheduleEvent = { title: "Release sync", kind: "meeting", repeat: "weekly", ...span(2, 9, 10, 55),
+    host: { id: "organizer", name: "Organizer" }, attendees: [], notes: "Shared review agenda" };
+  const decoy: ScheduleEvent = { ...original, repeat: "none", ...span(9, 11, 5, 35) };
+  const privateEvent: ScheduleEvent = { ...decoy, ...span(8, 13, 0, 20), title: "Viewer private fixture" };
+  const seed = await organizer.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+  played.push(seed);
+  const opening = await seed.update("review-series", original);
+  const sibling = await seed.update("same-title-one-off", decoy);
+  const localRoom = await viewerInitial.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
+  played.push(localRoom);
+  await localRoom.update("viewer-local", privateEvent);
+  localRoom.close();
+
+  document.body.appendChild(root);
+  fx.request.mockResolvedValue([]);
+  const mount = async (collab: MiniCollab) => {
+    fx.collab = collab;
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Week"]')).not.toBeNull());
+  };
+  const quit = () => act(() => render(null, root));
+  const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
+  const when = (p: Span) => rangeLabel(p.start, p.end, hour12);
+  const target = span(9, 9, 10, 55), next = span(16, 9, 10, 55);
+  const weekEvent = (p: Span) => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Release sync,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(when(p)));
+  const agendaTimes = () => [...root.querySelectorAll(".agenda .row-open")]
+    .filter(row => row.querySelector(".row-title .t")?.textContent === "Release sync")
+    .map(row => row.querySelector(".row-time")?.textContent);
+  const showAgenda = () => act(() => button("Agenda").click());
+  const viewerSends = () => sends.mock.calls.filter(([actor]) => actor === "viewer");
+
+  await mount(viewerInitial);
+  await vi.waitFor(() => {
+    expect(weekEvent(target)).toBeDefined();
+    expect(weekEvent(decoy)).toBeDefined();
+    expect(root.querySelector('.ev-body[aria-label^="Viewer private fixture,"]')).not.toBeNull();
+  });
+  await showAgenda();
+  expect(agendaTimes()).toEqual([when(target), when(decoy)]);
+  const firstSession = viewerLoads[0]!;
+  expect(firstSession).toBeTruthy();
+  await quit();
+  expect(viewerCloses.has(firstSession)).toBe(true);
+
+  await mount(organizer);
+  expect(root.querySelector('.ev-body[aria-label^="Viewer private fixture,"]')).toBeNull();
+  await vi.waitFor(() => expect(weekEvent(target)).toBeDefined());
+  await act(() => weekEvent(target)!.click());
+  await act(() => button("Delete").click());
+  const beforeWrites = sends.mock.calls.length;
+  const beforeLog = net.log.length;
+  await act(() => button("This one").click());
+  const skipped = { ...original, skipped: ["2030-03-09"] };
+  await vi.waitFor(() => expect(seed.get("review-series")?.value).toEqual(skipped));
+  await vi.waitFor(() => expect(root.querySelector(".event-form")).toBeNull());
+  expect(sends.mock.calls.slice(beforeWrites)).toEqual([["organizer", [expect.objectContaining({
+    op: "set", id: "review-series", ifSeq: opening.seq, value: skipped,
+  })]]]);
+  expect(net.log.slice(beforeLog)).toEqual([expect.objectContaining({
+    op: "set", id: "review-series", by: "organizer", seq: sibling.seq + 1, value: skipped,
+  })]);
+  expect(seed.get("same-title-one-off")).toEqual(sibling);
+  await quit();
+
+  await mount(client("viewer", viewerProfile));
+  await vi.waitFor(() => {
+    expect(weekEvent(decoy)).toBeDefined();
+    expect(root.querySelector('.ev-body[aria-label^="Viewer private fixture,"]')).not.toBeNull();
+  });
+  expect(new Set(viewerLoads).size).toBe(2);
+  expect(viewerLoads.at(-1)).not.toBe(firstSession);
+  expect(weekEvent(target)).toBeUndefined();
+  await showAgenda();
+  expect(agendaTimes()).toEqual([when(decoy)]);
+
+  await act(() => button("Week").click());
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]')!.click());
+  await vi.waitFor(() => expect(weekEvent(next)).toBeDefined());
+  await showAgenda();
+  expect(agendaTimes()).toEqual([when(next)]);
+  await act(() => root.querySelector<HTMLButtonElement>(".agenda .row-open")!.click());
+  expect(occurrenceTimes()).toEqual([new Date(next.start).toISOString(), new Date(next.end).toISOString()]);
+  expect(root.querySelector<HTMLTextAreaElement>(".event-form textarea")?.value).toBe(original.notes);
+  expect(button("Save")).toBeUndefined();
+  expect(button("Delete")).toBeUndefined();
+  expect(viewerSends()).toEqual([]);
+  expect(net.log).toHaveLength(beforeLog + 1);
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.openView).not.toHaveBeenCalled();
 });
 
 it("leaves the shared recurring event editor on its original series fields", async () => {

@@ -184,3 +184,44 @@ it("adds a team bot once per deliberate action even before the button repaints",
     root.remove();
   }
 });
+
+it.each([true, false])("keeps unsaved bot instructions on incidental close (Escape: %s)", async escape => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const onSaved = vi.fn(async () => {});
+  const original = bot({ instructions: "Review the project notes." });
+  const show = () => render(h(BotSheet, { org: "o", bot: original, workspaces: [], onClose: close, onSaved }), root);
+  const find = (selector: string) => root.querySelector<HTMLButtonElement>(selector);
+  const text = "Draft: summarize work for the next meeting.";
+  try {
+    request.mockClear();
+    await act(show);
+    const field = root.querySelector("textarea");
+    const x = find('button[aria-label="Close"]');
+    if (!field || !x) throw new Error("Missing bot form controls");
+    field.focus();
+    await act(() => {
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      if (escape) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      else x.click();
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Unsaved team bot changes");
+    expect(root.querySelector("textarea")).toBe(field);
+    expect(field.value).toBe(text);
+    const cancel = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+    if (!cancel) throw new Error("Missing Cancel");
+    await act(() => cancel.click());
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(() => render(null, root));
+    await act(show);
+    await act(() => find('button[aria-label="Close"]')?.click());
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(request).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -36,6 +36,8 @@ export interface PageFind {
   count: string;
   /** `Searching n of N pages` while pages are still being read and searched, otherwise empty. */
   searching: string;
+  /** Completed partial-search status for the results list, otherwise empty. */
+  incompleteResults: string;
   /** The last request to bring a hit into view, or null before any. */
   go: FindGo | null;
   step(dir: 1 | -1): FindStep | null;
@@ -147,11 +149,14 @@ export function usePageFind(input: PageFindInput): PageFind {
 
   const reading = extracted < pages || extracted !== ran.current.extracted;
   const { searched, total } = answer;
-  const incomplete = !reading && searched < total;
-  const coverage = `${searched} of ${total} pages searched`;
+  let incompleteResults = "";
+  if (query && !reading && searched < total) {
+    const coverage = `${searched} of ${total} pages searched`;
+    incompleteResults = current ? coverage : searched ? `No matches in the ${coverage}` : "No pages could be searched";
+  }
   let count = "";
-  if (query && current) count = `${index + 1} of ${hits.length}${truncated ? "+" : ""}${incomplete ? ` · ${coverage}` : ""}`;
-  else if (query && !reading) count = !incomplete ? "No matches" : searched ? `No matches in the ${coverage}` : "No pages could be searched";
+  if (query && current) count = `${index + 1} of ${hits.length}${truncated ? "+" : ""}${incompleteResults ? ` · ${incompleteResults}` : ""}`;
+  else if (query && !reading) count = incompleteResults || "No matches";
   const searching = query && reading && searched < total ? `Searching ${searched} of ${total} pages` : "";
-  return { hits, truncated, current, count, searching, go, step, pick };
+  return { hits, truncated, current, count, searching, incompleteResults, go, step, pick };
 }

@@ -105,23 +105,31 @@ if (!top && typeof window !== "undefined") {
 
 /** What kind of host runs this Browser: "desktop" (native pages), "server" (iframes), or null when it did not say. Asked once. */
 let rolePromise: Promise<string | null> | null = null;
+let detectedMemoryBytes: number | undefined;
+export function hostMemoryBytes(): number | undefined {
+  if (detectedMemoryBytes && detectedMemoryBytes > 0) return detectedMemoryBytes;
+  const dm = typeof navigator !== "undefined" ? (navigator as { deviceMemory?: unknown }).deviceMemory : undefined;
+  return typeof dm === "number" && Number.isFinite(dm) && dm > 0 ? dm * 1024 * 1024 * 1024 : undefined;
+}
 export function hostRole(): Promise<string | null> {
   if (standalone && !devHost) return Promise.resolve(null);
   rolePromise ??= (async () => {
     try {
       if (!standalone && typeof mini.request === "function") {
-        const j = await mini.request<{ role?: unknown }>("GET", "/api/v1/status");
+        const j = await mini.request<{ role?: unknown; totalMemoryBytes?: unknown }>("GET", "/api/v1/status");
+        if (typeof j?.totalMemoryBytes === "number" && j.totalMemoryBytes > 0) detectedMemoryBytes = j.totalMemoryBytes;
         return typeof j?.role === "string" ? j.role : null;
       }
       const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}/api/v1/status`, { headers: { Authorization: `Bearer ${hostToken}` } });
       if (!r.ok) return null;
-      const j = (await r.json()) as { role?: unknown };
+      const j = (await r.json()) as { role?: unknown; totalMemoryBytes?: unknown };
+      if (typeof j.totalMemoryBytes === "number" && j.totalMemoryBytes > 0) detectedMemoryBytes = j.totalMemoryBytes;
       return typeof j.role === "string" ? j.role : null;
     } catch { return null; }
   })();
   return rolePromise;
 }
-export const resetHostRole = () => { rolePromise = null; };
+export const resetHostRole = () => { rolePromise = null; detectedMemoryBytes = undefined; };
 
 /** GET a host API path with this view's token. Null when the host has no such endpoint or there is no host (a standalone preview). */
 export async function hostGet<T = unknown>(path: string): Promise<T | null> {

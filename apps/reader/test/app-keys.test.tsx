@@ -903,6 +903,53 @@ it("does not show or step through the previous Find results while newer text deb
   } finally { search.mockRestore(); }
 });
 
+it.each([
+  { label: "no pages searched", searched: 0, hits: false, status: "No pages could be searched", panel: "No pages could be searched", tab: "Results" },
+  { label: "some pages searched with no matches", searched: 2, hits: false, status: "No matches in the 2 of 5 pages searched", panel: "No matches in the 2 of 5 pages searched", tab: "Results" },
+  { label: "some pages searched with matches", searched: 2, hits: true, status: "1 of 1 · 2 of 5 pages searched", panel: "2 of 5 pages searched", tab: "Results" },
+  { label: "a complete search with no matches", searched: 5, hits: false, status: "No matches", panel: "No matches for “fixture”.", tab: "Results (0)" },
+] as const)("shows truthful PDF search coverage in the Results sidebar: $label", async ({ searched, hits, status, panel, tab }) => {
+  const reader = session(), previous = reader.state;
+  const search = vi.spyOn(reader, "findInPages").mockReturnValue({
+    hits: hits ? [{ page: 2, ordinal: 0, snippet: "fixture match" }] : [],
+    searched, total: 5, truncated: false,
+  });
+  try {
+    await act(() => {
+      reader.state = { ...reader.state, page: 1, pages: 5, extracted: hits ? searched : 5 };
+      reader.goto(2);
+      key("f", { ctrlKey: true });
+    });
+    if (!host.querySelector(".side")) await pressAll("s");
+    const resultsTab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find(button => button.textContent === "Results");
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!resultsTab || !input) throw new Error("Expected both the Results tab and the Find field");
+    await act(() => { resultsTab.click(); });
+    const results = () => host.querySelector('.side [role="tabpanel"]');
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("fixture"); });
+    if (hits) {
+      await vi.waitFor(() => expect(results()?.textContent).toContain("Searching 2 of 5 pages"));
+      expect(results()?.querySelector("button")?.textContent).toContain("fixture match");
+      await act(() => {
+        reader.state = { ...reader.state, extracted: 5 };
+        reader.goto(3);
+      });
+    }
+    await vi.waitFor(() => expect(host.querySelector(".findbar .count")?.textContent).toBe(status));
+    expect(results()?.textContent).toContain(panel);
+    expect(resultsTab.textContent).toBe(tab);
+    if (hits) expect(results()?.querySelector("button")?.textContent).toContain("fixture match");
+    if (searched < 5) expect(results()?.textContent).not.toContain("No matches for");
+    await act(() => { type(""); });
+    expect(results()?.textContent).toContain("Search the PDF with Find");
+    expect(resultsTab.textContent).toBe("Results");
+  } finally {
+    reader.state = previous;
+    search.mockRestore();
+  }
+});
+
 it("uses PDF page labels in the Pages panel without changing the physical jump target", async () => {
   const model = buildModel([1, 2].map(pageNumber => ({
     pageNumber, label: pageNumber === 1 ? "i" : "ii", width: 612, height: 792, items: [],

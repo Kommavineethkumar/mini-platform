@@ -31,13 +31,27 @@ button { -webkit-tap-highlight-color: transparent; }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
 .tb-sb-slot { display: inline-flex; align-items: center; overflow: hidden; flex: none; }
-.shell.sb-anim .tb-sb-slot { width: calc(var(--icon-hit, 26px) * (1 - var(--sb-p, 0))); opacity: calc(1 - var(--sb-p, 0)); }
-/* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
+/* Fold the gap with the button. Otherwise mounting a zero-width slot still shifts navigation by a gap.
+   Keep controls still over the last few pixels where the page rests on its card inset. */
+.topband { --fold: 0; --live-pad: var(--band-pad, var(--sp-15)); }
+.shell:where(.rail, .nosb) .topband { --fold: 1; --live-pad: var(--sp-25); }
+.shell.traffic:where(.rail, .nosb) .topband { --live-pad: 80px; }
+.shell.sb-sliding .tb-sb-slot {
+  width: calc(var(--icon-hit, 26px) * var(--fold));
+  margin-right: calc(var(--lead-gap, var(--sp-15)) * (var(--fold) - 1));
+  opacity: var(--fold);
+}
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
-/* During a sidebar glide, ramp traffic-light clearance smoothly as --sbw crosses 80px instead of jumping 80px on frame 0. */
-.shell.traffic.sb-anim .topband { padding-left: max(var(--sp-15), calc(80px - var(--sbw))); }
-/* With no sidebar the card's rounded top-left corner is at the band's left edge: the first control stays clear of it. */
-.shell.nosb:not(.traffic) .topband { padding-left: var(--sp-25); }
+.shell.nosb:not(.traffic, .sb-sliding) .topband { padding-left: var(--sp-25); }
+/* Interpolate the clearance too. Pinning the button at x=80 while it shrinks moves navigation backwards. */
+.shell.sb-sliding > .topband, .shell.traffic.sb-sliding > .topband {
+  --fold: calc(1 - var(--sb-p));
+  --open-pad: var(--band-pad, var(--sp-15));
+  --closed-pad: var(--sp-25);
+  --live-pad: calc(var(--open-pad) + (var(--closed-pad) - var(--open-pad)) * var(--fold));
+  padding-left: var(--live-pad);
+}
+.shell.traffic.sb-sliding > .topband { --closed-pad: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: var(--sp-1); }
 .tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -400,8 +414,9 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Pressed: the kit Chip's ink fill (chip.css). White on the system accent is about 4:1, short of 4.5:1 for the label and count. */
 .kind-chip[aria-pressed="true"] { background: var(--ink-fill); color: var(--on-ink); border-color: transparent; font-weight: var(--fw-semibold); }
 .kind-chip:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
-.shots-strip { display: flex; gap: var(--sp-2); overflow-x: auto; padding: var(--sp-05) var(--sp-05) var(--sp-15); scroll-snap-type: x proximity; }
-.shot { flex: none; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; scroll-snap-align: start; }
+.shots-strip { display: flex; gap: var(--sp-2); overflow-x: auto; padding: var(--sp-05) var(--sp-05) var(--sp-15); margin: 0; list-style: none; scroll-snap-type: x proximity; }
+.shot-item { flex: none; scroll-snap-align: start; }
+.shot { display: block; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
 .lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); display: flex; align-items: center; justify-content: center;
@@ -511,7 +526,7 @@ button { -webkit-tap-highlight-color: transparent; }
 body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: calc(var(--safe-right) + var(--card-gap)); left: calc(var(--sbw) + var(--safe-left)); }
 .main { top: calc(var(--band-h) + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap)); }
-.shell.nosb .main { left: calc(var(--safe-left) + var(--card-gap)); }
+.shell.nosb > .topband, .shell.nosb .main { left: calc(var(--safe-left) + var(--card-gap)); }
 /* Synchronized 0-hop sidebar glide (frame/sidebarSlide.ts): placed after .shell.nosb .main so
    topband, page card (::before), and page content (.main) move collectively at the exact same rate. */
 .shell.sb-anim > .topband, .shell.sb-anim > .main, .shell.sb-anim::before { left: calc(var(--safe-left) + max(var(--card-gap), var(--sbw))); }

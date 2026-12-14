@@ -101,7 +101,7 @@ export class ReaderSession {
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
   private requestedPage: number | undefined;
-  private failedWorkspaceRead = -1;
+  private failedWorkspaceRead?: { generation: number; missing: boolean };
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -206,15 +206,20 @@ export class ReaderSession {
         this.folder.refused(seq);
         if (this.folder.closed) { this.holdOpen(path); return this.state; }
       }
-      this.failedWorkspaceRead = generation;
+      this.failedWorkspaceRead = { generation, missing: (e as { code?: unknown } | null)?.code === "not_found" };
       return this.fail(e);
     }
     return this.load();
   }
 
   canRetryWorkspaceRead(generation: number): boolean {
-    return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead === generation &&
+    return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead?.generation === generation &&
       !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
+  }
+
+  /** Offer to correct the typed path only after a confirmed missing file, not a refusal or a parser/password failure. */
+  canCorrectMissingWorkspacePath(generation: number): boolean {
+    return this.canRetryWorkspaceRead(generation) && this.failedWorkspaceRead?.missing === true;
   }
 
   /** Retry only the current workspace read, retaining the page requested for it. */

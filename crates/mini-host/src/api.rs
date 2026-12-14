@@ -252,6 +252,8 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
         .iter()
         .map(|a| json!({ "id": a.id, "url": a.portal_url, "status": a.status }))
         .collect();
+    static TOTAL_MEM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let total_mem = *TOTAL_MEM.get_or_init(crate::engines::cef::detect_total_memory_bytes);
     Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api": mini_contract::HOST_API_VERSION,
@@ -262,6 +264,7 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
         "port": s.port(),
         "dev": s.dev,
         "worker": s.worker.is_some(),
+        "totalMemoryBytes": total_mem,
         "capabilities": s.caps.keys().collect::<Vec<_>>(),
         "capabilityAvailability": capability_availability(s),
         "portals": portals,

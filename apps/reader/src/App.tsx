@@ -63,6 +63,7 @@ const ReviewPanel = lazyPanel(() => import("./ReviewPanel").then((m) => m.Review
 const session = new ReaderSession();
 
 type PageCue = Pick<DocState, "generation" | "page" | "pages">;
+type TypedPdfPath = { generation: number; visit: number; context: NonNullable<ReturnType<typeof activeContext>>; text: string };
 const cueMatches = (cue: PageCue, doc: DocState) => doc.status === "ready" &&
   cue.generation === doc.generation && cue.page === doc.page && cue.pages === doc.pages;
 
@@ -113,13 +114,16 @@ export function App() {
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
-  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] | null }>();
-  const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  // Undefined documents mark a read still in progress; null is a settled unavailable read.
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents?: DocRecord[] | null }>();
+  const recentScopeCurrent = () => !!recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  const currentRecent = () => recentScopeCurrent() && recentRead?.documents !== undefined;
+  const recentLoading = recentScopeCurrent() && recentRead?.documents === undefined;
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
     const request = { context };
     recentRequest.current = request;
-    setRecent(undefined);
+    setRecent({ request });
     const finish = (documents: DocRecord[] | null) => {
       if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
     };
@@ -149,6 +153,15 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewVisit = useRef(0);
   const commentsContextVisit = useRef(0);
+  const typedOpening = useRef<TypedPdfPath>();
+  const [returnedPath, setReturnedPath] = useState<TypedPdfPath>();
+  useEffect(() => {
+    const { generation, status } = session.state;
+    if (typedOpening.current && (typedOpening.current.generation !== generation || (status !== "loading" && status !== "error"))) {
+      typedOpening.current = undefined;
+    }
+    setReturnedPath(path => path?.generation === generation ? path : undefined);
+  }, [s.generation, s.status]);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
   const [printFor, setPrintFor] = useState<number | null>(null);
@@ -352,6 +365,8 @@ export function App() {
       // What it can touch: a word about the folder holds only in the workspace it was heard in.
       session.contextChanged();
       commentsContextVisit.current++;
+      typedOpening.current = undefined;
+      setReturnedPath(undefined);
       refreshReviewContext(n => n + 1);
       const context = activeContext();
       if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
@@ -857,12 +872,30 @@ export function App() {
     setNotice(""); setFindText(""); await session.openFile(file);
   };
   const pathContext = activeContext();
-  const openByPath = async (path: string) => {
+  const openByPath = async (path: string, typed = false) => {
     if (!sameWorkspace(pathContext, activeContext())) return;
     setNotice("");
-    try { await session.openPath(path); } catch (e) { if (sameWorkspace(pathContext, activeContext())) setNotice(explain(e)); }
+    try {
+      const before = session.state.generation, visit = commentsContextVisit.current;
+      const opening = session.openPath(path);
+      const started = session.state;
+      // An actual new open, not an ignored submission or a same-path request already in flight.
+      if (typed && pathContext && started.generation !== before && started.status === "loading") {
+        typedOpening.current = { generation: started.generation, visit, context: pathContext, text: path };
+      }
+      await opening;
+    } catch (e) { if (sameWorkspace(pathContext, activeContext())) setNotice(explain(e)); }
   };
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
+  const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
+  const backFromOpenError = (generation: number) => {
+    if (session.state.status !== "error" || session.state.generation !== generation) return;
+    const typed = typedOpening.current;
+    const recover = typed && typed.generation === generation && pathVisitCurrent(typed) && session.canCorrectMissingWorkspacePath(generation);
+    typedOpening.current = undefined;
+    session.close();
+    setReturnedPath(recover ? { ...typed, generation: session.state.generation } : undefined);
+  };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
@@ -1050,12 +1083,17 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
+    if (s.status === "idle") {
+      const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
+      return <Empty key={seed?.generation} initialPath={seed?.text} recent={recent} recentLoading={recentLoading}
+        onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()}
+        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
+    }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
       {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => void session.retryWorkspaceRead(s.generation)}>Retry opening PDF</Button>}
-      <Button onClick={() => session.close()}>Back</Button>
+      <Button onClick={() => backFromOpenError(s.generation)}>Back</Button>
     </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
@@ -1165,7 +1203,7 @@ export function App() {
       {ready && !presenting && sidebar && (
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
-          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching}
+          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
               onHit={(h) => { pf.pick(h); narrowClose(); }} />
           : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
@@ -1223,8 +1261,8 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
-  const [path, setPath] = useState("");
+export function Empty({ recent, recentLoading, initialPath = "", notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
+  const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
   const shell = inShell();
@@ -1249,10 +1287,12 @@ export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcut
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}
-      {onRetryRecent && <section aria-label="Continue reading">
+      {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
-        <p class="err-line" role="alert">Could not load recent PDFs.</p>
-        <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+        {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
+          <p class="err-line" role="alert">Could not load recent PDFs.</p>
+          <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+        </>}
       </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">

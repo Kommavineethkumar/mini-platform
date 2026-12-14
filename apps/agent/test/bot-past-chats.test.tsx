@@ -103,6 +103,30 @@ async function profile(c: Controller, id: string) {
 }
 const past = () => document.querySelector<HTMLElement>('.mini-sheet section[aria-label="Past chats"]');
 
+async function filedBranches(c: Controller, botId: string) {
+  await chatted(c, botId);
+  const main = await c.store.getRun("r1", { readOnly: true });
+  if (!main) throw new Error("Missing fixture's saved reply");
+  const alternate = "alternate";
+  const branchAnswer = "Another branch's saved fixture response.";
+  const branchRun: Run = { ...main, id: "different-archived-reply", segments: [{ type: "text", text: branchAnswer }],
+    childJobs: [{ id: "saved-job", parentRunId: "different-archived-reply", runId: "old-child",
+      state: "running", startedAt: 1, ownerDeadlineAt: 2, delivered: false }] };
+  await c.store.saveRun(branchRun);
+  await c.store.modifyConversation(botId, (cur) => {
+    cur.branches = [
+      { id: "primary", label: "Primary", createdAt: 1, updatedAt: 10, items: cur.items, history: [] },
+      { id: alternate, label: "Alternate", createdAt: 2, updatedAt: 11, history: [],
+        items: [
+          { kind: "user", id: "different-question", at: 5, text: "Alternate fixture question." },
+          { kind: "run", id: "different-item", at: 10, runId: branchRun.id },
+          { kind: "run", id: "same-run-again", at: 11, runId: branchRun.id },
+        ] },
+    ];
+  });
+  return { archived: await c.startBotFresh(botId), alternate, branchRun, branchAnswer };
+}
+
 describe("Past chats in words", () => {
   const p: BotPastChatSummary = { id: "p1", title: "", filedAt: 3, startedAt: Date.UTC(2026, 10, 21, 12), endedAt: Date.UTC(2026, 10, 24, 12), messages: 1, runs: 2 };
 
@@ -157,6 +181,28 @@ describe("Starting a bot fresh from the controller", () => {
     await expect(c.startBotFresh(id)).rejects.toThrow(freshRefusalText("running", "Scout"));
     expect(asked).not.toHaveBeenCalled();
     expect(c.state.conv?.items).toHaveLength(2);
+  });
+
+  it("only reads an exact archived branch and ignores non-matching stored run records", async () => {
+    const { c, id } = await setup();
+    const { archived, alternate, branchRun } = await filedBranches(c, id);
+    const saved = await c.store.getBotPastChat(id, archived.id);
+    const savedBranch = saved?.branches?.find(b => b.id === alternate);
+    if (!saved || !savedBranch) throw new Error("Missing exact saved branch");
+    const read = c.readBotPastChat.bind(c);
+    const archive = vi.spyOn(c.store, "getBotPastChat");
+    const run = vi.spyOn(c.store, "getRun");
+    await expect(read(id, archived.id, "not-in-this-archive")).rejects.toThrow("branch");
+    archive.mockResolvedValueOnce({ ...saved, id: "not-this-archive" });
+    await expect(read(id, archived.id, alternate)).rejects.toThrow("past chat");
+    archive.mockResolvedValueOnce({ ...saved, branches: [savedBranch, savedBranch] });
+    await expect(read(id, archived.id, alternate)).rejects.toThrow("branch");
+    expect(run).not.toHaveBeenCalled();
+    run.mockResolvedValueOnce({ ...branchRun, id: "another-run" });
+    expect(Object.keys((await read(id, archived.id, alternate))?.runs ?? {})).toEqual([]);
+    run.mockResolvedValueOnce({ ...branchRun, conversationId: "another-bot" });
+    expect(Object.keys((await read(id, archived.id, alternate))?.runs ?? {})).toEqual([]);
+    expect(run.mock.calls).toEqual([[branchRun.id, { readOnly: true }], [branchRun.id, { readOnly: true }]]);
   });
 
   it("reads a filed chat with its runs, and deleting it takes it off the list", async () => {
@@ -265,6 +311,63 @@ describe("Past chats on the bot's profile", () => {
     await click(button("Close", dialog ?? undefined));
     expect(document.querySelector(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`)).toBeNull();
     expect(document.querySelector(".mini-sheet")).not.toBeNull();
+  });
+
+  it("loads the exact selected archived branch reply without repairing a saved child job", async () => {
+    const { c, id, mini } = await setup();
+    const { archived, alternate, branchRun, branchAnswer } = await filedBranches(c, id);
+    await profile(c, id);
+    const open = vi.spyOn(c, "readBotPastChat");
+    const getRun = vi.spyOn(c.store, "getRun");
+    const cap = vi.spyOn(mini, "cap"), write = vi.spyOn(mini.kv, "set"), remove = vi.spyOn(mini.kv, "delete");
+    const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+    await click(labelled("Read " + QUESTION));
+    const reader = () => document.querySelector('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
+    expect(getRun.mock.calls.map(([id]) => id)).toEqual(["r1"]);
+    const branch = reader()?.querySelector("select");
+    if (!branch) throw new Error("Missing archived branch picker");
+    await act(() => { branch.value = alternate; branch.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(reader()?.querySelector(".msg-user")?.textContent).toBe("Alternate fixture question."));
+    expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(branchAnswer);
+    expect(reader()?.querySelector(".bot-past-ended")).toBeNull();
+    expect(open.mock.calls).toEqual([[id, archived.id], [id, archived.id, alternate]]);
+    expect(getRun.mock.calls).toEqual([["r1", { readOnly: true }], [branchRun.id, { readOnly: true }]]);
+    expect(tool).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(cap.mock.calls.filter(([cap, op]) => cap === "storage.kv" && op.startsWith("compareExchange"))).toEqual([]);
+    expect(await c.store.getRun(branchRun.id, { readOnly: true })).toMatchObject({ childJobs: [{ state: "running" }] });
+  });
+
+  it("does not swap back to a late archived branch after returning to the main transcript", async () => {
+    const { c, id } = await setup();
+    const { archived, alternate, branchRun, branchAnswer } = await filedBranches(c, id);
+    await profile(c, id);
+    const lookup = c.store.getRun.bind(c.store);
+    let release!: (value: Run) => void;
+    const held = new Promise<Run>(resolve => { release = resolve; });
+    const reads = vi.spyOn(c.store, "getRun").mockImplementation((runId, options) =>
+      runId === branchRun.id ? held : lookup(runId, options));
+    await click(labelled("Read " + QUESTION));
+    const reader = () => document.querySelector('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
+    const branch = reader()?.querySelector("select");
+    if (!branch) throw new Error("Missing archived branch picker");
+    try {
+      await act(() => { branch.value = alternate; branch.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(reads.mock.calls.map(([id]) => id)).toEqual(["r1", branchRun.id]));
+      expect(reader()?.textContent).toContain("Loading…");
+      expect(reader()?.textContent).not.toContain(ANSWER);
+      await act(() => { branch.value = ""; branch.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
+    } finally {
+      await act(async () => { release(branchRun); await held; });
+    }
+    expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
+    expect(reader()?.textContent).not.toContain(branchAnswer);
+    expect(await c.store.getBotPastChat(id, archived.id)).toBeDefined();
   });
 
   it("says how a turn ended when it left no words or its record is gone", async () => {

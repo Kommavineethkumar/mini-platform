@@ -758,7 +758,14 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * the overlay root or inside the one under it) keeps Tab inside itself, and the one under it waits until it is gone.
  */
 /** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
-const escapeScopes: object[] = [];
+const escapeScopes: { el: HTMLElement | null }[] = [];
+// A pre-mounted sidebar can become inert without unmounting its document listener.
+function topEscapeScope() {
+  for (let i = escapeScopes.length - 1; i >= 0; i--) {
+    const scope = escapeScopes[i]!;
+    if (scope.el && !scope.el.closest("[inert]")) return scope;
+  }
+}
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: object[] = [];
 
@@ -780,7 +787,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
   useLayoutEffect(() => {
     const el = ref.current;
-    const me = {};
+    const me = { el };
     if (o.onEscape) escapeScopes.push(me);
     if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
@@ -789,7 +796,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
-        if (escapeScopes[escapeScopes.length - 1] !== me) return;
+        if (topEscapeScope() !== me) return;
         e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {

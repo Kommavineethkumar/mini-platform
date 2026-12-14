@@ -579,6 +579,31 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
+  it.each([
+    [false, "focused"], [true, "focused"], [false, "moved"], [true, "moved"],
+    [false, "unfocused"], [true, "unfocused"],
+  ] as const)("handles focus while toggling Start suggestions (hidden: %s, %s)", async (hidden, mode) => {
+    P.startersHidden.value = hidden;
+    await mount();
+    const sourceLabel = hidden ? "Show suggestions" : "Hide suggestions";
+    const targetLabel = hidden ? "Hide suggestions" : "Show suggestions";
+    const action = must(btn(sourceLabel), sourceLabel);
+    const input = must(q<HTMLInputElement>('input[aria-label="Search or enter address"]'), "Start input");
+    await act(() => { input.value = "Unsent fixture text"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    if (mode === "unfocused") input.focus();
+    else action.focus();
+
+    await act(() => {
+      action.click();
+      if (mode === "moved") input.focus();
+    });
+    const next = must(btn(targetLabel), targetLabel);
+    expect(document.activeElement).toBe(mode === "focused" ? next : input);
+    expect(input.value).toBe("Unsent fixture text");
+    expect(onOpen).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(store.get(P.HIDE_STARTERS_KEY)).toBe(!hidden));
+  });
+
   it.each([false, true])("keeps rapid Hide then Show preference saves ordered (workspace changes: %s)", async (changed) => {
     context.workspace = "start-fixture";
     await mount();
@@ -652,6 +677,35 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
     expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
+  });
+
+  it("does not retarget a Start recent tile when a newer visit reorders the list", async () => {
+    const a = { url: "https://a.fixture.invalid/notes", title: "Fixture A", visitedAt: 2, by: "you" as const };
+    const b = { url: "https://b.fixture.invalid/docs", title: "Fixture B", visitedAt: 1, by: "you" as const };
+    S.history.value = [b, a];
+    P.startersHidden.value = false;
+    P.startPick.value = "recent";
+    const read = vi.spyOn(mini.kv, "get");
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await mount();
+      const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Recently visited"] .start-tile')];
+      const titles = () => tiles().map(tile => tile.querySelector(".n")?.textContent);
+      expect(titles()).toEqual([a.title, b.title]);
+      const originalA = must(tiles()[0], "original recent tile");
+      originalA.focus();
+      const reads = read.mock.calls.slice();
+
+      await act(() => { S.history.value = [b, a, { ...b, visitedAt: 3 }]; });
+      expect(titles()).toEqual([b.title, a.title]);
+      expect(tiles()[1], "the DOM button still identifies A at its new position").toBe(originalA);
+      expect(onOpen).not.toHaveBeenCalled();
+
+      await act(() => originalA.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(a.url);
+      expect(read.mock.calls).toEqual(reads);
+      expect(write).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); write.mockRestore(); }
   });
 
   it.each(["old preference", "read failure"])("keeps the selected new-tab list after a delayed %s", async (outcome) => {

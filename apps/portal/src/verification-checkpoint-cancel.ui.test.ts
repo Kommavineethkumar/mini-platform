@@ -93,3 +93,56 @@ it("does not reserve a teammate verification review after cancelling, even when 
     retryRead.mockReset(); exchange.mockClear(); write.mockClear();
   }
 });
+
+it.each([1, 2])("keeps an unsent verification outcome only for the exact accepted binding (new revision number: %s)", async nextNumber => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const select = () => root.querySelector("select");
+  const snapshot = (number: number, key: string) => ({ acceptedRevision: { number, binding: key.repeat(64) }, canPropose: true, canReview: false, checkpoints: [] });
+  const first = snapshot(1, "a");
+  const changed = snapshot(nextNumber, "b");
+  let same!: (value: typeof first) => void;
+  let move!: (value: typeof first) => void;
+  const sameRead = new Promise<typeof first>(resolve => { same = resolve; });
+  const changedRead = new Promise<typeof first>(resolve => { move = resolve; });
+  retryRead.mockResolvedValueOnce(first).mockReturnValueOnce(sameRead).mockReturnValueOnce(changedRead).mockResolvedValueOnce(first);
+  exchange.mockClear(); write.mockClear();
+  const refresh = () => act(() => { button("Refresh verifications")?.click(); });
+  try {
+    await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(select()).not.toBeNull());
+    await act(() => {
+      const input = select();
+      if (!input) throw new Error("Missing verification outcome field");
+      input.value = "unconfirmed";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(button("Review verification report")?.disabled).toBe(false);
+    await refresh();
+    expect(button("Review verification report")?.disabled).toBe(true);
+    await act(async () => { same(first); await sameRead; });
+    await vi.waitFor(() => expect(button("Review verification report")?.disabled).toBe(false));
+    expect(select()?.value).toBe("unconfirmed");
+
+    await refresh();
+    expect(button("Review verification report")?.disabled).toBe(true);
+    await act(async () => { move(changed); await changedRead; });
+    await vi.waitFor(() => expect(button("Refresh verifications")?.disabled).toBe(false));
+    expect(root.textContent).toContain(`Accepted revision ${nextNumber}.`);
+    expect(select()?.value).toBe("");
+    expect(button("Review verification report")?.disabled).toBe(true);
+    expect(button("Send for review")).toBeUndefined();
+
+    await refresh();
+    await vi.waitFor(() => expect(button("Refresh verifications")?.disabled).toBe(false));
+    expect(select()?.value).toBe("");
+    expect(button("Review verification report")?.disabled).toBe(true);
+    expect(retryRead.mock.calls).toEqual(Array.from({ length: 4 }, () => ["fixture", "GET", "/work-orders/order/verification-checkpoints"]));
+    expect(exchange).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    same(first); move(changed);
+    await act(() => render(null, root));
+    root.remove(); retryRead.mockReset();
+  }
+});

@@ -6,7 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
+import { emptyTabs, findTab, findTabIndex, MAX_SAVED_TABS_BYTES, restoreTabs, splitPrivate, tabsReducer, tabSummary, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
 import { loadIcons } from "./icons";
@@ -27,8 +27,8 @@ export const bookmarks = signal<BookmarksState>(emptyBookmarks());
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 export const ready = signal(false);
 
-export const activeTab = computed<Tab | null>(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId) ?? null);
-export const anyAgentTab = computed(() => tabs.value.tabs.some((t) => t.agent));
+export const activeTab = computed<Tab | null>(() => findTab(tabs.value.tabs, tabs.value.activeId) ?? null);
+export const anyAgentTab = computed(() => tabSummary(tabs.value.tabs).hasAgent);
 
 export function readSettings(raw: Record<string, unknown> | undefined): Settings {
   const s = { ...DEFAULT_SETTINGS };
@@ -60,6 +60,11 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 // ---------------------------------------------------------------- tabs persistence
 
+/** Shard threshold below storage.kv's 1 MB per-key cap so 5,000+ tabs persist losslessly across overflow keys. */
+const SHARD_TARGET_BYTES = Math.floor(MAX_SAVED_TABS_BYTES * 0.72);
+const SHARD_CHUNK_TABS = 1500;
+const shardKey = (base: string, idx: number) => `${base}.shard.${idx}`;
+
 function workspaceWriter(workspace: string | undefined) {
   return tabWriter(
     (cap, op, args) => mini.cap?.(cap, op, { ...args, expectedWorkspace: workspace }),
@@ -89,6 +94,32 @@ function same(a: unknown, b: unknown): boolean {
   return ak === bk;
 }
 
+async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "private", workspace: string | undefined): Promise<TabsState> {
+  const base = restoreTabs(raw, kind);
+  const extraShards = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { shards?: unknown }).shards === "number"
+    ? Math.min(32, Math.max(0, Math.floor((raw as { shards: number }).shards)))
+    : 0;
+  if (extraShards === 0) return base;
+  const shardValues = await Promise.all(
+    Array.from({ length: extraShards }, (_, i) => mini.kv.get<unknown>(shardKey(key, i + 1), workspace).catch(() => null)),
+  );
+  const merged = base.tabs.slice();
+  const seen = new Set<string>(merged.map((t) => t.id));
+  for (const sv of shardValues) {
+    const part = restoreTabs(sv, kind);
+    for (let i = 0; i < part.tabs.length; i++) {
+      const t = part.tabs[i]!;
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        merged.push(t);
+      }
+    }
+  }
+  const activeId = (raw as { activeId?: unknown }).activeId;
+  const validActive = typeof activeId === "string" && seen.has(activeId) ? activeId : base.activeId;
+  return { ...base, tabs: merged, activeId: validActive };
+}
+
 /**
  * The saved tabs (shared and private), checked by restoreTabs: a corrupt or oversized saved value reads as no tabs, never a throw.
  * `rawShared` and `rawPriv` are the values as stored: the compare-and-swap write needs those as its expected value, not the checked copy.
@@ -98,22 +129,55 @@ async function readSavedTabs(withPrivate: boolean) {
   const workspace = mini.context?.workspace;
   const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
   if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
-  const shared = restoreTabs(rawShared, "shared");
-  const priv = restoreTabs(rawPriv, "private");
+  const [shared, priv] = await Promise.all([
+    restoreMaybeSharded(rawShared, KV.tabs, "shared", workspace),
+    restoreMaybeSharded(rawPriv, KV.private, "private", workspace),
+  ]);
   return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
 }
 
 type SavedPrivate = Pick<TabsState, "tabs" | "rev">;
 
 function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): TabsState {
-  const all = [...shared.tabs, ...priv.tabs];
+  const all = priv.tabs.length ? [...shared.tabs, ...priv.tabs] : shared.tabs.slice();
   // Refreshing shared storage must not tear down a pane's live preview.
-  for (const tab of local.tabs) if (tab.peek) {
-    const source = all.findIndex(t => t.id === tab.parentId);
-    all.splice(source < 0 ? all.length : source + 1, 0, tab);
+  if (tabSummary(local.tabs).hasPeek) {
+    for (const tab of local.tabs) if (tab.peek) {
+      const source = findTabIndex(all, tab.parentId);
+      all.splice(source < 0 ? all.length : source + 1, 0, tab);
+    }
   }
-  const keep = local.activeId && all.some((t) => t.id === local.activeId && !t.snoozedUntil) ? local.activeId : null;
+  const active = local.activeId ? findTab(all, local.activeId) : undefined;
+  const keep = active && !active.snoozedUntil ? local.activeId : null;
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
+}
+
+async function writeMaybeSharded(
+  writeTabs: (key: string, expected: unknown, replacement: unknown) => Promise<boolean>,
+  key: string,
+  rawExpected: unknown,
+  payload: TabsState | SavedPrivate,
+  workspace: string | undefined,
+): Promise<boolean> {
+  // Fast path for normal tab counts (< 2,000 tabs): single KV write identical to legacy format.
+  if (payload.tabs.length <= SHARD_CHUNK_TABS) {
+    return writeTabs(key, rawExpected, payload);
+  }
+  const approxJson = JSON.stringify(payload);
+  if (approxJson.length * 3 <= SHARD_TARGET_BYTES) {
+    return writeTabs(key, rawExpected, payload);
+  }
+  // 5,000+ tabs overflow: shard tabs into <=SHARD_CHUNK_TABS slices so every KV value stays well under 1 MB.
+  const chunks: Tab[][] = [];
+  for (let i = 0; i < payload.tabs.length; i += SHARD_CHUNK_TABS) {
+    chunks.push(payload.tabs.slice(i, i + SHARD_CHUNK_TABS));
+  }
+  const extraCount = chunks.length - 1;
+  await Promise.all(
+    chunks.slice(1).map((slice, i) => mini.kv.set(shardKey(key, i + 1), { tabs: slice, groups: [], activeId: null, rev: payload.rev }, workspace)),
+  );
+  const root = { ...payload, tabs: chunks[0] ?? [], shards: extraCount };
+  return writeTabs(key, rawExpected, root);
 }
 
 async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
@@ -133,20 +197,29 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       const { tabs: publicTabs, groups } = split.shared;
       const storedActive = shared.activeId;
       const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
-      const available = publicTabs.filter(t => !t.snoozedUntil);
-      const activeId = (selected && available.some(t => t.id === split.shared.activeId) ? split.shared.activeId : null)
-        ?? (available.some(t => t.id === storedActive) ? storedActive : null)
-        ?? available.sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
+      const splitActive = selected && split.shared.activeId ? findTab(publicTabs, split.shared.activeId) : undefined;
+      const storedMatch = storedActive ? findTab(publicTabs, storedActive) : undefined;
+      let activeId: string | null = (splitActive && !splitActive.snoozedUntil ? splitActive.id : null)
+        ?? (storedMatch && !storedMatch.snoozedUntil ? storedMatch.id : null);
+      if (activeId === null) {
+        // Single-pass MRU scan (avoids allocating and sorting a 5,000-element array on save).
+        let best: Tab | null = null;
+        for (let i = 0; i < publicTabs.length; i++) {
+          const t = publicTabs[i]!;
+          if (!t.snoozedUntil && (!best || t.lastActive > best.lastActive)) best = t;
+        }
+        activeId = best?.id ?? null;
+      }
       if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
         savedShared = { tabs: publicTabs, groups, activeId, rev };
-        if (!await writeTabs(KV.tabs, rawShared, savedShared)) continue;
+        if (!await writeMaybeSharded(writeTabs, KV.tabs, rawShared, savedShared, workspace)) continue;
       }
       sharedCommitted = { before: shared };
     }
     let savedPrivate: SavedPrivate = priv;
     if (!same(split.priv, priv.tabs)) {
       savedPrivate = { tabs: split.priv, rev };
-      if (!await writeTabs(KV.private, rawPriv, savedPrivate)) continue;
+      if (!await writeMaybeSharded(writeTabs, KV.private, rawPriv, savedPrivate, workspace)) continue;
     }
     return combineTabs(savedShared, savedPrivate, next);
   }

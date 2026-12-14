@@ -58,7 +58,7 @@ try {
       const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width }; };
       return {
         island: r(document.querySelector(".tb-center > *")), left: r(document.querySelector(".bb-left")), right: r(document.querySelector(".bb-right")), tbRight: r(document.querySelector(".tb-right")),
-        pill: r(document.querySelector(".bb-pill")), layouts: !!document.querySelector(".tb-layouts"), forward: !!document.querySelector('[aria-label="Forward"]'),
+        pane: r(document.getElementById("pane-b1")), pill: r(document.querySelector(".bb-pill")), layouts: !!document.querySelector(".tb-layouts"), forward: !!document.querySelector('[aria-label="Forward"]'),
         chip: !!document.querySelector('[data-testid="band-tabs"]'), items: [...document.querySelectorAll(".bb-right [data-item]")].map((e) => e.dataset.item),
       };
     });
@@ -86,7 +86,7 @@ try {
         check(before && after && before.x === after.x && before.width === after.width && before.y === after.y, "typing keeps the address field still");
         if (before) {
           check(before.x >= 0 && before.x + before.width <= w, "the field fits the window");
-          check(centered ? Math.abs(before.x + before.width / 2 - w / 2) < 1 : Math.abs(before.x - m.pill.l) < 1, "the address follows its placement setting");
+          check(centered ? Math.abs(before.x + before.width / 2 - (m.pane.l + m.pane.r) / 2) < 1 : Math.abs(before.x - m.pill.l) < 1, "the address follows its placement setting");
         }
         await page.keyboard.press("Escape");
         await field.waitFor({ state: "detached", timeout: 3000 });

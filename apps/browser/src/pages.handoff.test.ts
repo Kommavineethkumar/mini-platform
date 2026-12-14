@@ -67,6 +67,82 @@ async function pair(opts: { cas?: boolean } = {}) {
   return { source, destination };
 }
 
+describe("new tab ownership during creation", () => {
+  async function fresh() {
+    const view = await frame("here");
+    await view.state.dispatch({ type: "open", id: "fresh", url: "https://new.example/", activate: false, now: Date.now() });
+    return { ...view, open: () => view.pages.ensurePage(view.state.tabs.value.tabs[0]!) };
+  }
+
+  it("preserves the provisional owner if a heartbeat runs before the page exists", async () => {
+    const view = await fresh();
+    let during: unknown;
+    onWrite = async (key) => {
+      if (key !== "browser.owners") return;
+      onWrite = undefined;
+      await view.pages.ownershipBeat();
+      during = storage.get(key);
+    };
+    await view.open();
+    expect(during).toMatchObject({ fresh: { instance: "here" } });
+    expect(view.pages.pages.value.fresh?.elsewhere).toBeFalsy();
+    expect(view.wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks a claim dropped during confirmation without asking to move the tab", async () => {
+    const view = await fresh();
+    onWrite = async (key) => {
+      if (key !== "browser.owners") return;
+      onWrite = undefined;
+      storage.delete(key);
+    };
+    await view.open();
+    expect(view.pages.pages.value.fresh?.elsewhere).toBeFalsy();
+    expect(view.wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops retrying if neither claim can be confirmed", async () => {
+    const view = await fresh();
+    let claims = 0;
+    onWrite = async (key) => {
+      if (key !== "browser.owners") return;
+      claims++;
+      storage.delete(key);
+    };
+    await view.open();
+    expect(claims).toBe(2);
+    expect(view.pages.pages.value.fresh?.failed).toBeTruthy();
+    expect(view.pages.pages.value.fresh?.elsewhere).toBeFalsy();
+    expect(view.wv.create).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite another view that claims the tab between the read and write", async () => {
+    const view = await fresh();
+    beforeWrite = async (_, key) => {
+      if (key !== "browser.owners") return;
+      beforeWrite = undefined;
+      storage.set(key, { fresh: { instance: "other", at: Date.now() } });
+    };
+    await view.open();
+    expect(storage.get("browser.owners")).toMatchObject({ fresh: { instance: "other" } });
+    expect(view.pages.pages.value.fresh?.elsewhere).toBe(true);
+    expect(view.wv.create).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry when storage cannot confirm ownership and opens once it recovers", async () => {
+    const view = await fresh();
+    onRead = async (_, key) => { if (key === "browser.owners") throw new Error("storage unavailable"); };
+    await view.open();
+    expect(view.pages.pages.value.fresh?.elsewhere).toBeFalsy();
+    expect(view.pages.pages.value.fresh?.failed).toBeTruthy();
+    expect(view.wv.create).not.toHaveBeenCalled();
+    onRead = undefined;
+    await view.pages.retryPage("fresh");
+    expect(view.wv.create).toHaveBeenCalledTimes(1);
+    expect(view.pages.pages.value.fresh?.failed).toBeUndefined();
+  });
+});
+
 describe("native page handoff across frames", () => {
   it("transfers an iframe-only owner to another iframe view", async () => {
     const source = await frame("source");

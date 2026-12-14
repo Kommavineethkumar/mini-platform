@@ -16,13 +16,15 @@ export function Screenshots({ shots }: { shots: Screenshot[] }) {
   if (!shots.length) return null;
   return (
     <div class="shots" data-testid="screenshots">
-      <div class="shots-strip" role="list">
+      <ul class="shots-strip" role="list" aria-label="App screenshots">
         {shots.map((s) => (
-          <button type="button" role="listitem" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(s)}>
-            <img src={src(s)} alt={s.alt} loading="lazy" draggable={false} />
-          </button>
+          <li class="shot-item">
+            <button type="button" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(s)}>
+              <img src={src(s)} alt={s.alt} loading="lazy" draggable={false} />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
       {openIndex >= 0 && <Lightbox shots={shots} index={openIndex} onIndex={i => setOpen(shots[i] ?? null)} onClose={() => setOpen(null)} />}
     </div>
   );

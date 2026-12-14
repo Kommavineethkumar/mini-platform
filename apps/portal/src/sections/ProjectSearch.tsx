@@ -32,6 +32,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [dropped, setDropped] = useState<Dropped[]>([]);
   const [open, setOpen] = useState<Checked | null>(null);
   const [busy, setBusy] = useState(false);
+  const [searchingRevision, setSearchingRevision] = useState<number>();
   const resultRevision = useRef<number>();
   const pending = useRef(false);
   const composingQuery = useRef(false);
@@ -62,6 +63,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const search = () => composingQuery.current ? undefined : once(async () => {
     const { text, revision } = query.current;
+    setSearchingRevision(revision);
     setError(null); setDropped([]);
     try {
       const r = await api.withFreshPortalReads(() => api.projectSearch(projectId, cleanQuery(text)));
@@ -73,6 +75,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       if (!current(revision)) return;
       setData(null); choosePicks([]);
       setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
+    } finally {
+      if (active.current) setSearchingRevision(undefined);
     }
   });
 
@@ -150,6 +154,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       {error ? <EmptyState icon="lock" title="Search not available" sub={error} />
         : !data ? null
         : results.length === 0 && dropped.length ? <EmptyState icon="search" title="No results could be verified" />
+        : results.length === 0 && searchingRevision !== undefined && searchingRevision === resultRevision.current ? <p role="status">Searching this project…</p>
         : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "Nothing is shared in this project yet."} />
         : (
           <>
