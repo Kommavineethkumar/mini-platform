@@ -140,7 +140,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 )}
 
                 <Section title="Projects" right={(s.isAdmin || wsAdmin) && manage ? <Button size="sm" icon="plus" onClick={() => setDlg({ kind: "newProject", ws })}>New project</Button> : undefined}>
-                  <ProjectsList ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
+                  <ProjectsList key={JSON.stringify([s.account, s.me.user.id, org, ws.id])} ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
                 </Section>
 
                 <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>

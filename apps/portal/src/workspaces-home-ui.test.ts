@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, clearPortalGetCache } from "./portal";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
-  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[], directoryRead: undefined as (() => Promise<unknown>) | undefined }));
+  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[], directoryRead: undefined as (() => Promise<unknown>) | undefined, projectRead: undefined as ((path: string) => Promise<unknown>) | undefined }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -54,6 +54,7 @@ vi.mock("./host", async (orig) => {
             return { members: Array.from({ length: u.includes("product") ? 22 : 1 }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, role: "member" })) };
           }
           if (u.endsWith("/projects")) {
+            if (state.projectRead) return state.projectRead(u);
             if (state.failCounts) throw { status: 503, message: "down" };
             return { projects: [{ id: "p1", slug: "p1", name: "P1" }] };
           }
@@ -75,7 +76,7 @@ function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
-  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; document.body.append(root); });
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; state.projectRead = undefined; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
@@ -578,6 +579,56 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
 });
 
+
+it("keeps each workspace’s project rows with its current workspace through loading and retry", async () => {
+  state.role = "member";
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform", "member")];
+  state.meWorkspaces = state.workspaces;
+  const alpha = "/workspaces/product/projects", beta = "/workspaces/platform/projects";
+  const rows = (name: string) => ({ projects: [{ id: `fixture-${name}`, slug: "preview", name }] });
+  let failBeta!: (reason: unknown) => void;
+  let finishBeta!: (reply: unknown) => void;
+  let finishRetry!: (reply: unknown) => void;
+  const heldBeta = new Promise((resolve, reject) => { finishBeta = resolve; failBeta = reject; });
+  const retryBeta = new Promise(resolve => { finishRetry = resolve; });
+  let betaCalls = 0;
+  state.projectRead = async path => {
+    if (path === alpha) return rows("Alpha project");
+    if (path === beta) return ++betaCalls === 1 ? heldBeta : retryBeta;
+    throw new Error("Unexpected project list");
+  };
+  const switchTo = async (name: string) => {
+    const button = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')]
+      .find(b => b.textContent?.startsWith(name));
+    if (!button) throw new Error(`Missing ${name} workspace`);
+    await act(() => button.click());
+    expect(button.getAttribute("aria-current")).toBe("true");
+  };
+  try {
+    await act(() => render(h(Harness, { workspace: "product" }), root));
+    await findText("Alpha project");
+    await switchTo("Platform");
+    expect(root.textContent).not.toContain("Alpha project");
+    await vi.waitFor(() => expect(betaCalls).toBe(1));
+    expect(root.textContent).not.toContain("Beta project");
+    await act(async () => { failBeta({ status: 503, message: "Fixture projects unavailable" }); await heldBeta.catch(() => {}); });
+    await findText("Fixture projects unavailable");
+    expect(root.textContent).not.toContain("Alpha project");
+    await click("Try again");
+    await vi.waitFor(() => expect(betaCalls).toBe(2));
+    expect(root.textContent).not.toContain("Alpha project");
+    await act(async () => { finishRetry(rows("Beta project")); await retryBeta; });
+    await findText("Beta project");
+    expect(root.textContent).not.toContain("Alpha project");
+    await switchTo("Product");
+    expect(root.textContent).not.toContain("Beta project");
+    await findText("Alpha project");
+    expect(state.requests.filter(r => r === `GET ${alpha}` || r === `GET ${beta}`)).toEqual([`GET ${alpha}`, `GET ${beta}`, `GET ${beta}`]);
+    expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
+  } finally {
+    finishBeta(rows("Beta project")); finishRetry(rows("Beta project")); state.projectRead = undefined;
+  }
+});
 
 it("closes the old Agent tools menu when switching to another workspace", async () => {
   state.role = "admin";
