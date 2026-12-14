@@ -51,6 +51,13 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "data")[0]?.row).toBeUndefined();
     expect(searchSettings(SECTIONS, "priv")[0]?.row).toBeUndefined();
   });
+  it.each(["sidebar toggle style", "sidebar animation", "overlay sidebar", "instant sidebar"])("finds the sidebar motion row for %s", (query) => {
+    expect(searchSettings(SECTIONS, query)[0]).toMatchObject({ value: "appearance", row: "sidebar-motion" });
+  });
+  it("jumps to the global Trust ledger in Agent access", () => {
+    const agent = [{ value: "agent", label: "Agent › Access", icon: "agent" }];
+    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust" });
+  });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
     for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
   });
@@ -88,6 +95,7 @@ const FILES: Record<string, string[]> = {
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard"],
 };
 const BUILT: Record<string, string[]> = {
+  agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
   accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity"],

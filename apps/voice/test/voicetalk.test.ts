@@ -132,7 +132,8 @@ describe("per-step narration (VOI-04, Labs: Narrate each step)", () => {
     let requested!: () => void, release!: () => void;
     const started = new Promise<void>((resolve) => { requested = resolve; });
     const pending = new Promise<void>((resolve) => { release = resolve; });
-    const read = r.platform.getRun!;
+    const read = r.platform.getRun;
+    if (!read) throw new Error("Expected getRun in the Voice test rig");
     r.platform.getRun = async (id, opts) => {
       const reply = await read(id, opts);
       if (opts?.card) { requested(); await pending; }
