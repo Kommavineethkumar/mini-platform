@@ -271,6 +271,54 @@ it.each(["Send button", "Enter key"] as const)("does not deliver an unsent Canva
   expect(close).not.toHaveBeenCalled();
 });
 
+it.each(["header", "toolbar", "open discard review"] as const)("protects unfinished Canvas Chat composition during %s close", async via => {
+  const send = vi.fn(async () => undefined), close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const closeRequest: { current?: (() => void) | undefined } = {};
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} closeRequest={closeRequest} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]')!;
+  const action = (title: string) => [...root.querySelectorAll("button")].find(b => b.textContent === title);
+  const ask = () => via === "toolbar" ? closeRequest.current?.() : header.click();
+  if (via === "open discard review") {
+    await act(() => { field.value = "Starting words"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(ask);
+    expect(action("Discard message and close")).toBeTruthy();
+  }
+  const old = action("Discard message and close");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    // No committed input yet. The open dialog can still be painted in this turn.
+    if (via === "open discard review") old?.click(); else ask();
+  });
+  expect(close, "an active composer is not an empty or unchanged draft").not.toHaveBeenCalled();
+  expect(action("Discard message and close")).toBeUndefined();
+  const exact = via === "open discard review" ? "Starting words 完成した文字" : "  完成した文字  ";
+  await act(() => {
+    field.value = exact;
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+    ask(); // Do not rely on a trailing Input event before Close reviews the final text.
+  });
+  expect(action("Keep chat open")).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  await act(() => { action("Keep chat open")?.click(); });
+  expect(field.value).toBe(exact);
+  expect(send).not.toHaveBeenCalled();
+  await act(() => {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    ask();
+  });
+  expect(close).toHaveBeenCalledTimes(1); // A genuinely empty composer still closes normally.
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("does not send or close twice from a dismissed Canvas chat", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
