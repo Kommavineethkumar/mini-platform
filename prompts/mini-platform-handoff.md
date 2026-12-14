@@ -22576,3 +22576,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not hide an occupied search field when the refreshed team list gets shorter. Preserve clearing, reveal remaining items, and keep short-list defaults when there is no query.
 
 **Verification:** One intended failure; four focused tests and Portal TypeScript passed. No additional reads, writes or navigation.
+
+## Prompt 2626: Browser Find composition regression uses a settled test page
+
+**Status:** Verified on main (de8abb618ebe6bf2611e84b0d4be745f7a89ea40). Not deployed.
+
+**Prompt:** Keep the existing IME assertions independent of the separate page-change focus behavior. Test that composition does not run a search or close Find on a stable fake document.
+
+**Verification:** Test-only. The old fixture retired Find when its document initialized. A changed guard failed the new test as intended; 79 related offline tests and Browser TypeScript passed. Native IME remains unverified.
