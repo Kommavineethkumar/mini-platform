@@ -129,7 +129,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
     const reviewed = generation.current;
     const current = () => present.current && reviewed === generation.current;
     const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png"), current)
-      : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts);
+      : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts, current);
     // The earlier export may finish normally; only its announcement is superseded.
     void Promise.resolve(done).then((result) => {
       if (announcement === latestAnnouncement.current && current()) say(SAID[what][result], result === "ok");

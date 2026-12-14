@@ -5439,6 +5439,58 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   expect(net.log).toHaveLength(writes);
 });
 
+
+it("does not finish copying an old PNG after a teammate replaces the shared board", async () => {
+  const asha = await teammate();
+  const id = "asha1:1";
+  await asha.update(id, rect({ kind: "text", text: "Original fixture caption" }));
+  await mount(teamScope("member"));
+  const toast = vi.mocked(mini.ui.toast);
+  toast.mockClear();
+  const encoded: BlobCallback[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => { encoded.push(cb); });
+  const copied: Blob[] = [];
+  const write = vi.fn(async (items: { values: Record<string, Promise<Blob>> }[]) => {
+    for (const { values } of items) copied.push(await values["image/png"]!);
+  });
+  vi.stubGlobal("ClipboardItem", class { constructor(public values: Record<string, Promise<Blob>>) {} });
+  const prior = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+  const start = async () => {
+    await click(button("Export"));
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Copy as PNG");
+    await click(must(png, "PNG copy action"));
+  };
+  try {
+    await start();
+    expect(encoded).toHaveLength(1);
+    expect(write).toHaveBeenCalledTimes(1); // Activation must be used before the asynchronous PNG encode.
+    expect(copied).toEqual([]);
+
+    await asha.update(id, rect({ kind: "text", text: "Recovered fixture caption" }));
+    net.replace();
+    await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+    const writes = net.log.length;
+    const oldImage = new Blob(["old synthetic PNG"], { type: "image/png" });
+    await act(async () => { encoded[0]?.(oldImage); });
+    expect(copied, "the obsolete ClipboardItem must not deliver an image").toEqual([]);
+    expect(toast).not.toHaveBeenCalledWith("Copied as PNG.");
+    expect(host.textContent).not.toContain("Could not copy the picture here.");
+
+    await start();
+    expect(encoded).toHaveLength(2);
+    expect(write).toHaveBeenCalledTimes(2);
+    const freshImage = new Blob(["fresh synthetic PNG"], { type: "image/png" });
+    await act(async () => { encoded[1]?.(freshImage); });
+    expect(copied).toEqual([freshImage]);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Copied as PNG."));
+    expect(net.log).toHaveLength(writes);
+  } finally {
+    if (prior) Object.defineProperty(navigator, "clipboard", prior);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    vi.unstubAllGlobals();
+  }
+});
 it.each(["board replacement", "a newer paste"] as const)("drops the late mind-map clipboard result after %s", async change => {
   const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   let release!: (text: string) => void;

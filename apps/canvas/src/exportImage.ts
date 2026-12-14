@@ -155,12 +155,19 @@ export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name
  * Puts the shapes in scope on the clipboard as a PNG. The clipboard is handed the picture while it is still being
  * made, so the write happens inside the click that asked for it (Safari refuses one that comes later).
  */
-export async function copyPng(doc: Doc, scope: ExportScope, opts: PngOptions): Promise<ExportResult> {
+export async function copyPng(doc: Doc, scope: ExportScope, opts: PngOptions, canCopy = () => true): Promise<ExportResult> {
   try {
-    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return "failed";
+    if (!canCopy() || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return "failed";
     const png = exportPng(doc, scope, opts);
     if (!png) return "empty";
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    // Preserve click-time activation but do not supply old PNG bytes after the board view changes.
+    const image = png.then(blob => {
+      if (!canCopy()) throw new Error("Canvas copy no longer belongs to this board.");
+      return blob;
+    });
+    // A browser may reject the write before consuming the PNG promise.
+    void image.catch(() => {});
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
     return "ok";
   } catch {
     return "failed";
