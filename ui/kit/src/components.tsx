@@ -12,7 +12,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { shortcutTitle } from "./platform";
+import { ariaKeyShortcuts, shortcutTitle } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
@@ -1197,17 +1197,24 @@ export function longTip(text: string | undefined | null, from = 24): string | un
   return text && text.length >= from ? text : undefined;
 }
 
+/**
+ * One row of a menu. Its accessible name is its words, then its muted `sub` words after a comma only a screen reader hears
+ * ("Open the chat that found it, Queues chat"; on screen only a margin parts them). A `shortcut` that is a key chord ("⌘K",
+ * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
+ * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
+ */
 export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
+  const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
   return (
     <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
-      style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
+      aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t" title={tip}>{children}{sub && <span class="mi-sub">{sub}</span>}</span>
+      <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
-      {shortcut && <span class="mi-k">{shortcut}</span>}
+      {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
   );
 }

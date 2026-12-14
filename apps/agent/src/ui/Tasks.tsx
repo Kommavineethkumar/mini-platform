@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
+import { runErrorShown, runTitleShown } from "./numbersShown";
 import { StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
@@ -88,7 +89,7 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
  * the sentence that says what it does (`runControls`). Each item calls the control the row always had; Stop also stays on
  * the row itself, as the Tasks flow draws it. Arrow keys, Home, End and Escape work as in every menu (kit `Popover`).
  */
-function RunMenu({ c, r, pausing, onOpenChat }: { c: Controller; r: RunSummary; pausing: boolean; onOpenChat: () => void }) {
+function RunMenu({ c, r, name, pausing, onOpenChat }: { c: Controller; r: RunSummary; name: string; pausing: boolean; onOpenChat: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const items = runControls(r, pausing);
   const run = (id: RunControlId) => {
@@ -102,13 +103,13 @@ function RunMenu({ c, r, pausing, onOpenChat }: { c: Controller; r: RunSummary; 
   const word = r.takenOver ? "Hand back" : r.paused ? "Resume" : "Control";
   return (
     <>
-      <Button size="sm" icon={r.takenOver ? "hand" : r.paused ? "pause" : "more"} haspopup="menu" expanded={!!at} label={`${word} ${r.title}`} title="Pause, take over or stop this run"
+      <Button size="sm" icon={r.takenOver ? "hand" : r.paused ? "pause" : "more"} haspopup="menu" expanded={!!at} label={`${word} ${name}`} title="Pause, take over or stop this run"
         onClick={(e) => {
           const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setAt(at ? null : { x: b.right - RUN_MENU_WIDTH, y: b.bottom + 4 });
         }}>{word === "Control" ? word : `${word}…`}</Button>
       {at && (
-        <Popover x={at.x} y={at.y} width={RUN_MENU_WIDTH} label={`Controls for ${r.title}`} onClose={() => setAt(null)}>
+        <Popover x={at.x} y={at.y} width={RUN_MENU_WIDTH} label={`Controls for ${name}`} onClose={() => setAt(null)}>
           {items.map((it) => (
             <button key={it.id} type="button" role="menuitem" class={`mi run-menu-item${it.id === "stop" ? " danger" : ""}`} onClick={() => run(it.id)}>
               <span class="mi-ic"><Icon name={it.icon} size={14} /></span>
@@ -153,10 +154,16 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = () => openTaskChat(r);
+  // Round two hundred and seventy-five: a run a mail, a task, a hand-off or another app started is named with a card or
+  // routing number masked, read against its prompt where this view holds its run; a failed run's error is masked too. Only
+  // what is shown: every control still acts on the run by its id.
+  const held = c.state.runs[r.id];
+  const name = runTitleShown(r, held?.prompt);
+  const error = r.error ? runErrorShown(r.error, held?.error) : undefined;
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-        <div class="t" title={r.title}>{r.title}</div>
+        <div class="t" title={name}>{name}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
           <div class="chips" style={{ margin: "var(--sp-05) 0", alignItems: "center" }}>
             {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
@@ -169,7 +176,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
           {r.steps} step{r.steps === 1 ? "" : "s"} · {kTokens(r.tokens.inputTokens + r.tokens.outputTokens)} tokens · {going ? `started ${ago(r.startedAt)}` : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt)}
           {r.origin === "worker" ? " · started by another app" : ""}
         </div>
-        {r.status === "error" && r.error && <div class="s" style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{r.error}</div>}
+        {r.status === "error" && error && <div class="s" style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{error}</div>}
         {chatStatus === "failed" && <div class="s" role="alert">Could not open this run’s chat. Try again.</div>}
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
@@ -178,10 +185,10 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
           <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
           <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
         </>}
-        {going && <RunMenu c={c} r={r} pausing={pausing} onOpenChat={onOpenChat} />}
-        {going && <Button size="sm" icon="stop" label={`Stop ${r.title}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
+        {going && <RunMenu c={c} r={r} name={name} pausing={pausing} onOpenChat={onOpenChat} />}
+        {going && <Button size="sm" icon="stop" label={`Stop ${name}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
-        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, r.title)}>Trace</Button>
+        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>Trace</Button>
       </div>
     </div>
   );

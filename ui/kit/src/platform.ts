@@ -92,6 +92,79 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
 /** A tooltip with its shortcut: `shortcutTitle("Command palette", "Mod+K")` → "Command palette (⌘K)". */
 export const shortcutTitle = (label: string, shortcut: string, p: PlatformKind = platformKind()): string => `${label} (${formatShortcut(shortcut, p)})`;
 
+// The modifiers as `aria-keyshortcuts` names them, in its order (Control, Alt, Shift, Meta).
+type AriaMod = "Control" | "Alt" | "Shift" | "Meta";
+const ARIA_ORDER: AriaMod[] = ["Control", "Alt", "Shift", "Meta"];
+const ARIA_GLYPH_MODS: Record<string, AriaMod> = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift", "⌘": "Meta" };
+// A key as people read it (Mac glyphs, short words) and its `KeyboardEvent.key` name, which aria-keyshortcuts uses.
+const ARIA_KEYS: Record<string, string> = {
+  "↵": "Enter", "⏎": "Enter", enter: "Enter", return: "Enter", "⇥": "Tab", tab: "Tab", "⌫": "Backspace", backspace: "Backspace",
+  "⌦": "Delete", del: "Delete", delete: "Delete", esc: "Escape", escape: "Escape", "⎋": "Escape", space: "Space", "␣": "Space",
+  "↑": "ArrowUp", up: "ArrowUp", arrowup: "ArrowUp", "↓": "ArrowDown", down: "ArrowDown", arrowdown: "ArrowDown",
+  "←": "ArrowLeft", left: "ArrowLeft", arrowleft: "ArrowLeft", "→": "ArrowRight", right: "ArrowRight", arrowright: "ArrowRight",
+  pgup: "PageUp", pageup: "PageUp", "page up": "PageUp", "⇞": "PageUp", pgdn: "PageDown", pagedown: "PageDown", "page down": "PageDown", "⇟": "PageDown",
+  home: "Home", end: "End", insert: "Insert", ins: "Insert",
+  backslash: "\\", slash: "/", comma: ",", period: ".", plus: "Plus", "+": "Plus",
+};
+
+function ariaMod(part: string, apple: boolean): AriaMod | null {
+  const p = part.toLowerCase();
+  if (p === "mod" || p === "cmdorctrl" || p === "commandorcontrol") return apple ? "Meta" : "Control";
+  if (p === "cmd" || p === "command" || p === "meta" || p === "super" || p === "win" || p === "⌘") return "Meta";
+  if (p === "ctrl" || p === "control" || p === "⌃") return "Control";
+  if (p === "alt" || p === "option" || p === "opt" || p === "⌥") return "Alt";
+  if (p === "shift" || p === "⇧") return "Shift";
+  return null;
+}
+
+// One key, or null when the words are not a key (a time, a count, "Alt-click"). With no modifier a lone digit is a count, not a key.
+function ariaKey(word: string, withMods: boolean): string | null {
+  const named = ARIA_KEYS[word.toLowerCase()];
+  if (named) return named;
+  if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(word)) return word.toUpperCase();
+  if (/^[A-Za-z]$/.test(word)) return word.toUpperCase();
+  if (/^[0-9]$/.test(word)) return withMods ? word : null;
+  if (/^[!-\/:-@\[-`{-~]$/.test(word)) return word;
+  return null;
+}
+
+/**
+ * A shortcut as people read it, written for `aria-keyshortcuts`: "⇧⌘P" and "Ctrl+Shift+P" are "Shift+Meta+P" and
+ * "Control+Shift+P", "K" is "K", "⌘," is "Meta+,", "Esc" is "Escape", "Hyper 3" is "Control+Alt+Shift+Meta+3". Undefined
+ * for words that are not a key chord ("8 PM", "50%", "12", "Alt-click"), which stay words. `Mod` follows the platform.
+ */
+export function ariaKeyShortcuts(hint: string | undefined | null, p: PlatformKind = platformKind()): string | undefined {
+  const text = (hint ?? "").trim();
+  if (!text) return undefined;
+  const mods = new Set<AriaMod>();
+  let key: string | null;
+  const hyper = /^hyper[ +](.+)$/i.exec(text);
+  if (hyper) {
+    for (const m of ARIA_ORDER) mods.add(m);
+    key = ariaKey((hyper[1] ?? "").trim(), true);
+  } else if (/^[⌃⌥⇧⌘]+(?:[^+]+|\+)$/u.test(text)) {
+    // Apple's way: modifier glyphs, then the key, with no separators ("⌥⌘I", "⌘⇧D", "⌘↑", "⌘,").
+    let rest = text;
+    for (let m = ARIA_GLYPH_MODS[rest.charAt(0)]; m && rest.length > 1; m = ARIA_GLYPH_MODS[rest.charAt(0)]) {
+      mods.add(m);
+      rest = rest.slice(1);
+    }
+    key = ariaKey(rest.trim(), true);
+  } else {
+    // Everyone else's: "Ctrl+Shift+P", "Ctrl++" (Control and the plus key), or one key alone ("K", "F2", "Esc").
+    const parts = text.split(/\+(?!$)/).map((x) => x.trim());
+    const last = parts.pop() ?? "";
+    for (const part of parts) {
+      const m = ariaMod(part, isApplePlatform(p));
+      if (!m) return undefined;
+      mods.add(m);
+    }
+    key = ariaKey(last, mods.size > 0);
+  }
+  if (!key) return undefined;
+  return [...ARIA_ORDER.filter((m) => mods.has(m)), key].join("+");
+}
+
 /** Is the platform's primary modifier held (⌘ on Apple devices, Ctrl elsewhere)? */
 export const modPressed = (e: { metaKey?: boolean; ctrlKey?: boolean }, p: PlatformKind = platformKind()): boolean => (isApplePlatform(p) ? !!e.metaKey : !!e.ctrlKey);
 

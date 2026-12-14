@@ -240,15 +240,6 @@ export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number
 export const KIN_SHOW_WORDS = "Show related";
 export const KIN_HIDE_WORDS = "Hide related";
 
-/**
- * A menu item's muted second words (the kit's `sub`), read after a pause: the kit draws them in the same button as the item's
- * words with only a margin between, so a screen reader would read "Open the chat that found itQueues chat". A comma for
- * assistive technology only keeps the two apart ("…found it, Queues chat"); nothing changes on screen.
- */
-function SubWords({ words }: { words: string }) {
-  return <><span class="sr-only">, </span>{words}</>;
-}
-
 /** Right-click menu: the app's own actions, then Snooze (Day) and Close. */
 export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose: () => void; onSnooze: (m: MenuAt) => void; snooze?: boolean }) {
   const e = m.e;
@@ -289,10 +280,10 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
-      {page && <MenuItem icon={page.away ? "window" : "globe"} sub={page.site ? <SubWords words={page.site} /> : undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
+      {page && <MenuItem icon={page.away ? "window" : "globe"} sub={page.site || undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
       {file && <MenuItem icon="file" onClick={() => { onClose(); void file.open(); }}>{file.words}</MenuItem>}
       {madeNote && <MenuItem icon="note" onClick={() => { onClose(); void madeNote.open(); }}>{madeNote.words}</MenuItem>}
-      {fromChat && <MenuItem icon="agent" sub={<SubWords words={fromChat.name} />} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
+      {fromChat && <MenuItem icon="agent" sub={fromChat.name} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? KIN_HIDE_WORDS : KIN_SHOW_WORDS}</MenuItem>}
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}

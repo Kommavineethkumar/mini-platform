@@ -5,7 +5,7 @@ import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
-import { KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinClosedPaletteCommands, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNoteCommand, runKinPageCommand } from "./roomsCommands";
+import { KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinClosedPaletteCommands, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
@@ -13,6 +13,7 @@ import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
+import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
@@ -225,6 +226,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...QUIET_COMMANDS,
   // Focus dims the world (labs.focusdim; frame/focusDimCommands.ts).
   ...FOCUS_DIM_COMMANDS,
+  // The pane's Trust ledger sheet for the focused pane (labs.touch; frame/paneTrustCommands.ts).
+  ...PANE_TRUST_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -333,6 +336,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,
   ...FOCUS_DIM_PALETTE_COMMANDS,
+  ...PANE_TRUST_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -346,6 +350,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...PALETTE_COMMANDS,
     // Kin (labs.kin; frame/roomsCommands.ts): "Stack 3 tabs from the … thread", one row per loose set the tray lists, named by its key.
     ...kinLoosePaletteCommands(),
+    // Kin (labs.kin; frame/roomsCommands.ts, round two hundred and seventy-six): the loose tray's "Not now" for each of those sets.
+    ...kinNotNowPaletteCommands(),
     // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Browser", one row per page the chat in front cited, named by its row's id.
     ...kinPagePaletteCommands(),
     // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Editor", one row per file the chat in front made or changed, named by its row's id.
@@ -399,6 +405,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(RECALL_THING_PREFIX)) return runRecallThingCommand(name);
   // Kin (labs.kin; frame/roomsCommands.ts): stack one loose set, looked for again by its key.
   if (name.startsWith(KIN_LOOSE_PREFIX)) return runKinLooseCommand(name);
+  // Kin (labs.kin; frame/roomsCommands.ts): the loose tray's Not now for one set, looked for again by its key.
+  if (name.startsWith(KIN_NOT_NOW_PREFIX)) return runKinNotNowCommand(name);
   // Kin (labs.kin; frame/roomsCommands.ts): open a page the chat in front cited, looked for again by its row's id.
   if (name.startsWith(KIN_PAGE_PREFIX)) return runKinPageCommand(name);
   // Kin (labs.kin; frame/roomsCommands.ts): open a file the chat in front made or changed, looked for again by its row's id.

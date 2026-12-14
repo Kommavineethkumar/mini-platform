@@ -12,6 +12,23 @@ export const STRUCK_KEY = "mini.trust.struck.v1";
 export const STRUCK_DAYS = 30;
 const DAY = 86_400_000;
 
+/**
+ * Round two hundred and eighty: a day or a time in this computer's words, as `toLocaleDateString([], o)` writes it, from one
+ * formatter made the first time it is needed and kept. `toLocaleDateString` with options builds a new formatter on every call,
+ * and the ledger writes several dates for each line on every draw and every key typed in its search (its chips, its end, its
+ * Details), so 300 lines took over a tenth of a second a key. A value that is not a time is written as before ("Invalid Date").
+ */
+export function dateWords(o: Intl.DateTimeFormatOptions, time = false): (ms: number) => string {
+  let f: Intl.DateTimeFormat | undefined;
+  return (ms) => {
+    if (!Number.isFinite(ms)) return time ? new Date(ms).toLocaleTimeString([], o) : new Date(ms).toLocaleDateString([], o);
+    f ??= new Intl.DateTimeFormat(undefined, o);
+    return f.format(ms);
+  };
+}
+const dayMonth = dateWords({ day: "numeric", month: "long" });
+const clockWords = dateWords({ hour: "2-digit", minute: "2-digit" }, true);
+
 export interface Struck { rule: Rule; struckAt: number }
 
 export function parseStruck(raw: string | null, now: number): Struck[] {
@@ -198,7 +215,7 @@ export function usedText(l: Pick<TrustLine, "uses" | "lastUsedAt">, fmt: (ms: nu
   const times = `Used ${n} ${n === 1 ? "time" : "times"}`;
   return at ? `${times}, last ${fmt(at)}` : times;
 }
-const shortDay = (ms: number): string => new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" });
+const shortDay = dateWords({ day: "numeric", month: "short" });
 
 /**
  * The status line once the person sorts by last used, about the lines then shown: "Sorted by last used, most recent first.
@@ -399,7 +416,7 @@ export function endText(l: TrustLine, now: number): string {
   // An ask line the earned leash knows: it has no end because it asks every time.
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
-  const date = new Date(l.expiresAt).toLocaleDateString([], { day: "numeric", month: "long" });
+  const date = dayMonth(l.expiresAt);
   if (l.expiresAt <= now) return `Ended ${date}. It asks again.`;
   const days = Math.ceil((l.expiresAt - now) / DAY);
   return days <= 3 ? `Ends in ${days} ${days === 1 ? "day" : "days"}` : `Until ${date} (${days} days)`;
@@ -653,6 +670,10 @@ export const rowControlLabel = (words: string, l: Pick<TrustLine, "sentence">): 
 /** What the status line says as the banner's Renew opens a line's renewal, so a screen reader hears which line it is. */
 export const renewingSaid = (l: TrustLine, now: number): string => `Renewing: ${l.sentence}. ${endText(l, now)}.`;
 
+/** Round two hundred and seventy-seven: what the status line says as a row's menu opens its Details, which open in place below the
+ *  row's chips and are otherwise not heard, so a screen reader knows which line's Details it is now on. */
+export const detailsOpenSaid = (l: Pick<TrustLine, "sentence">): string => `Details open: ${l.sentence}.`;
+
 /** A refused renewal in plain words (TRUST-HOST.md Part 6); `undefined` for any other error (the usual message is shown). */
 export function renewRefusal(e: unknown): string | undefined {
   if ((e as { status?: number } | null)?.status === 404 && !reasonOf(e)) return RENEW_MISSING;
@@ -690,7 +711,7 @@ export function disconnectTarget(l: TrustLine): { id: string; name: string } | u
   return { id: l.who.id, name: l.who.name };
 }
 
-const dayWords = (ms: number) => new Date(ms).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+const dayWords = dateWords({ day: "numeric", month: "long", year: "numeric" });
 
 /** Details of a line (spec 6.11): what it covers and where it came from, in words. No inputs and no previews. */
 export function detailRows(l: TrustLine, now: number): [string, string][] {
@@ -738,7 +759,7 @@ export function agentIdWords(a: NonNullable<TrustLine["agentIds"]>, now: number)
 export function sessionWords(s: NonNullable<TrustLine["session"]>, now: number, withId = true): string {
   const parts = withId ? [s.id] : [];
   if (s.startedAt !== undefined) parts.push(`started ${agoWords(now - s.startedAt)}`);
-  if (s.endsAt !== undefined) parts.push(s.endsAt > now ? `ends ${new Date(s.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "ended");
+  if (s.endsAt !== undefined) parts.push(s.endsAt > now ? `ends ${clockWords(s.endsAt)}` : "ended");
   return parts.join(", ");
 }
 

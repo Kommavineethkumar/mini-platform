@@ -11,7 +11,7 @@ import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
 import { parseFork, type ForkInfo } from "./forkMoment";
-import { TERMINAL_APP } from "./labs";
+import { AGENT_APP, TERMINAL_APP } from "./labs";
 
 // ---------------------------------------------------------------- types
 
@@ -651,12 +651,13 @@ export function kinLabel(rel: KinRel, dir: KinDir, via?: string): string {
   return (dir === "from" ? from : to)[rel];
 }
 /**
- * What a relative is called on a thread, in the palette and in what is said: its title, "A private tab" for a private row, "A
+ * What a relative is called on a thread, in the palette and in what is said: its title, "A private tab" for a private row
+ * (round two hundred and seventy-six: "A private chat", "A private note" and so on by the app it belongs to, `privateName`), "A
  * closed tab" (or "A Terminal session that ended", or for another app's row "Something now closed") when nothing is known.
  * (Rooms.tsx re-exports it; round two hundred and seventy-three moved it here so the palette can name a relative too.)
  */
 export function kinName(r: Pick<KinRelative, "private" | "title" | "key" | "acrossApps">): string {
-  if (r.private) return "A private tab";
+  if (r.private) { const p = privateName(r); return p.charAt(0).toUpperCase() + p.slice(1); }
   if (r.title) return r.title;
   const closed = closedName(r);
   return closed.charAt(0).toUpperCase() + closed.slice(1);
@@ -754,7 +755,7 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[], hi
     const seen = new Set([key]);
     const named = new Map<string, string>();
     const step = (r: KinRelative, depth: number, via: string): KinRelative => {
-      named.set(r.key, r.private ? "a private tab" : r.title ?? closedName(r));
+      named.set(r.key, r.private ? privateName(r) : r.title ?? closedName(r));
       return depth > 1 ? { ...r, depth, viaName: named.get(via) } : { ...r, depth };
     };
     // Back: what it came from, and what that came from, layer by layer; drawn from where the thread started.
@@ -875,6 +876,20 @@ export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [
   return rel.dir === "from" ? [rel.entry, row] : [row, rel.entry];
 }
 
+/** Kin, round two hundred and seventy-six: what a private row of each app is, by its app id alone (never by anything in it). */
+const PRIVATE_KINDS: Readonly<Record<string, string>> = {
+  [AGENT_APP]: "chat", "dev.mini.notes": "note", [TERMINAL_APP]: "Terminal session", "dev.mini.editor": "file", "dev.mini.reader": "PDF",
+};
+/**
+ * What a private relative is called: "a private tab" for a Browser tab, "a private chat" for an Agent chat, "a private note",
+ * "a private Terminal session", "a private file", "a private PDF", and "a private item" for another app's row. Read from the
+ * app id in its key only: a private row's title, address and links are never looked at.
+ */
+export const privateName = (r: Pick<KinRelative, "key">): string => {
+  const app = appOfKey(r.key);
+  return `a private ${app.startsWith("dev.mini.browser") ? "tab" : PRIVATE_KINDS[app] ?? "item"}`;
+};
+
 /**
  * What a relative is called when nothing names it (closed, never kept by a room): a Browser tab is "a closed tab", a
  * Terminal session "a Terminal session that ended" (its process is gone, so nothing offers to reopen it), and a row of
@@ -896,7 +911,7 @@ export function kinMarkLabel(list: readonly KinRelative[], total = list.length):
   const more = total > 1 ? `, ${total} related` : "";
   const direct = (rel: KinRel) => list.find((r) => r.dir === "from" && r.rel === rel && (r.depth ?? 1) === 1);
   const opener = direct("opened");
-  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? closedName(opener)}${more}`;
+  if (opener) return `Opened from ${opener.private ? privateName(opener) : opener.title ?? closedName(opener)}${more}`;
   const original = direct("forked");
   if (original && !original.private && original.title) return `Copied from ${original.title}${more}`;
   const maker = direct("made");

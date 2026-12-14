@@ -10,7 +10,10 @@
 // asks the Browser which of the thread's closed tab ids it still keeps (`sidebar.action {id, action: "kin:kept", ids}`, ids
 // only, answered `{kept: [ids]}`), and offers Reopen only on those. The question goes only to a Browser frame that is open and
 // ready; it opens, mounts or toasts nothing, and an older Browser (no answer, `not_found`) leaves Reopen on every closed tab,
-// as before, with the press-time refusal above.
+// as before, with the press-time refusal above. Round two hundred and seventy-six: the palette asks the same question as it
+// opens, for the closed tabs related to what is in front (`askKinKeptAtOpen`, `kinKeptAtOpen`), and its "Reopen …" rows leave
+// out a tab the Browser no longer keeps; that answer holds only until the Browser publishes another set of tabs. A second
+// Reopen or Open pressed while one is under way says so in the status line rather than nothing.
 //
 // A closed note (Notes): a note has a row only while it is pinned (or among the few recently edited), so once it is unpinned,
 // or drops past the fifty Notes lists, the thread keeps it as closed. Nothing comes back for it, so it offers "Open", not
@@ -67,13 +70,36 @@ export function closedNoteId(key: string): string | null {
  */
 export const kinKept = signal<{ asked: ReadonlySet<string>; kept: ReadonlySet<string> } | null>(null);
 
+/**
+ * Round two hundred and seventy-six: the Browser's answer to the `kin:kept` question the palette asks as it opens (the closed
+ * tabs related to what is in front, so its "Reopen …" rows leave out a tab the Browser no longer keeps), with the Browser's
+ * rows as they were when it was asked (`browserRowsMark`). It counts only while the Browser has published no other set of
+ * tabs since: a tab can only start or stop being kept by being opened or closed, which changes that set. Kept apart from
+ * `kinKept`, which a pulled thread asks for its own relatives, so neither question wipes out what the other learned. Only
+ * in memory; null until a Browser answered.
+ */
+export const kinKeptAtOpen = signal<{ mark: string; asked: ReadonlySet<string>; kept: ReadonlySet<string> } | null>(null);
+
+/**
+ * Whether the Browser has said it no longer keeps this closed tab: refused a Reopen of it this session, or answered a
+ * `kin:kept` question (the thread's, or the palette's while its answer still holds) without it. False for any other row.
+ */
+export function knownNotKept(r: Pick<KinRelative, "key">): boolean {
+  const id = closedTabId(r.key);
+  if (!id) return false;
+  if (kinNotKept.value.has(r.key)) return true;
+  const k = kinKept.value;
+  if (k?.asked.has(id) && !k.kept.has(id)) return true;
+  const p = kinKeptAtOpen.value;
+  return !!p?.asked.has(id) && !p.kept.has(id) && p.mark === browserRowsMark.value;
+}
+
 /** Can "Reopen" be offered for this relative: the lab is on, it is a closed Browser tab, not private, and not known to be gone. */
 export function canReopen(r: Pick<KinRelative, "key" | "entry" | "private">): boolean {
   const id = closedTabId(r.key);
-  if (!labKin.peek() || r.entry || r.private || !id || kinNotKept.value.has(r.key)) return false;
-  // Hidden only when the Browser was asked about this tab and said it no longer keeps it.
-  const k = kinKept.value;
-  return !k?.asked.has(id) || !!k?.kept.has(id);
+  if (!labKin.peek() || r.entry || r.private || !id) return false;
+  // Hidden only when the Browser said it no longer keeps it (a refused press, or an answer to `kin:kept`).
+  return !knownNotKept(r);
 }
 
 /** The closed, non-private Browser tabs on a thread, by id, as asked about: each once, at most `KIN_KEPT_MAX`. */
@@ -126,6 +152,30 @@ export async function askKinKept(list: readonly Pick<KinRelative, "key" | "entry
   kinKept.value = kept ? { asked: new Set(ids), kept } : null;
 }
 
+let openAsk = 0;
+
+/**
+ * Round two hundred and seventy-six: as the palette opens, ask the Browser which of the closed tabs related to what is in
+ * front it still keeps (the same `kin:kept` question a pulled thread asks: ids only, at most `KIN_KEPT_MAX`, one question, to
+ * a Browser frame already open and ready, reads only), so the palette's "Reopen …" rows leave out a tab it no longer keeps
+ * rather than meeting its refusal on the press. Nothing is asked with the lab off or when there is no such tab; only the
+ * newest question's answer counts, and no answer (an older Browser, none open and ready) changes nothing.
+ */
+export async function askKinKeptAtOpen(list: readonly Pick<KinRelative, "key" | "entry" | "private">[]): Promise<void> {
+  const my = ++openAsk;
+  if (!labKin.peek()) return;
+  const ids = closedBrowserIds(list);
+  const first = ids[0];
+  if (!first) return;
+  const mark = browserRowsMark.peek();
+  let out: unknown = null;
+  try { out = await sidebarQuery(BROWSER_APP, "action", { id: first, action: KIN_KEPT_ACTION, ids }); }
+  catch { out = null; }
+  if (my !== openAsk || !labKin.peek()) return;
+  const kept = keptAnswer(out, ids);
+  if (kept) kinKeptAtOpen.value = { mark, asked: new Set(ids), kept };
+}
+
 /** The Browser's answer, read strictly: the reopened tab's id and the Undo action. */
 function answer(v: unknown, id: string): { undo: string } | null {
   if (!v || typeof v !== "object") return null;
@@ -134,7 +184,20 @@ function answer(v: unknown, id: string): { undo: string } | null {
   return ok && typeof o.undo === "string" && o.undo.startsWith(KIN_RECLOSE_ACTION) ? { undo: o.undo } : null;
 }
 
-let busy = false;
+/**
+ * What is under way: a Reopen or an Open in Notes waits for its app's answer, and a second press meanwhile does not send a
+ * second one. Round two hundred and seventy-six: that press says so in the polite status line, rather than nothing.
+ */
+let busy: { kind: "reopen" | "open"; key: string; name: string } | null = null;
+
+/** Says that a Reopen or an Open is already under way, naming the one pressed now when it is another. Always false. */
+function underWay(r: Pick<KinRelative, "key">, name: string): false {
+  const now = busy;
+  if (!now) return false;
+  const what = now.kind === "reopen" ? `Still reopening ${now.name}.` : `Still opening ${now.name} in Notes.`;
+  announce(now.key === r.key ? what : `${what} Try ${name} again in a moment.`);
+  return false;
+}
 
 /**
  * Bring a closed relative back (the person pressed "Reopen" on it in a pulled thread). `name` is what the thread calls it.
@@ -142,13 +205,14 @@ let busy = false;
  */
 export async function reopenKin(r: Pick<KinRelative, "key" | "entry" | "private">, name: string): Promise<boolean> {
   const id = closedTabId(r.key);
-  if (!id || !canReopen(r) || busy) return false;
-  busy = true;
+  if (!id || !canReopen(r)) return false;
+  if (busy) return underWay(r, name);
+  busy = { kind: "reopen", key: r.key, name };
   const tab = { appId: BROWSER_APP, id, kind: "tab", title: name } as SbEntry;
   let back: { undo: string } | null = null;
   try {
     back = answer(await sidebarCommand(tab, "action", { action: KIN_REOPEN_ACTION }), id);
-  } finally { busy = false; }
+  } finally { busy = null; }
   if (!back) {
     kinNotKept.value = new Set([...kinNotKept.peek(), r.key]);
     announce(`${name} was not reopened.`);
@@ -180,11 +244,12 @@ export function canOpenNote(r: Pick<KinRelative, "key" | "entry" | "private">): 
  */
 export async function openKinNote(r: Pick<KinRelative, "key" | "entry" | "private">, name: string): Promise<boolean> {
   const id = closedNoteId(r.key);
-  if (!id || !canOpenNote(r) || busy) return false;
-  busy = true;
+  if (!id || !canOpenNote(r)) return false;
+  if (busy) return underWay(r, name);
+  busy = { kind: "open", key: r.key, name };
   const note = { appId: NOTES_APP, id, kind: "item", title: name } as SbEntry;
   let out: unknown = null;
-  try { out = await sidebarCommand(note, "activate", { kin: true }); } finally { busy = false; }
+  try { out = await sidebarCommand(note, "activate", { kin: true }); } finally { busy = null; }
   if (!out || typeof out !== "object" || (out as Record<string, unknown>).opened !== true) {
     kinNotKept.value = new Set([...kinNotKept.peek(), r.key]);
     announce(`${name} was not opened.`);

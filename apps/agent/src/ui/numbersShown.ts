@@ -4,7 +4,7 @@
 // the value as written.
 import { createContext } from "preact";
 import { cardNumbersIn, digitsMasked, numberMasked, numbersMasked, routingNumbersIn } from "../core/stain-number";
-import type { FanoutChild, Run, Step } from "../core/types";
+import type { FanoutChild, Run, RunSummary, Step } from "../core/types";
 import { plainLine } from "./agents/family";
 
 /**
@@ -101,10 +101,26 @@ export function cutNumberAt(title: string, whole: unknown): number {
  * cut at a page's end (`piecesMasked`). What the engine stored, where it cut and the task as given are never changed.
  */
 export function titleMasked(title: string, whole: unknown, mask: (text: string) => string = shownMasked): string {
-  const from = cutNumberAt(title, whole);
+  // Round two hundred and seventy-five: with no whole text at hand, a title the store closed with "…" (`titleFrom`) is
+  // known to be cut, so the stretch of digits and separators that ends right at the "…" is taken as cut (`closedCutAt`).
+  const from = typeof whole === "string" ? cutNumberAt(title, whole) : closedCutAt(title);
   if (from < 0) return mask(title);
   const body = title.endsWith("…") ? title.slice(0, -1) : title;
   return `${mask(`${body.slice(0, from)}${body.slice(from).replace(/\p{Nd}/gu, "•")}`).trimEnd()}…`;
+}
+
+/**
+ * Round two hundred and seventy-five: where in `title`, a title closed with "…" whose whole text the view does not hold, the
+ * stretch of digits and separators that ends right at the "…" begins (its first digit), or -1: none, a title not closed with
+ * "…", or digits glued to a letter ("v2…"). The store closes a title with "…" only where it cut (core/store.ts `titleFrom`),
+ * so such a stretch may be what the cut left of a card or routing number, and the shared rule may still read it as a whole
+ * one: "4242 - 4242 - 4242 - 42…" passes as a 14-digit card and `numbersMasked` would show "•••• 4242", the last four of the
+ * cut text rather than of the card. All of its digits are hidden instead, as round two hundred and sixty hides a progress
+ * line's end with no run to read it against. A date or an order number at the cut is hidden too, since nothing says it is
+ * not a number cut in two. What the shared rule finds in whole text is unchanged.
+ */
+export function closedCutAt(title: string): number {
+  return title.endsWith("…") ? endDigitsAt(title.slice(0, -1)) : -1;
 }
 
 /** How the engine titles the agent's question (core/loop.ts: "Asked you: " and the prompt, cut at eighty characters). */
@@ -266,6 +282,13 @@ export function progressWhole(run: Pick<Run, "steps"> | undefined, runs?: RunsSh
 /** The stretch of digits and separators a line ends with, and where it starts. */
 const END_RUN = /[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]+$/u;
 
+/** Where the first digit of the stretch of digits and separators `text` ends with is, unless glued to a letter; else -1. */
+function endDigitsAt(text: string): number {
+  const end = END_RUN.exec(text);
+  const first = end ? end.index + end[0].search(/\p{Nd}/u) : -1;
+  return end && first >= end.index && !/\p{L}$/u.test(text.slice(0, first)) ? first : -1;
+}
+
 /** Text that is only digits and separators (or nothing). */
 const END_ONLY = /^[\p{Nd}\s._/\-\u2010-\u2015\u2212\uFF0D\uFF0E\uFF0F\uFF3F]*$/u;
 
@@ -300,11 +323,7 @@ const digitsCutFrom = (line: string, from: number): string | undefined =>
  * cut, the stretch of digits and separators the line ends with is taken as cut, unless glued to a letter.
  */
 function cutFrom(line: string, whole: Whole | undefined): number {
-  const endFrom = (): number => {
-    const end = END_RUN.exec(line);
-    const first = end ? end.index + end[0].search(/\p{Nd}/u) : -1;
-    return end && first >= end.index && !/\p{L}$/u.test(line.slice(0, first)) ? first : -1;
-  };
+  const endFrom = (): number => endDigitsAt(line);
   if (!whole?.text.startsWith(line)) return line.length >= PROGRESS_CHARS ? endFrom() : -1;
   const from = cutNumberAt(line, whole.text);
   return from < 0 && whole.cut && END_ONLY.test(whole.text.slice(line.length)) ? endFrom() : from;
@@ -396,4 +415,44 @@ export function valueMasked(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.map((v) => valueMasked(v, depth + 1));
   if (!plain(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, valueMasked(v, depth + 1)]));
+}
+
+/**
+ * Round two hundred and seventy-five: whether a run's title is the person's own words: a run they started by typing (not
+ * from another app, and naming no other starter, as bot.ts `runStartedBy` reads "Asked by you"). A run a mail, a task, a
+ * hand-off, a trigger or another app started is titled with words the person did not type (core/loop.ts: `titleFrom`).
+ */
+export const runTitleOwn = (r: Pick<RunSummary, "origin" | "triggerSource">): boolean => r.origin !== "worker" && !r.triggerSource?.trim();
+
+/**
+ * Round two hundred and seventy-five: a run's title as the Tasks page shows it. The person's own run keeps its title as
+ * written (`runTitleOwn`), as the bar's strip keeps it; any other run's title is read against the text it was cut from where
+ * the view holds it (`whole`: the run's own prompt, `titleMasked`), so a card or routing number in it is masked and the
+ * digits a cut left of one are hidden; with no prompt at hand, a title closed with "…" hides the digits at its cut
+ * (`closedCutAt`). The run and its title are never changed.
+ */
+export function runTitleShown(r: Pick<RunSummary, "title" | "origin" | "triggerSource">, whole?: unknown): string {
+  return runTitleOwn(r) ? r.title : titleMasked(r.title, whole);
+}
+
+/** How much of a run's error its summary keeps (core/store.ts `runSummary`: `error.slice(0, 500)`, with no mark). */
+export const RUN_ERROR_CHARS = 500;
+
+/**
+ * Round two hundred and seventy-five: a failed run's error (the host's or an app's words) as the Tasks page shows it, with
+ * each card or routing number masked (`shownMasked`). A run's summary keeps the first `RUN_ERROR_CHARS` of its error with no
+ * mark, so where it is that long it may be cut through a number: where the view holds the whole error (`whole`, the run's own
+ * record) the number across the cut is found there, and where it does not, the stretch of digits and separators the error
+ * ends with is taken as cut, unless glued to a letter; either way the digits from that number's start are hidden and the
+ * error is closed with "…". Anyone's run: an error is never the person's own words. The error given is never changed.
+ */
+export function runErrorShown(error: string, whole?: unknown): string {
+  if (error.length < RUN_ERROR_CHARS) return shownMasked(error);
+  let from: number;
+  if (typeof whole === "string" && whole.length > error.length && whole.startsWith(error)) {
+    const L = error.length;
+    const across = [...cardNumbersIn(whole), ...routingNumbersIn(whole)].filter((s) => s.index < L && s.end > L).sort((a, b) => a.index - b.index)[0];
+    from = across ? across.index : -1;
+  } else from = typeof whole === "string" && whole === error ? -1 : endDigitsAt(error);
+  return shownMasked(digitsCutFrom(error, from) ?? error);
 }

@@ -503,6 +503,9 @@ export interface ToastItem {
   source?: NoticeSource;
   /** Its action is its own Undo (an app's `undo` action, or an action labelled Undo). */
   undo?: boolean;
+  /** Shown but not said (the kit's `StackToast.quiet`): the page that raised it already says the same result in its own status
+   *  line, so a screen reader hears it once (round two hundred and seventy-seven, the Trust ledger's results). */
+  quiet?: boolean;
 }
 /** Who raised a notice: the app's id, and when it came over the bridge, the pane (`item`, a layout item id) and that
  *  pane's workspace. Remembered so the tide line's tray can offer Open (frame/TideLine.tsx), which only moves focus. */
@@ -534,7 +537,7 @@ const toastGates = new Map<string, ToastGate>();
 export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
 const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };
 const gateMissed = (item: TideItem): boolean => { for (const g of toastGates.values()) if (g.missed(item)) return true; return false; };
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean; quiet?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
   const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
@@ -543,6 +546,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   if (o.from) item.from = o.from;
   if (o.private) item.private = true;
   if (o.undo) item.undo = true;
+  if (o.quiet) item.quiet = true;
   const note = bridgeToast;
   if (o.source) item.source = o.source;
   else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }

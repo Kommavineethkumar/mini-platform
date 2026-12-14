@@ -483,7 +483,8 @@ describe("where there is no room for the rail", () => {
       expect(picker.getAttribute("aria-label")).toBe("Showing All notes. Choose what to show");
       await click(picker);
       const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
-      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "MemoryOnly you3", "Bookmarks7"]);
+      // The kit's menu item reads its muted words and a count that is not a key after a comma only a screen reader hears.
+      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes, 3", "Notes, 1", "Clips, 1", "Transcripts, 1", "Memory, Only you, 3", "Bookmarks, 7"]);
       await click(items.find((i) => i.textContent?.startsWith("Memory")));
       expect(texts(".kept-row .title")).toHaveLength(3);
       expect(root.querySelector(".shelf-picker button")?.getAttribute("aria-label")).toBe("Showing Agent · Memory. Choose what to show");

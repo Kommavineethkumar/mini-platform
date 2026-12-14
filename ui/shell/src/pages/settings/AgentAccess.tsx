@@ -48,7 +48,7 @@ export function AgentAccess(props: PageProps) {
       </SettingGroup>
 
       {/* Round two hundred and sixty-eight: a later read of the rules that failed is said by the ledger where its lines come from them. */}
-      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
+      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={(t, o) => props.toast(t, undefined, o?.quiet ? "quiet" : undefined)}
         rulesFailed={rules.error ? { error: rules.error, cause: rules.cause, retry: rules.reload } : undefined}
         focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} focusAreas={ledgerAreasFrom(props.params?.areasOf)} />}
 
