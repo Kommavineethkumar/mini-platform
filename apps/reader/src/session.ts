@@ -604,5 +604,10 @@ export class ReaderSession {
     });
   }
 
-  close() { this.begin("", ""); this.set({ ...EMPTY, generation: this.state.generation }); }
+  close() {
+    this.begin("", "");
+    const progressSettled = this.saving;
+    this.set({ ...EMPTY, generation: this.state.generation });
+    return progressSettled;
+  }
 }

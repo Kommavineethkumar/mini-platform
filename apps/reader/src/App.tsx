@@ -1294,7 +1294,17 @@ export function App() {
           }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
-            setPopover(""); setReview(null); session.close();
+            setPopover(""); setReview(null);
+            const recentAtClose = recentRequest.current;
+            const context = activeContext(), visit = commentsContextVisit.current;
+            const progressSettled = session.close();
+            const idleGeneration = session.state.generation;
+            // Close now, but refresh from the stored page only after its queued write has settled.
+            if (s.path && recentAtClose) void progressSettled.then(() => {
+              if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
+                  session.state.generation === idleGeneration && session.state.status === "idle" &&
+                  sameWorkspace(context, activeContext())) loadRecent(context);
+            });
           }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
