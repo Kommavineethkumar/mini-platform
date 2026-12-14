@@ -17,7 +17,7 @@ vi.mock("./host", async (orig) => {
   };
 });
 
-import { clearPortalGetCache, orgTasks, people, setAccount, withFreshPortalReads } from "./portal";
+import { clearPortalGetCache, me, orgTasks, people, setAccount, withFreshPortalReads } from "./portal";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,6 +31,47 @@ describe("Wave 5 Portal SWR & in-flight dedup guards", () => {
   afterEach(() => {
     clearPortalGetCache();
     setAccount("");
+  });
+
+  it("keeps a late pre-invalidation success out of the current cache", async () => {
+    let finish!: (value: unknown) => void;
+    const held = new Promise(resolve => { finish = resolve; });
+    const current = { user: { id: "current" }, orgs: [] };
+    requestMock.mockReturnValueOnce(held).mockResolvedValueOnce(current);
+
+    const older = me();
+    window.dispatchEvent(new CustomEvent("mini:portal.invalidate"));
+    const newer = me();
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    expect(await newer).toEqual(current);
+    finish({ user: { id: "older" }, orgs: [] });
+    await older;
+    expect(await me()).toEqual(current);
+    expect(requestMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates pending reads only for the named account, without breaking deduplication", async () => {
+    let finishOld!: (value: unknown) => void, finishNew!: (value: unknown) => void;
+    const old = new Promise(resolve => { finishOld = resolve; });
+    const replacement = new Promise(resolve => { finishNew = resolve; });
+    requestMock.mockReturnValueOnce(old).mockReturnValueOnce(old).mockReturnValueOnce(replacement);
+
+    const first = me("a");
+    const other = me("b");
+    clearPortalGetCache("a");
+    const current = me("a");
+    const shared = me("b");
+    expect(requestMock.mock.calls.map(([account]) => account)).toEqual(["a", "b", "a"]);
+    finishOld({ orgs: [] });
+    await Promise.all([first, other, shared]);
+
+    // Finishing the old read must neither populate a's cache nor detach its replacement.
+    const joined = me("a");
+    const latest = { user: { id: "latest" }, orgs: [] };
+    finishNew(latest);
+    expect(await Promise.all([current, joined])).toEqual([latest, latest]);
+    expect(await me("b")).toEqual({ orgs: [] });
+    expect(requestMock).toHaveBeenCalledTimes(3);
   });
 
   it("deduplicates concurrent GETs and serves sub-ms SWR cache hits on revisit", async () => {

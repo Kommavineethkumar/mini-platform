@@ -11,6 +11,7 @@ import { PolicyReadsAs, PolicyYouCanRead, usePolicyReadSwitch } from "./sections
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { defaultValues, jsonToForm } from "./policy";
+import { clearPortalGetCache } from "./portal";
 
 const state = vi.hoisted(() => ({
   settings: { labsPolicyRead: true } as Record<string, unknown>,
@@ -50,6 +51,7 @@ vi.mock("./host", async (orig) => {
           if (state.workspaceApps && (url.pathname === "/orgs/acme/templates/effective" || url.pathname === "/catalog")) {
             return state.workspaceApps(url.pathname, url.searchParams.get("workspace") ?? "");
           }
+          if (url.pathname === "/orgs/acme/templates/effective") return { apps: [] };
           if (path === "/orgs/acme/policy" && state.heldEffective) {
             const prior = state.heldEffective;
             state.heldEffective = undefined;
@@ -80,7 +82,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { clearPortalGetCache("acct"); state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -312,8 +314,6 @@ describe("Home, through the real page", () => {
   const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
 
   it("shows only the selected workspace’s apps while another workspace loads, fails, and retries", async () => {
-    const { clearPortalGetCache } = await import("./portal");
-    clearPortalGetCache("acct");
     state.workspaces = [
       { id: "a", name: "Workspace A", role: "member", projects: [] },
       { id: "b", name: "Workspace B", role: "member", projects: [] },
