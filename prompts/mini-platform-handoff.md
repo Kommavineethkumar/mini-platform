@@ -27054,3 +27054,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the original selection while a shared Duplicate waits, is queued, or is refused. Accept only confirmed copies in the original board context, preserve a newer selection, and do not retry automatically.
 
 **Verification:** 61 selected team tests, 48 navigation tests and Canvas TypeScript passed. Held, accepted, rejected, queued and newer-selection paths were tested offline. No installed/native acceptance.
+
+## Prompt 3184: Team Board labels prior search results while the new query settles
+
+**Status:** Verified on main (fe27b767ebd2d68032dd3ca501f2176b497acdd1). Not deployed.
+
+**Prompt:** When a large shared board is settling a new query, label the visible old cards as previous results and pause their exact counts. Announce the settled count, including true zero, without changing focus or requesting more data.
+
+**Verification:** 96 focused tests and Team Board TypeScript passed on refreshed upstream; two opt-ins skipped. Both old stale-count regressions reproduced. Independent lint changes remain intact.
+
+## Prompt 3185: Files tells users when checkpoints exclude unsaved edits
+
+**Status:** Verified on main (4a7ef153d9a974937420ccef2973aac6345c25d3). Not deployed.
+
+**Prompt:** When a manual checkpoint succeeds and unsaved edits existed at dispatch or before confirmation, say explicitly it captured the disk version, not the editor draft. Leave the editor and disk unchanged.
+
+**Verification:** 172 focused tests and Files TypeScript passed. A fake worker checked exact checkpoint bytes, unchanged disk and editor, and no file write. No real data used.
+
+## Prompt 3186: Retry unavailable Portal mail previews without hiding conversations
+
+**Status:** Verified on main (9de402831e228df03b04c43bc6cb332f90a164e6). Not deployed.
+
+**Prompt:** Keep the conversation list usable if its separate mail preview read fails. Offer explicit Retry only for missing previews; a rapid repeat must not launch duplicate reads or open/read/send a thread.
+
+**Verification:** Rendered source regression: intended red, 52 passing and one opt-in skipped, scoped Portal TypeScript passed. No real mail or installed app tested.
