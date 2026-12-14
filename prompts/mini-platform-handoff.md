@@ -24292,3 +24292,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an existing non-text label’s submitted change cannot be confirmed, preserve its exact private wording in the current board session. Never retry automatically or overwrite the teammate. Keep standalone text and mind-map handling unchanged.
 
 **Verification:** Old two-editor rendered case lost the submitted text. All 41 focused tests and scoped TypeScript passed; the simulated teammate’s version stayed on the board. Not native or deployed verification.
+
+## Prompt 2840: Keep the latest Team Board Inbox message through a delayed refresh
+
+**Status:** Verified on main (73f7b3817fbe69680c0e4e49205997ea296c30e3). Not deployed.
+
+**Prompt:** Keep the newer numbered preview and unread state for the exact retained conversation when an older list response arrives. Respect the fresh membership, removed rows and advancing read cursor. Do not send, mark read, or add another request.
+
+**Verification:** Two old rendered cases rolled back the preview or unread count. All 86 focused tests and scoped TypeScript passed on exact source. No native/deployed messaging verified.
+
+## Prompt 2841: Keep Reader PDF copy warnings with the affected document
+
+**Status:** Verified on main (c44ec2d431dbe0efefca9695a3b9c9718aab88b3). Not deployed.
+
+**Prompt:** Keep the copy warning visible while paging the same PDF. Clear it as soon as a replacement PDF starts opening. Do not download anything on a stale warning.
+
+**Verification:** Old rendered fixture carried the warning onto a valid replacement PDF. All 45 focused tests and scoped TypeScript passed; no mock download fired. No native/deployed check.
