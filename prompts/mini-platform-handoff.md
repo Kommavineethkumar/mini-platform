@@ -22056,3 +22056,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Staged rollouts is refreshing or couldn’t be read, keep the previous individual pilot reports visible but label aggregate promotion readiness as checking or unverified. Show current totals only after an accepted read. Leave promotion controls and policy unchanged.
 
 **Verification:** Both exact synthetic Catalog cases failed on baseline. 48 controlled tests and full Portal TypeScript passed; existing stale-cache fixture failure and a network opt-in were excluded after baseline comparison. No installed clients, deployment, or real promotion tested.
+
+## Prompt 2561: Tell teammates when a shared Schedule grid edit was only queued
+
+**Status:** Verified on main (1ccbc373342721cd6b8a99f44305a5e6311a8ccb). Not deployed.
+
+**Prompt:** In Week and Day, show the exact active shared room that its latest timing gesture was queued and not confirmed at submission. Keep existing confirmed and refusal feedback, no-op behavior, and the SDK’s synchronization path unchanged. Don’t claim that the recipient has received it.
+
+**Verification:** Both old rendered cases reproduced misleading feedback. 330 offline Schedule tests in America/New_York and TypeScript passed; 1 Portal opt-in skipped. The two-member synthetic fixture observed one existing queued update and no immediate teammate change, not real cross-device delivery.
+
+## Prompt 2562: Explain the published source of workspace onboarding app settings
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a deliberate, read-only check for the already selected workspace. Reuse the authorized effective-settings read, validate its exact echoed organisation and workspace, and show whether each observed row came from the organisation template, workspace override, or listing alone. Separate published settings from unsaved draft. Do not claim why an app is required (a listing can add that requirement separately), whether the teammate can install it, or whether it is already installed.
+
+**Acceptance:** With two synthetic same-named workspaces, verify exact source labels for inherited, overridden and listing-only rows, plus a required listing over a suggested template. Switch the selected workspace while a read is pending; the old response must not paint. Distinguish verified empty from unsupported or ambiguous data. No writes, permission changes, downloads, installation or deployment. Proposal only.
