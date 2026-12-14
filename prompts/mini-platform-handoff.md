@@ -23088,3 +23088,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not remove a comment in a bulk clear while that group contains a dirty or composing edit. The other group and deliberate clear after finishing or canceling remain available.
 
 **Verification:** Four intended failures before the fix; 72 offline Agent Review Notes and Changes tests plus TypeScript passed. No sending or change to queue policy.
+
+## Prompt 2690: Browser Highlights preserves the current thought when editing another
+
+**Status:** Verified on main (00224fb700f11cdd1562eeb14b634f2ff81bdd6c). Not deployed.
+
+**Prompt:** When another row’s Add or Edit thought would replace the current editor, keep that editor and its text mounted. Ask the user to save or cancel before switching; preserve normal Save and Cancel.
+
+**Verification:** Two intended failures before the fix; 142 offline Browser tests and TypeScript passed. Synthetic input and composition only; no native IME verification.
