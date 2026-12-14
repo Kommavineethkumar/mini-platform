@@ -22296,3 +22296,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an existing review handoff is pending, say that Mini is checking Reader. When the existing fallback page read or Retry is pending, say it’s reading page text. Retire the status with its review, without claiming Reader has launched or changing any request.
 
 **Verification:** Three exact baseline status gaps; all 19 related offline tests and scoped Portal TypeScript passed. No actual reader launch, Portal reads, native test or deployment.
+
+## Prompt 2591: Retry Library version history without closing app details
+
+**Status:** Verified on main (116ca345661303e6005707bf6fc333e47ccab3eb). Not deployed.
+
+**Prompt:** Offer one deliberate Retry on the existing exact-source failed version-history read while retaining listed-only notes. Keep a late or outdated sheet response from replacing the current listing, even after leaving and returning. Don’t change automatic reads, local bundled apps, or install and rollback behavior.
+
+**Verification:** Four intended missing-Retry baseline cases. 27 scoped offline tests and full Shell TypeScript passed. No real accounts, installations, rollback, native test or deployment.
