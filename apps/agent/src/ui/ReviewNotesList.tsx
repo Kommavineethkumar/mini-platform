@@ -44,7 +44,10 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const paths = [...new Set(notes.map((n) => n.path))];
   const pendingEdit = (edit: Edit | null) => edit && notes.find(n => n.id === edit.id && n.sentAt === undefined);
   const editingPath = pendingEdit(editing)?.path;
-  const hasDraft = (edit: Edit | null) => !!edit && (edit.composing || edit.text !== edit.original.text) && notes.some(n => n.id === edit.id);
+  type Group = "pending" | "sent";
+  const hasDraft = (edit: Edit | null, group?: Group) => !!edit
+    && (edit.composing || edit.text !== edit.original.text)
+    && notes.some(n => n.id === edit.id && (!group || group === (n.sentAt === undefined ? "pending" : "sent")));
   const openEdit = (note: ReviewNote, target: EventTarget | null) => {
     if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current)) return;
     const trigger = target instanceof HTMLButtonElement ? target : undefined;
@@ -53,6 +56,12 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     setEditing({ id: note.id, text: note.text, original: noteVersion(note), token: Symbol() });
   };
   const editLocked = hasDraft(editing);
+  const protectPending = hasDraft(editing, "pending");
+  const protectSent = hasDraft(editing, "sent");
+  const clear = (group: Group) => {
+    if (hasDraft(activeEdit.current, group)) return;
+    if (group === "pending") onClearUnsent(); else onClearSent();
+  };
   const send = (path?: string) => {
     const edit = pendingEdit(activeEdit.current);
     if (sendDisabled || (edit && (path === undefined || edit.path === path))) return;
@@ -142,10 +151,11 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
       })}
       <div class="ag-notes-acts">
         {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {counts.unsent} comments to agent</Button>}
-        {counts.unsent > 0 && <Button size="sm" kind="ghost" onClick={onClearUnsent}>Cancel comments</Button>}
-        {counts.sent > 0 && <Button size="sm" kind="ghost" onClick={onClearSent}>Clear sent</Button>}
+        {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Cancel comments</Button>}
+        {counts.sent > 0 && <Button size="sm" kind="ghost" disabled={protectSent} onClick={() => clear("sent")}>Clear sent</Button>}
       </div>
       {editingPath !== undefined && <div class="muted" role="status">Save or cancel your edit before sending that comment.</div>}
+      {(protectPending || protectSent) && <div class="muted" role="status">Save or cancel your edit before clearing these comments.</div>}
       {running && counts.unsent > 0 && <div class="muted">Wait for the run to finish before sending.</div>}
     </section>
   );

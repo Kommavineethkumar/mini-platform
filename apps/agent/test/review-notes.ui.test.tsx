@@ -248,6 +248,51 @@ describe("sending the queue from the Changes pane", () => {
   };
   const status = () => byLabel("Review notes")?.querySelector('[role="status"]')?.textContent;
 
+  it.each([
+    ["pending", "typing"], ["pending", "composing"],
+    ["sent", "typing"], ["sent", "composing"],
+  ] as const)("keeps the %s comment draft while %s when a bulk clear is pressed", async (group, editing) => {
+    const before = sentFirst(queue({ text: "Sent original" }, { line: 8, text: "Pending original" }));
+    reviewNoteQueues.update(key, () => before);
+    const p = pane();
+    await open(p);
+    const isPending = group === "pending";
+    const line = isPending ? 8 : 2;
+    const noteId = isPending ? "n2" : "n1";
+    const ownClear = isPending ? "Cancel comments" : "Clear sent";
+    const otherClear = isPending ? "Clear sent" : "Cancel comments";
+    await click(byLabel("Edit comment on src/a.ts line " + line));
+    const input = byLabel("Edit comment") as HTMLTextAreaElement;
+    const original = input.value;
+    const words = editing === "typing" ? "Keep this exact private draft" : original;
+    const oldClear = byText(ownClear)!;
+    expect(oldClear.disabled).toBe(false);
+    await act(() => {
+      if (editing === "composing") {
+        input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      } else {
+        input.value = words;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      oldClear.click();
+    });
+    expect(reviewNoteQueues.get(key)).toEqual(before);
+    expect(byLabel("Edit comment")).toBe(input);
+    expect(input.value).toBe(words);
+    expect(byText(ownClear)?.disabled).toBe(true);
+    expect(root.textContent).toContain("Save or cancel your edit before clearing these comments.");
+
+    await click(byText(otherClear));
+    expect(reviewNoteQueues.get(key).map(n => n.id)).toEqual([noteId]);
+    expect(byLabel("Edit comment")).toBe(input);
+    expect(input.value).toBe(words);
+    await click(byText("Cancel"));
+    expect(byLabel("Edit comment")).toBeNull();
+    await click(byText(ownClear));
+    expect(reviewNoteQueues.get(key)).toEqual([]);
+    expect(p.pinContext).not.toHaveBeenCalled();
+  });
+
   it("reads each noted file's patch once, however many notes it has", async () => {
     reviewNoteQueues.update(key, () => queue({}, { line: 5 }, { line: 8 }, { path: "b.ts" }));
     const p = pane();
