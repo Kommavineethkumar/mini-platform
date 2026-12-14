@@ -590,7 +590,8 @@ export function Main() {
     requestAddress({ id });
   }
   function reusableBlank(t: Tab) {
-    return t.url === "mini://newtab" && !t.private && !t.agent && !t.peek && !t.pinned &&
+    // Naming a Start tab makes it a deliberate destination, not an untouched blank.
+    return t.url === "mini://newtab" && !t.name && !t.private && !t.agent && !t.peek && !t.pinned &&
       !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && sameIdentity(identityOf(t), newTabIdentity.peek());
   }
   function changePageZoom(step: "in" | "out" | "reset") {

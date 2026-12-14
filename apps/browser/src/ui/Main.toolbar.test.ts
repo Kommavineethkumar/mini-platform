@@ -448,6 +448,35 @@ it("reuses the active untouched new tab on repeated Cmd+T without reusing privat
   } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
 });
 
+it.each(["active", "remembered background"] as const)("keeps the %s named Start tab when New Tab is pressed", async place => {
+  const { activate, openTab } = await import("../tabActions");
+  const { dispatch } = await import("../state");
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    const other = await openTab("https://current-tab.fixture.invalid/", { activate: false });
+    await call("toolbar.item", { id: "menu:newTab" });
+    const named = must(tabs.peek().activeId);
+    await act(async () => {
+      await dispatch({ type: "rename", id: named, name: "Review staging" });
+      if (place === "remembered background") await activate(other);
+    });
+    const before = tabs.peek().tabs.length;
+    posted.length = 0;
+    const shortcut = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", metaKey: true, cancelable: true }));
+    await act(() => { shortcut(); });
+    const fresh = must(tabs.peek().activeId);
+    expect(fresh).not.toBe(named);
+    expect(tabs.peek().tabs.length).toBe(before + 1);
+    expect(tabs.peek().tabs.find(t => t.id === named)).toMatchObject({ name: "Review staging", url: "mini://newtab" });
+    expect(tabs.peek().tabs.find(t => t.id === fresh)).toMatchObject({ url: "mini://newtab" });
+    expect(tabs.peek().tabs.find(t => t.id === fresh)?.name).toBeUndefined();
+    expect(posted.filter(m => m.type === "toolbar.omnibox")).toEqual([{ type: "toolbar.omnibox", op: "focus" }]);
+    await act(() => { shortcut(); });
+    expect(tabs.peek().activeId).toBe(fresh);
+    expect(tabs.peek().tabs.length).toBe(before + 1);
+  } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
 it("focuses only a new tab that is still in front when the hosted bar renders", async () => {
   await call("toolbar.hosted", { on: true, tabs: true });
   try {
