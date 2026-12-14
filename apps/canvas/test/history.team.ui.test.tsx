@@ -221,6 +221,58 @@ describe("recording with two editors on the board", () => {
   });
 });
 
+it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reach teammates (%s)", async result => {
+  const open = net.driver;
+  let intercept = false, requests = 0;
+  let release!: () => void;
+  const reply = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(net, "driver").mockImplementation(ctx => {
+    const driver = open(ctx);
+    return { ...driver, send: async ops => {
+      if (intercept && ctx.scope.self?.id === ASHA.id && ops.some(op => op.op === "set")) {
+        requests++;
+        await reply;
+        if (result === "queued") return { head: net.log.at(-1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+      }
+      return driver.send(ops);
+    } };
+  });
+  const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+  await asha.draw([10, 20], [130, 100]);
+  await pass(L.quietMs + 2 * WATCH_MS);
+  const original = mine.ids();
+  expect(original).toHaveLength(1);
+  const history = () => document.querySelector('section[aria-label="Board history"]');
+  const copied = "1 shape copied to the board.";
+  try {
+    await asha.click("Board history");
+    await asha.pickHistoryShape(70, 60);
+    intercept = true;
+    const copy = asha.button("Copy 1 to board")!;
+    await act(() => { copy.click(); copy.click(); });
+    await vi.waitFor(() => expect(requests).toBe(1));
+    expect(mine.ids()).toEqual(original);
+    expect(document.body.textContent).not.toContain(copied);
+    expect(history()).not.toBeNull();
+    await act(() => { release(); });
+    if (result === "queued") {
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not confirm the copy"));
+      expect(document.body.textContent).not.toContain(copied);
+      expect(history()).not.toBeNull();
+      expect(mine.ids()).toEqual(original);
+      await act(() => { copy.click(); });
+    } else {
+      await vi.waitFor(() => expect(document.body.textContent).toContain(copied));
+      expect(history()).toBeNull();
+      expect(mine.ids()).toHaveLength(2);
+      intercept = false;
+      await asha.click("Undo");
+      await vi.waitFor(() => expect(mine.ids()).toEqual(original));
+    }
+    expect(requests).toBe(1);
+  } finally { release(); }
+});
+
 it.each(["closed", "replaced", "already copied"] as const)("does not write a second or stale history copy when the view is %s", async situation => {
   const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
   await asha.draw([10, 20], [130, 100]);
