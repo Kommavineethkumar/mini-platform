@@ -22768,3 +22768,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep active rows and controls visible while saved history loads on open or Retry. Announce pending history without adding requests or interrupting transfers.
 
 **Verification:** Two intended rendered failures; 74 related tests and Browser TypeScript passed, one installed opt-in skipped. No real downloads tested.
+
+## Prompt 2650: Portal Goal Reviews keyboard Back restores the exact review row
+
+**Status:** Verified on main (1cabae671262b980f09855b865bea3d3364ee829). Not deployed.
+
+**Prompt:** Restore keyboard focus to the same share and revision even with duplicate titles. Use the list if the row is missing or ambiguous; preserve pointer behavior and all reads.
+
+**Verification:** One intended keyboard failure; 19 focused offline tests and Portal TypeScript passed. No real reviews, decisions or native keyboard testing.
