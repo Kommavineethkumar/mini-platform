@@ -3,7 +3,7 @@
 //! On macOS:
 //! * Registers an ephemeral Mach service (`com.mini.cef.<pid>.<nonce>`) and receives `IOSurface` Mach send rights
 //!   from `MiniCefHelper.app` at adaptive 1–120 FPS via `mach_msg`.
-//! * Looks up the live GPU `IOSurfaceRef` with `IOSurfaceLookupFromMachPort` (falling back to `IOSurfaceLookup`)
+//! * Looks up the owned GPU `IOSurfaceRef` with `IOSurfaceLookupFromMachPort`
 //!   and assigns it directly to a native `CALayer.contents` inside an actionless `CATransaction` using a stack-allocated
 //!   drain buffer — zero JPEG, zero base64, zero CPU pixel copy, zero per-frame heap allocation, locked 120Hz ProMotion.
 //! * Anchors the page at its trailing edge inside a transparent `MiniCefView` over the shell
@@ -260,7 +260,6 @@ pub(crate) mod mac_impl {
     #[link(name = "IOSurface", kind = "framework")]
     extern "C" {
         fn IOSurfaceLookupFromMachPort(port: u32) -> *mut c_void;
-        fn IOSurfaceLookup(csid: u32) -> *mut c_void;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -494,16 +493,15 @@ pub(crate) mod mac_impl {
                     }
                     continue;
                 };
-                let mut surface_ptr = if surf_port != 0 {
+                let surface_ptr = if surf_port != 0 {
                     let p = unsafe { IOSurfaceLookupFromMachPort(surf_port) };
                     unsafe { mach_port_deallocate(mach_task_self_, surf_port) };
                     p
                 } else {
                     std::ptr::null_mut()
                 };
-                if surface_ptr.is_null() && msg.surface_id != 0 {
-                    surface_ptr = unsafe { IOSurfaceLookup(msg.surface_id) };
-                }
+                // Only accept the right sent with this paint. A numeric ID
+                // can refer to a different surface after port release.
                 if !surface_ptr.is_null() {
                     let scale = (msg.scale_x100 as f64 / 100.0).clamp(1.0, 4.0);
                     latest_frames()

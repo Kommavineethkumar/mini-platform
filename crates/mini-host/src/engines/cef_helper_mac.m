@@ -2,7 +2,7 @@
 // distribution's own `include/capi/*.h` headers so the C ABI always matches 100%.
 //
 // Production-hardened, low-RAM (1GB+ devices, 500+ tabs) architecture:
-// - Zero-copy GPU `IOSurface` Mach port delivery at adaptive 1–120Hz (0Hz/skipped when hidden).
+// - Owned GPU `IOSurface` Mach port delivery at adaptive 1–120Hz (0Hz/skipped when hidden).
 // - Lock-free 4096-slot SPSC binary ring buffer (0 malloc/free on input/resize/nav/zoom/mute/inspect).
 // - Single coalesced UI-thread drain per burst: merges mouse moves, sums wheel deltas, collapses resizes.
 // - O(1) Fibonacci-hashed open-addressed tab table (1024 -> 16384+ slots) + 1-slot MRU register cache.
@@ -481,7 +481,7 @@ static void open_devtools_for(cef_browser_host_t *host, int x, int y, int with_p
   host->show_dev_tools(host, &wi, NULL, &bs, with_point ? &pt : NULL);
 }
 
-// ---- Render Handler (adaptive 1–120Hz zero-copy IOSurface -> Mach port) ----
+// ---- Render Handler (adaptive 1–120Hz owned IOSurface -> Mach port) ----
 
 static void CEF_CALLBACK rh_get_view_rect(cef_render_handler_t *self_base, cef_browser_t *browser, cef_rect_t *rect) {
   (void)browser;
@@ -522,6 +522,8 @@ static void CEF_CALLBACK rh_on_paint(
   }
 }
 
+#include "cef_snapshot.h"
+
 static void CEF_CALLBACK rh_on_accelerated_paint(
     cef_render_handler_t *self_base,
     cef_browser_t *browser,
@@ -534,9 +536,13 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
   // Zero GPU/Mach overhead for hidden tabs: skip in ~1ns before touching IOSurface or kernel ports.
   if (__builtin_expect(__c11_atomic_load(&self->hidden, __ATOMIC_RELAXED) != 0, 0)) return;
   if (type != PET_VIEW || !info || !info->shared_texture_io_surface || g_mach_tx == MACH_PORT_NULL) return;
-  IOSurfaceRef surface = (IOSurfaceRef)info->shared_texture_io_surface;
+  IOSurfaceRef surface = mini_snapshot((IOSurfaceRef)info->shared_texture_io_surface);
+  if (!surface) return;
   mach_port_t surf_port = IOSurfaceCreateMachPort(surface);
-  if (surf_port == MACH_PORT_NULL) return;
+  if (surf_port == MACH_PORT_NULL) {
+    CFRelease(surface);
+    return;
+  }
 
   MiniCefFrameMsg msg;
   memset(&msg, 0, sizeof(msg));
@@ -553,6 +559,7 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
   msg.height = (uint32_t)IOSurfaceGetHeight(surface);
   msg.scale_x100 = (uint32_t)(self->scale * 100.0f + 0.5f);
   msg.surface_id = IOSurfaceGetID(surface);
+  CFRelease(surface); // The Mach port now owns the snapshot.
   // CEF may letterbox a new viewport into a previous-sized capture during resize.
   // Only content_rect excludes those bars. The dirty rect describes updates, not content.
   const cef_rect_t content = info->extra.content_rect;

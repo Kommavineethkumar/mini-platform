@@ -145,14 +145,17 @@ impl Presentation {
         {
             return None;
         }
-        // Reject intermediate widths even before the first target frame.
-        // A slide can reverse faster than Chromium completes its old resize.
-        if self.source_width.is_some()
-            && !self.sliding
+        // Once the requested width is on screen, elapsed time cannot make
+        // an old width valid. Keep a bounded fallback only while converging
+        // (for renderers with persistent alignment padding).
+        if !self.sliding
             && (source - viewport).abs() >= 1.0
-            && self
-                .resized_at
-                .is_some_and(|t| now.duration_since(t).as_millis() < 100)
+            && self.source_width.is_some_and(|old| {
+                (old - viewport).abs() < 1.0
+                    || self
+                        .resized_at
+                        .is_some_and(|t| now.duration_since(t).as_millis() < 100)
+            })
         {
             return None;
         }
@@ -252,6 +255,22 @@ mod tests {
                 assert!((page.source_width.unwrap() - width).abs() <= before);
             }
             assert_eq!(page.source_width, Some(width));
+        }
+    }
+
+    #[test]
+    fn settled_frame_cannot_regress_after_resize_timeout() {
+        let mut page = Presentation::default();
+        let now = std::time::Instant::now();
+        let full = [0., 0., 1., 1.];
+        for width in [1197., 924., 1197., 924.] {
+            page.resize(width, now);
+            assert_eq!(page.frame(full, width, width, now), Some(full));
+            for ms in [0, 99, 100, 250, 5000] {
+                let late = now + std::time::Duration::from_millis(ms);
+                assert_eq!(page.frame(full, 1040., width, late), None);
+                assert_eq!(page.source_width, Some(width));
+            }
         }
     }
 
