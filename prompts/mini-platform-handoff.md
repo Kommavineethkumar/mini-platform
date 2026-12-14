@@ -22712,3 +22712,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the preview open, show a status for the exact failed image, and retain the current caption, Close and available image navigation. Do not add fetches or retries.
 
 **Verification:** Two intended failures; 26 related tests and full Shell TypeScript passed on the updated Shell. Image failure was simulated, not native or live.
+
+## Prompt 2643: Browser research packet shows progress while retrying an exact saved revision
+
+**Status:** Verified on main (13c694557d1dc01a681ad2dfda133086000f0715). Not deployed.
+
+**Prompt:** Replace the settled error with a pending check during the existing retry. Keep the same button focused, ignore duplicate activation, and retain exact source review without sending.
+
+**Verification:** Two intended failures; 60 related offline tests and Browser TypeScript passed. No live packet, Portal send or native testing.
