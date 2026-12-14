@@ -1774,6 +1774,46 @@ describe("Checkpoints rewind", () => {
     },
   );
 
+  it.each(["finished Escape", "explicit Cancel"] as const)("reserves Escape for the Files name composition before intentional dismissal (%s)", async dismissal => {
+    await mount();
+    const creates = apiMocks.create.mock.calls.length;
+    await click(host.querySelector('[aria-label="New file"]'));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"][aria-label="New file"]')!;
+    const field = dialog.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    const escape = () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      field.dispatchEvent(event);
+      return event;
+    };
+    const partial = "下書";
+    let composingEscape!: KeyboardEvent;
+    await act(() => {
+      field.focus();
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = partial;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      composingEscape = escape();
+    });
+    expect(host.querySelector('[role="dialog"][aria-label="New file"]')).toBe(dialog);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(partial);
+    expect(composingEscape.defaultPrevented).toBe(false);
+    expect(apiMocks.create.mock.calls).toHaveLength(creates);
+
+    if (dismissal === "explicit Cancel") await click(byText("Cancel"));
+    else {
+      let finishedEscape!: KeyboardEvent;
+      await act(() => {
+        field.value = "下書き.md";
+        field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: field.value }));
+        finishedEscape = escape();
+      });
+      expect(finishedEscape.defaultPrevented).toBe(true);
+    }
+    expect(host.querySelector('[role="dialog"][aria-label="New file"]')).toBeNull();
+    expect(apiMocks.create.mock.calls).toHaveLength(creates);
+  });
+
   it("keeps a pending file name open and sends one create for a rapid shortcut and click", async () => {
     apiMocks.create.mockClear();
     let refuse!: (reason: Error) => void;
