@@ -68,6 +68,12 @@ it("leaves the held tab when the requested replacement cannot be confirmed", asy
     expect(tabs.peek().tabs).toEqual([source]);
     expect(root.textContent).toContain("Couldn’t confirm opening in Personal");
     expect(control().isConnected).toBe(true);
+    const other = { ...source, id: "different-after-failure", url: "https://other.fixture.invalid/" };
+    await act(() => {
+      heldTabs.value = { ...heldTabs.peek(), [other.id]: "The other fixture is held too." };
+      tabs.value = { ...tabs.peek(), tabs: [source, other], activeId: other.id };
+    });
+    expect(root.textContent).not.toContain("Couldn’t confirm opening in Personal");
   } finally { fail(new Error("Fixture ended")); }
 });
 
@@ -92,6 +98,7 @@ it.each(["another held tab", "another visit"] as const)("does not show a pending
     await act(async () => { fail(new Error("Synthetic tab creation refusal")); await opening.catch(() => {}); });
   }
   expect(personalStatus()).toBeUndefined();
+  expect(root.textContent).not.toContain("Couldn’t confirm opening in Personal");
   expect(closeTab).not.toHaveBeenCalled();
 });
 

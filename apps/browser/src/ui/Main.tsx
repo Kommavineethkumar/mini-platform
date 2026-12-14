@@ -172,6 +172,8 @@ const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: fals
 
 type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
 
+type HeldPersonalScope = { source: PageActionSource; profile?: string; reason: string };
+
 const SNOOZED_BATCH = 6;
 const snoozedMenuScope = () => {
   const c = mini.context;
@@ -311,7 +313,7 @@ export function Main() {
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
   const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"]; openedBy?: OpenedBy }>(null);
-  const heldTransfers = useRef<Map<string, { source: PageActionSource; profile?: string; reason: string }>>();
+  const heldTransfers = useRef<Map<string, HeldPersonalScope>>();
   const [, paintHeldTransfers] = useState(0);
   useLayoutEffect(() => {
     heldTransfers.current = new Map();
@@ -327,7 +329,7 @@ export function Main() {
     void mini.kv.set(KV.readerPrefs, p).catch(() => {});
   };
   const [narrow, setNarrow] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | HeldPersonalScope | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const findOpen = useRef(find.open);
   findOpen.current = find.open;
@@ -1235,6 +1237,9 @@ export function Main() {
   const heldTransfer = heldSource && heldTransfers.current?.get(heldSource.tabId);
   const checkingPersonalTab = heldTransfer && heldTransfer.profile === tab?.profile &&
     heldTransfer.reason === heldReason && isCurrentPageActionSource(heldTransfer.source);
+  const visibleNote = typeof note === "string" ? note : note && note.source.tabId === heldSource?.tabId &&
+    note.profile === tab?.profile && note.reason === heldReason && isCurrentPageActionSource(note.source)
+      ? "Couldn’t confirm opening in Personal. Check your tabs before trying again." : null;
   const openHeldInPersonal = async () => {
     const pending = heldTransfers.current;
     if (!pending || !heldReason || !heldSource || activeTab.peek()?.id !== heldSource.tabId || pending.has(heldSource.tabId)) return;
@@ -1245,14 +1250,15 @@ export function Main() {
         profileHeld.peek()[tabId] === heldReason && isCurrentPageActionSource(heldSource);
     };
     if (!current()) return;
-    pending.set(tabId, { source: heldSource, profile: tab?.profile, reason: heldReason });
+    const review = { source: heldSource, profile: tab?.profile, reason: heldReason };
+    pending.set(tabId, review);
     paintHeldTransfers(value => value + 1);
     setNote(null);
     try {
       let opened: string;
       try { opened = await openIn(url, { kind: "personal" }, { after: tabId }); }
       catch {
-        if (current()) setNote("Couldn’t confirm opening in Personal. Check your tabs before trying again.");
+        if (current() && activeTab.peek()?.id === tabId) setNote(review);
         return;
       }
       // Opening changes the active tab. Close only after that exact replacement is saved, and never close a changed original.
@@ -1459,7 +1465,7 @@ export function Main() {
       {mode.value === "iframe" && web && standalone && (
         <Banner class="br-note" layout="bleed" role="note">Dev preview: some sites block embedding in a frame.</Banner>
       )}
-      {note && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{note}</Banner>}
+      {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
