@@ -35,22 +35,32 @@ const listing = (name: string) => ({ path: "", entries: [{ path: name, name, kin
 
 it("retries an unreadable workspace folder without calling it empty", async () => {
   sdk.workspace = "local:a";
-  api.list.mockReset().mockRejectedValueOnce(new Error("Fixture folder read failed"));
+  let fail!: (error: Error) => void;
+  const opening = new Promise<never>((_resolve, reject) => { fail = reject; });
+  api.list.mockReset().mockReturnValueOnce(opening);
   api.read.mockClear();
   const root = document.body.appendChild(document.createElement("div"));
+  const count = () => root.querySelector(".location-count")?.textContent;
   try {
     await act(async () => { render(<App />, root); });
+    expect(root.textContent).toContain("Loading workspace");
+    expect(count()).toBeUndefined();
+    await act(async () => { fail(new Error("Fixture folder read failed")); await opening.catch(() => {}); });
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture folder read failed"));
     expect(root.textContent).not.toContain("Folder is empty");
+    expect(count()).toBeUndefined();
     const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
     expect(retry).toBeDefined();
     api.list.mockResolvedValueOnce({ path:"", entries:[] });
     await act(() => { retry?.click(); retry?.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Folder is empty"));
     expect(root.textContent).not.toContain("Fixture folder read failed");
+    expect(count()).toBe("0 items");
     expect(api.list.mock.calls).toEqual([["",true],["",true]]);
     expect(api.read).not.toHaveBeenCalled();
   } finally {
+    fail(new Error("Fixture cleanup"));
+    await opening.catch(() => {});
     act(() => render(null, root));
     root.remove();
   }
