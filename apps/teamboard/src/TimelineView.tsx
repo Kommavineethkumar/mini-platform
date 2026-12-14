@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
@@ -122,7 +122,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
-  type Drag = { id: string; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
+  type Drag = { id: string; owner: HTMLElement; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
   const [drag, setDrag] = useState<Drag | null>(null);
   const liveDrag = useRef<Drag | null>(null);
   const releasedDrag = useRef<Drag | null>(null);
@@ -133,20 +133,21 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   const down = (e: PointerEvent, t: Task) => {
     const due = t.due;
     if (liveDrag.current || !onReschedule || !due || !isDay(due) || e.button !== 0) return;
-    const track = (e.currentTarget as HTMLElement).parentElement;
+    const owner = e.currentTarget as HTMLElement;
+    const track = owner.parentElement;
     const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
     releasedDrag.current = null;
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    updateDrag({ id: t.id, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
+    owner.setPointerCapture?.(e.pointerId);
+    updateDrag({ id: t.id, owner, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
   };
   const move = (e: PointerEvent, t: Task) => {
     const held = liveDrag.current;
-    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    if (!held || held.owner !== e.currentTarget || held.pointerId !== e.pointerId || held.id !== t.id) return;
     updateDrag({ ...held, days: dragDays(e.clientX - held.x, held.dayPx), moved: held.moved || Math.abs(e.clientX - held.x) > 3 });
   };
   const finish = (e: PointerEvent, t: Task, commit: boolean) => {
     const held = liveDrag.current;
-    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    if (!held || held.owner !== e.currentTarget || held.pointerId !== e.pointerId || held.id !== t.id) return;
     if (!commit) { updateDrag(null); return; }
     const dx = e.clientX - held.x;
     const release = { ...held, days: dragDays(dx, held.dayPx), moved: held.moved || Math.abs(dx) > 3 };
@@ -166,6 +167,11 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   };
   // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A refreshed board can detach the captured pill (for example, by making it Unscheduled).
+    const held = liveDrag.current;
+    if (held && !scrollRef.current?.contains(held.owner)) updateDrag(null);
+  }, [tl]);
   const cue = () => {
     const el = scrollRef.current;
     if (!el) return;
