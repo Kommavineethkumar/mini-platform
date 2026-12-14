@@ -85,3 +85,46 @@ it.each(["current sender receipt", "saved checkpoint"] as const)("can recheck a 
     root.remove();
   }
 });
+
+it.each([false, true])("keeps exact saved checkpoint check focus without stealing newer focus (%s)", async (moveFocus) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const other = document.body.appendChild(document.createElement("button"));
+  const id = "agp_" + "b".repeat(32);
+  const readSavedAgentProgress = vi.fn().mockRejectedValue(new Error("No saved status"));
+  const revokeAgentProgress = vi.fn();
+  let settle!: (value: boolean) => void;
+  const checkAgentProgressRevocation = vi.fn((_id: string) => new Promise<boolean>(resolve => { settle = resolve; }));
+  const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true, revokeAgentProgress,
+    readSavedAgentProgress, checkAgentProgressRevocation } as unknown as Controller;
+  try {
+    await act(() => render(<SavedAgentProgress c={c} />, root));
+    const field = root.querySelector("input")!;
+    await act(() => { field.value = id; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+    const check = [...root.querySelectorAll("button")].find(b => b.textContent === "If you shared it, check revocation")!;
+    check.focus();
+    await act(() => { check.click(); check.click(); });
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-busy")).toBe("true");
+    expect(root.textContent).toContain("Checking whether Portal recorded revocation");
+    await act(() => { check.click(); });
+    expect(checkAgentProgressRevocation.mock.calls.map(([checkpoint]) => checkpoint)).toEqual([id]);
+    await act(async () => { settle(false); });
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-busy")).toBeNull();
+    expect(root.textContent).toContain("Portal has not recorded revocation");
+    await act(() => { check.click(); });
+    if (moveFocus) other.focus();
+    await act(async () => { settle(true); });
+    const outcome = [...root.querySelectorAll('[role="status"]')].find(node => node.textContent?.includes("Portal recorded revocation"));
+    expect(outcome).toBeDefined();
+    expect(document.activeElement).toBe(moveFocus ? other : outcome);
+    expect(checkAgentProgressRevocation.mock.calls.map(([checkpoint]) => checkpoint)).toEqual([id, id]);
+    expect(readSavedAgentProgress).toHaveBeenCalledExactlyOnceWith(id);
+    expect(revokeAgentProgress).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    other.remove();
+  }
+});

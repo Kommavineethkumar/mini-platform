@@ -1,5 +1,5 @@
 import { Button } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { GraphProgressObservation } from "../core/task-graph";
 import { progressStatusLabel } from "./GraphProgressPreview";
 import type { Controller } from "./controller";
@@ -22,7 +22,19 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
   const [receipt, setReceipt] = useState<SavedProgress & {id:string; sequence:number}>();
   const [phase, setPhase] = useState<"idle" | "reading" | "unavailable" |
     "checking-revocation" | "revoked" | "not-recorded" | "revocation-unavailable">("idle");
-  const clear = () => { sequence.current++; pending.current = false; setReceipt(undefined); setPhase("idle"); };
+  const revokedStatus = useRef<HTMLParagraphElement>(null);
+  const terminalFocus = useRef<{ trigger: HTMLButtonElement; seq: number }>();
+  const clear = () => { sequence.current++; pending.current = false; terminalFocus.current = undefined; setReceipt(undefined); setPhase("idle"); };
+  useLayoutEffect(() => {
+    if (phase !== "revoked") return;
+    const handoff = terminalFocus.current;
+    terminalFocus.current = undefined;
+    if (!handoff || handoff.seq !== sequence.current) return;
+    const doc = handoff.trigger.ownerDocument;
+    if (doc.activeElement === handoff.trigger || (!handoff.trigger.isConnected && doc.activeElement === doc.body)) {
+      revokedStatus.current?.focus({ preventScroll: true });
+    }
+  }, [phase]);
   useEffect(() => {
     const context = () => { clear(); setInput(""); };
     const visibility = () => { if (document.visibilityState === "hidden") clear(); };
@@ -63,7 +75,7 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
   };
   const reviewedSequence = sequence.current;
   const canCheckRevocation = phase === "unavailable" || phase === "revocation-unavailable" || phase === "not-recorded";
-  const checkRevocation = async () => {
+  const checkRevocation = async (trigger: EventTarget | null) => {
     if (!valid || reviewedSequence !== sequence.current || pending.current || !canCheckRevocation) return;
     const seq = ++sequence.current;
     const active = () => seq === sequence.current && c.canPreviewTaskGraphProgress();
@@ -71,7 +83,12 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
     setPhase("checking-revocation");
     try {
       const revoked = await c.checkAgentProgressRevocation(id,active);
-      if (active()) setPhase(revoked ? "revoked" : "not-recorded");
+      if (active()) {
+        if (revoked && trigger instanceof HTMLButtonElement && trigger.ownerDocument.activeElement === trigger) {
+          terminalFocus.current = { trigger, seq };
+        }
+        setPhase(revoked ? "revoked" : "not-recorded");
+      }
     } catch {
       if (active()) setPhase("revocation-unavailable");
     } finally {
@@ -91,10 +108,11 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
     {phase === "reading" && <p role="status">Checking the saved status…</p>}
     {phase === "unavailable" && <p role="status">This checkpoint is unavailable or could not be verified here.</p>}
     {phase === "checking-revocation" && <p role="status">Checking whether Portal recorded revocation…</p>}
-    {phase === "revoked" && <p role="status">Portal recorded revocation for this checkpoint.</p>}
+    {phase === "revoked" && <p ref={revokedStatus} tabIndex={-1} role="status">Portal recorded revocation for this checkpoint.</p>}
     {phase === "not-recorded" && <p role="status">Portal has not recorded revocation for this checkpoint.</p>}
     {phase === "revocation-unavailable" && <p role="status">Revocation status is unavailable or could not be verified here.</p>}
-    {canCheckRevocation && <Button size="sm" onClick={() => void checkRevocation()}>If you shared it, check revocation</Button>}
+    {(canCheckRevocation || phase === "checking-revocation") && <Button size="sm" busy={phase === "checking-revocation"}
+      onClick={event => void checkRevocation(event.currentTarget)}>If you shared it, check revocation</Button>}
     {receipt?.canRevoke ? <RevokeAgentProgressAccess key={receipt.id} c={c} checkpointId={receipt.id}
       current={() => receipt.sequence === sequence.current}>
       {display}
