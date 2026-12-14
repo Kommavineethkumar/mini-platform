@@ -22288,3 +22288,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the historically recorded skill version in Run Details. If the exact current row exists but omits a version, show that it can’t be checked, not Retracted. Preserve definite same, superseded, removed or earlier-version behavior and do not change skill loading or execution.
 
 **Verification:** The old rendered case incorrectly marked the versionless matching row Retracted. Six focused offline checks and full Agent TypeScript passed; 181 unrelated cases not selected. No skill or provider actions, native test or deployment.
+
+## Prompt 2590: Show pending Reader and page-text checks in Portal Document Reviews
+
+**Status:** Verified on main (27c34c04ed114fc7ff3a3c9af5d4b5cb175286a5). Not deployed.
+
+**Prompt:** When an existing review handoff is pending, say that Mini is checking Reader. When the existing fallback page read or Retry is pending, say it’s reading page text. Retire the status with its review, without claiming Reader has launched or changing any request.
+
+**Verification:** Three exact baseline status gaps; all 19 related offline tests and scoped Portal TypeScript passed. No actual reader launch, Portal reads, native test or deployment.
