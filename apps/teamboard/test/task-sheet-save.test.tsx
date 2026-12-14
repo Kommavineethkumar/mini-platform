@@ -1023,3 +1023,37 @@ it("waits for the labels input method before staging a Decision label", async ()
   await act(async () => must(button("Save")).click());
   expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });
 });
+
+it.each([
+  { receipt: "stale", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "different task", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "different board", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "stale after clearing", wanted: "", confirmed: false },
+  { receipt: "cleared", wanted: "", confirmed: true },
+  { receipt: "Portal-trimmed", wanted: "  Preserve this indentation\n\t\u0085", confirmed: true },
+])("keeps or closes the ordinary shared Notes draft after a $receipt receipt", async ({ receipt, wanted, confirmed }) => {
+  const fx = await sharedTitleFixture();
+  const returned: Task = {
+    ...fx.first,
+    id: receipt === "different task" ? "same-title-neighbour" : fx.first.id,
+    boardId: receipt === "different board" ? "other-board" : fx.first.boardId,
+    notes: receipt.startsWith("stale") ? fx.first.notes : receipt === "Portal-trimmed" ? "  Preserve this indentation" : wanted,
+    updatedAt: 11,
+  };
+  fx.updateTask.mockResolvedValueOnce(returned);
+  await fx.show();
+  const field = fx.notes();
+  await act(() => editTaskText(field, wanted));
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { notes: wanted, base: fx.first });
+  if (confirmed) {
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  } else {
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(fx.saved).not.toHaveBeenCalled();
+    expect(field.value).toBe(wanted);
+    expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    expect(must(button("Save")).disabled).toBe(false);
+  }
+});

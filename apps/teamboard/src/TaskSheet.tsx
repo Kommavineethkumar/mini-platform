@@ -425,6 +425,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
+      if (!data.board.personal && patch.notes !== undefined) {
+        // Portal preserves leading whitespace and trims Unicode whitespace only at the end.
+        const savedNotes = patch.notes.replace(/\p{White_Space}+$/u, "");
+        if (t?.id !== task.id || t.boardId !== task.boardId || t.notes !== savedNotes) {
+          throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
+        }
+      }
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
