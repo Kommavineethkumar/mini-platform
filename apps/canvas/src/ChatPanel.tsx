@@ -187,11 +187,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
-    if (closed.current || !live.current || !editable || writing.current || !chat.canWrite || !availableDraft || currentDraft.current.text.length) return;
+    const field = input.current;
+    // The browser may already hold an unfinished composition before the first input event reaches us.
+    if (closed.current || !live.current || !editable || writing.current || !chat.canWrite || !availableDraft ||
+        !field?.isConnected || composing.current || field.value.length || currentDraft.current.text.length) return;
     editDraft(availableDraft.text, availableDraft.picked);
     setQuery(null);
     setRestored(true);
-    input.current?.focus();
+    field.focus();
   };
 
   // People to mention: whoever is on the canvas now, and everyone in its chat.

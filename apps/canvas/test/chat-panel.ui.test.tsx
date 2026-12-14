@@ -83,7 +83,7 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
 });
 
-it("does not restore a saved Canvas chat draft over text entered before repaint", async () => {
+it.each(["typed text", "live field", "first composition", "interim composition"] as const)("does not restore a saved Canvas chat draft over %s before repaint", async entry => {
   const saved = { v: 1 as const, id: "saved-fixture", text: "Earlier private wording", picked: [] };
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
@@ -94,9 +94,10 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   };
   const save = vi.fn(async () => {});
   const remove = vi.fn(async () => {});
+  const exchange = vi.fn(async () => true);
   const kv: import("@mini/sdk").Kv = {
     async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
-    set: save, delete: remove, list: async () => [],
+    set: save, delete: remove, compareExchange: exchange, list: async () => [],
   };
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
@@ -111,18 +112,35 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   await act(() => type(""));
   const oldRestore = restore();
   expect(oldRestore.disabled).toBe(false);
+  const composing = entry === "first composition" || entry === "interim composition";
+  const interim = entry === "first composition" ? "" : "New private wording";
+  const focus = composing ? input : oldRestore;
+  focus.focus();
+  expect(document.activeElement).toBe(focus);
   await act(() => {
-    type("New private wording");
+    if (composing) input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    if (entry === "typed text") type(interim);
+    else input.value = interim; // A native field update can precede the committed input event.
     oldRestore.click();
   });
-  expect(input.value).toBe("New private wording");
-  expect(restore().disabled).toBe(true);
+  expect(input.value).toBe(interim);
+  expect(document.activeElement).toBe(focus);
+  expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Saved unsent chat draft"]')?.value).toBe(saved.text);
+  if (composing) {
+    await act(() => {
+      input.value = "確定したメッセージ";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: input.value }));
+    });
+    expect(input.value).toBe("確定したメッセージ");
+    expect(restore().disabled).toBe(true);
+  }
   await act(() => type(""));
   await act(() => restore().click());
   expect(input.value).toBe(saved.text);
   expect(send).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
 });
 
 it.each(["new query before Enter", "stale pointer option"] as const)("keeps Canvas chat private during %s", async action => {
