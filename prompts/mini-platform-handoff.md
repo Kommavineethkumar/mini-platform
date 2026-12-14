@@ -25760,3 +25760,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Implement prompt #2497. Restore the completed unsent query and explicitly selected provider when returning to the same ordinary blank-tab visit. Never store unfinished input, private or Agent drafts, or persist on disk. Do not autofocus, submit, or restore after navigation or scope changes.
 
 **Verification:** Two old rendered regressions failed. All 264 focused offline tests and Browser TypeScript passed, including controls for other tab, profile, project, and unfinished text. No native verification.
+
+## Prompt 3023: Canvas Chat keeps messages unread when covered by History or Presentation
+
+**Status:** Verified on main (ac9c0957956a8fa6ad7af76a9b695d15b5e4f2a8). Not deployed.
+
+**Prompt:** Fence read markers and automatic scroll while the mounted chat is obscured. Preserve scroll-follow and draft state, then mark once on return only when following the latest message.
+
+**Verification:** Two actual synthetic peer-message regressions reproduced before the fix. 24 integrated chat and 28 ChatPanel tests plus Canvas TypeScript passed. No outgoing posts or live reads.
+
+## Prompt 3024: Team Board prevents competing moves for the same card
+
+**Status:** Verified on main (6c94ccad32b7026e9475d326a5d35e35a7f9dd49). Not deployed.
+
+**Prompt:** While an ordinary shared card move is pending, explain when a second move for that exact card must wait. Keep other cards usable and release after success or refusal without automatic replay. Preserve reviewed completion and personal moves.
+
+**Verification:** Two intended old regressions issued competing POSTs. 102 simulated tests and Team Board TypeScript passed; two opt-ins skipped. No real service changes.
