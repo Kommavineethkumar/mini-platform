@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { MiniApiError } from "@mini/sdk";
 import { coverageHostFixture } from "./coverage-host-fixture";
 import { act } from "preact/test-utils";
-import type { ReviewWorkflow, Task } from "../src/core";
+import type { Milestone, ReviewWorkflow, Task } from "../src/core";
+import { shortDay } from "../src/plan";
 const must = <T>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -2111,6 +2112,42 @@ it("does not call the last empty Team Board current after a failed refresh", asy
   await vi.waitFor(() => expect(empty().textContent).toContain("No tasks yet"));
   expect(empty().textContent).toContain("Add the first task for your team");
   expect(reads).toHaveBeenCalledTimes(3);
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
+it("shows confirmed shared milestone dates in Timeline before the first task is added", async () => {
+  tasks = [];
+  const first: Milestone = { id: "first-release", title: "Release gate", description: "Review first partner handoff", dueDate: offset(3), status: "open" };
+  const second: Milestone = { ...first, id: "second-release", description: "Review second partner handoff", dueDate: offset(6) };
+  let milestones = [first, second];
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones };
+    const response = await original(account, method, path, body);
+    return path.endsWith("/board") ? { ...response, can: { write: false, delete: false, columns: false } } : response;
+  });
+  await mount();
+  expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet");
+
+  await key("v"); // Table still shows no tasks.
+  expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet");
+  await key("v"); // Timeline has confirmed milestone dates even though there are no cards.
+  expect(host.querySelector(".tb-empty")).toBeNull();
+  expect(host.querySelectorAll("button.tl-marker")).toHaveLength(2);
+  expect(titles()).toEqual([]);
+  const secondMarker = [...host.querySelectorAll<HTMLButtonElement>("button.tl-marker")]
+    .find(marker => marker.getAttribute("aria-label") === `Milestone ${second.title}, target ${shortDay(must(second.dueDate))}`);
+  await act(() => must(secondMarker).click());
+  const description = must(host.querySelector<HTMLTextAreaElement>("#ms-desc"));
+  expect(description.value).toBe(second.description);
+  expect(description.readOnly).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Target date"]')?.value).toBe(second.dueDate);
+
+  await act(() => must(description.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click());
+  milestones = [{ ...first, dueDate: null }, { ...second, dueDate: null }];
+  await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+  await vi.waitFor(() => expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet"));
+  expect(host.querySelectorAll("button.tl-marker")).toHaveLength(0);
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
 });
 

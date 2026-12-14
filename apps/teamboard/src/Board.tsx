@@ -1126,7 +1126,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
-  const empty = !!data && tasks.length === 0 && adding === null;
+  const hasTimelineTargets = view === "timeline" && timelineMs.some(m => isDay(m.dueDate));
+  const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
   const newTask = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
