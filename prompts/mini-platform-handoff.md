@@ -22824,3 +22824,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve metadata and any description still being composed when using Escape, backdrop click or header Close. Keep explicit Cancel, clean close and Save semantics.
 
 **Verification:** Two intended regressions; 23 offline tests and TypeScript passed with one existing skip. No actual metadata write or native IME test.
+
+## Prompt 2657: Team Board view-only task sheets show teammates’ latest due dates
+
+**Status:** Verified on main (294b0617da00813ee69ecad2a0f5e0d156478e75). Not deployed.
+
+**Prompt:** Update the disabled Due field after an accepted teammate change or removal. Keep the sheet open and preserve writable local drafts, saves and access.
+
+**Verification:** Two intended failures; 73 offline tests and full Team Board TypeScript passed. Two live opt-ins skipped. No native or live tasks changed.
