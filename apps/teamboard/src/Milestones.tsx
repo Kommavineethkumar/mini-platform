@@ -80,16 +80,19 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     currentDraft.current = { ...currentDraft.current, ...patch };
     setDraft(currentDraft.current);
   };
-  const composing = useRef(false);
-  const [isComposing, showComposing] = useState(false);
-  const startComposition = () => {
+  type TextField = "title" | "description";
+  const composing = useRef<TextField>();
+  const [composingField, showComposing] = useState<TextField>();
+  const startComposition = (field: TextField) => {
     if (!active.current || !canWrite || targetMissing.current || operation.current) return;
-    composing.current = true; showComposing(true);
+    composing.current = field;
+    showComposing(field);
   };
-  const finishComposition = (field: "title" | "description", value: string) => {
+  const finishComposition = (field: TextField, value: string) => {
+    if (composing.current !== field) return;
     edit({ [field]: value });
-    composing.current = false;
-    showComposing(false);
+    composing.current = undefined;
+    showComposing(undefined);
   };
   const { title, description, due, status } = draft;
   const [saving, setSaving] = useState(false);
@@ -130,7 +133,12 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     const baseline = initialDraft.current;
     const latest = currentDraft.current;
     // Refresh untouched fields together with their baseline so an unrelated edit never resends them.
-    const confirmed: Partial<Pick<typeof draft, "due" | "status">> = {};
+    const confirmed: Partial<typeof draft> = {};
+    const description = milestone.description ?? "";
+    if (composing.current !== "title" && latest.title === baseline.title && latest.title !== milestone.title)
+      confirmed.title = milestone.title;
+    if (composing.current !== "description" && latest.description === baseline.description && latest.description !== description)
+      confirmed.description = description;
     const due = milestone.dueDate ?? "";
     if (latest.due === baseline.due && latest.due !== due) confirmed.due = due;
     if (latest.status === baseline.status && latest.status !== milestone.status) confirmed.status = milestone.status;
@@ -138,7 +146,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     initialDraft.current = { ...baseline, ...confirmed };
     currentDraft.current = { ...latest, ...confirmed };
     setDraft(currentDraft.current);
-  }, [api, milestone, missing, saving, confirmDelete, discard]);
+  }, [api, milestone, missing, saving, confirmDelete, discard, composingField]);
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
     if (!active.current || !milestone || targetMissing.current || operation.current) return;
@@ -208,7 +216,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
   const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
   const fieldsLocked = missing || !canWrite || saving || !!confirmDelete || !!discard;
-  const ready = !missing && canSave(draft) && !saving && !isComposing;
+  const ready = !missing && canSave(draft) && !saving && !composingField;
 
   const save = async () => {
     const submitted = currentDraft.current;
@@ -282,7 +290,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           <div class="kv">
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}
-              onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={startComposition}
+              onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={() => startComposition("title")}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
@@ -302,7 +310,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           <div>
             <label class="lbl" for="ms-desc">Description</label>
             <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={fieldsLocked} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
-              onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={startComposition}
+              onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={() => startComposition("description")}
               onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
           <ErrorNote error={error ?? (comparison.length

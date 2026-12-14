@@ -354,6 +354,58 @@ it("compares only conflicting fields, with a cleared target date, and does not e
   }
 });
 
+it.each([
+  ["title", "typed"], ["description", "typed"],
+  ["title", "composing"], ["description", "composing"],
+] as const)("follows untouched milestone wording while the reviewer is %s (%s)", async (field, mode) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original: Milestone = { id: "one", title: "Original title", description: "Original notes", dueDate: null, status: "open" };
+  const published = { title: "Teammate’s new title", description: "Teammate’s new notes" };
+  const local = field === "title" ? "My unfinished title" : "My unfinished notes";
+  let latest = original;
+  const request = vi.fn();
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => ({ ...latest, ...patch }));
+  const api = { ...boardApi({ request }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api}
+    canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  try {
+    await show();
+    const fields = {
+      title: must(root.querySelector<HTMLInputElement>("#ms-title")),
+      description: must(root.querySelector<HTMLTextAreaElement>("#ms-desc")),
+    };
+    const current = fields[field];
+    const other = field === "title" ? "description" : "title";
+    await act(() => {
+      if (mode === "composing") current.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      else { current.value = local; current.dispatchEvent(new Event("input", { bubbles: true })); }
+    });
+    latest = { ...original, ...published, ...(mode === "typed" ? { [field]: original[field] } : {}) };
+    await show();
+    expect.soft(fields[other].value).toBe(published[other]);
+    expect(current.value).toBe(mode === "typed" ? local : original[field]);
+    expect(current.isConnected).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+
+    if (mode === "composing") await act(() => {
+      current.value = local;
+      current.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    const submit = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save"));
+    await act(async () => submit.click());
+    if (mode === "typed") {
+      expect(save).toHaveBeenCalledExactlyOnceWith(original.id, { [field]: local });
+    } else {
+      expect(save).not.toHaveBeenCalled();
+      expect(root.querySelector(`[aria-label="Compare ${field}"]`)?.textContent).toContain(published[field]);
+      expect(root.querySelector(`[aria-label="Compare ${other}"]`)).toBeNull();
+      expect(current.value).toBe(local);
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
 it("requires a fresh delete review after a teammate changes the milestone", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let latest: Milestone = { id: "one", title: "Original milestone", description: "Original notes", dueDate: null, status: "open" };
