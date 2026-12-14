@@ -753,6 +753,42 @@ describe("gathered across your reading", () => {
     },
   );
 
+  it("keeps a freshly saved local thought when the earlier sync read arrives late", async () => {
+    const page = { url: article.url, title: article.title };
+    const previous = { [page.url]: kept(page.url, page.title, [{ id: "original-mark", text: "I went to the woods", note: "Earlier copy" }], 1) };
+    kv.m.set(KV.highlights, previous);
+    await show(page);
+    const thought = () => root.querySelector(".hl-note")?.textContent;
+    expect(thought()).toBe("Earlier copy");
+
+    let release!: (value: typeof previous) => void;
+    const held = new Promise<typeof previous>(resolve => { release = resolve; });
+    const get = vi.spyOn(kv, "get").mockReturnValueOnce(held);
+    const notify = () => must(listeners.get("storage.changed"), "The storage listener")({
+      appId: "dev.mini.browser", workspace: "w1", key: KV.highlights,
+    });
+    try {
+      await act(notify);
+      expect(get).toHaveBeenCalledWith(KV.highlights);
+      await press("Edit thought");
+      const box = must(root.querySelector("textarea"), "The thought field");
+      await typeInto(box, "Confirmed new local thought");
+      await key(box, "Enter"); await settle();
+      expect(thought()).toBe("Confirmed new local thought");
+      const confirmed = kv.m.get(KV.highlights);
+      expect(JSON.stringify(confirmed)).toContain("Confirmed new local thought");
+
+      await act(async () => { release(previous); await held; });
+      expect(thought()).toBe("Confirmed new local thought");
+      expect(kv.m.get(KV.highlights)).toEqual(confirmed);
+
+      // A genuinely later independent sync still updates the visible thought.
+      kv.m.set(KV.highlights, { [page.url]: kept(page.url, page.title, [{ id: "original-mark", text: "I went to the woods", note: "Confirmed in the other pane next" }], 3) });
+      await act(notify); await settle();
+      expect(thought()).toBe("Confirmed in the other pane next");
+    } finally { release(previous); get.mockRestore(); }
+  });
+
   it("shows marks another Browser view made, without reopening Reader", async () => {
     await show({ url: article.url, title: article.title });
     kv.m.set(KV.highlights, { ...(kv.m.get(KV.highlights) as object), [article.url]: kept(article.url, article.title, [{ id: "x1", text: "I went to the woods" }], 60) });

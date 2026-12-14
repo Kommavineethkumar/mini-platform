@@ -38,11 +38,12 @@ const kv = (): HighlightKv => kvOverride ?? (mini.kv as HighlightKv);
 let loaded: Promise<void> | null = null;
 let unwatch: (() => void) | null = null;
 let latestHighlightRead = 0;
+let latestReadBeforeSavedWrite = 0;
 function readHighlightsIntoView(): Promise<void> {
   const read = ++latestHighlightRead;
   return kv().get<unknown>(KV.highlights).then((raw) => {
-    // A slow startup or notification snapshot cannot replace a more recent read.
-    if (read === latestHighlightRead) highlightStore.value = readStore(raw);
+    // A slow snapshot cannot replace a more recent read or a confirmed write based on a later storage read.
+    if (read === latestHighlightRead && read > latestReadBeforeSavedWrite) highlightStore.value = readStore(raw);
   }, () => {});
 }
 /**
@@ -87,6 +88,7 @@ export function refreshHighlights(): Promise<boolean> {
 function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boolean> {
   return enqueue(async () => {
     for (let attempt = 0; attempt < 4; attempt++) {
+      const readBeforeWrite = latestHighlightRead;
       const raw = await kv().get<unknown>(KV.highlights);
       const next = fn(readStore(raw));
       if (!next) return false;
@@ -96,6 +98,7 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
         if (swapped === false) continue;
         if (swapped === undefined) await k.set(KV.highlights, next);
       } else await k.set(KV.highlights, next);
+      latestReadBeforeSavedWrite = readBeforeWrite;
       highlightStore.value = next;
       return true;
     }
@@ -187,6 +190,7 @@ export const READER_JUMP_MS = 120_000;
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
   latestHighlightRead++;
+  latestReadBeforeSavedWrite = latestHighlightRead;
   loaded = null;
   unwatch?.();
   unwatch = null;
