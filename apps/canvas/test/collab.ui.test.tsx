@@ -3932,6 +3932,30 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(shapes);
   });
 
+  it("keeps a private shape comment draft when Inspect closes and reopens", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const comments = await notesOf();
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    const openInspect = () => click(button("Inspect: edit the selected shape and comment on it"));
+    const compose = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on this"]');
+    await openInspect();
+    await waitFor(() => expect(compose()).toBeTruthy());
+    await act(() => {
+      const field = must(compose());
+      field.value = "Keep the note for the review";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Close Inspect"));
+    expect(compose()).toBeNull();
+    await openInspect();
+    await waitFor(() => expect(compose()).toBeTruthy());
+    expect(compose()?.value).toBe("Keep the note for the review");
+    expect(comments.entries()).toEqual([]);
+  });
+
   it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

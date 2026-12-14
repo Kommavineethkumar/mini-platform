@@ -418,8 +418,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
-        {reviewOpen && reviewOn && room && reviewMod && (
-          <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+        {reviewOn && room && reviewMod && (
+          <reviewMod.ReviewPanel shown={reviewOpen} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
             frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,
@@ -435,7 +435,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               const toggle = trigger.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`button[aria-label="${INSPECT_LABEL}"]`);
               if (toggle?.isConnected) toggle.focus({ preventScroll: true });
             }}>
-            {reviewFrame && nextVersionPanel(reviewFrame)}
+            {reviewOpen && reviewFrame && nextVersionPanel(reviewFrame)}
           </reviewMod.ReviewPanel>
         )}
         {workshopOpen && team && workshopMod && (
