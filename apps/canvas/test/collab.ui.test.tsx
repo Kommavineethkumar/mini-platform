@@ -4697,6 +4697,49 @@ describe("Comments on frames", () => {
   });
 
 
+  it.each(["toolbar", "header", "already reviewed"] as const)("does not close the fallback frame comment during IME composition (%s)", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review this original frame", 1));
+    await mount(teamScope("member")); // No local draft storage.
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")).toBeTruthy());
+    const editor = must(field("Comment on Frame 1"));
+    const writes = [net.log.length, relay.log.length];
+    const hide = () => click(action === "toolbar"
+      ? host.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]') : button("Close comments"));
+    if (action === "already reviewed") {
+      await act(() => {
+        editor.value = "Existing draft";
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await hide();
+      expect(button("Discard drafts and close")).not.toBeNull();
+    }
+    await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    if (action === "already reviewed") await click(button("Discard drafts and close")); else await hide();
+    expect(field("Comment on Frame 1")).toBe(editor);
+    if (action === "already reviewed") await click(button("Keep comments open"));
+    else expect(button("Discard drafts and close")).toBeNull();
+
+    const final = "  確認中のコメント  ";
+    await act(() => {
+      editor.value = final;
+      editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: final }));
+    });
+    // No trailing input: the exact completed composition must still be staged for the normal review.
+    await hide();
+    expect(button("Discard drafts and close")).not.toBeNull();
+    await click(button("Keep comments open"));
+    expect(field("Comment on Frame 1")?.value).toBe(final);
+    await hide();
+    await click(button("Discard drafts and close"));
+    expect(host.querySelector(".feedback")).toBeNull();
+    expect([net.log.length, relay.log.length]).toEqual(writes);
+  });
+
   it.each(["toolbar", "header"] as const)("reviews unsent fallback Canvas comments before the %s closes the panel", async surface => {
     const asha = await teammate();
     await twoFrames(asha);

@@ -127,7 +127,8 @@ export function FeedbackPanel(p: FeedbackProps) {
   }
   // Frame navigation can unmount a composer or a thread row. Keep fallback drafts and sends in the mounted room.
   const localFeedback = useMemo(() => ({ drafts: new Map<ThreadId, { text: string }>(), sending: new Map<ThreadId, ReplySend>(),
-    frameDrafts: new Map<ShapeId, { text: string }>(), sendingFrame: new Map<ShapeId, FrameSend>(), epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
+    frameDrafts: new Map<ShapeId, { text: string }>(), sendingFrame: new Map<ShapeId, FrameSend>(),
+    composingFrame: undefined as { frame: ShapeId; field: HTMLTextAreaElement } | undefined, epoch: 0 }), [room, me.id, draftStorage?.kv, draftStorage?.workspace]);
   const feedbackEpoch = localFeedback.epoch;
   const [, repaintLocalFeedback] = useState(0);
   const finishFrameSend = (frame: ShapeId, ticket: FrameSend, confirmed: boolean, problem?: string) => {
@@ -153,6 +154,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!room || draftStorage) return;
     const clear = () => {
       localFeedback.epoch++;
+      localFeedback.composingFrame = undefined;
       localFeedback.drafts.clear();
       localFeedback.sending.clear();
       localFeedback.frameDrafts.clear();
@@ -191,6 +193,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     });
     return () => {
       localFeedback.epoch++;
+      localFeedback.composingFrame = undefined;
       localFeedback.drafts.clear(); localFeedback.sending.clear();
       localFeedback.frameDrafts.clear(); localFeedback.sendingFrame.clear();
       replaced(); status(); changed(); conflict();
@@ -211,6 +214,22 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!focus || liveFocus.current !== focus || !currentLocalFeedback()) return;
     if (text) localFeedback.frameDrafts.set(focus, { text }); else localFeedback.frameDrafts.delete(focus);
     repaintLocalFeedback(n => n + 1);
+  };
+  const frameCompositionCurrent = (field: HTMLTextAreaElement) => !!focus && liveFocus.current === focus &&
+    composer.current === field && field.isConnected && currentLocalFeedback() && p.frameExists(focus);
+  const frameComposing = () => {
+    const composing = localFeedback.composingFrame;
+    return !!composing && composing.frame === focus && frameCompositionCurrent(composing.field);
+  };
+  useLayoutEffect(() => { if (!frameComposing()) localFeedback.composingFrame = undefined; });
+  const frameComposition = (field: HTMLTextAreaElement, active: boolean) => {
+    if (!focus || !frameCompositionCurrent(field)) return;
+    if (active) localFeedback.composingFrame = { frame: focus, field };
+    else if (frameComposing()) {
+      localFeedback.composingFrame = undefined;
+      // Some input methods finish without a trailing input event.
+      if (field.value !== (localFeedback.frameDrafts.get(focus)?.text ?? "")) updateFrameDraft(field.value);
+    }
   };
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
   const localRemoved = !focus && roomVisible && p.framesReady && currentLocalFeedback()
@@ -267,12 +286,12 @@ export function FeedbackPanel(p: FeedbackProps) {
   const [closeReview, setCloseReview] = useState<CloseReview>();
   const cancelClose = () => { closeIntent.current = undefined; setCloseReview(undefined); };
   const reviewedClose = (review: CloseReview) => {
-    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || !currentLocalFeedback()) return false;
+    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || !currentLocalFeedback() || frameComposing()) return false;
     const found = unsent();
     return found.length === review.drafts.length && found.every((draft, index) => draft === review.drafts[index]);
   };
   const requestClose = () => {
-    if (closed.current || closeIntent.current) return;
+    if (closed.current || closeIntent.current || frameComposing()) return;
     const drafts = roomVisible && currentLocalFeedback() ? unsent() : [];
     if (!drafts.length) { close(); return; }
     const review = { epoch: localFeedback.epoch, drafts };
@@ -414,7 +433,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
-          : !readOnly && !roomFull && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={frameDraft?.text ?? ""} setDraft={updateFrameDraft} submit="Comment"
+          : !readOnly && !roomFull && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={frameDraft?.text ?? ""} setDraft={updateFrameDraft} onComposition={frameComposition} submit="Comment"
               pending={!!frameSend} pendingText={frameSend?.waiting ? "Waiting for Canvas to confirm this comment…" : undefined}
               onSubmit={async t => {
                 const draft = localFeedback.frameDrafts.get(focus);
@@ -723,6 +742,7 @@ function ThreadItem(p: {
 function Composer(p: {
   label: string; draft: string; setDraft(s: string): void; submit: string; onSubmit(text: string): Promise<void>;
   readOnly?: boolean; pending?: boolean; pendingText?: string | undefined; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
+  onComposition?(field: HTMLTextAreaElement, active: boolean): void;
   /** Bots this board can tag (Labs): typing `@` lists them. */
   tags?: readonly BoardBot[];
 }) {
@@ -780,8 +800,8 @@ function Composer(p: {
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(null); }}
           onKeyUp={at} onClick={at}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
+          onCompositionStart={e => { composing.current = true; p.onComposition?.(e.currentTarget, true); }}
+          onCompositionEnd={e => { composing.current = false; p.onComposition?.(e.currentTarget, false); }}
           onKeyDown={(e) => {
             if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
