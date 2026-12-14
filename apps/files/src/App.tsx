@@ -283,12 +283,15 @@ export function App() {
   }
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
   const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
-  // `quiet`: a re-read because something else changed the folder. It neither flashes the busy state nor clears (or adds) an error banner.
+  // `quiet`: a re-read after an outside change. Keep unrelated errors and avoid flashing busy or adding a new error.
   const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
     const workspace = mini.context?.workspace;
     const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
+    const failure = folderFailureNow.current;
+    const recovering = quiet && workspace !== undefined && failure &&
+      failure.workspace === workspace && failure.folder === folder ? failure : undefined;
     folderListing.current = true;
     if (!quiet) { setBusy(true); setError(""); setFolderFailure(); }
     try {
@@ -297,6 +300,7 @@ export function App() {
       if (typeof result?.path !== "string" || !Array.isArray(result.entries)) {
         throw new Error("Files could not read this folder listing.");
       }
+      if (recovering && folderFailureNow.current === recovering && result.path === folder) setFolderFailure();
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
