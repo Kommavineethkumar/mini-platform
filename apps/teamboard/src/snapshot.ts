@@ -1,6 +1,7 @@
 // Sharing the board as it is on screen: the payload for `POST /orgs/{org}/snapshots` (docs/PORTAL_API.md § Shared snapshots). Pure.
 import { explain } from "./core";
-import type { Board, Filter, Task } from "./core";
+import type { Board, Filter, Milestone, Task } from "./core";
+import type { KindFilter } from "./decisions";
 import { QUICK_FILTERS } from "./triage";
 import type { Quick } from "./triage";
 
@@ -13,6 +14,8 @@ export interface SnapshotFilter {
   query: string;
   quick: Quick[];
   field: { name: string; value: string } | null;
+  kind?: Exclude<KindFilter, "all">;
+  milestone?: "none" | Pick<Milestone, "id" | "title">;
 }
 export interface SnapshotInput {
   board: Board;
@@ -38,6 +41,10 @@ export function describeFilter(f: SnapshotFilter): string {
   const parts: string[] = [];
   if (f.who === "me") parts.push("Assigned to me");
   else if (f.who === "agents") parts.push("Assigned to agents");
+  if (f.kind === "tasks") parts.push("Tasks only");
+  else if (f.kind === "decisions") parts.push("Decisions only");
+  if (f.milestone === "none") parts.push("No milestone");
+  else if (f.milestone) parts.push(`Milestone: ${f.milestone.title}`);
   for (const q of QUICK_FILTERS) if (f.quick.includes(q.id)) parts.push(q.label);
   if (f.field?.value) parts.push(`${f.field.name}: ${f.field.value}`);
   if (f.query.trim()) parts.push(`“${f.query.trim()}”`);
@@ -74,7 +81,11 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
       id: i.board.id, workspace: i.board.workspace, project: i.board.project, columns: i.board.columns,
       fields: i.board.fields, cardFields: i.board.cardFields, template: i.board.template ?? null,
     },
-    filter: { who: i.filter.who, query: i.filter.query.trim(), quick: i.filter.quick, field: i.filter.field?.value ? i.filter.field : null },
+    filter: {
+      who: i.filter.who, query: i.filter.query.trim(), quick: i.filter.quick, field: i.filter.field?.value ? i.filter.field : null,
+      ...(i.filter.kind ? { kind: i.filter.kind } : {}),
+      ...(i.filter.milestone ? { milestone: i.filter.milestone } : {}),
+    },
     counts: { shown: i.shown.length, total: i.total },
     view: i.view ?? "board",
     tasks: i.shown.map((t) => slim(t, notes)),

@@ -1602,7 +1602,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && shareOpen && !personal && (
         <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
-          filter={{ who: filter, query, quick, field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null }} />
+          filter={{
+            who: filter, query, quick,
+            field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null,
+            ...(kind !== "all" ? { kind } : {}),
+            ...(effMs === "none" ? { milestone: "none" as const } : msSel ? { milestone: { id: msSel.id, title: msSel.title } } : {}),
+          }} />
       )}
       {undo && (
         <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires}>
