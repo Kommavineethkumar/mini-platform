@@ -106,13 +106,15 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
         <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
+      ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
+        <Empty icon="note" title="No cached notes to show" sub="Reconnect to check the shared library." />
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
       ) : shown.length === 0 && query.trim() && !error && !listError ? (

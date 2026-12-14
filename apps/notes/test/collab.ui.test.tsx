@@ -1347,3 +1347,18 @@ it("does not return to team from an old personal copy after the active workspace
   expect(use).toHaveBeenCalledExactlyOnceWith(currentTeam);
   expect(load).toHaveBeenCalledTimes(1);
 });
+
+it("does not mistake an offline shared Notes cache for an empty library", async () => {
+  await mount(teamScope("viewer"));
+  await vi.waitFor(() => expect(host.querySelector(".list")?.textContent).toContain("No notes yet"));
+  await act(() => net.setStatus("offline"));
+  expect(host.querySelector(".list")?.textContent).toContain("No cached notes to show");
+  expect(host.textContent).not.toContain("No notes here yet");
+  expect(host.querySelector(".list")?.textContent).not.toContain("No notes yet");
+  expect(net.log).toHaveLength(0);
+  await act(() => net.setStatus("live"));
+  expect(host.querySelector(".list")?.textContent).toContain("No notes yet");
+  const asha = await teammate();
+  await asha.update("n_shared", note("n_shared", "A teammate's first note"));
+  await vi.waitFor(() => expect(titles()).toEqual(["A teammate's first note"]));
+});
