@@ -105,6 +105,37 @@ it("shows a confirmed new checkpoint while Rewind is still reading and keeps a c
   }
 });
 
+it("does not create a Files checkpoint from a just-closed Rewind footer", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const checkpoint = { id:"fixture-checkpoint", path:"first.txt", label:"Manual checkpoint", size:7, createdAt:1 };
+  api.checkpoints.mockReset().mockResolvedValue({ checkpoints: [] });
+  api.createCheckpoint.mockReset().mockResolvedValue({ checkpoint });
+  lifecycle.toast.mockClear();
+  const rewind = () => root.querySelector('[role="dialog"][aria-label="Checkpoints / Rewind"]');
+  const open = () => act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+  const create = () => [...(rewind()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Create checkpoint")!;
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture"));
+    await open();
+    const old = create(), close = rewind()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    expect(old.disabled).toBe(false);
+    await act(() => { close.click(); old.click(); });
+    expect(api.createCheckpoint).not.toHaveBeenCalled();
+    expect(rewind()).toBeNull();
+    expect(lifecycle.toast).not.toHaveBeenCalled();
+
+    await open();
+    const fresh = create();
+    await act(() => { old.click(); fresh.click(); fresh.click(); });
+    await vi.waitFor(() => expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created"));
+    expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("first.txt", "Manual checkpoint");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("cannot checkpoint a previous workspace's preview after switching workspaces", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const create = () => root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]');
