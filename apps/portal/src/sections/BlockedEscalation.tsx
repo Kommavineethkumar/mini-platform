@@ -1,6 +1,6 @@
 // "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -61,13 +61,32 @@ function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEm
   );
 }
 
+function routeOf(d: EscDecision) {
+  const e = d.escalation;
+  return d.status === "pending" && e?.routedTo?.id && e.at > 0 && Number.isSafeInteger(e.routeCount) && e.routeCount > 0
+    ? JSON.stringify([d.id, d.workOrderId, e.at, e.routeCount, e.routedTo.id, e.role]) : undefined;
+}
+
 function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDecision; account: string; meId: string; now: number; onChanged: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
   const [problem, setProblem] = useState<{ late: boolean; message: string } | null>(null);
   const [recorded, setRecorded] = useState<NonNullable<EscDecision["resolution"]>>();
   const writing = useRef(false);
+  const route = routeOf(listed);
+  const currentRoute = useRef<{ route: string | undefined }>();
+  const acknowledgement = useRef<{ route: string; by: NonNullable<NonNullable<EscDecision["escalation"]>["acknowledgedBy"]>; at: number }>();
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    currentRoute.current = { route };
+    if (acknowledgement.current?.route !== route) acknowledgement.current = undefined;
+    return () => { currentRoute.current = undefined; };
+  }, [route]);
+  const ack = acknowledgement.current?.route === route && listed.escalation?.state === "routed" ? acknowledgement.current : undefined;
   const d: EscDecision = listed.status === "pending" && recorded
-    ? { ...listed, status: "resolved", blocked: false, blockedReason: null, resolution: recorded } : listed;
+    ? { ...listed, status: "resolved", blocked: false, blockedReason: null, resolution: recorded }
+    : ack && listed.escalation
+      ? { ...listed, escalation: { ...listed.escalation, state: "acknowledged", acknowledgedBy: ack.by, acknowledgedAt: ack.at } }
+      : listed;
   const status = escStatus(d);
   const can = actionsFor(d, meId);
   const act = async (fn: () => Promise<unknown>) => {
@@ -90,6 +109,22 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
     }
     setRecorded(receipt.resolution);
   });
+  const acknowledge = () => {
+    const visit = currentRoute.current;
+    if (!visit || visit.route !== route || (route !== undefined && acknowledgement.current?.route === route) || !can.acknowledge) return;
+    void act(async () => {
+      const receipt = await acknowledgeDecision(account, d.id);
+      // Older rows without an exact route still use the existing acknowledgement and list readback.
+      if (!route || currentRoute.current !== visit) return;
+      const e = receipt.escalation;
+      if (routeOf(receipt) !== route || e?.state !== "acknowledged" || e.acknowledgedBy?.id !== meId ||
+          e.acknowledgedAt == null || !Number.isSafeInteger(e.acknowledgedAt) || e.acknowledgedAt < e.at) {
+        throw new Error("Portal did not confirm this exact acknowledgement.");
+      }
+      acknowledgement.current = { route, by: e.acknowledgedBy, at: e.acknowledgedAt };
+      redraw(n => n + 1);
+    });
+  };
   const owners = d.owners;
   return (
     <article aria-label={`${d.decisionRef}: ${ESC_STATUS_LABEL[status]}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -118,7 +153,7 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
       {(can.acknowledge || can.resolve) && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {can.acknowledge && (
-            <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeDecision(account, d.id))}>Acknowledge</Button>
+            <Button size="sm" disabled={busy} onClick={acknowledge}>Acknowledge</Button>
           )}
           {can.resolve && (
             <>
