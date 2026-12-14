@@ -26798,3 +26798,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a held report becomes unreadable mid-composition, keep the visible draft and retire only the old editor. Require explicit Keep this draft or a finished edit before Post, with no automatic sharing.
 
 **Verification:** 43 focused offline tests and Agent TypeScript passed. Both recovery paths tested exact report revision and text; late events and early Post issue no action. No native input or live run.
+
+## Prompt 3152: Browser applies saved mute rules to new startup tabs
+
+**Status:** Verified on main (14d0fb5bef4952d0951082004dfe3fc58557b700). Not deployed.
+
+**Prompt:** When saved mute rules finish loading, apply the confirmed exact rule to a tab newly opened during startup. Leave already-open and older restored tabs alone and keep workspace scoping.
+
+**Verification:** 200 focused tests and Browser TypeScript passed again on updated upstream. Held read reproduced the old miss, with existing, restored and other-site controls. No native audio check.
+
+## Prompt 3153: Canvas stops a stale drag when a teammate changes its frame
+
+**Status:** Verified on main (620817c3895702432b77b49f03f651fed43af99e). Not deployed.
+
+**Prompt:** If another user moves the shape into a different frame during a drag, stop the old gesture without applying its drop or cancel rollback. Allow a fresh drag and Undo from the new location.
+
+**Verification:** 11 focused two-relay collaboration tests, 17 adjacent tests and Canvas TypeScript passed. Old mouseup and pointer-cancel failures reproduced offline. No native or live release.
+
+## Prompt 3154: Team Board shows team-review status is being checked
+
+**Status:** Verified on main (d21df746bee273b3b0a65e4ec7c78813acbc853e). Not deployed.
+
+**Prompt:** While checking Portal, keep affected team names visible but do not show cached Not shared or Awaiting response as current. Leave sharing controls disabled and show the fresh acknowledgement after readback.
+
+**Verification:** 115 focused offline tests and Team Board TypeScript passed. Two intended old failures; held read verified exactly two GETs and no send or preview.
