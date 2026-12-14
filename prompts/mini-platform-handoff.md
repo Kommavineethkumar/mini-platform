@@ -22336,3 +22336,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a person repeats the exact same search, replace the previous empty message with a progress status while the current request is pending. Retire the status when the query changes or finishes, without changing Search, Open or Ask behavior.
 
 **Verification:** Both targeted baseline cases failed; six focused offline tests and scoped Portal TypeScript passed. A broader three-file run retained the exact same eight baseline failures. No actual data access, native test or deployment.
+
+## Prompt 2596: Keep Browser New Tab recent tiles tied to their original URLs
+
+**Status:** Verified on main (605c1523d410bde6b776f46a438b66488c72934f). Not deployed.
+
+**Prompt:** If recent visits reorder, do not reuse an existing tile control for another address. Keep tile identity tied to the exact URL without changing which visits appear, their order, or navigation behavior.
+
+**Verification:** The old synthetic render recycled one button for a different URL. 147 offline tests and full Browser TypeScript passed, including exact mocked activation of the original address. Native focus and actual page navigation were not tested; nothing deployed.
