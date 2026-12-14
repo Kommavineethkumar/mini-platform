@@ -210,7 +210,17 @@ export function SnapshotSheet(props: SnapshotSheetProps) {
 function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetProps) {
   const s = useSession();
   const res = useResource(() => api.freshSnapshot(id, s.account), [id, s.account], false, ["snapshots"]);
-  const snap = res.error ? undefined : res.data;
+  const retrying = useRef(false);
+  const retryable = useRef(false);
+  retryable.current = !!res.error && res.error.code !== "not_found";
+  useLayoutEffect(() => { if (!res.loading) retrying.current = false; }, [res.loading, res.error, res.loadedAt]);
+  useLayoutEffect(() => () => { retryable.current = false; }, []);
+  const retry = () => {
+    if (!retryable.current || retrying.current || api.getAccount() !== s.account) return;
+    retrying.current = true;
+    void res.reload();
+  };
+  const snap = res.error || (res.loading && retrying.current) ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
 
   const [sharing, setSharing] = useState(false);
@@ -225,7 +235,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
       </> : undefined}>
-      {res.error && !snap ? <ErrorState error={res.error.code === "not_found" ? "This snapshot is gone, has expired, or is not shared with you." : res.error} onRetry={res.error.code === "not_found" ? undefined : res.reload} />
+      {res.error && !snap ? <ErrorState error={res.error.code === "not_found" ? "This snapshot is gone, has expired, or is not shared with you." : res.error} onRetry={res.error.code === "not_found" ? undefined : retry} />
         : !snap ? <LoadingRows rows={5} /> : (
           <>
             <KV keyWidth={110} rows={[

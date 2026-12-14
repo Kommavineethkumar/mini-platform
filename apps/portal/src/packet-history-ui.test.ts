@@ -1298,3 +1298,55 @@ it("does not retain a held note when the reviewer changes on the same Portal acc
   expect(fx.request.mock.calls.filter(([, , path]) => path === "/snapshots/snap_1")).toHaveLength(2);
   expect(fx.fresh.mock.calls.find(([, path]) => path.endsWith("/snapshots/held-note"))?.[3]).toMatchObject({ cache: "no-store", signal: expect.objectContaining({ aborted: true }) });
 });
+
+it.each([false, true])("keeps stale snapshot contents hidden until a failed read is verified (switch: %s)", async switchReview => {
+  const share = (id: string, title: string) => ({
+    snapshot: { id, title, kind: "note", orgId: "org", createdBy: { id: "author", name: "Author" } },
+    content: JSON.stringify({ text: title }),
+  });
+  const first = share("original", "Author's saved fixture note");
+  const second = share("second", "Another fictional snapshot");
+  let finish!: (value: typeof first) => void;
+  const held = new Promise<typeof first>(resolve => { finish = resolve; });
+  let originalReads = 0;
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe("reader-account");
+    expect(method).toBe("GET");
+    if (path === "/snapshots/second") return second;
+    if (path !== "/snapshots/original") throw new Error("Unexpected fixture route");
+    originalReads++;
+    if (originalReads === 1) return first;
+    if (originalReads === 2) throw new Error("Fixture snapshot refresh unavailable");
+    return held;
+  });
+  const show = (id: string) => render(h(SnapshotSheet, { id, onOpen: vi.fn(), onClose: vi.fn(), onDelete: vi.fn(async () => false) }), root);
+  const copy = () => [...root.querySelectorAll("button")].find(btn => btn.getAttribute("aria-label") === "Copy contents" || btn.textContent?.trim() === "Copy contents");
+  try {
+    await act(() => show("original"));
+    await waitText(first.snapshot.title);
+    expect(copy()).toBeDefined();
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+    await waitText("Fixture snapshot refresh unavailable");
+    expect(root.textContent).not.toContain(first.snapshot.title);
+    expect(copy()).toBeUndefined();
+    const retry = button("Try again");
+    if (!retry) throw new Error("Missing exact snapshot Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    expect(root.textContent).not.toContain(first.snapshot.title);
+    expect(copy()).toBeUndefined();
+    expect(originalReads).toBe(3);
+    if (switchReview) {
+      await act(() => show("second"));
+      await waitText(second.snapshot.title);
+    }
+    await act(async () => { finish(first); await held; });
+    if (switchReview) {
+      expect(root.textContent).toContain(second.snapshot.title);
+      expect(root.textContent).not.toContain(first.snapshot.title);
+    } else await waitText(first.snapshot.title);
+    expect(copy()).toBeDefined();
+    expect(originalReads).toBe(3);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally { finish(first); }
+});
