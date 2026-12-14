@@ -440,7 +440,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "8";
+const HELPER_BUILD_REV: &str = "9";
 
 /// On-demand download, extract, and compile of the CEF minimal distribution + `MiniCefHelper.app` on macOS.
 #[cfg(target_os = "macos")]

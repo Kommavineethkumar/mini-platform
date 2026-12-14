@@ -227,6 +227,9 @@ pub(crate) fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
 // macOS implementation: Mach IOSurface receiver + CALayer + MiniCefView NSView
 // ============================================================================
 
+#[cfg(any(target_os = "macos", test))]
+mod crop;
+
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
@@ -305,8 +308,12 @@ pub(crate) mod mac_impl {
         height: u32,
         scale_x100: u32,
         surface_id: u32,
+        content_rect: [i32; 4],
         _trailer: [u8; 64],
     }
+
+    const FRAME_SIZE: usize = std::mem::offset_of!(MiniCefFrameRcvMsg, _trailer);
+    const _: () = assert!(FRAME_SIZE == 80);
 
     extern "C" {
         static mut mach_task_self_: u32;
@@ -328,9 +335,15 @@ pub(crate) mod mac_impl {
         fn bootstrap_register(bp: u32, service_name: *const c_char, sp: u32) -> i32;
     }
 
+    struct PendingFrame {
+        ptr: usize,
+        scale: f64,
+        crop: [f64; 4],
+    }
+
     /// Latest unpresented GPU `IOSurfaceRef` per `page_key` — coalesces bursts so stale frames are immediately
     /// released and at most one main-queue drain is scheduled at any instant.
-    static LATEST_FRAMES: OnceLock<Mutex<HashMap<u64, (usize, f64)>>> = OnceLock::new();
+    static LATEST_FRAMES: OnceLock<Mutex<HashMap<u64, PendingFrame>>> = OnceLock::new();
     /// Active `MiniCefView` pointers by `page_key` (mutated & read strictly on the main thread).
     static ACTIVE_VIEWS: OnceLock<Mutex<HashMap<u64, usize>>> = OnceLock::new();
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
@@ -338,7 +351,7 @@ pub(crate) mod mac_impl {
     static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
     static FIRST_FRAME_LOGGED: AtomicBool = AtomicBool::new(false);
 
-    fn latest_frames() -> &'static Mutex<HashMap<u64, (usize, f64)>> {
+    fn latest_frames() -> &'static Mutex<HashMap<u64, PendingFrame>> {
         LATEST_FRAMES.get_or_init(|| Mutex::new(HashMap::new()))
     }
     fn active_views() -> &'static Mutex<HashMap<u64, usize>> {
@@ -362,27 +375,27 @@ pub(crate) mod mac_impl {
     /// simultaneous surfaces and bypasses `tao` `UserEvent`/`MainEventsCleared` completely (~1 µs per swap).
     extern "C" fn drain_frames_on_main_queue(_ctx: *mut c_void) {
         WAKE_PENDING.store(false, Ordering::Release);
-        let mut stack_buf: [(u64, usize, f64); 16] = [(0, 0, 0.0); 16];
+        let mut stack_buf: [Option<(u64, PendingFrame)>; 16] = [const { None }; 16];
         let mut count = 0usize;
-        let mut overflow: Option<Vec<(u64, usize, f64)>> = None;
+        let mut overflow: Option<Vec<(u64, PendingFrame)>> = None;
         {
             let mut map = latest_frames().lock().unwrap_or_else(|e| e.into_inner());
             if map.is_empty() {
                 return;
             }
-            for (k, (ptr, scale)) in map.drain() {
+            for item in map.drain() {
                 if count < stack_buf.len() {
-                    stack_buf[count] = (k, ptr, scale);
+                    stack_buf[count] = Some(item);
                     count += 1;
                 } else {
-                    overflow.get_or_insert_with(Vec::new).push((k, ptr, scale));
+                    overflow.get_or_insert_with(Vec::new).push(item);
                 }
             }
         }
         objc2_quartz_core::CATransaction::begin();
         objc2_quartz_core::CATransaction::setDisableActions(true);
         let views = active_views().lock().unwrap_or_else(|e| e.into_inner());
-        let present = |(page_key, ptr, scale): (u64, usize, f64)| {
+        let present = |(page_key, PendingFrame { ptr, scale, crop }): (u64, PendingFrame)| {
             let surface_ptr = ptr as *mut c_void;
             if let Some(&view_ptr) = views.get(&page_key) {
                 let view = view_ptr as *const NSView;
@@ -392,6 +405,10 @@ pub(crate) mod mac_impl {
                 unsafe {
                     let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
                     if let Some(layer) = layer {
+                        // Commit each surface with its own crop, including the return to full frame.
+                        let [x, y, w, h] = crop;
+                        let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+                        let _: () = msg_send![&*layer, setContentsRect: rect];
                         let _: () = msg_send![&*layer, setContents: surface_ptr];
                         let _: () = msg_send![&*layer, setContentsScale: scale];
                     }
@@ -399,7 +416,7 @@ pub(crate) mod mac_impl {
             }
             unsafe { CFRelease(surface_ptr) };
         };
-        for item in stack_buf[..count].iter().copied() {
+        for item in stack_buf.into_iter().take(count).flatten() {
             present(item);
         }
         if let Some(extra) = overflow {
@@ -439,6 +456,18 @@ pub(crate) mod mac_impl {
                     break;
                 }
                 let surf_port = msg.surface_port.name;
+                let crop = if msg.header.msgh_id == 0x4D434632 && msg.header.msgh_size as usize == FRAME_SIZE {
+                    super::crop::normalized(msg.width, msg.height, msg.content_rect)
+                } else {
+                    None
+                };
+                // Keep the last complete frame if the capture has no valid page pixels.
+                let Some(crop) = crop else {
+                    if surf_port != 0 {
+                        unsafe { mach_port_deallocate(mach_task_self_, surf_port) };
+                    }
+                    continue;
+                };
                 let mut surface_ptr = if surf_port != 0 {
                     let p = unsafe { IOSurfaceLookupFromMachPort(surf_port) };
                     unsafe { mach_port_deallocate(mach_task_self_, surf_port) };
@@ -454,9 +483,9 @@ pub(crate) mod mac_impl {
                     let prev = latest_frames()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .insert(msg.page_key, (surface_ptr as usize, scale));
-                    if let Some((old_ptr, _)) = prev {
-                        unsafe { CFRelease(old_ptr as *const c_void) };
+                        .insert(msg.page_key, PendingFrame { ptr: surface_ptr as usize, scale, crop });
+                    if let Some(old) = prev {
+                        unsafe { CFRelease(old.ptr as *const c_void) };
                     }
                     if !WAKE_PENDING.swap(true, Ordering::AcqRel) {
                         unsafe {
@@ -950,8 +979,8 @@ pub(crate) mod mac_impl {
                         LOCAL_TARGETS.with(|cell| {
                             cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
                         });
-                        if let Some((ptr, _)) = latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key) {
-                            unsafe { CFRelease(ptr as *const c_void) };
+                        if let Some(frame) = latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key) {
+                            unsafe { CFRelease(frame.ptr as *const c_void) };
                         }
                         s.view.removeFromSuperview();
                     }

@@ -91,7 +91,9 @@ typedef struct {
   uint32_t height;
   uint32_t scale_x100;
   uint32_t surface_id;
+  int32_t content_rect[4]; // x, y, width, height in IOSurface pixels
 } MiniCefFrameMsg;
+_Static_assert(sizeof(MiniCefFrameMsg) == 80, "CEF frame wire layout");
 
 static mach_port_t g_mach_tx = MACH_PORT_NULL;
 static int g_ctl_fd = -1;
@@ -541,7 +543,7 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
   msg.header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0) | MACH_MSGH_BITS_COMPLEX;
   msg.header.msgh_size = sizeof(msg);
   msg.header.msgh_remote_port = g_mach_tx;
-  msg.header.msgh_id = 0x4D434631; // "MCF1"
+  msg.header.msgh_id = 0x4D434632; // "MCF2"
   msg.body.msgh_descriptor_count = 1;
   msg.surface_port.name = surf_port;
   msg.surface_port.disposition = MACH_MSG_TYPE_MOVE_SEND;
@@ -551,6 +553,20 @@ static void CEF_CALLBACK rh_on_accelerated_paint(
   msg.height = (uint32_t)IOSurfaceGetHeight(surface);
   msg.scale_x100 = (uint32_t)(self->scale * 100.0f + 0.5f);
   msg.surface_id = IOSurfaceGetID(surface);
+  // CEF may letterbox a new viewport into a previous-sized capture during resize.
+  // Only content_rect excludes those bars. The dirty rect describes updates, not content.
+  const cef_rect_t content = info->extra.content_rect;
+  msg.content_rect[0] = content.x;
+  msg.content_rect[1] = content.y;
+  msg.content_rect[2] = content.width;
+  msg.content_rect[3] = content.height;
+  static int logged_crop = 0;
+  if (!logged_crop && content.width > 0 && content.height > 0 &&
+      (content.width < msg.width || content.height < msg.height)) {
+    logged_crop = 1;
+    fprintf(stderr, "mini-cef-helper: first padded frame %ux%u, content %dx%d at %d,%d\n",
+            msg.width, msg.height, content.width, content.height, content.x, content.y);
+  }
 
   kern_return_t kr = mach_msg(&msg.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(msg), 0, MACH_PORT_NULL, 5, MACH_PORT_NULL);
   static int logged_gpu = 0;
