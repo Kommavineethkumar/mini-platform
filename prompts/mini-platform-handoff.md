@@ -23748,3 +23748,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer an in-place read-only Retry for the same comparison. Deduplicate stale clicks, keep the draft and save base intact, and do not write the file.
 
 **Verification:** The old comparison had no in-place recovery. 190 focused offline tests and Files TypeScript passed, including preservation of the same open dialog and exact draft. No native or deployment check.
+
+## Prompt 2772: Portal: preserve pilot report drafts on accidental dismissal
+
+**Status:** Verified on main (bb36f3187af9757e558b2eb052a04bed101560d1). Not deployed.
+
+**Prompt:** Keep a started report on backdrop, header close, or Escape. Explain that the draft is still there, leave the deliberate footer Close available, and never report or send as a side effect.
+
+**Verification:** Old code dismissed the exact unsaved draft on a backdrop click. 36 focused tests and Portal TypeScript passed; one opt-in skipped. No real report or deployment.
+
+## Prompt 2773: Browser: keep a new site zoom or reset when startup reads are late
+
+**Status:** Verified on main (be35581a42ea4a7cf89775d27725772b2e003a9e). Not deployed.
+
+**Prompt:** Merge delayed saved zooms by exact site key without undoing a change made after the read started. Keep explicit HTTP or HTTPS ports distinct from the bare host, and restore unrelated saved sites.
+
+**Verification:** Five cases failed before the fix, including explicit port round-trip; the first draft also failed two port controls. 112 focused tests and Browser TypeScript passed on the corrected patch. Synthetic Browser only; not native or deployed.
+
+## Prompt 2774: Team Board: keep Quick Add drafts until a new card is confirmed
+
+**Status:** Verified on main (64510a0dc8f6cbaf60bc083deb610c872115a71b). Not deployed.
+
+**Prompt:** Confirm a new card in the intended board and column with the submitted title before clearing Quick Add. A stale or empty response keeps the draft and tells the person to check the board before trying again. Never resend automatically.
+
+**Verification:** Four old rendered cases either cleared input incorrectly or gave no explanation. 92 offline tests and strict TypeScript passed; two live opt-ins skipped. Not deployed or native-tested.
