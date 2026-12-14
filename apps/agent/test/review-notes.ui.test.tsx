@@ -406,7 +406,17 @@ describe("sending the queue from the Changes pane", () => {
     expect(byText("Save")?.disabled).toBe(true);
     expect(p.pinContext).not.toHaveBeenCalled();
 
-    await click(byText("Keep my draft"));
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    const keep = byText("Keep my draft")!;
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const focusOwner = when === "before repaint" ? keep : outside;
+      focusOwner.focus();
+      expect(document.activeElement).toBe(focusOwner);
+      await click(keep);
+      expect(keep.isConnected).toBe(false);
+      expect(document.activeElement).toBe(when === "before repaint" ? editor : outside);
+    } finally { outside.remove(); }
     expect(reviewNoteQueues.get(key)[0]?.text).toBe("Newer saved wording");
     expect((byLabel("Edit comment") as HTMLTextAreaElement).value).toBe("My unsaved wording");
     await click(byText("Save"));

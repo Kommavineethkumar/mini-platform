@@ -123,10 +123,15 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                         {changed && <div>
                           <div role="alert">The saved comment changed. Compare it with your draft before saving.</div>
                           <div style={{ whiteSpace: "pre-wrap" }}>Latest saved wording: {n.text}</div>
-                          <Button size="sm" disabled={draft.composing} onClick={() => {
+                          <Button size="sm" disabled={draft.composing} onClick={(e) => {
                             const edit = activeEdit.current;
                             if (edit?.token === draft.token && !edit.composing) {
+                              const target = editor.current;
+                              const from = e.currentTarget;
                               setEditing({ ...edit, original: noteVersion(n), token: Symbol() });
+                              if (target?.isConnected && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) {
+                                target.focus({ preventScroll: true });
+                              }
                             }
                           }}>Keep my draft</Button>
                         </div>}
