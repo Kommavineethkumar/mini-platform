@@ -22648,3 +22648,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When focused Retry disappears, move focus to the open Earlier Drafts heading before loading. Leave focus outside the section alone and do not change what is read.
 
 **Verification:** One intended focus loss, 94 active offline tests and Canvas TypeScript passed. Five existing skips; no native keyboard or real service.
+
+## Prompt 2635: Agent Inspector distinguishes an earlier roster from unavailable latest details
+
+**Status:** Verified on main (d92e562bd3289a2eacc136e17989a681c608bec0). Not deployed.
+
+**Prompt:** Label the explicitly selected older run and do not imply it is the latest. Only show the existing latest switch when those exact details are available.
+
+**Verification:** One intended failure, 27 rendered tests and Agent TypeScript passed. No extra fetch, navigation or run.
