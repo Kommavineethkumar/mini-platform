@@ -24660,3 +24660,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Send only milestone fields changed from the opening draft. Preserve a teammate’s updates to untouched fields; clearing a field deliberately remains explicit. Don’t write unchanged drafts or change the existing same-field conflict behavior.
 
 **Verification:** Rendered rename and deliberate description-clear fixtures preserve a teammate’s other field, date and status while issuing one exact mocked patch. 27 focused tests and TypeScript passed, one opt-in skipped. No live deployment or mutation.
+
+## Prompt 2886: Agent Handoff: show when Mini is checking for the selected result
+
+**Status:** Verified on main (ae0cb506b62cc122df952233befbf8b0625ca83e). Not deployed.
+
+**Prompt:** When a collaborator checks for a saved result, show a pending read for the exact selected attempt instead of a stale no-result message. Don’t restart, close, or change the attempt.
+
+**Verification:** Deferred rendered check makes one exact mocked read despite two activations, displays progress until the matching result returns, and does not write or invoke a model. 11 focused tests and TypeScript passed. No deployed or native verification.
+
+## Prompt 2887: Canvas Present: show the last received slide clearly while offline
+
+**Status:** Verified on main (e78b24f41b34b59c1fbead242539d46ce0e3f8cb). Not deployed.
+
+**Prompt:** If a follower disconnects, show the cached slide as offline, suppress stale new Follow offers and leave Stop following available. Reconnect to the same presenter and recover the latest received slide without changing the board.
+
+**Verification:** Two-editor relay disconnects and reconnects a follower. Patched chrome marks the offline state, removes stale actions, resumes exact slide, and never writes board content. 108 focused follow/navigation and five teammate-link cases passed, plus TypeScript. No native fullscreen or deployed verification.
+
+## Prompt 2888: Team Board custom fields: stage only the latest completed field name
+
+**Status:** Verified on main (5a0be2e8910d77bf619a73fc2d85cf910836e5d9). Not deployed.
+
+**Prompt:** Validate the current in-editor draft when the user presses Done or Add, not the last rendered copy. Wait for text composition to finish, reject names that are now reserved or duplicates, and keep Portal untouched until the separate Board Settings Save.
+
+**Verification:** Three rendered old failures cover missing newest label, accepting a reserved replacement, and closing while composition is unfinished. Fixed 114 focused tests and TypeScript passed with no Portal write. No live or native verification.
