@@ -216,3 +216,48 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
       .toEqual(["A teammate’s separate comment", "My single confirmed comment"]));
   },
 );
+
+it("keeps private comment wording copyable when the exact teammate task leaves the board", async () => {
+  let tasks = [original, replacement];
+  const board = (): BoardData => ({
+    board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
+      workspace:{ id:"ws", name:"Workspace" }, project:{ id:"prj", name:"Project" },
+      columns:[{ id:"todo", name:"To do" }], fields:[], cardFields:[] },
+    tasks, people:[], can:{ write:true, delete:false, columns:false },
+  });
+  fx.portal.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected fixture write");
+    if (path === "projects/prj/board") return board();
+    if (path === "me") return { user:{ id:"a", name:"A" } };
+    return { milestones:[], comments:[], members:[], decisions:[], references:[] };
+  });
+  fx.fresh.mockImplementation(async (_method: string, path: string) => path.endsWith("/comments") ? { comments:[] } : board());
+  document.body.append(root);
+  await act(() => render(<Board ctx={fx.context} />, root));
+  await vi.waitFor(() => expect(row(original)).not.toBeNull());
+  await act(() => row(original)!.click());
+  const composer = () => root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]');
+  await vi.waitFor(() => expect(composer()).not.toBeNull());
+  const exactDraft = "  My private release note, not posted.  ";
+  await act(() => {
+    composer()!.value = exactDraft;
+    composer()!.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+
+  tasks = [replacement];
+  await act(() => fx.poll());
+  await vi.waitFor(() => expect(row(original)).toBeNull());
+  expect(composer()).toBeNull();
+  const recovery = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment draft to copy"]');
+  expect(recovery?.value).toBe(exactDraft);
+  expect(recovery?.readOnly).toBe(true);
+  expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
+  expect(root.textContent).toContain("That task is no longer on this board.");
+
+  await act(() => button("Discard draft")!.click());
+  expect(root.querySelector('textarea[aria-label="Comment draft to copy"]')).toBeNull();
+  await act(() => row(replacement)!.click());
+  await vi.waitFor(() => expect(composer()?.value).toBe(""));
+  expect(fx.portal.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+  expect(fx.fresh.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+});
