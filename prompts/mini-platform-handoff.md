@@ -26446,3 +26446,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For cached empty or unsupported People Network data, show loading and failed-check Retry when the latest update is unresolved. Keep confirmed empty and older-server states distinct. Preserve the behavior of a cached non-empty network.
 
 **Verification:** Two intended old cases surfaced stale verdicts. 16 focused offline tests and independent Portal TypeScript passed; no live Portal.
+
+## Prompt 3108: Keep an unsaved Agent review comment safe from its own Delete button
+
+**Status:** Verified on main (7f745a0c0d06c6efb81453a7755d584bc49ad403). Not deployed.
+
+**Prompt:** Disable and guard Delete for the exact comment while an edit is unsaved or composing, including clicks before repaint. Saving or canceling makes normal deletion possible; unrelated comments retain their controls.
+
+**Verification:** Two old rendered cases removed the comment incorrectly. 41 offline tests and independent Agent TypeScript passed. No live send, provider or native session.
+
+## Prompt 3109: Include saved overflow tabs in Browser Markdown export
+
+**Status:** Verified on main (5383e446fe3e0c8247c041caffa2b24beed17ac0). Not deployed.
+
+**Prompt:** Read declared ordinary overflow-tab shards and use the saved root tab groups. Refuse if a declared shard is missing, unreadable, malformed or overlaps another shard; do not present partial tab data as complete. Keep caller visibility, safe URL filtering and output limits unchanged.
+
+**Verification:** Five intended old cases reproduced in fixtures. 94 focused tests and independent Browser TypeScript passed. No installed package or atomic snapshot claim.
