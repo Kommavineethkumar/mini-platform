@@ -236,6 +236,82 @@ it("opens an unread thread and marks it read once while the reply is pending", a
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
 });
 
+const groupedNotices = () => {
+  const newest = { ...row("Newest grouped notice"), id: "new-copy", createdAt: 200 };
+  const earlier = { ...newest, id: "old-copy", title: "Earlier grouped notice", createdAt: 100 };
+  return { newest, earlier };
+};
+const openThread = () => need([...root.querySelectorAll("button")].find(button => button.textContent === "Open thread"), "Open thread");
+
+it("reads back a confirmed inbox mark when a grouped copy fails, then retries only the unread copy", async () => {
+  const { newest, earlier } = groupedNotices();
+  world.request
+    .mockResolvedValueOnce({ notifications: [newest, earlier] })
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error("Copy unavailable"))
+    .mockResolvedValueOnce({ notifications: [{ ...newest, readAt: 300 }, earlier] })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ notifications: [{ ...newest, readAt: 300 }, { ...earlier, readAt: 400 }] });
+  await mount("alpha", "one");
+  expect(root.textContent).toContain("Newest grouped notice");
+  expect(root.textContent).not.toContain("Earlier grouped notice");
+
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request.mock.calls, "A partial grouped mark must read back the confirmed copy").toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["alpha", "POST", "/orgs/one/notifications/new-copy/read", {}],
+    ["alpha", "POST", "/orgs/one/notifications/old-copy/read", {}],
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+  ]);
+  expect(root.textContent).toContain("Could not confirm that every copy");
+  expect(root.textContent).toContain("Earlier grouped notice");
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.openBoard).toHaveBeenCalledTimes(1);
+
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request.mock.calls.slice(4)).toEqual([
+    ["alpha", "POST", "/orgs/one/notifications/old-copy/read", {}],
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+  ]);
+  expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+  expect(world.openBoard).toHaveBeenCalledTimes(2);
+});
+
+it("does not add a readback when the first grouped mark was not confirmed", async () => {
+  const { newest, earlier } = groupedNotices();
+  world.request.mockResolvedValueOnce({ notifications: [newest, earlier] }).mockRejectedValueOnce(new Error("Unavailable"));
+  await mount("alpha", "one");
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(root.textContent).toContain("Could not mark this item as read");
+  expect(world.request.mock.calls).toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["alpha", "POST", "/orgs/one/notifications/new-copy/read", {}],
+  ]);
+});
+
+it("does not refresh a retired inbox if its older grouped mark fails after a scope change", async () => {
+  const { newest, earlier } = groupedNotices();
+  let fail!: (e: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { fail = reject; });
+  world.request.mockResolvedValueOnce({ notifications: [newest, earlier] }).mockResolvedValueOnce({}).mockReturnValueOnce(held)
+    .mockResolvedValueOnce({ notifications: [row("Current inbox notice")] });
+  await mount("alpha", "one");
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request).toHaveBeenCalledTimes(3);
+  await mount("beta", "two");
+  await act(async () => { fail(new Error("Old copy unavailable")); });
+  expect(world.request.mock.calls.filter(([, method]) => method === "GET")).toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["beta", "GET", "/orgs/two/notifications", undefined],
+  ]);
+  expect(root.textContent).not.toContain("Could not confirm that every copy");
+  expect(root.textContent).toContain("Current inbox notice");
+});
+
 it("opens the exact task and marks it read in the inbox's displayed account", async () => {
   const data = row("Task marker");
   world.request

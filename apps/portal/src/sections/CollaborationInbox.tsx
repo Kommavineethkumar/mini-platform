@@ -82,13 +82,16 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     marking.current.add(id);
     setReading(new Set(marking.current));
     void (async () => {
+      let confirmed = false;
       try {
         await readNotification(s.account, org, id);
+        confirmed = true;
         for (const copy of also) await readNotification(s.account, org, copy);
-        if (active.current) await rows.reload();
       } catch {
-        if (active.current) setReadError(failure);
+        if (active.current) setReadError(confirmed ? "Could not confirm that every copy of this notice was marked as read." : failure);
       } finally {
+        // A failed duplicate must not make the already confirmed primary look unread until the next open.
+        if (confirmed && active.current) await rows.reload();
         marking.current.delete(id);
         if (active.current) setReading(new Set(marking.current));
       }
