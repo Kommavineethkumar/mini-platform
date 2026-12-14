@@ -25454,3 +25454,29 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make Escape respect the same pending checkpoint-save guard as Cancel. Keep the one save and its result visible; preserve idle Escape and do not change the save itself.
 
 **Verification:** Old rendered regression hid the pending form. Nine focused offline tests and Agent TypeScript passed; 29 unrelated cases were filtered out.
+
+## Prompt 2985: Browser keeps toolbar focus during a passive page attachment
+
+**Status:** Verified on main (299829a0103f219a2e505c022725d21c395718e0). Not deployed.
+
+**Prompt:** Do not move keyboard focus out of an active Browser control when a page surface attaches late. If the prior page surface was focused, hand off focus to its replacement; explicit focus behavior stays the same.
+
+**Verification:** Old rendered test showed a late attachment steal More button focus. All 69 focused offline tests and Browser TypeScript passed. This does not verify native URL-bar click-away.
+
+## Prompt 2986: Canvas does not discard a saved spot when an offline board is incomplete
+
+**Status:** Verified on main (3e412f153e3cf22a8c8bb0c2903e5d9bd3bc40ee). Not deployed.
+
+**Prompt:** When an offline shared board lacks a saved anchor, do not claim it moved, jump elsewhere, or allow Forget. Keep complete cached spots usable and find the exact spot on a deliberate retry once its data arrives. Post-reconnect hydration is separate.
+
+**Verification:** Two intended regressions failed on old code. All 37 offline Places tests and Canvas TypeScript passed; synthetic teammate reconnect restored the anchor.
+
+## Prompt 2987: Confirm Canvas replica freshness before treating a saved anchor as missing
+
+**Status:** Proposed; not implemented. Prompt 2986 covers explicitly offline boards, not the first read after reconnect.
+
+**Why:** The collaboration SDK can report the transport live before Canvas finishes reloading the board. An unchanged reload may emit no content change. A reachable connection alone cannot tell a teammate whether a saved anchor moved or just has not arrived yet.
+
+**Prompt:** Trace the shared-room reconnect and reload lifecycle in `sdk/js/src/collab.ts` and its Canvas consumers. Expose the smallest reliable signal that the current room has adopted its first confirmed post-reconnect read, including an unchanged read. Keep exact anchors in a complete cache usable. While a saved anchor is absent and that read is pending, show that its location is not confirmed; do not navigate elsewhere or offer Forget. Keep exact room ownership and the existing local compare/write path. Do not automatically retry navigation or add writes, privileges, or model work.
+
+**Acceptance:** Hold the first post-reconnect read after the synthetic relay reports live. Verify the incomplete spot remains available but unconfirmed and a complete cached spot still opens. Deliver the anchor and verify deliberate retry opens exactly that location; in a separate unchanged-snapshot case verify a confirmed read can establish that the anchor is gone. A late reply from the previous room must not clear the current room’s pending state. Cover existing SDK consumers before changing any shared status semantics.
