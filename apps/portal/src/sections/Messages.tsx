@@ -364,10 +364,14 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [attempt, setAttempt] = useState(0);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const pausedHistory = useRef<ConversationHandle>();
 
   useEffect(() => {
     let live = true;
     const h = msgs.open(id);
+    pausedHistory.current = undefined;
+    setOlderFailed(false);
     handle.current = h;
     setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
@@ -393,9 +397,10 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const held = useRef<ChatMessage[]>([]);
   held.current = items;
   const olderFlight = useRef<{ handle: ConversationHandle; page: Promise<ChatMessage[] | null> }>();
-  const loadOlder = (): Promise<ChatMessage[] | null> => {
+  const loadOlder = (retry = false): Promise<ChatMessage[] | null> => {
     const h = handle.current;
     if (h && olderFlight.current?.handle === h) return olderFlight.current.page;
+    if (h && !retry && pausedHistory.current === h) return Promise.resolve(null);
     const p = olderPage(oldestSeq(held.current));
     if (!h || !p) { setMore(false); return Promise.resolve(null); }
     setOlder(true);
@@ -407,11 +412,16 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         const r = mergeOlder(held.current, page, oldestSeq(held.current));
         held.current = r.list;
         setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
+        pausedHistory.current = undefined;
+        setOlderFailed(false);
         setMore(r.more);
         requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
         return r.list;
-      } catch (e) {
-        if (handle.current === h) toast(explain(e), "error");
+      } catch {
+        if (handle.current === h) {
+          pausedHistory.current = h;
+          setOlderFailed(true);
+        }
         return null;
       } finally {
         if (olderFlight.current?.handle === h) olderFlight.current = undefined;
@@ -449,7 +459,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       for (let i = 0; i < FIND_PAGES && !list.some((m) => !m.pending && m.id === focus); i++) {
         const oldest = oldestSeq(list);
         if (!olderPage(oldest)) break;
-        const got = await loadOlder();
+        const got = await loadOlder(linkAttempt > 0);
         if (!current || handle.current !== h) return;
         if (!got) { pause("read-error"); return; }
         list = got;
@@ -553,8 +563,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         {status === "loading" && <p class="msg-note"><Spinner /> Loading messages</p>}
         {status === "ready" && more && (
           <div class="msg-more">
-            <AutoChunkSentinel enabled={!older} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
-            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button>
+            <AutoChunkSentinel enabled={!older && !olderFailed} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
+            {olderFailed && <p role="status">Could not load earlier messages.</p>}
+            <Button size="sm" disabled={older} onClick={() => void loadOlder(true)}>
+              {older ? "Loading…" : olderFailed ? "Retry earlier messages" : "Show earlier messages"}
+            </Button>
           </div>
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}

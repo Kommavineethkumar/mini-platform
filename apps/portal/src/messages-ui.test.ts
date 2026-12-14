@@ -476,6 +476,30 @@ describe("a thread", () => {
     expect(button(/^Show earlier messages$/)).toBeUndefined();
   });
 
+  it("pauses automatic older history reads after a failed page and offers one exact retry", async () => {
+    world.linkHistoryFailure = true;
+    await mount();
+    await open(/^Channel: design/);
+    expect(root.querySelector("[data-auto-chunk-sentinel]")).not.toBeNull();
+    await act(() => button(/^Show earlier messages$/).click());
+    await settle();
+    expect(root.textContent, "failed history remains visible beside Retry").toContain("Could not load earlier messages.");
+    expect(root.querySelector("[data-auto-chunk-sentinel]")).toBeNull();
+    expect(items()).toContain("message 60");
+    expect(items()).not.toContain("message 1");
+
+    world.linkHistoryFailure = false;
+    const retry = button(/^Retry earlier messages$/);
+    await act(() => { retry.click(); retry.click(); });
+    await settle();
+    expect(world.calls.filter(([kind,id,since,limit]) => kind === "history" && id === "c1" && since === 0 && limit === 10))
+      .toEqual([["history", "c1", 0, 10], ["history", "c1", 0, 10]]);
+    expect(root.textContent).not.toContain("Could not load earlier messages.");
+    expect(items()[0]).toBe("message 1");
+    expect(items()).toContain("message 60");
+    expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
+  });
+
   it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
     await mount();
     await open(/^Mail: Launch notes/);
