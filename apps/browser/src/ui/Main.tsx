@@ -339,6 +339,7 @@ export function Main() {
     return () => { heldTransfers.current = undefined; };
   }, []);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [agentStorageOpen, setAgentStorageOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const readerPrefsEdited = useRef(false);
@@ -686,6 +687,8 @@ export function Main() {
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.inspect": void inspect(); break;
       case "browser.inspectPick": void inspect("pick"); break;
+      // Agent storage: what agents saved for this site. Opens on any tab; the view itself says so in words on a private tab or a page that is not on the web.
+      case "browser.agentStorage": setMenu(null); setPageMenu(null); setAgentStorageOpen(true); break;
       case "browser.back": if (tab) void control(tab.id, "back").catch(toastErr); break;
       case "browser.forward": if (tab) void control(tab.id, "forward").catch(toastErr); break;
       case "browser.prevTab":
@@ -1197,6 +1200,7 @@ export function Main() {
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
+        case "menu:agentStorage": runCommand("browser.agentStorage"); break;
         case "menu:closePrivate": await dispatch({ type: "closePrivate" }); break;
         case "menu:closeUnpinned": await closeUnpinnedWithUndo(); break;
         case "menu:closeDuplicates": await closeDuplicatesWithUndo(); break;
@@ -1581,6 +1585,7 @@ export function Main() {
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
             </>}
+            {web && tab && !tab.private && <MenuItem icon="agent" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
             {tab && !tab.agent && !tab.private && (
               <>
                 <MenuSep />
@@ -1598,7 +1603,8 @@ export function Main() {
           {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
-      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} />}
+      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
+      {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
           <div class="sec-title">{badge?.title}</div>

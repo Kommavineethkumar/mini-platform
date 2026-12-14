@@ -15,9 +15,10 @@ import { peekLink } from "../peekLink";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
+import { agentSiteOf } from "../core/agentStorageRows";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -47,6 +48,8 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
   const engine = engineById(info?.engine);
   const offerBuiltIn = engines.value.length > 1 && !!engine && !engine.builtIn;
   const inspectable = !!tab && isWebUrl(tab.url) && !!info?.wvId && !reportsUnsupported(automationOf(info?.engine), "inspect");
+  // What agents saved for this site. Never offered on a private tab, where agents keep nothing, or without a way to open it.
+  const offerAgentStorage = !!onAgentStorage && agentSiteOf(tab).kind === "site";
   const current = () => isCurrentPageActionSource(menu.source);
   const run = (fn: () => unknown) => {
     if (!claim()) return;
@@ -106,12 +109,14 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
         await splitTab(id);
       })}>Open link in split pane</MenuItem>}
     <PageActions part="rest" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
-    {(offerBuiltIn || inspectable) && <MenuSep />}
+    {(offerBuiltIn || inspectable || offerAgentStorage) && <MenuSep />}
     {offerBuiltIn && <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
     {inspectable && <>
       <MenuItem shortcut={formatShortcut("Mod+Alt+I")} onClick={() => run(() => inspectTab(tabId))}>Developer tools</MenuItem>
       <MenuItem shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
     </>}
+    {/* Directly below Inspect. */}
+    {offerAgentStorage && onAgentStorage && <MenuItem onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
     </>}
   </Popup>;
 }

@@ -117,6 +117,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "code", shortcut: "Mod+Shift+C" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -204,6 +205,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
+  // Agent storage sits directly below Inspect, on a web page; a private tab keeps nothing for agents, so it offers nothing.
+  if (i.web && !i.isPrivate) m.push(MENU_AGENT_STORAGE);
   if (i.canSnooze) {
     for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
   }

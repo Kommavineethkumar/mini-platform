@@ -220,6 +220,23 @@ describe("toolbarMenu", () => {
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
     expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
   });
+  it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
+    const m = toolbarMenu(base);
+    const at = m.findIndex((x) => x.id === "menu:agentStorage");
+    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "agent" });
+    expect(m[at - 1]?.id).toBe("menu:inspectPick");
+    // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
+    const noInspect = toolbarMenu({ ...base, inspectable: false });
+    expect(noInspect.some((x) => x.id === "menu:agentStorage")).toBe(true);
+    expect(noInspect.some((x) => x.id === "menu:inspect")).toBe(false);
+    expect(ids({ ...base, isPrivate: true })).not.toContain("menu:agentStorage");
+    expect(ids({ ...base, web: false })).not.toContain("menu:agentStorage");
+  });
+  it("stays inside what the shell accepts, with every optional entry on", () => {
+    const full = toolbarMenu({ ...base, designPick: true, lassoRegion: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
+    expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
+  });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
