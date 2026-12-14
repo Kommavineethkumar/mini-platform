@@ -1,6 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
@@ -31,7 +31,7 @@ import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
-import { activeContext, appInventoryRefresh } from "../../state/store";
+import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdatesList } from "./UpdatesList";
 import { UpdateStatus } from "./UpdateStatus";
@@ -52,6 +52,88 @@ const BROWSER_ID = "dev.mini.browser";
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
 const readGrowView = (): GrowView => { try { return localStorage.getItem(GROW_VIEW_KEY) === "list" ? "list" : "garden"; } catch { return "garden"; } };
+
+function recommendationScope(tree: ContextsTree | null | undefined, relay: string | null) {
+  const active = tree?.active;
+  if (relay || !active?.account || !active.org || !active.workspace) return;
+  const account = tree?.accounts.find(a => a.id === active.account);
+  if (account?.status !== "online" || !account.user.id) return;
+  const workspace = account.orgs.find(o => o.id === active.org)?.workspaces.find(w => w.id === active.workspace);
+  if (!workspace?.portalId || workspace.id !== `${account.id}/${workspace.portalId}`) return;
+  return { account:account.id, orgId:active.org, workspaceId:workspace.portalId,
+    key:JSON.stringify([account.id, account.portalUrl, account.user.id, active.org, workspace.id]) };
+}
+
+function WorkspaceRecommendations() {
+  const scope = recommendationScope(contexts.value, relaySessionId.value);
+  return scope ? <ScopedRecommendations key={scope.key} scope={scope} /> : null;
+}
+
+type RecommendationRead = { kind:"idle" | "loading" | "failed" } | { kind:"checked"; ids:string[] };
+
+function ScopedRecommendations({ scope }: { scope: NonNullable<ReturnType<typeof recommendationScope>> }) {
+  const [read, setRead] = useState<RecommendationRead>({ kind:"idle" });
+  const live = useRef(false);
+  const attempt = useRef<object>();
+  const matches = () => recommendationScope(contexts.peek(), relaySessionId.peek())?.key === scope.key;
+  useLayoutEffect(() => {
+    live.current = true;
+    const retire = () => {
+      if (matches()) return;
+      attempt.current = undefined;
+      setRead({ kind:"idle" });
+    };
+    const stopContext = contexts.subscribe(retire);
+    const stopRelay = relaySessionId.subscribe(retire);
+    return () => {
+      live.current = false;
+      attempt.current = undefined;
+      stopContext(); stopRelay();
+    };
+  }, []);
+  const check = async () => {
+    if (!live.current || !matches() || attempt.current) return;
+    const request = {};
+    attempt.current = request;
+    const current = () => live.current && attempt.current === request && matches();
+    setRead({ kind:"loading" });
+    try {
+      const query = new URLSearchParams({ workspace:scope.workspaceId });
+      const reply = await api.portal<{ orgId?:unknown; workspaceId?:unknown; items?:unknown }>(encodeURIComponent(scope.account),
+        "GET", `orgs/${encodeURIComponent(scope.orgId)}/templates/effective?${query}`, undefined, { cache:"no-store" });
+      if (!current()) return;
+      if (reply?.orgId !== scope.orgId || reply.workspaceId !== scope.workspaceId || !Array.isArray(reply.items)) {
+        throw new Error("The recommendation list did not match this workspace.");
+      }
+      const ids:string[] = [];
+      const seen = new Set<string>();
+      for (const item of reply.items) {
+        if (typeof item?.packageId !== "string" || !/^[a-z0-9.-]{3,100}$/.test(item.packageId) ||
+            !item.packageId.includes(".") || seen.has(item.packageId) || typeof item.required !== "boolean") {
+          throw new Error("The recommendation list could not be verified.");
+        }
+        seen.add(item.packageId);
+        if (!item.required) ids.push(item.packageId);
+      }
+      setRead({ kind:"checked", ids });
+    } catch {
+      if (current()) setRead({ kind:"failed" });
+    } finally {
+      if (attempt.current === request) attempt.current = undefined;
+    }
+  };
+  return <section aria-label="Workspace recommendations">
+    <Button size="sm" disabled={read.kind === "loading"} onClick={() => void check()}>
+      {read.kind === "idle" ? "Review workspace recommendations" : read.kind === "loading" ? "Checking recommendations…" :
+        read.kind === "failed" ? "Retry recommendations" : "Check recommendations again"}
+    </Button>
+    {read.kind === "failed" && <p role="status">Could not verify workspace recommendations.</p>}
+    {read.kind === "checked" && (read.ids.length
+      ? <><p>Recommended by this workspace’s template. This list does not check installation.</p>
+        <ul aria-label="Recommended packages">{read.ids.map(id => <li key={id}>{id}</li>)}</ul></>
+      : <p role="status">No apps recommended for this workspace.</p>)}
+  </section>;
+}
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -323,6 +405,7 @@ export function LibraryPage(props: PageProps) {
           <Button size="sm" kind={streetMode === "street" ? "" : "ghost"} pressed={streetMode === "street"} onClick={() => setStreetMode("street")}>Walk the street</Button>
           <Button size="sm" kind={streetMode === "list" ? "" : "ghost"} pressed={streetMode === "list"} onClick={() => setStreetMode("list")}>Plain list</Button>
         </fieldset>}
+        {tab === "apps" && <WorkspaceRecommendations />}
         {tab === "apps" && <OfflineNote />}
         {tab === "apps" && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (

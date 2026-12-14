@@ -758,3 +758,88 @@ it("ignores an Installed refresh failure from the account the Shell left", async
     await act(async () => { await refreshApps(); });
   }
 });
+
+const recommendationsTree = (workspace = "workspace-one", member = "member-one"): ContextsTree => ({
+  active:{ account:"portal-fixture", org:"org-one", workspace:`portal-fixture/${workspace}` },
+  local:[],
+  accounts:[{ id:"portal-fixture", status:"online", portalUrl:"https://fixture.invalid",
+    user:{ id:member, name:"Fixture teammate", email:"fixture@example.invalid" },
+    orgs:[{ id:"org-one", name:"Fixture team", role:"member",
+      workspaces:[{ id:`portal-fixture/${workspace}`, portalId:workspace, name:"Fixture workspace", role:"member", projects:[] }] }] }],
+});
+const reviewRecommendations = () => {
+  const section = root.querySelector('[aria-label="Workspace recommendations"]');
+  const button = section?.querySelector("button");
+  if (!button) throw new Error("Missing workspace recommendations action");
+  return { section, button };
+};
+
+it("uses only an explicit scoped read for workspace recommendations, never a catalogue offer or action", async () => {
+  const previous = contexts.peek();
+  const install = vi.spyOn(api, "install").mockRejectedValue(new Error("Unexpected install"));
+  const catalog = vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries:[
+    { ...entry("Decoy", { packageId:"dev.test.decoy", source:"portal:other-fixture" }), suggested:true } as CatalogEntry,
+  ] });
+  const read = vi.spyOn(api, "portal").mockResolvedValueOnce({ orgId:"org-one", workspaceId:"different", items:[
+    { packageId:"dev.test.wrong", required:false },
+  ] }).mockResolvedValueOnce({ orgId:"org-one", workspaceId:"workspace-one", items:[
+    { packageId:"dev.test.recommended", required:false, available:true }, { packageId:"dev.test.required", required:true },
+  ] }).mockRejectedValueOnce(new Error("Template read refused"))
+    .mockResolvedValueOnce({ orgId:"org-one", workspaceId:"workspace-one", items:[] });
+  try {
+    await act(() => {
+      contexts.value = recommendationsTree();
+      render(h(LibraryPage, { params:{ tab:"apps" }, openApp:vi.fn(), navigate:vi.fn(), toast:vi.fn() }), root);
+    });
+    const { section, button } = reviewRecommendations();
+    const catalogReads = catalog.mock.calls.length;
+    expect(read).not.toHaveBeenCalled();
+    await act(() => { button.click(); button.click(); });
+    await vi.waitFor(() => expect(section?.textContent).toContain("Could not verify workspace recommendations."));
+    expect(read.mock.calls).toEqual([["portal-fixture","GET","orgs/org-one/templates/effective?workspace=workspace-one",undefined,{ cache:"no-store" }]]);
+    expect(section?.textContent).not.toContain("dev.test.wrong");
+    await act(() => reviewRecommendations().button.click());
+    await vi.waitFor(() => expect(section?.textContent).toContain("dev.test.recommended"));
+    expect(section?.textContent).not.toMatch(/dev.test.required|dev.test.decoy|offered|available to install/i);
+    expect([...section!.querySelectorAll("button")].map(el => el.textContent)).toEqual(["Check recommendations again"]);
+    await act(() => reviewRecommendations().button.click());
+    await vi.waitFor(() => expect(section?.textContent).toContain("Could not verify workspace recommendations."));
+    expect(section?.textContent).not.toContain("dev.test.recommended");
+    await act(() => reviewRecommendations().button.click());
+    await vi.waitFor(() => expect(section?.textContent).toContain("No apps recommended for this workspace."));
+    expect(read.mock.calls).toHaveLength(4);
+    expect(catalog).toHaveBeenCalledTimes(catalogReads);
+    expect(install).not.toHaveBeenCalled();
+  } finally { await act(() => { render(null, root); contexts.value = previous; }); }
+});
+
+it("retires workspace recommendations and stale controls immediately across workspace or member changes", async () => {
+  const previous = contexts.peek();
+  vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries:[] });
+  let finish!: (value:unknown) => void;
+  const held = new Promise(resolve => { finish=resolve; });
+  const aOld = { orgId:"org-one", workspaceId:"workspace-one", items:[{ packageId:"dev.test.private-old", required:false }] };
+  const bNew = { orgId:"org-one", workspaceId:"workspace-two", items:[{ packageId:"dev.test.current", required:false }] };
+  const read = vi.spyOn(api, "portal").mockReturnValueOnce(held).mockResolvedValueOnce(bNew);
+  try {
+    await act(() => {
+      contexts.value = recommendationsTree();
+      render(h(LibraryPage, { params:{ tab:"apps" }, openApp:vi.fn(), navigate:vi.fn(), toast:vi.fn() }), root);
+    });
+    const old = reviewRecommendations().button;
+    await act(() => old.click());
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(() => { contexts.value = recommendationsTree("workspace-two"); old.click(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(() => reviewRecommendations().button.click());
+    await vi.waitFor(() => expect(reviewRecommendations().section?.textContent).toContain("dev.test.current"));
+    await act(() => { contexts.value = recommendationsTree("workspace-two","other-member"); });
+    expect(reviewRecommendations().section?.textContent).not.toContain("dev.test.current");
+    await act(() => { contexts.value = recommendationsTree(); finish(aOld); });
+    expect(reviewRecommendations().section?.textContent).not.toContain("dev.test.private-old");
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    finish(aOld);
+    await act(() => { render(null, root); contexts.value = previous; });
+  }
+});
