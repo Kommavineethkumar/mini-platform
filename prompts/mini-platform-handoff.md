@@ -22544,3 +22544,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show Error recorded rather than Allowed when the step record is an error; do not infer what was approved or whether an external action completed.
 
 **Verification:** One intended rendered failure; nine focused tests and Agent TypeScript passed. Other labels, navigation, and permissions unchanged.
+
+## Prompt 2622: Team Board distinguishes failed refresh from confirmed empty
+
+**Status:** Verified on main (14478de2d783aec1ed9fdb690a93d3526fa69a5a). Not deployed.
+
+**Prompt:** Do not say No tasks yet when the shared board was last seen empty and its refresh failed. Point to the existing refresh and keep the normal new-task action.
+
+**Verification:** One intended rendered failure; 55 offline tests and TypeScript passed. Two opt-ins and one unrelated baseline fixture excluded. No live board writes.
