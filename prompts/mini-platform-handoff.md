@@ -26606,3 +26606,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An earlier same-workspace read must not undo a newer confirmed Mute or Unmute rule for later tabs. Keep exact port and workspace boundaries, and allow later complete peer reads to update the list.
 
 **Verification:** Two intended old fixture flags were wrong. 197 focused tests across four suites and independent Browser TypeScript passed. No native audio or real network.
+
+## Prompt 3128: Keep an automatic Canvas History snapshot scoped to its board
+
+**Status:** Verified on main (2c667f7e74d56a0c0d3ca30efc4d929a46eced48). Not deployed.
+
+**Prompt:** Recheck the exact board, History room, and replica when queued History work begins. Do not consume a later board's pending deletion snapshot or change its status. Leave an already-issued receipt alone.
+
+**Verification:** An offline two-relay case missed the new board’s deletion snapshot before the fix. 136 tests across five History suites and independent Canvas TypeScript passed. No installed session or native test.
+
+## Prompt 3129: Show a milestone-only retry in Team Board Timeline
+
+**Status:** Verified on main (395f7d6f599ca9c9a5e0a7adf4d53e48ceda31c5). Not deployed.
+
+**Prompt:** If the milestone read has failed, keep known tasks and last-confirmed dates, explain the missing information, and offer the existing exact milestone retry. Do not claim the schedule is empty when dates are unconfirmed or trigger a new Board reload.
+
+**Verification:** Two old rendered initial/cached failure cases showed no recovery. 137 focused tests and independent Team Board TypeScript passed; two opt-ins skipped. No live Portal or writes.
