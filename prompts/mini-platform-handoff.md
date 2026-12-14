@@ -25664,3 +25664,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire an unfinished element pick after navigation or same-address reload. Do not open a stale window or run follow-up work on the replacement; preserve deliberate fresh picks and existing tab close behavior.
 
 **Verification:** Old code opened a window after both ordinary navigation and same-address reload. 104 focused offline tests and Browser TypeScript passed. No native windows opened.
+
+## Prompt 3011: Canvas clears stale copy selections when the history replica changes
+
+**Status:** Verified on main (ab780a6c22e11e31281dda9fcbb2f582ad7b06b5). Not deployed.
+
+**Prompt:** When a shared history replica is replaced, retire the old shape pick even if the IDs match. Reject stale same-turn actions and late UI completion. A new deliberate pick may copy the exact recovered shape once, without changing History.
+
+**Verification:** Old baseline copied a stale selection after a synthetic replacement. All 60 offline History tests and Canvas TypeScript passed. No actual board or native operations.
+
+## Prompt 3012: Team Board reflects a teammate milestone status update without overwriting local edits
+
+**Status:** Verified on main (b8bfedac9822716145d1cd597bb42741f7c6b487). Not deployed.
+
+**Prompt:** For the exact open milestone, update untouched status and its compare baseline from a confirmed refresh. Keep local status edits and title drafts intact, and do not write status when the user only saves a title.
+
+**Verification:** Two old rendered cases remained stale. 163 offline tests and Team Board TypeScript passed; two opt-ins skipped. No real milestone operations.
