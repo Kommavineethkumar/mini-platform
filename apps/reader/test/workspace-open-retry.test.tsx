@@ -376,6 +376,35 @@ it.each(["changed on entry", "changed during assembly", "stat unavailable", "tim
   },
 );
 
+it("keeps an already shown copy warning on its PDF but not on a replacement document", async () => {
+  fx.stat.mockReset().mockResolvedValue(rangedStat(50));
+  fx.cap.mockImplementation(async (_cap: string, _op: string, input: { length: number }) => (
+    { content: Buffer.alloc(input.length, 7).toString("base64") }
+  ));
+  await openRangedCopy();
+  fx.stat.mockResolvedValueOnce(rangedStat(51));
+  await startCopy();
+  await vi.waitFor(() => expect(copyAlert()).toBe(changedCopy));
+  await turn("p");
+  expect(root.textContent).toContain("Showing page 1");
+  expect(copyAlert()).toBe(changedCopy);
+  expect(fx.download).not.toHaveBeenCalled();
+
+  const readReplacement = held<{ size: number; mtime: number }>();
+  fx.stat.mockReturnValueOnce(readReplacement.promise);
+  const callback = [...fx.commands][0];
+  if (!callback) throw new Error("Reader is not listening for view parameters");
+  try {
+    await act(() => callback({ name: "view.params", args: { path: "replacement-after-copy-warning.pdf", page: 3 } }));
+    expect(readerStatus()).toBe("loading");
+    expect(copyAlert()).toBeUndefined();
+    await act(() => readReplacement.resolve({ size: 1, mtime: 1 }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Showing page 3"));
+    expect(copyAlert()).toBeUndefined();
+    expect(fx.download).not.toHaveBeenCalled();
+  } finally { readReplacement.resolve({ size: 1, mtime: 1 }); }
+});
+
 it.each(["Cancel", "leave the workspace and return"] as const)(
   "retires a ranged copy while its opening source check is held: %s",
   async action => {

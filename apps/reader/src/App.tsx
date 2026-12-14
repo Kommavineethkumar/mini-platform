@@ -148,7 +148,7 @@ export function App() {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
   const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number; printGeneration?: number; propertiesGeneration?: number; reviewRetry?: { generation: number; activate: () => void } }>();
-  const noticeGeneration = noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration ?? noticeEntry?.reviewRetry?.generation;
+  const noticeGeneration = noticeEntry?.copyGeneration ?? noticeEntry?.presentationGeneration ?? noticeEntry?.printGeneration ?? noticeEntry?.propertiesGeneration ?? noticeEntry?.reviewRetry?.generation;
   const notice = noticeGeneration !== undefined && noticeGeneration !== s.generation ? "" : noticeEntry?.text ?? "";
   const retryReview = notice ? noticeEntry?.reviewRetry?.activate : undefined;
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
