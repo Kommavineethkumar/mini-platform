@@ -23256,3 +23256,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a transient comparison failure, keep unsent proposal conflict choices privately and restore them only on deliberate comparison of the same ordered pair, revision and evidence; do not auto-apply.
 
 **Verification:** One intended old-source regression lost choices on the exact retry. 84 focused offline tests and Team Board TypeScript passed; one existing opt-in skipped. Refused, incomplete or materially changed comparisons do not restore choices.
+
+## Prompt 2711: Agent: return focus to the same plan after Escape
+
+**Status:** Verified on main (747a909c8ce57a738d43842a3f941dcbea168cbb). Not deployed.
+
+**Prompt:** When Escape closes the focused revision editor, return keyboard focus to that exact plan’s Revise button, keep the unsent draft, and avoid moving focus if a different control owns it.
+
+**Verification:** Old source left focus on the body. All five focused Plan Card tests and Agent TypeScript passed, including retained text and outside-focus control. No native keyboard, provider, tool or approval action exercised.
