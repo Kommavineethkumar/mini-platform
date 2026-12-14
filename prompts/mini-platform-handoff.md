@@ -24180,3 +24180,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A slow initial or earlier notification read must not hide a newer saved highlight and note from another Browser pane. Leave storage writes and permissions unchanged.
 
 **Verification:** Two old rendered races replaced the newer highlight and note. All 110 focused tests and scoped TypeScript passed with unchanged saved data. No native or live navigation check.
+
+## Prompt 2826: Retry a temporary saved-copy read failure in Agent Replay
+
+**Status:** Verified on main (8fcba2b8b32e5bbc2a90a205d2cbb10a76a33e8e). Not deployed.
+
+**Prompt:** When a kept-copy read fails temporarily, reopening the exact Replay step should retry that read and recover the comparison. Leave successful reads and confirmed missing copies cached. Do not change branches or write files.
+
+**Verification:** Old fixture attempted only one read; 19 focused tests and scoped TypeScript then passed. The exact recovered diff appeared with zero local writes or provider calls.
+
+## Prompt 2827: Confirm the shared Canvas Workshop publication before starting a new round
+
+**Status:** Verified on main (20d986835668358447a6518195c05924a6904f30). Not deployed.
+
+**Prompt:** Distinguish Team Board task creation from the confirmed shared Workshop marker. Show confirmation pending and block Start another workshop until the exact shared marker is numbered and confirmed. Do not duplicate any tasks.
+
+**Verification:** Old facilitator view claimed publication while the simulated teammate still saw pending. All 70 focused tests and scoped TypeScript passed, 5 opt-ins skipped. Both rendered views converged on exact task IDs with no duplicate write. No native or deployed verification.
+
+## Prompt 2828: Require matching confirmation before Team Board claims a snapshot was shared
+
+**Status:** Verified on main (77a649c832be5de9ee32cf0c0bcc79accf4a3044). Not deployed.
+
+**Prompt:** Keep the snapshot draft open when the reply lacks matching saved ID, title, report type, visibility, or exact workspace/project. Ask the sender to check Portal Shared before sending again. Do not change audience or resend automatically.
+
+**Verification:** Two old rendered fixture cases incorrectly reported success. All 70 focused tests and scoped TypeScript passed; three opt-ins skipped. Confirms acknowledgement handling, not recipient delivery.
