@@ -801,7 +801,7 @@ it("can discard a private unplaced draft for a removed frame without writing to 
   } finally { comments.close(); board.close(); }
 });
 
-it.each(["complete", "partial", "record refused", "source removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
+it.each(["complete", "partial", "record refused", "source removed", "target removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
   mocks.settings = { labsReviewRound: true };
   mocks.call = async action => {
     if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
@@ -843,7 +843,8 @@ it.each(["complete", "partial", "record refused", "source removed"] as const)("s
       expect(feedback.entries.size).toBe(1);
       return;
     }
-    if (outcome === "complete" || outcome === "source removed") {
+    let logAfterPeerDeletion: number | undefined;
+    if (outcome === "complete" || outcome === "source removed" || outcome === "target removed") {
       try {
         await vi.waitFor(() => expect(versions.waiting).toBe(1));
         expect(versions.entries.size).toBe(0);
@@ -851,8 +852,30 @@ it.each(["complete", "partial", "record refused", "source removed"] as const)("s
         if (outcome === "source removed") {
           await act(async () => { await board.remove(frame); });
           await vi.waitFor(() => expect(mine.ids()).not.toContain(frame));
+        } else if (outcome === "target removed") {
+          const additions = mine.ids().filter(id => id !== frame);
+          const target = additions.find(id => (net.entries.get(id)?.value as { kind?: string })?.kind === "frame");
+          expect(target).toBeDefined();
+          const children = additions.filter(id => id !== target);
+          await act(async () => { await board.batch([...children, target!].map(id => ({ op: "del", id }))); });
+          await vi.waitFor(() => expect(asha.ids()).toEqual([frame]));
+          logAfterPeerDeletion = net.log.length;
         }
       } finally { versions.resume(); }
+    }
+    if (outcome === "target removed") {
+      await vi.waitFor(() => expect(versions.log).toHaveLength(1));
+      await tick(120);
+      expect(feedback.log, "a deleted new frame cannot support a positive automatic receipt").toHaveLength(1);
+      expect(comments.entries().map(row => row.value)).toMatchObject([{ kind: "thread", frame }]);
+      expect(asha.ids()).toEqual([frame]);
+      expect(mine.ids()).toEqual([frame]);
+      await vi.waitFor(() => expect(document.body.textContent).toContain("The new version frame is no longer available."));
+      expect(document.body.textContent).toContain("Skipped 1 comment receipt because the new version frame could not be confirmed.");
+      expect(document.body.textContent).not.toContain("The version is on this board.");
+      expect(logAfterPeerDeletion).toBeDefined();
+      expect(net.log.length, "no replacement or other writes after the explicit teammate deletion").toBe(logAfterPeerDeletion);
+      return;
     }
     await vi.waitFor(() => expect(feedback.entries.size).toBe(2));
     const reply = comments.entries().find(row => row.value && (row.value as { kind: string }).kind === "reply");

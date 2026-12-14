@@ -819,13 +819,16 @@ export function App() {
           nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
           commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
           versions: history, feedback: comments,
-          canPostReply(thread) {
+          receiptBlocked(thread, destination) {
             if (!comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
                 reviewRooms.current.feedback !== comments || comments.readOnly || [room, comments].some(r =>
-                  r.status !== "live" || r.scope.key !== scope || !r.capabilities.canRead)) return false;
+                  r.status !== "live" || r.scope.key !== scope || !r.capabilities.canRead)) return "original";
+            const placed = room.get(destination);
+            if (!numbered(placed) || placed?.value.kind !== "frame") return "destination";
             // A retained thread can still receive a plain reply after its frame is removed. Links require live frames below.
             const original = comments.get(thread);
-            return numbered(original) && original?.value.kind === "thread" && original.value.frame === d.frame;
+            if (!numbered(original) || original?.value.kind !== "thread" || original.value.frame !== d.frame) return "original";
+            return undefined;
           },
           canLinkReply(revision, seq, thread) {
             if (!history || !comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
@@ -843,7 +846,7 @@ export function App() {
       } finally { endHistory?.(); endComments?.(); }
     });
     if (!r || roomRef.current !== room) return;
-    if ("frame" in r) showFrame(r.frame);
+    if ("frame" in r && store.current.doc.get(r.frame)?.kind === "frame") showFrame(r.frame);
     if (r.problem) setToast(r.problem);
   };
   const nextVersionPanel = (frame: ShapeId) => {
