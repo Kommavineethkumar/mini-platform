@@ -22144,3 +22144,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hide the toolbar count until valid rows arrive for the current search. Keep a confirmed zero and nonzero results, plus ordinary folder counts. Don’t change any search, retry or read behavior.
 
 **Verification:** Three rendered baseline cases showed false zero while held, failed or missing rows. 132 offline tests and full Files TypeScript passed. No native, real data or deployment.
+
+## Prompt 2572: Keep Portal project rows scoped to the selected workspace
+
+**Status:** Verified on main (9c55482e627cda748a9af9bc49050435ef270b0b). Not deployed.
+
+**Prompt:** When a person switches workspaces, retire the previous workspace’s project list immediately. Keep the existing pending, failed and Retry behavior for the newly selected workspace. Don’t rename, mutate or make any extra reads.
+
+**Verification:** Baseline rendered a previous workspace’s row under the new heading. All 42 offline tests and scoped Portal TypeScript passed, including held and failed reads, Retry and switching back. No live/native/deployment.
