@@ -33,11 +33,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links"
     },
     {
       "id": "notify",

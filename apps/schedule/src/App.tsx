@@ -6,7 +6,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
-import { EventDialog, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
+import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
+import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
@@ -53,6 +54,12 @@ const overlayClient: OverlayClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<never>,
   installed: async () => installedApps(await mini.request<unknown>("GET", APPS_PATH)),
 };
+
+/** Opens the links in an event's notes in Browser, once the person has said yes in the event dialog. */
+const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name, current) => openLinksAsGroup({
+  invoke: (action, input) => mini.call(action, input) as Promise<never>,
+  openView: (o) => mini.ui.openView(o),
+}, urls, name, current);
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
@@ -1045,6 +1052,7 @@ export function App() {
           mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
+          openLinks={openMeetingLinks}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1058,6 +1066,7 @@ export function App() {
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
+          openLinks={openMeetingLinks}
           onClose={() => setOpen(null)}
         />
       )}
