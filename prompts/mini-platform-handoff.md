@@ -27310,3 +27310,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Allow Contents or Pages to navigate only their exact currently ready PDF generation. A retiring row must neither change the replacement document's restored page nor close its sidebar. Keep fresh rows and normal compact close working.
 
 **Verification:** Two old wrong-page failures; 180 rendered tests and Reader TypeScript passed. Synthetic PDFs only, no installed/native run.
+
+## Prompt 3216: Portal waits before saying you have no workspace memberships
+
+**Status:** Verified on main (3c7bc02ca9776ec57319c9ac7543314b13f412cb). Not deployed.
+
+**Prompt:** In Workspaces Mine, distinguish a pending or unavailable membership directory from confirmed no membership. Keep existing available and pending rows visible and recover through the ordinary read-only Retry.
+
+**Verification:** Two false empty-state regressions reproduced; 49 rendered Portal tests and scoped TypeScript passed. No real membership or Portal mutation.
+
+## Prompt 3217: Agent waits for reviewer feedback before checking a private revision
+
+**Status:** Verified on main (64a38247e5ea32acc045a6300687d4b40640e223). Not deployed.
+
+**Prompt:** Apply the existing synchronous parent read guard to the assigned-plan private revision control. A same-turn stale click must not start an extra lookup while reviewer feedback is pending; deliberate checks after matching feedback still work. Preserve private drafts and scope.
+
+**Verification:** Three old duplicate child-read failures; 25 focused tests and scoped Agent TypeScript passed. Zero writes or models in synthetic regression.
+
+## Prompt 3218: Return focus to the exact saved Typeset note when cancelling
+
+**Status:** Verified on main (3d7581fee831433ecf24f31015b6dc137c83a126). Not deployed.
+
+**Prompt:** On Escape or Cancel of a saved margin-note edit, restore focus to that note's edit control if the retiring editor still owned focus. Leave newer connected controls alone and do not write the cancelled change.
+
+**Verification:** Both old keyboard-focus regressions reproduced; 122 focused Browser tests and scoped TypeScript passed. No note writes or native verification.
