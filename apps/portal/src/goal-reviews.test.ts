@@ -426,3 +426,47 @@ it("does not repeat an old empty Goal Reviews result during a failed refresh", a
     expect(fresh).not.toHaveBeenCalled();
   } finally { fail(new Error("fixture closed")); }
 });
+
+it.each(["typed","composing","empty"] as const)("protects only unsent Goal Review feedback from incidental dismissal (%s)", async state => {
+  const workspace = "support", shareId = "dismiss-fixture";
+  const onClose = vi.fn();
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/goal-reviews")) return { workspaceId:workspace, next:null, reviews:[
+      { shareId, proposalRevision:2, portfolioName:"Pilot", requesterName:"Engineering", currentProposal:true, decision:null },
+    ] };
+    expect(path).toBe(`/workspaces/support/goal-reviews/${shareId}`);
+    return { shareId, currentProposal:true, decision:null, decisionBinding:"a".repeat(64),
+      proposal:{ portfolio:{ name:"Pilot" }, recipient:{ id:workspace }, proposalRevision:2,
+        proposedGoal:"Review the exact pilot", changesApplied:false, impact:[] } };
+  });
+  setAccount("recipient-fixture");
+  await act(() => render(h(GoalReviews, { account:"recipient-fixture", workspace, workspaceName:"Support", onClose }), root));
+  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review request for changes");
+  const note = need(root.querySelector("textarea"), "change request reason");
+  const reason = "Keep the reviewed date";
+  if (state === "typed") await act(() => {
+    note.value=reason; note.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  if (state === "composing") await act(() => {
+    note.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+    note.value="途中";
+  });
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true })); });
+  if (state === "empty") {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } else {
+    expect(onClose, "Escape must not close a Goal Review with unsent feedback").not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Your unsent feedback is still here.");
+    expect(root.querySelector("textarea")).toBe(note);
+    if (state === "composing") await act(() => {
+      note.value=reason; note.dispatchEvent(new Event("compositionend", { bubbles:true }));
+    });
+    expect(note.value).toBe(reason);
+    await click("Close");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  }
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  expect(fresh).not.toHaveBeenCalled();
+});

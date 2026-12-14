@@ -42,8 +42,13 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     paintReview(next);
   };
   const [reason, paintReason] = useState("");
+  const [dismissBlocked, setDismissBlocked] = useState(false);
   const currentReason = useRef("");
-  const setReason = (text: string) => { currentReason.current = text; paintReason(text); };
+  const setReason = (text: string) => {
+    currentReason.current = text;
+    paintReason(text);
+    if (!text.trim()) setDismissBlocked(false);
+  };
   const [recheck, paintRecheck] = useState<"current" | "blocked" | "refused">("current");
   const recheckRequired = useRef(false);
   const setRecheck = (status: typeof recheck) => { recheckRequired.current = status !== "current"; paintRecheck(status); };
@@ -196,13 +201,22 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   });
 
   const close = () => { setReview(); setResponseCheck(); onClose(); };
-  return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={close}
+  const hasDraft = () => current() && !!open && !responseCheck && recheck !== "refused" &&
+    (composingReason.current || !!currentReason.current.trim());
+  const dismiss = () => {
+    if (hasDraft()) { setDismissBlocked(true); return; }
+    close();
+  };
+  const dismissNow = useRef(dismiss);
+  dismissNow.current = dismiss;
+  return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={() => dismissNow.current()}
     footer={<><Button onClick={close}>Close</Button>
       {responseCheck
         ? <Button key="response-check" disabled={busy} onClick={() => void checkResponse(responseCheck)}>Check team response</Button>
         : <Button key="review-refresh" disabled={busy} onClick={() => void (open ? recheckOpen(open) : load())}>{open ? "Recheck this review" : "Refresh reviews"}</Button>}
     </>}>
     <p>A team response does not apply the proposed goal, pause orders, or start any work.</p>
+    {dismissBlocked && hasDraft() && <p role="status">Your unsent feedback is still here. Keep reviewing or use Close to leave.</p>}
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
     {page && !open && <>
