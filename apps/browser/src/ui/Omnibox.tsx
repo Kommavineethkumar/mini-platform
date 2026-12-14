@@ -310,10 +310,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (composing.current || e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // Only plain arrows navigate visible options; leave text editing and system shortcuts to the field.
-      if (!open || suggestionsDismissed.current || e.defaultPrevented || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!open || suggestionsDismissed.current || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       const index = selectedIndex(rows);
       reviewRow(e.key === "ArrowDown" ? (index + 1) % rows.length : (Math.max(0, index) - 1 + rows.length) % rows.length);
@@ -406,7 +406,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       {menu && <Popup x={menu.x} y={menu.y} width={200} label="Address field menu" onClose={closeMenu}><MenuItem onClick={() => void run()}>Paste and go</MenuItem></Popup>}
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
-          if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key !== "Escape" || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           e.stopPropagation();
           if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }

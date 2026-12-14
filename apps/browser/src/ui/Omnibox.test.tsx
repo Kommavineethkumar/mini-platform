@@ -251,6 +251,38 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it.each([
+    ["Tab", "field"], ["Enter", "field"], ["Escape", "field"], ["Escape", "suggestion"],
+  ] as const)("leaves a handled %s alone in the %s but accepts a fresh press", async (key, from) => {
+    const go = vi.fn();
+    const draft = "github.com/org/repo";
+    await show("https://fixture.invalid/", go);
+    await act(() => input().focus());
+    await type(draft);
+    await act(() => { vi.advanceTimersByTime(100); });
+    const field = input();
+    const source = from === "field" ? field : root.querySelector<HTMLElement>('[role="option"]');
+    if (!source) throw new Error("Missing source for address shortcut");
+    await act(() => source.focus());
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    const press = () => source.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    // Simulate the outer UI using the key without stopping event propagation.
+    root.addEventListener("keydown", e => e.preventDefault(), { capture: true, once: true });
+    await act(() => { press(); });
+    expect(go).not.toHaveBeenCalled();
+    expect(field.value).toBe(draft);
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(source);
+
+    await act(() => { press(); });
+    if (key === "Enter") expect(go).toHaveBeenCalledOnce();
+    else if (key === "Tab") expect(field.value).not.toBe(draft);
+    else {
+      expect(field.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(field);
+    }
+  });
+
   it("completes the current query when Tab and Enter arrive before repaint", async () => {
     const onGo = vi.fn();
     const target = "https://example.org/docs/getting-started";
