@@ -872,6 +872,7 @@ export function App() {
             // A retained thread can still receive a plain reply after its frame is removed. Links require live frames below.
             const original = comments.get(thread);
             if (!numbered(original) || original?.value.kind !== "thread" || original.value.frame !== d.frame) return "original";
+            if (original.value.resolved) return "resolved";
             return undefined;
           },
           canLinkReply(revision, seq, thread) {

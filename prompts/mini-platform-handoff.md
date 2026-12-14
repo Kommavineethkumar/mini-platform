@@ -27726,3 +27726,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A saved Agent answer pin must not drop the exact current annotation, interrupt input composition, or close a pending append. Keep the draft and explain when appropriate; opening a pin with no pending draft still shows the same saved answer. Do not add storage reads, writes, or model calls.
 
 **Verification:** 79 offline Canvas tests and TypeScript passed. Two prior composer-loss cases reproduced and clean opening verified with leftover writes and calls both zero.
+
+## Prompt 3268: Team Board: label exact active filters when sharing a snapshot
+
+**Status:** Verified on main (15fa702b7b964d4c357deb820ad905503dfe846a). Not deployed.
+
+**Prompt:** Show exact named or No milestone and task-type filters in the snapshot review and generated title. Include optional exact filter identity when detecting a changed frozen review, even when two lists happen to contain the same rows. Preserve existing rows, audience, notes, publish semantics and unfiltered shape.
+
+**Verification:** 145 offline tests and scoped Team Board TypeScript passed; three opt-ins skipped. Six baseline regressions reproduced. Portal reader compatibility checked in source only; no live publication or recipient UI.
+
+## Prompt 3269: Files: check an unconfirmed copy instead of trying to create it again
+
+**Status:** Verified on main (6204dec41087e17f3891c19a370a82767f0bd230). Not deployed.
+
+**Prompt:** After a copy’s outcome is uncertain, preserve the submitted name and draft. Offer an exact read-only Check and report whether the readable destination contents match without attributing the write. Do not retry the same Create, reopen the source, widen permissions, or write Recent history. Allow a different new name as a separate deliberate action.
+
+**Verification:** 201 offline Files tests and TypeScript passed. Six intended prior failures reproduced. Large, binary or unreadable copies remain unverified; no native filesystem test.
+
+## Prompt 3270: Mini onboarding: recheck the workspace after a confirmed invite
+
+**Status:** Verified on main (0ee771dc33f38ce386b7f454fb084da15e49da8c). Not deployed.
+
+**Prompt:** When an invite acceptance returns the exact account but its workspace lookup fails or lags, offer Check workspace without repeating registration. Only use the exact connected account result. Do not persist credentials or automatically activate another account; preserve genuine join failures and historical response behavior.
+
+**Verification:** 40 offline onboarding tests and scoped Shell TypeScript passed. Old fixture exposed a second registration. Corrected fixture coalesces one deliberate read and issues no repeat join or activation; no live account used.
+
+## Prompt 3271: Agent rehearsal: retire stale dismissal confirmation during a fresh result check
+
+**Status:** Verified on main (e8d9e267d890c7a753a80118ec7b385965fe4b6a). Not deployed.
+
+**Prompt:** Clear earlier absence and the matching dismissal confirmation when explicitly checking the rehearsal result again. Pending and failed checks must not authorize a dismissal. Fresh absence lets the user review a new dismissal; a recovered receipt is shown normally. Do not touch journal semantics or invoke an action.
+
+**Verification:** 10 offline Agent tests and TypeScript passed. Two failed old UI cases reproduced; fixture makes exactly three reads and no dismiss, preview or run calls.
+
+## Prompt 3272: Browser: keep delayed page recovery errors on the right visit
+
+**Status:** Verified on main (3c35f618a1c0ed359a9622fffdb02d2822d9787c). Not deployed.
+
+**Prompt:** Display a failed retry or fallback error only for the exact current visit and pending recovery. A different tab or a newer visit to the same address must not inherit it. Keep honest feedback and deliberate retry for the same visit without adding engine actions.
+
+**Verification:** 106 offline Browser tests and TypeScript passed. Two old regressions reproduced with fake actions; no engine, native focus or network coverage.
+
+## Prompt 3273: Canvas Next Version: skip a completion reply to feedback already resolved
+
+**Status:** Verified on main (2a6d821891fb413ae594701b5d55dd6c792c2e78). Not deployed.
+
+**Prompt:** After placing a version, do not post an automatic completion note to the exact feedback thread if a teammate resolved it while the version was pending. Keep the placed version and unrelated open replies, including the existing retained-thread behavior, and report the skipped thread separately. Do not reopen, resend or run the Agent again.
+
+**Verification:** 66 offline Canvas tests and TypeScript passed. A two-actor fixture reproduced the old unwanted reply and verified only the still-open thread received one; no live Portal or provider.

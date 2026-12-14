@@ -148,7 +148,7 @@ export interface PlaceDeps {
   versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
   feedback: Pick<CollabRoom<Note, never>, "update" | "readOnly"> | null;
   /** Check the current original thread and the placed destination immediately before an automatic receipt. */
-  receiptBlocked?(thread: ThreadId, destination: ShapeId): "original" | "destination" | undefined;
+  receiptBlocked?(thread: ThreadId, destination: ShapeId): "original" | "destination" | "resolved" | undefined;
   /** Recheck the exact live board, version record and thread just before adding link metadata. */
   canLinkReply?(revision: ReviewRevision, seq: number, thread: ThreadId): boolean;
   rand?: () => VersionId;
@@ -184,7 +184,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
       } else historyUnconfirmed = true;
     } catch { late.push(history); }
   } else late.push(history);
-  let receipts = 0, pendingReceipts = 0, unconfirmedReceipts = 0, retiredReceipts = 0, unavailableDestination = 0;
+  let receipts = 0, pendingReceipts = 0, unconfirmedReceipts = 0, retiredReceipts = 0, resolvedReceipts = 0, unavailableDestination = 0;
   if (d.feedback && !d.feedback.readOnly) {
     const author = miniAuthor(d.me);
     for (const a of d.proposal.answers) {
@@ -193,6 +193,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
         const blocked = d.receiptBlocked?.(thread, made.frame);
         if (blocked === "original") { retiredReceipts++; continue; }
         if (blocked === "destination") { unavailableDestination++; continue; }
+        if (blocked === "resolved") { resolvedReceipts++; continue; }
         const note = newReply(thread, author, receiptText(a, label), d.now);
         if (confirmed?.answered.includes(thread) && d.canLinkReply?.(confirmed.revision, confirmed.seq, thread)) {
           note.reviewRevision = confirmed.revision;
@@ -211,7 +212,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
       } catch { /* counted below */ }
     }
   }
-  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts - unconfirmedReceipts - retiredReceipts - unavailableDestination;
+  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts - unconfirmedReceipts - retiredReceipts - resolvedReceipts - unavailableDestination;
   const receiptCount = (count: number) => `${count} comment receipt${count === 1 ? "" : "s"}`;
   if (pendingReceipts) pending.push(receiptCount(pendingReceipts));
   if (failedReceipts) late.push(receiptCount(failedReceipts));
@@ -219,6 +220,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
     ...(historyUnconfirmed ? [`Could not confirm ${history}.`] : []),
     ...(unconfirmedReceipts ? [`Could not confirm ${receiptCount(unconfirmedReceipts)}.`] : []),
     ...(retiredReceipts ? [`Skipped ${receiptCount(retiredReceipts)} because the original feedback was no longer available.`] : []),
+    ...(resolvedReceipts ? [`Skipped ${receiptCount(resolvedReceipts)} because the original ${resolvedReceipts === 1 ? "thread was" : "threads were"} already resolved.`] : []),
     ...(unavailableDestination ? [`Skipped ${receiptCount(unavailableDestination)} because the new version frame could not be confirmed.`] : []),
     ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
     ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),

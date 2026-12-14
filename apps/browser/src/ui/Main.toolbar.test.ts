@@ -791,6 +791,51 @@ it.each(["repeat Built-in", "competing Retry"] as const)(
   },
 );
 
+it.each([
+  ["Try again", "different tab"],
+  ["Open in Built-in", "new same-address visit"],
+  ["Try again", "same failed visit"],
+  ["Open in Built-in", "same failed visit"],
+] as const)("only shows a delayed %s refusal on its own failed visit (%s)", async (label, changed) => {
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "", other = "";
+  await act(async () => {
+    id = await openTab("https://failed-page.fixture.invalid/recovery-feedback");
+    other = await openTab("https://other-page.fixture.invalid/", { activate: false });
+  });
+  const old = pages.peek();
+  const failure = { failed: "Synthetic first failure.", failedEngine: "chromium", loading: false, loadStart: 1 };
+  const issue = "Could not complete the previous fake recovery.";
+  let fail!: (e: Error) => void;
+  const held = new Promise<void>((_, reject) => { fail = reject; });
+  const run = label === "Try again" ? retryPage : useBuiltIn;
+  run.mockClear().mockReturnValueOnce(held);
+  const button = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await act(() => { pages.value = { ...old, [id]: failure }; });
+    await act(() => button().click());
+    expect(run).toHaveBeenCalledExactlyOnceWith(id);
+    await act(async () => {
+      if (changed === "different tab") tabs.value = { ...tabs.peek(), activeId: other };
+      if (changed === "new same-address visit") pages.value = { ...pages.peek(), [id]: { ...failure, loadStart: 2 } };
+      fail(new Error(issue));
+      await held.catch(() => {});
+    });
+    if (changed === "same failed visit") {
+      expect(root.textContent).toContain(issue);
+      await act(() => button().click());
+      expect(run.mock.calls).toEqual([[id], [id]]);
+    } else {
+      expect(root.textContent).not.toContain(issue);
+      expect(run).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    fail(new Error(issue));
+    pages.value = old;
+  }
+});
+
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
