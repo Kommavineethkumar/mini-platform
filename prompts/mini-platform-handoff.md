@@ -26734,3 +26734,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When same-folder Retry removes the focused button, move focus to the workspace filter immediately. Do not steal focus from another control or after the read finishes.
 
 **Verification:** 182 focused offline tests and Files TypeScript passed. Checked focused and unfocused retry, read deduplication, and pending-to-settled focus ownership. No native check.
+
+## Prompt 3144: Portal delivery decision recovers on exact report retry
+
+**Status:** Verified on main (9fc47c4883d03c064ff79788dcd8d8e6cee265ee). Not deployed.
+
+**Prompt:** If a delivery-decision reply was unconfirmed and exact revision read failed, Retry report must reconcile whether that exact decision was recorded without resending it or reopening a decision.
+
+**Verification:** 17 focused Portal tests and scoped TypeScript passed. Covered recorded and undecided fixture readbacks and no second POST. No live decision or deployment.
+
+## Prompt 3145: Agent transcript serializes interrupted-run choices
+
+**Status:** Verified on main (533e2d95097897acff9be061ad8870524c960709). Not deployed.
+
+**Prompt:** Use the Run Details recovery control in chat for the exact run. Name the pending Resume or Discard, prevent opposing clicks, and keep unconfirmed feedback attached to the original run.
+
+**Verification:** 72 focused transcript and Run Details tests, plus Agent TypeScript. Old transcript dispatched duplicates; fixed fixture dispatches once and ignores late settlement on a changed run. No live model stream.
+
+## Prompt 3146: Browser Start offers Dashboard recovery after expiry
+
+**Status:** Verified on main (0f89ce78bdcb4478f9cb77fab41770897486b22a). Not deployed.
+
+**Prompt:** When the last same-workspace Dashboard card expires in an untouched Browser tab, remove stale figures but retain the existing recovery link without fetching again or widening scope.
+
+**Verification:** 209 focused tests and Browser TypeScript passed. Exact fake-clock expiry and visibility recovery checked; Dashboard opens only on click, and private tabs, disabled widgets and other workspaces remain unaffected. No installed verification.
