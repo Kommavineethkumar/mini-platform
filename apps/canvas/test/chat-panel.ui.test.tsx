@@ -267,7 +267,9 @@ it("does not send or close twice from a dismissed Canvas chat", async () => {
 });
 
 
-it.each(["saved", "changed", "no saved copy"] as const)("protects only a nonmatching Chat draft on header Close: %s", async mode => {
+it.each((["saved", "changed", "no saved copy"] as const).flatMap(mode =>
+  (["header Close", "composer Escape"] as const).map(via => ({ mode, via }))))(
+  "protects only a nonmatching Chat draft on $via: $mode", async ({ mode, via }) => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
   const chat: CanvasChat = {
@@ -293,9 +295,11 @@ it.each(["saved", "changed", "no saved copy"] as const)("protects only a nonmatc
     if (!button) throw new Error(`Missing ${name}`);
     return button;
   };
+  const tryClose = () => via === "header Close" ? header.click() :
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   const reads = recordRead.mock.calls.length;
   if (mode !== "saved") await act(() => type("Unsaved exact text."));
-  await act(() => { header.click(); });
+  await act(() => { tryClose(); });
   if (mode !== "saved") {
     expect(close).not.toHaveBeenCalled();
     expect(field.value).toBe("Unsaved exact text.");
@@ -303,14 +307,14 @@ it.each(["saved", "changed", "no saved copy"] as const)("protects only a nonmatc
     await act(() => { action("Keep chat open").click(); confirm.click(); });
     expect(close).not.toHaveBeenCalled();
     expect(field.value).toBe("Unsaved exact text.");
-    await act(() => { header.click(); });
+    await act(() => { tryClose(); });
     await act(() => { confirm.click(); });
     expect(close).not.toHaveBeenCalled();
     const stale = action("Discard message and close");
     await act(() => { type("New draft after review."); stale.click(); });
     expect(close).not.toHaveBeenCalled();
     expect(field.value).toBe("New draft after review.");
-    await act(() => { header.click(); });
+    await act(() => { tryClose(); });
     await act(() => { action("Discard message and close").click(); });
   }
   expect(close).toHaveBeenCalledTimes(1);
@@ -428,13 +432,20 @@ it("keeps Canvas room chat open when Escape repeats after dismissing mentions", 
   const pressEscape = (repeat = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
   await act(() => { pressEscape(); });
   expect(root.querySelector('[role="option"]')).toBeNull();
+  expect(root.querySelector('[role="alertdialog"]')).toBeNull();
   expect(close).not.toHaveBeenCalled();
   await act(() => { pressEscape(true); pressEscape(true); });
   expect(close).not.toHaveBeenCalled();
   expect(field.value).toBe("Need @Tes");
   expect(send).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alertdialog"]')).toBeNull();
   await act(() => { pressEscape(); });
+  expect(close).not.toHaveBeenCalled();
+  const confirm = [...root.querySelectorAll("button")].find(b => b.textContent === "Discard message and close");
+  if (!confirm) throw new Error("Missing close review");
+  await act(() => { confirm.click(); });
   expect(close).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("fades the message log at the edge that hides messages", async () => {
