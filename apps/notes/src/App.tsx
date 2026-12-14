@@ -1087,6 +1087,10 @@ export function App() {
   const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
   const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
   const handOff = () => {
+    if (composingNote()) {
+      announce("Finish typing before handing off these items.");
+      return;
+    }
     const latestItems = extractActionItems(draft);
     mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
     mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
