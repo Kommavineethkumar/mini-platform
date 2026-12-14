@@ -28454,3 +28454,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If you change Task Sheet decision templates, preserve the exact Notes composition even before the interface repaints. After composition completes, let one deliberate insert preserve the final text and follow the normal explicit Save flow.
 
 **Verification:** Red on same-turn insertion; 83 offline task-sheet checks and full Team Board type-check passed (one opt-in skipped). No live or native verification.
+
+## Prompt 3359: Limit Reader citation quotes to the current PDF page
+
+**Status:** Verified on main (eece28a261c6c6f379de2a9cb5cff66ad1c698cd). Not deployed.
+
+**Prompt:** Keep Copy citation scoped to the exact active PDF page. Quote only a selection wholly inside that page and PDF stage; other-page, outside-stage and empty selections must produce the plain active-page citation. Preserve existing clipboard completion and navigation guards.
+
+**Verification:** Two regressions failed on old source with a same-page control. Candidate passed 36 offline tests and Reader TypeScript. Synthetic clipboard only.
+
+## Prompt 3360: Protect unsent Portal service requests on Close and Escape
+
+**Status:** Verified on main (cee9a53d0e75d9492ac3e028042c09acc8f53025). Not deployed.
+
+**Prompt:** Use the exact unsent Objective and Acceptance draft when guarding Portal Agent service-directory Close and Escape. Keep the draft or explicitly discard it. A stale confirmation must not act after editing, and dismissal must never send or update a receipt.
+
+**Verification:** 20 focused offline rendered checks and scoped TypeScript passed. Old code lost the draft; no real account, native app or deployment.
+
+## Prompt 3361: Refresh Agent Mail when the exact bot roster changes
+
+**Status:** Verified on main (d5b8588ff01b2bc09fe72c50a76b40e6ce0a53d8). Not deployed.
+
+**Prompt:** Key Agent Mail refresh to current bot identities, not the size of the roster. Hide removed bots even if their earlier reads finish late, wait for current rows before showing totals, and do not reload on reordering. Keep existing read coalescing and never dispatch a mail action.
+
+**Verification:** Old renderer showed the removed bot subject. Candidate passed 20 focused offline Mail tests and Agent TypeScript with synthetic bots only.
