@@ -26582,3 +26582,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not submit partial password text while the input method is composing. A fresh explicit submit after composition uses the exact final field value while preserving per-document and cancellation guards.
 
 **Verification:** The old rendered case passed interim characters to the fake unlock. 119 scoped tests and independent Reader TypeScript passed. No real password, encrypted file, or native IME was used.
+
+## Prompt 3125: Wait for finished Team Skill text before publishing in Portal
+
+**Status:** Verified on main (21ee7d845f255951432566293d1ca534b8eafba7). Not deployed.
+
+**Prompt:** Never publish interim instruction text while its input method is composing. Remember the final composition value immediately; publish it only on a subsequent explicit action. Existing role, permission, and save semantics stay unchanged.
+
+**Verification:** Old synthetic UI submitted interim characters. 35 focused tests and independent Portal TypeScript passed; six opt-ins skipped. No real publication or provider activity.
+
+## Prompt 3126: Wait for the selected Bot Studio avatar before Save
+
+**Status:** Verified on main (fb073403c3511ee14d6182a4f2db851a04e4c374). Not deployed.
+
+**Prompt:** Guard Save while the currently selected picture is decoding; do not report a text-only partial save as the full profile. Discard, Remove, and a different selection retire stale picture reads. Saving still requires a deliberate click.
+
+**Verification:** Two old fixture cases submitted an incomplete profile. 15 focused offline tests and independent Agent TypeScript passed. No automatic save, real avatar, or model run.
+
+## Prompt 3127: Keep newly saved Browser site mute choices through an older read
+
+**Status:** Verified on main (1e70f1ec8386d67218de93bd973f8bc4129d7163). Not deployed.
+
+**Prompt:** An earlier same-workspace read must not undo a newer confirmed Mute or Unmute rule for later tabs. Keep exact port and workspace boundaries, and allow later complete peer reads to update the list.
+
+**Verification:** Two intended old fixture flags were wrong. 197 focused tests across four suites and independent Browser TypeScript passed. No native audio or real network.
