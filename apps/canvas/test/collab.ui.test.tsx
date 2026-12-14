@@ -2933,21 +2933,21 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
   });
 
-  it("keeps the exact private frame draft readable when a teammate fills the comments room", async () => {
+  it.each([true, false])("keeps the exact private frame draft readable when a teammate fills the comments room (saved: %s)", async saved => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
     const local = fakeKv();
     const exchange = vi.spyOn(local, "compareExchange");
-    mocks.kv = local;
+    if (saved) mocks.kv = local;
     await mount(teamScope("member"));
     await pickFrame(1);
     await click(commentButton());
     await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
     const draft = "  Keep this review\nUntil there is space  ";
     await fillFrame(1, draft);
-    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
-    const frameKey = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    if (saved) await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const frameKey = saved ? must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key") : undefined;
     const before = exchange.mock.calls.length;
     const comments = net.room(FEEDBACK_ROOM);
 
@@ -2957,10 +2957,11 @@ describe("Comments on frames", () => {
     await act(async () => { await notes.batch(peer); });
     await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
     const copy = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
-    expect(copy?.labels?.[0]?.textContent).toBe("Saved draft for Frame 1");
-    expect(copy?.value).toBe(draft);
+    expect(copy?.value, "the exact private draft must remain copyable when the room fills").toBe(draft);
+    expect(copy?.readOnly).toBe(true);
+    expect(copy?.labels?.[0]?.textContent).toBe(saved ? "Saved draft for Frame 1" : "Unsent comment for Frame 1");
     expect(host.querySelector('.feedback button[type="submit"]')).toBeNull();
-    expect(await local.get(frameKey)).toEqual({ text: draft });
+    if (frameKey) expect(await local.get(frameKey)).toEqual({ text: draft });
     expect(exchange.mock.calls).toHaveLength(before);
     expect(comments.log).toEqual(peer.map(({ id }) => expect.objectContaining({ op: "set", id })));
 

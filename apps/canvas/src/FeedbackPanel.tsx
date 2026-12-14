@@ -343,6 +343,12 @@ export function FeedbackPanel(p: FeedbackProps) {
                 }
               }} />
       )}
+      {roomVisible && !readOnly && roomFull && !draftStorage && focus && frameDraft?.text.trim() &&
+        !localFeedback.sendingFrame.has(focus) && <div class="chat-compose">
+          <label class="chat-input">Unsent comment for {p.frameName(focus)}
+            <textarea class="inp" rows={2} value={frameDraft.text} readOnly />
+          </label>
+        </div>}
       {roomVisible && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
