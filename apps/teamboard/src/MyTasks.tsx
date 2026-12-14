@@ -141,6 +141,19 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return true;
   }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);
 
+  const openShownTask = (shown: MyTask) => {
+    if (!scope.active) return;
+    // The displayed row may lag an accepted refresh or remain on screen after a failed one.
+    const matches = scope.confirmed?.filter(task => task.id === shown.id);
+    const current = matches?.length === 1 ? matches[0] : undefined;
+    if (!current || current.done || bare(current.scope.workspace.id) !== bare(shown.scope.workspace.id) ||
+        bare(current.scope.project?.id) !== bare(shown.scope.project?.id)) {
+      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      return;
+    }
+    openTask(current);
+  };
+
   // The shell can deliver its click back to the My Tasks pane that published the row.
   useEffect(() => onSidebarActivate(id => {
     if (!scope.active) return false;
@@ -188,7 +201,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             {g.items.map((t) => {
               const d = dueInfo(t.due, today);
               return (
-                <div key={t.id}><button type="button" class="mine" onClick={() => openTask(t)}>
+                <div key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
                     <span class="mine-title">{t.title}</span>

@@ -195,3 +195,50 @@ it("opens an assignment from its visible My Tasks owner in the exact project and
   expect(fixture.openView).toHaveBeenCalledTimes(2);
   expect(fixture.read).toHaveBeenCalledTimes(2);
 });
+
+it.each(["unavailable", "reassigned", "moved"] as const)(
+  "does not open an outdated visible My Tasks assignment when its refresh is %s", async outcome => {
+    const [base] = tasks("Release checklist");
+    if (!base) throw new Error("Missing assignment fixture");
+    const team = { id: "release", name: "Release team" };
+    const assignment = (id: string, project: string) => ({
+      ...base, id, workspaceId: team.id, projectId: project, scope: { workspace: team, project: { id: project, name: project } },
+    });
+    const original = assignment("exact", "Original project");
+    const decoy = assignment("decoy", "Parallel project");
+    const moved = assignment("exact", "New project");
+    fixture.read.mockResolvedValueOnce([original, decoy]);
+    if (outcome === "unavailable") fixture.read.mockRejectedValueOnce(new Error("Could not refresh assigned tasks"));
+    fixture.read.mockResolvedValueOnce(outcome === "reassigned" ? [decoy] : [decoy, moved]);
+    await renderPanel("acct");
+    const row = (project: string) => [...root.querySelectorAll<HTMLButtonElement>("button.mine")].find(b => b.textContent?.includes(project));
+    await vi.waitFor(() => expect(row("Original project")).toBeDefined());
+    const earlier = row("Original project")!;
+    let attempted = false;
+    if (outcome === "unavailable") {
+      await refresh();
+      await vi.waitFor(() => expect(root.textContent).toContain("Showing your last confirmed tasks."));
+      await act(() => { attempted = true; earlier.click(); });
+    } else {
+      // The accepted list is available to handlers before the preceding rendered row has repainted.
+      fixture.sidebar.mockImplementationOnce(() => { attempted = true; earlier.click(); });
+      await refresh();
+      await vi.waitFor(() => expect(fixture.sidebar).toHaveBeenCalledTimes(2));
+    }
+    expect(attempted).toBe(true);
+    expect(fixture.openView).not.toHaveBeenCalled();
+    expect(fixture.toastError).toHaveBeenCalledWith(expect.stringContaining("could not confirm that assignment"));
+    expect(fixture.read).toHaveBeenCalledTimes(2);
+
+    if (outcome === "unavailable") await refresh();
+    await vi.waitFor(() => expect(row("Original project")).toBeUndefined());
+    const fresh = outcome === "reassigned" ? decoy : moved;
+    const freshRow = row(fresh.projectId);
+    expect(freshRow).toBeDefined();
+    await act(() => freshRow?.click());
+    expect(fixture.openView).toHaveBeenCalledExactlyOnceWith({
+      view: "main", params: { task: fresh.id }, context: { account: "acct", org: "fixture-org", workspace: "acct/release", project: fresh.projectId },
+    });
+    expect(fixture.read).toHaveBeenCalledTimes(outcome === "unavailable" ? 3 : 2);
+  },
+);
