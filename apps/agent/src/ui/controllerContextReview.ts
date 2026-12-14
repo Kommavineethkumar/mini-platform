@@ -120,6 +120,8 @@ export async function launchReview(h: ContextReviewHost, onProblem: ContextRevie
 export async function discardReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
   if (expected && expected !== r) return;
+  // Discard only forgets the draft; it cannot stop a launch already being checked.
+  if (r && launching.has(r)) return;
   opening.delete(h.platform);
   h.set({ contextReview: undefined });
   const draft = r && persisted.get(r);

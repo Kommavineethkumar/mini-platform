@@ -206,7 +206,8 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
         {r.savedCheckFailed
           ? <Button size="sm" disabled={checking === r} onClick={() => void refresh()}>Retry saved context check</Button>
           : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={() => void refresh()}>Review again</Button>}
-        <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
+        <Button size="sm" kind="ghost" disabled={launching} title={launching ? "Wait for Mini to confirm whether the run started." : undefined}
+          onClick={() => { if (pending.current !== r) void c.discardReview(r); }}>Cancel review</Button>
       </footer>
     </section>
   );

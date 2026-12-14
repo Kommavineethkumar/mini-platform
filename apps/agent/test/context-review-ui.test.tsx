@@ -231,6 +231,28 @@ describe("context review panel (Prompt 35)", () => {
     expect(c.launchReview).not.toHaveBeenCalled();
   });
 
+  it("does not offer to cancel the same review while its Launch is being checked", async () => {
+    const c = controller();
+    const r = review({ text: "Reviewed request" });
+    let finish!: (result: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    c.launchReview.mockReturnValueOnce(held);
+    await act(() => render(<ContextReviewPanel c={c as never} s={{ contextReview: r } as UiState} />, root));
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    try {
+      const cancel = control("Cancel review");
+      await act(() => { control("Launch").click(); cancel.click(); });
+      expect(c.launchReview).toHaveBeenCalledExactlyOnceWith(undefined, r);
+      expect(c.discardReview).not.toHaveBeenCalled();
+      expect(cancel.disabled).toBe(true);
+      expect(root.textContent).toContain("Sending this reviewed run…");
+      await act(async () => { finish(false); await held; });
+      expect(cancel.disabled).toBe(false);
+      await act(() => { cancel.click(); });
+      expect(c.discardReview).toHaveBeenCalledExactlyOnceWith(r);
+    } finally { finish(false); }
+  });
+
   it("announces an exact stale context rebuild without blocking edits or carrying it into another review", async () => {
     const c = controller();
     const stale = (text: string) => {
@@ -549,6 +571,28 @@ describe("controller review steps (Prompt 35)", () => {
     await reviews.toggleItem(h, item.id, original);
     expect(h.state.contextReview?.removed).toEqual([item.id]);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the saved review if a cancel arrives while the same launch is unresolved", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Review this exact pending launch");
+    const original = need(h.state.contextReview, "original review");
+    let finish!: (accepted: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    const send = vi.spyOn(h, "sendReviewed").mockReturnValue(held);
+    const swap = vi.spyOn(p.store, "compareExchange");
+    const launch = reviews.launchReview(h, undefined, original);
+    try {
+      expect(send).toHaveBeenCalledTimes(1);
+      await reviews.discardReview(h, original);
+      expect(h.state.contextReview).toBe(original);
+      expect(swap).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    } finally { finish(false); await launch; }
+    await reviews.discardReview(h, original);
+    expect(h.state.contextReview).toBeUndefined();
+    expect(swap).toHaveBeenCalledTimes(1);
   });
 
   it("does not delete a newer review saved by another view while Launch is pending", async () => {
