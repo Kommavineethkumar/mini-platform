@@ -24572,3 +24572,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a later Shared Playbooks results page fails, allow a single-flight Retry using the same active query, filter and cursor. Preserve the page history so Previous still goes to the immediately preceding page.
 
 **Verification:** Rendered third-page regression uses one exact mocked GET despite consecutive Retry activations, keeps the search and returns to page two on Previous. 15 focused tests and TypeScript passed. No real Portal, model, send, or native verification.
+
+## Prompt 2875: Canvas Inspect: open pinned threads where they were filed
+
+**Status:** Verified on main (e7adfd6b191b75343b4a23a9b4484d26f826c3c4). Not deployed.
+
+**Prompt:** When a teammate moves a shape, Reply in Comments must open the thread’s original filed frame, not the shape’s current frame. Offer exact targets for multiple frames and All Comments when the original frame is gone. Preserve keyboard handoff and send nothing.
+
+**Verification:** Three rendered teammate fixtures reproduce wrong routing after move, mixed thread groups, and a removed original frame. Candidate passes all three with no writes; 44 focused tests and TypeScript passed, remainder filtered or opt-in. Not deployed or native verified.
+
+## Prompt 2876: Team Board Timeline: preserve a teammate’s newer due date if an older move confirms late
+
+**Status:** Verified on main (eb1317ff27cecc2f16add6433c503596cae70a81). Not deployed.
+
+**Prompt:** After a shared Timeline drag, apply an exact receipt only if it does not replace a newer due date already shown for that task. Say that the board has a newer date rather than announce the older move as current. Don’t retry automatically.
+
+**Verification:** Rendered pointer drag, simulated PATCH, teammate refresh, and deferred receipt reproduce an obsolete pill move and announcement on original code. Patched version preserves current date with one original write; all 88 focused tests and TypeScript passed. No deployed or native verification.
+
+## Prompt 2877: Browser: keep the New Tab profile you selected when an old read returns
+
+**Status:** Verified on main (dd412d5deb73151feb7ac6e5e987a060bfa3ce3e). Not deployed.
+
+**Prompt:** A default-profile read started before your explicit choice or while it saves must not overwrite that choice. Still accept the refreshed profile list and keep the established fallback for a subsequent read of a removed profile.
+
+**Verification:** Real new-tab reducer regressions open an ordinary tab after a stale read both before choice and during save. Both now use the chosen identity; isolated storage confirms the write and the refreshed list still includes a new profile. 26 focused tests and TypeScript passed. No native profile or sign-in persistence claim.
