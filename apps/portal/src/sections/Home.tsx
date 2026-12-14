@@ -85,6 +85,16 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const currentSkills = skills.loading || skills.error ? undefined : skills.data;
   // Older Portals have no skills route; transient errors can be checked again.
   const skillReadFailed = !!skills.error && skills.error.status !== 404 && !isForbidden(skills.error);
+  const skillScope = JSON.stringify([s.account, s.me.user.id, org]);
+  const skillRetry = useRef({ scope: skillScope, pending: false });
+  if (skillRetry.current.scope !== skillScope) skillRetry.current = { scope: skillScope, pending: false };
+  const skillAttempt = skillRetry.current;
+  const retrySkills = async () => {
+    if (skillRetry.current !== skillAttempt || skillAttempt.pending || !skillReadFailed) return;
+    skillAttempt.pending = true;
+    try { await skills.reload(); } finally { skillAttempt.pending = false; }
+  };
+  const checkingSkills = skills.loading && skillAttempt.pending;
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
   // People and approvals are counted only where the role may see them: a member without a directory or an Approvals section sees neither number.
@@ -265,8 +275,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
         </div>
       )}
 
-      {skillReadFailed && <Section title="Team skills" right={<Button size="sm" disabled={skills.loading} onClick={() => void skills.reload()}>Retry team skills</Button>}>
-        <p class="muted" role="status">Mini couldn’t check team skills.</p>
+      {(skillReadFailed || checkingSkills) && <Section title="Team skills"
+        right={<Button size="sm" disabled={checkingSkills} onClick={() => void retrySkills()}>Retry team skills</Button>}>
+        <p class="muted" role="status">{checkingSkills ? "Checking team skills…" : "Mini couldn’t check team skills."}</p>
       </Section>}
       {!!currentSkills?.length && (
         <Section title="Team skills" sub={`${currentSkills.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
