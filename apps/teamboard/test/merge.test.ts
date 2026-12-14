@@ -157,6 +157,75 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
   } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });
 
+it.each(["same", "changed", "failed"] as const)("keeps unsent choices on a directly repeated Compare only when the proof is %s", async mode => {
+  const left = { id: "left", createdBy: { id: "one", name: "One" }, createdAt: 1 };
+  const right = { id: "right", createdBy: { id: "two", name: "Two" }, createdAt: 2 };
+  const comparison = {
+    taskId: "task", left, right, mergeRevision: "a".repeat(64), safePatch: { notes: "Verified teammate notes" },
+    conflicts: [{ field: "title" as const, current: "Existing title", left: "One’s title", right: "Two’s title" }],
+  };
+  let settle!: (value: typeof comparison) => void;
+  let refuse!: (error: Error) => void;
+  const held = new Promise<typeof comparison>((resolve, reject) => { settle = resolve; refuse = reject; });
+  const tools = {
+    list: vi.fn().mockResolvedValue({ proposals: [left, right], applyReceipts: false }),
+    preview: vi.fn<ProposalTools["preview"]>().mockResolvedValueOnce(comparison).mockReturnValueOnce(held).mockResolvedValueOnce(comparison),
+    apply: vi.fn(), receipt: vi.fn(), current: vi.fn(),
+  } satisfies ProposalTools;
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue({
+    account: "acct", org: "org", workspace: "acct/workspace", project: "project",
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const radios = () => [...root.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  try {
+    await act(() => render(h(TaskProposals, { id: "task", actor: "reviewer", writable: true, receiptStore: null, tools,
+      onClose() {}, onApplied() {} }), root));
+    await vi.waitFor(() => expect(root.querySelector('option[value="right"]')).not.toBeNull());
+    await act(() => [...root.querySelectorAll("select")].forEach((select, i) => {
+      select.value = i ? right.id : left.id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }));
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(radios()).toHaveLength(3));
+    await act(() => must(radios()[1], "second teammate").click());
+    expect(radios()[1]?.checked).toBe(true);
+    const compare = button("Compare"), apply = button("Apply compared edits");
+    expect(apply.disabled).toBe(false);
+
+    await act(() => { compare.click(); compare.click(); apply.click(); });
+    expect(tools.preview.mock.calls).toEqual([["task", "left", "right"], ["task", "left", "right"]]);
+    expect(radios()).toHaveLength(0);
+    expect(apply.disabled).toBe(true);
+    expect(tools.apply).not.toHaveBeenCalled();
+
+    if (mode === "failed") {
+      await act(async () => { refuse(new Error("Could not compare the proposals")); await held.catch(() => {}); });
+      expect(root.textContent).toContain("Could not compare the proposals");
+      expect(radios()).toHaveLength(0);
+      expect(apply.disabled).toBe(true);
+      await act(() => compare.click());
+    } else {
+      const latest = mode === "same" ? comparison : { ...comparison,
+        conflicts: [{ ...must(comparison.conflicts[0]), right: "Two’s revised title" }],
+      };
+      await act(async () => { settle(latest); await held; });
+    }
+    await vi.waitFor(() => expect(radios()).toHaveLength(3));
+    expect(radios()[1]?.checked).toBe(mode === "same");
+    expect(apply.disabled).toBe(mode !== "same");
+    expect(tools.list.mock.calls).toEqual([["task"]]);
+    expect(tools.preview).toHaveBeenCalledTimes(mode === "failed" ? 3 : 2);
+    expect(tools.apply).not.toHaveBeenCalled();
+    expect(tools.receipt).not.toHaveBeenCalled();
+  } finally {
+    settle(comparison);
+    await act(() => render(null, root));
+    root.remove();
+    context.mockRestore();
+  }
+});
+
 it.each(["same", "changed conflict", "changed safe text", "changed revision", "different same-name proposal",
   "scope returns", "actor changes", "permission returns", "refused", "compare timeout then same",
   "compare timeout then changed conflict", "compare refused then same", "compare incomplete then same",
