@@ -22624,3 +22624,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the control as its mode changes, and ignore held Enter so it cannot immediately reverse the choice. Leave unrelated focus and navigation unchanged.
 
 **Verification:** Two intended offline failures; 114 related tests and Browser TypeScript passed, one installed opt-in skipped. No native or assistive-technology test.
+
+## Prompt 2632: Portal Agent Services preserves an unsent request on directory refresh
+
+**Status:** Verified on main (90261f92191c9740e2fd7f9c7a961046f3a03f9f). Not deployed.
+
+**Prompt:** Keep the current objective and criteria unless the user chooses Discard draft and refresh. Retire the choice after text changes; clean refresh and saved-request handling are unchanged.
+
+**Verification:** One intended old draft-loss failure; 17 focused offline tests and TypeScript passed. No service request or live provider.
