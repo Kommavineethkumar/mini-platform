@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
@@ -35,20 +35,22 @@ import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
+type PanelPending = { loading?: ComponentChildren; onLoadFailed?: () => void };
+
 /** Defer secondary modal/panel chunks until first open; subsequent opens render synchronously from cache. */
-function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P & PanelPending> {
   let cached: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
-  return function LazyPanel(props: P) {
+  return function LazyPanel(props: P & PanelPending) {
     const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
     useEffect(() => {
       if (cached) { setComp(() => cached); return; }
       let live = true;
       pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      pending.then((c) => { if (live) setComp(() => c); }, () => { if (live) props.onLoadFailed?.(); });
       return () => { live = false; };
     }, []);
-    return Comp ? <Comp {...props} /> : null;
+    return Comp ? <Comp {...props} /> : props.loading ?? null;
   };
 }
 
@@ -99,9 +101,9 @@ export function App() {
   const [sidebar, setSidebar] = useState(false);
   const [tab, setTab] = useState<"outline" | "pages" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
-  // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
-  // or replaced document ends the presentation without a second state to keep in step.
-  const [presentGen, setPresentGen] = useState<number | null>(null);
+  // Presentation belongs to this document and this opening, even if the person exits and immediately tries again.
+  const [presented, setPresented] = useState<{ generation: number; visit: number } | null>(null);
+  const presentVisit = useRef(0);
   const [settledFind, setQuery] = useState("");
   const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
   const menuVisit = useRef(0);
@@ -133,8 +135,9 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number }>();
-  const notice = noticeEntry?.text ?? "";
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number; presentationGeneration?: number }>();
+  const notice = noticeEntry?.presentationGeneration !== undefined && noticeEntry.presentationGeneration !== s.generation
+    ? "" : noticeEntry?.text ?? "";
   const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -185,7 +188,7 @@ export function App() {
   const reflowModel = model ?? s.preview;
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
-  const presenting = ready && presentGen === s.generation && view === "page";
+  const presenting = ready && presented?.generation === s.generation && view === "page";
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor === s.generation;
@@ -240,15 +243,16 @@ export function App() {
     if (session.state.status !== "ready" || ui.current.view() !== "page" || L.properties || L.shortcuts) return;
     L.popover = ""; setPopover("");
     L.findOpen = false; setFindOpen(false); setFindText("");
+    setNoticeEntry((current) => current?.presentationGeneration !== undefined ? undefined : current);
     L.presenting = true; presentFrom.current = from;
-    setPresentGen(session.state.generation);
+    setPresented({ generation: session.state.generation, visit: ++presentVisit.current });
   };
-  const leavePresenting = () => { layers.current.presenting = false; setPresentGen(null); };
+  const leavePresenting = () => { presentVisit.current++; layers.current.presenting = false; setPresented(null); };
   useEffect(() => {
     layers.current.presenting = presenting;
     // The document closed, another opened, or the view changed under the presentation.
-    if (!presenting && presentGen !== null) setPresentGen(null);
-  }, [presenting, presentGen]);
+    if (!presenting && presented !== null) leavePresenting();
+  }, [presenting, presented]);
   const wasPresenting = useRef(false);
   useEffect(() => {
     const was = wasPresenting.current;
@@ -1066,9 +1070,17 @@ export function App() {
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
     const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
-    return presenting
-      ? <Presentation page={s.page} pages={s.pages} onGo={go} onExit={leavePresenting}>{scrollerEl}</Presentation>
-      : scrollerEl;
+    if (!presenting || !presented) return scrollerEl;
+    const current = () => layers.current.presenting && presented.visit === presentVisit.current
+      && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
+    return <Presentation key={presented.visit} page={s.page} pages={s.pages} onGo={go} onExit={leavePresenting}
+      loading={<div class="center"><p role="status">Opening presentation…</p>
+        <Button onClick={() => { if (current()) leavePresenting(); }}>Back to PDF</Button></div>}
+      onLoadFailed={() => {
+        if (!current()) return;
+        leavePresenting();
+        setNoticeEntry({ text: "Couldn’t open presentation. Your PDF is still open.", presentationGeneration: presented.generation });
+      }}>{scrollerEl}</Presentation>;
   };
 
   return (
