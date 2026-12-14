@@ -829,6 +829,38 @@ describe("Checkpoints rewind", () => {
     },
   );
 
+  it.each(["discard", "cancel then reopen"] as const)("keeps the first Files discard review destination when a later Mini link arrives: %s", async choice => {
+    await mount();
+    await click(byText("Edit"));
+    const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+    await type(editor, "# Keep until my choice");
+    const counts = () => [apiMocks.read.mock.calls.length, apiMocks.list.mock.calls.length, apiMocks.write.mock.calls.length];
+    const [reads, lists, writes] = counts();
+    const link = (path: string) => sdkMocks.command?.({ name: "view.params", args: { path } });
+    await act(() => link("first.md"));
+    expect(byText("Discard changes")).toBeTruthy();
+    await act(() => link("later.md"));
+    expect(byText("Discard changes")).toBeTruthy();
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe("# Keep until my choice");
+    expect(counts()).toEqual([reads, lists, writes]);
+    if (choice === "cancel then reopen") {
+      await click(byText("Keep editing"));
+      expect(byText("Discard changes")).toBeNull();
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(counts()).toEqual([reads, lists, writes]);
+      await act(() => link("later.md"));
+      expect(byText("Discard changes")).toBeTruthy();
+    }
+    await click(byText("Discard changes"));
+    const destination = choice === "discard" ? "first.md" : "later.md";
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([[destination]]);
+    expect(apiMocks.list.mock.calls.slice(lists)).toEqual([["", true]]);
+    expect(apiMocks.write).toHaveBeenCalledTimes(writes!);
+    expect(host.querySelector(".preview-path")?.textContent).toBe(destination);
+    expect(byText("Discard changes")).toBeNull();
+  });
+
   it.each(["Control", "Meta"] as const)("does not take %s+Shift+Z away from the editor or filter", async modifier => {
     await mount();
     await click(byText("Edit"));

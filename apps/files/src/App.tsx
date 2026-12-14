@@ -609,6 +609,9 @@ export function App() {
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
       const checkpoints = next?.checkpoints;
       if (typeof next?.path === "string") {
+        // Another plain link must not replace the destination already awaiting this workspace's discard decision.
+        const pending = currentPendingNav.current;
+        if (!checkpoints && pending && pending.workspace === mini.context?.workspace) return;
         if (fileTextComposing()) {
           mini.ui.toast("Finish composing your text, then open the file again.");
           return;
