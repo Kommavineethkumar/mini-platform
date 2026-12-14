@@ -2027,6 +2027,31 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(2);
   });
 
+  it("shows Exploring when a teammate pauses before the presenter shares a first page", async () => {
+    await join();
+    await act(() => follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }));
+    expect(status()).toContain("Waiting for the presenter to share a page.");
+    await act(() => press("Explore on my own"));
+    expect(status()).toBe("Exploring on your own.");
+    expect(button("Rejoin presenter")).toBeDefined();
+    expect(openTab).not.toHaveBeenCalled();
+
+    await act(() => press("Rejoin presenter"));
+    expect(status()).toContain("Waiting for the presenter to share a page.");
+    expect(openTab).not.toHaveBeenCalled();
+    await act(() => press("Explore on my own"));
+
+    const url = "https://walkthrough.fixture.invalid/first";
+    await act(() => follower.apply({ type: "step", step: step(1, url) }));
+    await flush();
+    expect(status()).toContain("Exploring on your own. The presenter is on step 1.");
+    expect(openTab).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(follow).toHaveBeenCalledTimes(1);
+  });
+
   it("opens another walkthrough tab instead of overwriting one the follower navigated away in", async () => {
     await join();
     follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });

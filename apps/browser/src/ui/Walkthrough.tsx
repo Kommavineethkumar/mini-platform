@@ -1143,9 +1143,9 @@ function teammateText(state: FollowState): string {
   if (phase === "notInvited") return "You're in the room. The presenter has to invite you before any page is shown.";
   if (phase === "revoked") return "The presenter took you off this walkthrough.";
   if (phase === "ended") return "The walkthrough has ended.";
-  if (phase === "waiting") return "Waiting for the presenter to share a page.";
   const away = phase === "presenterAway" ? " The presenter is away right now." : "";
   if (state.mode === "exploring") return `Exploring on your own.${state.step ? ` The presenter is on step ${state.step.seq}.` : ""}${away}`;
+  if (phase === "waiting") return "Waiting for the presenter to share a page.";
   return `Following: ${state.step ? `${state.step.title} · ${hostOf(state.step.url)}` : "the presenter"}.${away}`;
 }
 
