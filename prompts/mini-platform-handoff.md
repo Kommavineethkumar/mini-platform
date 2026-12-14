@@ -27822,3 +27822,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an incoming checked link resolves while newer inline text is being edited, keep the exact link pending until deliberate finish and its existing write settles. On unconfirmed save, leave the private recovery copy visible until deliberate dismissal. Preserve original room/link fencing, make no extra lookup or automatic write, and open the checked board once.
 
 **Verification:** 91 offline Canvas tests and TypeScript passed. Three old typed, composing and unconfirmed cases reproduced. Synthetic storage and input only; no live collaboration or native build.
+
+## Prompt 3280: Team Board: retire an approval message when a newer task revision arrives
+
+**Status:** Verified on main (e439af159168904891e21683c0d01f0fa9366f3b). Not deployed.
+
+**Prompt:** Display the local Agent approval confirmation only for the exact mounted task, version and status that the confirmation applies to. A newer rejection or later revision must not inherit it. Do not change decisions, approvals, Run gates, scope, or requests.
+
+**Verification:** 157 offline tests and Team Board TypeScript passed, one opt-in skipped. Three old failures reproduced. Exact test files unchanged when main advanced, and the signed fix was based on the current tip.
+
+## Prompt 3281: Reader Print: let page-range composition keep Escape
+
+**Status:** Verified on main (6d45820ed2540484ce698518bb426b8e8c06ff85). Not deployed.
+
+**Prompt:** Keep the open Print range and the platform key’s default behavior when Escape arrives during an active local input composition, even if the event omitted that flag. Fresh Escape after composition and explicit Cancel still dismiss. Do not print automatically.
+
+**Verification:** 138 offline Reader tests and TypeScript passed. Both old premature closures reproduced. No native or actual print call.
+
+## Prompt 3282: Portal Server: recheck private catalog import status without re-importing
+
+**Status:** Verified on main (6061871f4f820434db8b947ea2b01274a22e5027). Not deployed.
+
+**Prompt:** Keep private catalog status visible when the last import lookup is unavailable. Let the operator issue one exact-account, fresh read and display only confirmed status; preserve a mounted local builder. Do not sign, import, run commands, install, or change member access or global caching.
+
+**Verification:** 26 offline Portal tests and scoped TypeScript passed; four opt-ins skipped. Old recovery control was missing. Fake held check verified no other directory or health reads and no writes.
