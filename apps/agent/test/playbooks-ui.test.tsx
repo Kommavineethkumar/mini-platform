@@ -1270,7 +1270,7 @@ describe("P83 recipient Portal library", () => {
     expect(started).toEqual([]);
   });
 
-  it("distinguishes same-title, same-revision methods before fetching a body", async () => {
+  it("retries the exact failed preview among same-title, same-revision methods", async () => {
     const payload = await createMethod(PROJECT, "Release review");
     const base = `projects/${PROJECT}/playbooks`;
     const row = { projectId: PROJECT, revision: 1, methodHash: payload.methodHash, title: payload.method.title };
@@ -1280,9 +1280,14 @@ describe("P83 recipient Portal library", () => {
       { ...row, publisherId: "publisher-b", playbookId: "method-a" },
     ];
     const chosen = need(entries[1], "entry");
-    const request = vi.fn(async (_account: string, _method: string, actual: string) => actual === base
-      ? { playbooks: entries, hasMore: false }
-      : { playbook: { ...chosen, retiredAt: null, publishedAt: 1800000000000, method: payload.method } });
+    const exact = `${base}/publisher-a/method-b/1`;
+    let attempts = 0;
+    const request = vi.fn(async (_account: string, _method: string, actual: string) => {
+      if (actual === base) return { playbooks: entries, hasMore: false };
+      expect(actual).toBe(exact);
+      if (++attempts === 1) throw new Error("temporary fixture preview failure");
+      return { playbook: { ...chosen, retiredAt: null, publishedAt: 1800000000000, method: payload.method } };
+    });
     const { c, started } = host({ role: "member", kv: new MemoryKv(),
       portal: { projectId: PROJECT, author: "member_teammate", request } });
     const r = await mount(<PlaybooksPage c={c} />);
@@ -1294,8 +1299,13 @@ describe("P83 recipient Portal library", () => {
     const chosenButton = labels?.querySelector<HTMLButtonElement>('button[aria-label="Open Release review, revision 1, publisher publisher-a, method method-b"]');
     if (!chosenButton) throw new Error("Missing a uniquely labelled playbook");
     await act(async () => { chosenButton.click(); });
+    await vi.waitFor(() => expect(r.textContent).toContain("Could not open this Portal revision."));
+    expect(r.querySelector('[aria-label="Published method"]')).toBeNull();
+    const retry = need(button(r, "Retry this revision"), "retry the selected revision");
+    await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(async () => { await flush(); expect(JSON.parse(el(r, "Published method").textContent ?? "")).toEqual(payload.method); });
-    expect(request).toHaveBeenLastCalledWith("a", "GET", `${base}/publisher-a/method-b/1`);
+    expect(request.mock.calls).toEqual([["a", "GET", base], ["a", "GET", exact], ["a", "GET", exact]]);
+    expect(r.textContent).not.toContain("Could not open this Portal revision.");
     expect(el(r, "Shared playbook preview").textContent).toContain("Method ID: method-b");
     expect(started).toEqual([]);
   });

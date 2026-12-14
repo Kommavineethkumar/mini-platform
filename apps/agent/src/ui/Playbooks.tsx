@@ -176,6 +176,8 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const [library, setLibrary] = useState<Awaited<ReturnType<PlaybookActions["listPortalPlaybooks"]>>>();
   const [error, setError] = useState<string>();
   const [selected, select] = useState<PortalPlaybookEntry>();
+  const [failedPreview, setFailedPreview] = useState<PortalPlaybookEntry>();
+  const retryPreview = useRef<PortalPlaybookEntry>();
   const [method, setMethod] = useState<string>();
   const [retired, setRetired] = useState(false);
   const [successor, setSuccessor] = useState<PortalPlaybookSuccessor>();
@@ -212,6 +214,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const nextCursor = library?.nextCursor && !pages.includes(library.nextCursor) ? library.nextCursor : undefined;
   useEffect(() => {
     let live = true;
+    retryPreview.current = undefined; setFailedPreview(undefined);
     setLibrary(undefined); setError(undefined); select(undefined); setMethod(undefined); setRetired(false); setSuccessor(undefined); setAdopting(undefined); setWithdrawal(undefined); setChecking(false); setConfirmRetire(false);
     setCheckRetirement(false); setCanClearRetirement(false); setRetirementMessage(undefined); resetReplacementPicker();
     c.playbooks.listPortalPlaybooks(target, query, cursor, archive ? "retired-by-me" : "active").then((entries) => { if (live) setLibrary(entries); },
@@ -232,10 +235,18 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
       if (result.kind === "retired") hideRetired(selected, result.successor);
       else if (!archive) setMethod(result.method);
       else setError("Portal no longer confirms this revision as retired. No method was opened.");
-    }, (e) => { if (live) setError(`Could not open this Portal revision. ${msg(e)}`); });
-    return () => { live = false; };
+    }, (e) => {
+      if (!live) return;
+      retryPreview.current = selected; setFailedPreview(selected);
+      setError(`Could not open this Portal revision. ${msg(e)}`);
+    });
+    return () => {
+      live = false;
+      if (retryPreview.current === selected) retryPreview.current = undefined;
+    };
   }, [c, selected, target.key, target.author]);
   const show = (entry: PortalPlaybookEntry) => {
+    retryPreview.current = undefined; setFailedPreview(undefined);
     setMethod(undefined); setRetired(false); setSuccessor(undefined); setAdopting(undefined); setWithdrawal(undefined); setChecking(false); setError(undefined); setConfirmRetire(false); setCheckRetirement(false); setCanClearRetirement(false); setRetirementMessage(undefined); resetReplacementPicker(); select({ ...entry });
   };
   const canRetire = selected?.publisherId === target.author && c.playbooks.canPublish(c.playbooks.who());
@@ -403,6 +414,9 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     </section>}
     {selected && <section aria-label="Shared playbook preview">
       <p>{selected.title} · revision {selected.revision} · Publisher ID: {selected.publisherId} · Method ID: {selected.playbookId}</p>
+      {failedPreview === selected && <Button size="sm" disabled={retiring} onClick={() => {
+        if (retryPreview.current === selected) show(selected);
+      }}>Retry this revision</Button>}
       {retired && <>
         <p role="status">This revision was retired. Its method is no longer available.</p>
         {withdrawal !== "unknown" && <SuccessorNotice successor={successor} />}
