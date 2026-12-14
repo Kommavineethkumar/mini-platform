@@ -339,6 +339,27 @@ it("shares current text but not an excerpt from a background tab's previous visi
   expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
 });
 
+it("asks for one Share page handoff while the same page request is unresolved", async () => {
+  type Reply = Awaited<ReturnType<typeof mini.intents.send>>;
+  let reply!: (value: Reply) => void;
+  const pending = new Promise<Reply>(resolve => { reply = resolve; });
+  const opened = { ok: true, status: "opened", handler: "fixture.handler" } as const;
+  const send = vi.spyOn(mini.intents, "send").mockReturnValueOnce(pending).mockResolvedValue(opened);
+  await click("More");
+  const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Share page…");
+  expect(share?.disabled).toBe(false);
+  expect(toolbarItem).toBeTypeOf("function");
+  try {
+    await act(() => { share?.click(); void toolbarItem?.({ id: "menu:share" }); });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: expect.objectContaining({ url: A }) });
+  } finally {
+    await act(async () => { reply({ ok: false, status: "cancelled", handler: null }); await pending; });
+  }
+  await act(async () => { await toolbarItem?.({ id: "menu:share" }); });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.lastCall?.[0].data).toMatchObject({ url: A });
+});
+
 it.each(["different active tab", "same tab navigation"] as const)("never shares a replacement page from the open More menu (%s)", async (change) => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "opened", handler: "fixture.handler" });
   const share = () => {
