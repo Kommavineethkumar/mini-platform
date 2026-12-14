@@ -472,7 +472,7 @@ describe("@tab: what the model is given", () => {
 });
 
 describe("PDF chip: Controller.attach with a path", () => {
-  const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none" }];
+  const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "dev.mini.reader" }];
   const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
   const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
   const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
@@ -544,8 +544,16 @@ describe("PDF chip: Controller.attach with a path", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
+  it("does not send the path to another app's action that only looks like the Reader's", async () => {
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "com.example.other" }]);
+    await c.attach(fileSrc, "a.pdf");
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.attachments).toEqual([]);
+    expect(c.state.error).toBe("Install the Reader app to read PDFs.");
+  });
+
   it("does not use a Reader action that is anything but read-only", async () => {
-    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "local" }]);
+    const { c, inv } = start(async () => pdfOf(), [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "local", appId: "dev.mini.reader" }]);
     await c.attach(fileSrc, "a.pdf");
     expect(inv).not.toHaveBeenCalled();
     expect(c.state.error).toBe("Install the Reader app to read PDFs.");

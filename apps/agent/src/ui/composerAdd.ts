@@ -123,9 +123,15 @@ export function fileNameOf(path: string): string {
   return path.split(/[\\/]/).pop() ?? "";
 }
 
-/** The Reader's text action, when one is installed and only reads (the newest version): how a typed `.pdf` path gets its words. */
-export function pdfSource(actions: readonly { id: string; sideEffect?: string }[]): string | undefined {
-  return actions.filter((a) => /^reader\.text\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
+/** The app whose text action reads a PDF. */
+const READER_APP = "dev.mini.reader";
+
+/**
+ * The Reader's text action, when it is installed and only reads (the newest version): how a typed `.pdf` path gets its words.
+ * The action must come from the Reader app: any app can declare an id of that shape, and the typed path goes to it.
+ */
+export function pdfSource(actions: readonly { id: string; appId?: string; sideEffect?: string }[]): string | undefined {
+  return actions.filter((a) => a.appId === READER_APP && /^reader\.text\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
 }
 
 /**

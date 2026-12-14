@@ -272,9 +272,12 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
   });
 
   it("pdfSource picks the newest reader.text.vN that only reads, and ignores one with a side effect or another app", () => {
-    const a = (id: string, sideEffect = "none") => ({ id, sideEffect });
+    const a = (id: string, sideEffect = "none", appId = "dev.mini.reader") => ({ id, sideEffect, appId });
     expect(pdfSource([a("files.read.v1"), a("reader.text.v1"), a("reader.text.v2"), a("reader.text.v3", "local")])).toBe("reader.text.v2");
     expect(pdfSource([a("reader.text.v1", "local"), a("files.read.v1"), a("notes.reader.text.v1"), a("reader.text.v1.x")])).toBeUndefined();
+    // An id of the right shape from any other app, or from no named app, is never asked to read the path.
+    expect(pdfSource([a("reader.text.v9", "none", "com.example.other"), { id: "reader.text.v8", sideEffect: "none" }])).toBeUndefined();
+    expect(pdfSource([a("reader.text.v9", "none", "com.example.other"), a("reader.text.v1")])).toBe("reader.text.v1");
     expect(pdfSource([])).toBeUndefined();
   });
 
