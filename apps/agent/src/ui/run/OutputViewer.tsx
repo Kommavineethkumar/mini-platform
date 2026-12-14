@@ -149,6 +149,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
       setText(loaded.current.text);
       setPage(r);
+      setPageReadFailed(false);
       return r.remaining;
     })();
     moreInFlight.current = request;

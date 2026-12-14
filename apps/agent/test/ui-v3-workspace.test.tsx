@@ -836,7 +836,7 @@ it.each(["first", "next"] as const)("retries the %s page of Agent output without
 
 it.each(["first", "next"] as const)("makes saved-output search usable after a %s-page failure", async (failedPage) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
-  const output = `${"x\n".repeat(10_000)}search target in the output\n`;
+  const output = `${"x\n".repeat(10_000)}search target in the output\n${"z\n".repeat(10_000)}`;
   let failNext = failedPage === "first";
   const read = vi.fn(async () => {
     if (failNext) { failNext = false; throw new Error("Fixture page unavailable"); }
@@ -867,6 +867,8 @@ it.each(["first", "next"] as const)("makes saved-output search usable after a %s
   expect(sheet().textContent).not.toContain("Search will start when the first page loads.");
   await click(sheet().querySelector(".out-match"));
   await vi.waitFor(() => expect(sheet().querySelector(".out-focus")?.textContent).toBe("search target in the output"));
+  expect(button("Retry output")).toBeUndefined();
+  expect(button("Load more")).toBeDefined();
   expect(read).toHaveBeenCalledTimes(4);
   expect(store.set).not.toHaveBeenCalled();
 });
