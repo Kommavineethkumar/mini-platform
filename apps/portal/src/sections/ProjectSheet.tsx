@@ -248,6 +248,8 @@ function useProjectConfirmationScope() {
 function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
   const s = useSession();
   const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
+  // A previous empty result does not confirm there are still no check-ins after a teammate update.
+  const visible = res.data?.length === 0 && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const [writing, setWriting] = useState(false);
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
@@ -265,7 +267,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
       </div>
-      <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
+      <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
         {(list) => (
           <ul class="portal-list" aria-label={`Check-ins for ${row.name}`}>

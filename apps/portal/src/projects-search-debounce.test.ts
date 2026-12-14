@@ -238,6 +238,42 @@ it.each(["title", "description"] as const)("changes only the edited Portal miles
   }
 });
 
+it("does not report an old empty check-in list while checking or after the refresh fails", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0]!;
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await advance(0);
+  expect(root.textContent).toContain("No check-ins yet");
+  expect(button("Post the first check-in")).toBeDefined();
+  let rejectRead!: (e: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { rejectRead = reject; });
+  spy.getUpdates.mockReturnValueOnce(held);
+  try {
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    expect(root.textContent, "Check-ins cannot confirm an old empty list during refresh").not.toContain("No check-ins yet");
+    expect(button("Post the first check-in")).toBeUndefined();
+    expect(root.querySelector('[aria-label="Loading"]')).not.toBeNull();
+  } finally { await act(async () => { rejectRead(new Error("The check-in read failed")); await held.catch(() => undefined); }); }
+  await advance(0);
+  expect(root.textContent).toContain("The check-in read failed");
+  expect(root.textContent).not.toContain("No check-ins yet");
+  expect(button("Post the first check-in")).toBeUndefined();
+  expect(button("Post check-in")).toBeDefined();
+
+  spy.getUpdates.mockResolvedValueOnce([{ id: "check_1", title: "A teammate checked in", body: "Ready for review", createdAt: 1700000000000,
+    authorId: "teammate", author: { name: "Teammate" } }]);
+  const retry = button("Try again") ?? button("Retry");
+  expect(retry).toBeDefined();
+  await act(async () => { retry?.click(); });
+  await advance(0);
+  expect(root.querySelector('[aria-label="Check-ins for Payments"]')?.textContent).toContain("A teammate checked in");
+  expect(root.textContent).not.toContain("No check-ins yet");
+  expect(spy.getUpdates.mock.calls).toEqual([["p1"], ["p1"], ["p1"]]);
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+  expect(spy.deleteUpdate).not.toHaveBeenCalled();
+});
+
 it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
   const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
   const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
