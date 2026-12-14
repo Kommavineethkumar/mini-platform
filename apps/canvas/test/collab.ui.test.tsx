@@ -2605,7 +2605,7 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toEqual([]);
   });
 
-  it("keeps a confirmed Canvas frame comment visible if local cleanup fails", async () => {
+  it.each([false, true])("keeps a confirmed Canvas frame comment visible if local cleanup fails (new private draft: %s)", async changed => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -2634,8 +2634,21 @@ describe("Comments on frames", () => {
     const sent = notes.entries()[0]?.id;
     await tick(600);
     expect(cleanup.mock.calls.filter(([, old, next]) => (old as { sending?:string } | undefined)?.sending && next === undefined)).toHaveLength(1);
+    const newer = "  Another view’s private draft\nexactly  ";
+    const key = cleanup.mock.calls.find(([, old, next]) => (old as { sending?: string } | undefined)?.sending && next === undefined)?.[0];
+    if (changed) {
+      const target = must(key);
+      // The other view confirms the same delivery and then starts its next message on this device.
+      expect(await exchange(target, local.store.get(target), undefined)).toBe(true);
+      expect(await exchange(target, undefined, { text: newer })).toBe(true);
+    }
     await click(button("Retry local cleanup"));
-    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(changed ? newer : ""));
+    if (changed) {
+      expect(local.store.get(must(key))).toEqual({ text: newer });
+      expect(field("Comment on Frame 1")?.readOnly).toBe(false);
+      expect(host.textContent).toContain("Draft saved on this device only.");
+    }
     expect(notes.entries().map(row => row.id)).toEqual([sent]);
     expect(button("Retry local cleanup")).toBeNull();
   });

@@ -114,7 +114,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
     current.current = next;
   };
 
-  const queue = (write: () => Promise<void>) => {
+  const queue = <T>(write: () => Promise<T>) => {
     const next = writes.current.catch(() => {}).then(write);
     writes.current = next;
     return next;
@@ -186,21 +186,31 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const clearConfirmed = (id: string) => {
     const exact = current.current;
     if (confirmedId.current !== id || reconcile.current === id || exact?.sending !== id) return;
+    const revision = editRevision.current;
     reconcile.current = id;
     setCleanupFailed(false);
     void queue(async () => {
-      // A previous instance of this composer can receive the same acknowledgment while reopening.
+      // Another view may already have acknowledged this send and saved a newer draft at the same key.
       const swapped = await kv.compareExchange?.(key, exact, undefined, workspace);
-      if (swapped !== true && await kv.get(key, workspace) !== undefined) {
-        throw new Error("The saved copy changed.");
+      if (swapped === true) return undefined;
+      const newer = await kv.get<Draft>(key, workspace);
+      if (newer !== undefined && (typeof newer?.text !== "string" || newer.sending === id ||
+          (newer.sending !== undefined && typeof newer.sending !== "string"))) {
+        throw new Error("The saved copy could not be recovered.");
       }
-      current.current = undefined;
-    }).then(() => {
-      setSending(undefined);
-      value.current = "";
-      setText("");
+      return newer;
+    }).then((newer) => {
+      if (editRevision.current !== revision || current.current !== exact) return;
+      current.current = newer;
+      reconcile.current = undefined;
+      if (newer) { confirmedId.current = undefined; setConfirmed(false); }
+      setSending(newer?.sending);
+      value.current = newer?.text ?? "";
+      setText(value.current);
+      setRefused(newer?.refused === true);
       setProblem(undefined);
     }, () => {
+      if (editRevision.current !== revision || current.current !== exact) return;
       reconcile.current = undefined;
       setCleanupFailed(true);
       setProblem("Comment sent, but this device could not clear the saved copy.");
