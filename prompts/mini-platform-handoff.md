@@ -22168,3 +22168,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the History address and any retained visits visible while the exact History read is loading or unavailable, but hide the unconfirmed numeric count. Restore exact zero/nonzero after success, with Retry and all deletion behavior unchanged.
 
 **Verification:** Five intended baseline failures. 208 scoped offline tests and full Browser TypeScript passed. An unchanged older deletion-copy assertion and the Host opt-in were excluded; no real History, native test or deployment.
+
+## Prompt 2575: Confirm an empty Team Board comment thread before saying it is empty
+
+**Status:** Verified on main (c5597309cf3570fe8a256525c9d530519e5fd082). Not deployed.
+
+**Prompt:** Remove the empty claim when a newer comment read is pending or has failed. Keep known comments, the unsent draft, and Retry; only the current verified empty result restores the empty message.
+
+**Verification:** Two intended rendered failures on baseline. 65 offline tests and full Team Board TypeScript passed; 2 Portal opt-ins skipped. Synthetic teammates used exactly the same GETs without sending comments. No live, native or deployment.
+
+## Prompt 2576: Recover Reader when Presentation cannot load
+
+**Status:** Verified on main (6bd1432bd8c1a225191e6c643912ad2249eda70a). Not deployed.
+
+**Prompt:** Show a visible Back to PDF action while the Presentation view loads. If loading fails for the exact current presentation, return to the same open document and page, and explain what happened. Ignore failures after the person leaves or opens another document. Don’t reload the file or make extra fullscreen requests.
+
+**Verification:** The exact rejected fixture used to show a blank stage. All 209 related offline tests and Reader TypeScript passed, including normal presentation, held escape and obsolete rejection controls. No real PDF, network, native fullscreen or deployment tested.

@@ -18,7 +18,9 @@ export function useSidebarWidthVar(root: RefObject<HTMLElement>, on: boolean): v
     return effect(() => {
       const width = `${sidebarWidth.value}px`;
       const el = root.current;
-      if (!el || el.style.getPropertyValue("--sbw") === width) return;
+      // The glide owns the visible width until it commits the latest preference.
+      // A second writer here can move the pane while the sidebar is still offscreen.
+      if (!el || el.classList.contains("sb-sliding") || el.style.getPropertyValue("--sbw") === width) return;
       el.style.setProperty("--sbw", width);
       if (sidebarResizing.peek()) syncFrameLayerNow();
     });

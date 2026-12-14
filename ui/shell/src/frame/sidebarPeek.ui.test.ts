@@ -35,7 +35,8 @@ afterEach(() => {
 });
 
 const edge = () => root.querySelector<HTMLElement>(".sb-edge");
-const sheet = () => root.querySelector<HTMLElement>(".sidebar.sheet");
+// Overlay mode keeps a closed, inert sheet mounted between peeks.
+const sheet = () => root.querySelector<HTMLElement>(".shell > .sidebar.sheet, .sb-overlay-host.open > .sidebar.sheet");
 function must<T>(x: T | null | undefined, what: string): T { if (x == null) throw new Error(`${what} is not on screen`); return x; }
 const edgeEl = () => must(edge(), "the edge");
 const sheetEl = () => must(sheet(), "the sheet");

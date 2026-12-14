@@ -219,6 +219,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const currentCommentScope = useRef(commentScope);
   currentCommentScope.current = commentScope;
   const [commentReceipt, setCommentReceipt] = useState<{ scope: typeof commentScope; rows: Comment[] }>();
+  const [commentListStatus, setCommentListStatus] = useState<{ scope: typeof commentScope; phase: "checking" | "empty" }>();
+  const commentListPhase = commentListStatus?.scope === commentScope ? commentListStatus.phase : undefined;
   const [replyTo, renderReplyTo] = useState<string | null>(null);
   const [text, renderText] = useState("");
   const commentDraft = useRef<{ text: string; parent: string | null }>({ text: "", parent: null });
@@ -272,6 +274,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       const request = ++latest;
       const confirmed = commentWrites.current;
       const scope = currentCommentScope.current;
+      setCommentListStatus({ scope, phase: "checking" });
       setCommentReceipt(undefined);
       const result = await api.comments(task.id).then(rows => ({ rows }), e => ({ error:explain(e) }));
       if (!live || request !== latest) return;
@@ -279,6 +282,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         void refresh();
         return;
       }
+      setCommentListStatus("rows" in result && Array.isArray(result.rows) && result.rows.length === 0
+        ? { scope, phase: "empty" } : undefined);
       if ("rows" in result) {
         if (!Array.isArray(result.rows)) {
           setCommentLoadError("Team Board received an incomplete comments list.");
@@ -741,11 +746,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <div class="comments">
             <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
             {commentLoadError && <div class="cm">
-              <div role="status">Could not load comments. {comments ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
+              <div role="status">Could not load comments. {comments?.length ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
               <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
             </div>}
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
-            {comments?.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
+            {comments?.length === 0 && !commentLoadError && commentListPhase === "checking" && <div class="cm" role="status">Checking comments…</div>}
+            {comments?.length === 0 && !commentLoadError && commentListPhase === "empty" && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
             {comments?.map((c) => (
               <div class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />

@@ -144,7 +144,7 @@
 .sb-item.sb-live-row { min-height: max(36px, var(--row, 28px)); }
 .sb-two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sb-two > .sb-head { flex: none; }
-.sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
+.sb-two > .sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
 .sb-item.needs { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); /* style-ok: the "Needs you" ring, the same inset ring a lifted row wears */ }
 .sb-item.needs .sb-fw::after { content: ""; position: absolute; inset: -3px; border-radius: var(--r-round); box-shadow: 0 0 0 1.5px var(--agent); animation: sb-needs-ping var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; /* style-ok: a ring around the icon, not an elevation shadow */ }
 @keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
@@ -276,6 +276,11 @@
 /* During a drag or synchronized glide the edge tracks 1:1 (.sb-live / .sb-anim). */
 .shell.sb-live .sidebar, .shell.sb-live .topband, .shell.sb-live .main { transition: none; }
 .shell.sb-anim > .sidebar:not(.sheet) { width: calc(var(--sb-full-w, var(--sbw)) + var(--safe-left)); overflow: hidden; will-change: transform, opacity; }
+/* Read the same visible width as .main, including on reversals and remounts. */
+.shell.sb-sliding > .sidebar:not(.sheet) {
+  transform: translate3d(calc(var(--sbw) - var(--sb-full-w)), 0, 0);
+  opacity: var(--sb-p);
+}
 .shell.sb-live .sidebar { box-shadow: var(--canvas-recess, inset -1px 0 0 var(--sb-sep)); }
 :root[data-motion="reduced"] .sb-grip::before, :root[data-motion="reduced"] .sb-grip::after { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {

@@ -277,6 +277,76 @@ describe("task sheet comments", () => {
     };
   };
 
+  it("does not still claim an empty thread while checking or retrying a teammate's first comment", async () => {
+    type Results = { comments: Comment[] };
+    let next = async (): Promise<Results> => ({ comments: [] });
+    const request = vi.fn(async (_method: string, path: string) =>
+      path.endsWith("/comments") ? next() : { members: [] });
+    await mountReply(request)();
+    const comments = () => root.querySelector(".comments")?.textContent;
+    const draft = "  My unsent message  ";
+    expect(comments()).toContain("No comments yet.");
+    await act(() => {
+      input().value = draft;
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    let refuse!: (error: Error) => void;
+    next = () => new Promise<Results>((_resolve, reject) => { refuse = reject; });
+    await refresh();
+    expect(reads(request)).toBe(2);
+    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).toContain("Checking comments…");
+
+    await act(async () => { refuse(new Error("The connection timed out.")); await vi.advanceTimersByTimeAsync(0); });
+    expect(comments()).toContain("Could not load comments.");
+    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("Showing the last loaded comments.");
+    expect(input().value).toBe(draft);
+
+    let finish!: (rows: Results) => void;
+    next = () => new Promise<Results>(resolve => { finish = resolve; });
+    const retry = [...root.querySelectorAll<HTMLButtonElement>(".comments button")]
+      .find(button => button.textContent?.trim() === "Retry comments");
+    expect(retry).toBeDefined();
+    await act(async () => { retry?.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(reads(request)).toBe(3);
+    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).toContain("Checking comments…");
+
+    const teammate = { ...earlier, id: "first", body: "Sam's first comment on this task" };
+    await act(async () => { finish({ comments: [teammate] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.querySelector(".cm-body")?.textContent).toBe(teammate.body);
+    expect(comments()).not.toContain("No comments yet.");
+    expect(comments()).not.toContain("Checking comments…");
+    expect(input().value).toBe(draft);
+    expect(request.mock.calls.filter(([, path]) => path.endsWith("/comments")))
+      .toEqual(Array.from({ length: 3 }, () => ["GET", "/tasks/t1/comments"]));
+    expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  });
+
+  it("waits for a newer accepted empty reply when a superseded empty comments read returns first", async () => {
+    type Results = { comments: Comment[] };
+    let next = async (): Promise<Results> => ({ comments: [] });
+    const request = vi.fn(async (_method: string, path: string) =>
+      path.endsWith("/comments") ? next() : { members: [] });
+    await mountReply(request)();
+    expect(root.textContent).toContain("No comments yet.");
+    let finishEarlier!: (rows: Results) => void;
+    let finishCurrent!: (rows: Results) => void;
+    next = () => new Promise<Results>(resolve => { finishEarlier = resolve; });
+    await refresh();
+    next = () => new Promise<Results>(resolve => { finishCurrent = resolve; });
+    await refresh();
+    await act(async () => { finishEarlier({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
+    expect.soft(root.textContent).not.toContain("No comments yet.");
+    expect.soft(root.textContent).toContain("Checking comments…");
+    await act(async () => { finishCurrent({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).not.toContain("Checking comments…");
+    expect(reads(request)).toBe(3);
+    expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  });
+
   it("shows Sam's exact older parent beside Priya's unsent reply without another read or write", async () => {
     let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
     const request = vi.fn(async (method: string, path: string) => {

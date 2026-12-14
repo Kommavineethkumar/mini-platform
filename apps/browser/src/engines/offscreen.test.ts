@@ -506,12 +506,13 @@ describe("native Chromium input regressions", () => {
     await tick(); expect(input).not.toHaveBeenCalled();
     binding.unbind(); O.closeSurface("agent");
   });
-  it("passes frame generation to acknowledgements and never stretches the bitmap", async () => {
+  it("acknowledges the generation and leaves display sizing to the pane", async () => {
     const ack = vi.fn(), s = O.openSurface("generation", "a", { ack, input: () => {}, decode: async () => ({ close() {} }) });
     const c = fakeCanvas(); O.attachCanvas(s.wvId, c.el);
     O.onFrame(frame(9, { id: s.wvId, mime: "image/png", generation: 4 })); await tick();
     expect(ack).toHaveBeenCalledWith(s.wvId, 9, 4);
-    expect(c.el.style.width).toBe("800px"); expect(c.el.style.height).toBe("500px");
+    expect([c.el.width, c.el.height]).toEqual([1600, 1000]);
+    expect([c.el.style.width, c.el.style.height]).toEqual(["", ""]);
     O.closeSurface(s.wvId);
   });
   it("never acknowledges a decode that finishes after the pane detached", async () => {

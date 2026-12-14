@@ -439,9 +439,10 @@ export function Frame() {
     document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
   }), []);
 
-  useSidebarSlide(shell, mode, sidebarWidth.peek(), sidebarResizing.peek(), !def && lm === "shell");
-
   const sliding = sidebarSliding.value;
+  // Retarget an in-flight expansion when the preference changes. Outside a
+  // slide, grip drags still update the CSS variable without rendering Frame.
+  useSidebarSlide(shell, mode, sliding ? sidebarWidth.value : sidebarWidth.peek(), sidebarResizing.peek(), !def && lm === "shell");
   const slideW = sliding ? currentSlideW() : null;
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${sliding ? " sb-anim sb-live sb-sliding" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}

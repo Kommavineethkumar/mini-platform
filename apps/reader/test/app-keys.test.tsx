@@ -125,6 +125,66 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
+it.each(["current", "exit", "replacement"] as const)(
+  "recovers from a held Presentation module failure (%s)",
+  async outcome => {
+    const reader = session(), originalDoc = reader.doc, original = reader.state;
+    const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("Unexpected PDF read"));
+    const openFile = vi.spyOn(reader, "openFile").mockRejectedValue(new Error("Unexpected PDF read"));
+    let fail!: (reason: Error) => void;
+    const held = new Promise<never>((_resolve, reject) => { fail = reject; });
+    const load = vi.fn(() => held);
+    vi.doMock("../src/view/Presentation", load);
+    const failure = new Error("Fixture presentation chunk unavailable");
+    const failureText = "Couldn’t open presentation. Your PDF is still open.";
+    const stage = () => host.querySelector("main.stage");
+    try {
+      await act(() => { key("P", { shiftKey: true }); });
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      const loading = stage()?.querySelector('[role="status"]')?.textContent;
+      const back = [...(stage()?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Back to PDF");
+      expect(reader.state.page).toBe(original.page);
+
+      if (outcome === "exit") {
+        await act(() => { if (back) back.click(); else key("Escape"); });
+      } else if (outcome === "replacement") {
+        await act(() => {
+          reader.doc = {} as PdfDocument;
+          reader.state = { ...original, title: "New fixture", generation: original.generation + 1 };
+          reader.goto(83);
+        });
+      }
+
+      await act(async () => {
+        fail(failure);
+        await vi.dynamicImportSettled();
+      });
+      expect(stage()?.querySelector(".pages")).not.toBeNull();
+      expect(stage()?.getAttribute("aria-label")).toBe(outcome === "replacement" ? "New fixture, pages" : "Long, pages");
+      expect(reader.state.generation).toBe(original.generation + (outcome === "replacement" ? 1 : 0));
+      expect(reader.state.page).toBe(outcome === "replacement" ? 83 : original.page);
+      expect(reader.doc === originalDoc).toBe(outcome !== "replacement");
+      expect(host.querySelector('[role="alert"]')?.textContent ?? "").not.toContain(failure.message);
+      if (outcome === "current") expect(host.querySelector('[role="alert"]')?.textContent).toContain(failureText);
+      else expect(host.textContent).not.toContain(failureText);
+      expect(loading).toBe("Opening presentation…");
+      expect(back).toBeDefined();
+      expect(host.textContent).not.toContain("Opening presentation…");
+      expect(openPath).not.toHaveBeenCalled();
+      expect(openFile).not.toHaveBeenCalled();
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      fail(failure);
+      await vi.dynamicImportSettled();
+      vi.doUnmock("../src/view/Presentation");
+      reader.doc = originalDoc;
+      reader.state = original;
+      openPath.mockRestore();
+      openFile.mockRestore();
+    }
+  },
+);
+
 it("distinguishes unreadable PDF metadata from empty fields and keeps the page facts", async () => {
   const reader = session(), original = reader.doc;
   const getMetadata = vi.fn()

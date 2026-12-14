@@ -818,6 +818,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     // In the frame layer, the layer tells the frame when it moved (it already follows layout, sidebar and motion)
     // and passes the pre-measured box + radius so we never trigger a second layout read per frame.
     // Elsewhere (pop-out window, voice island) the frame follows the window itself.
+    // Rounding can reach the final pixel before the last animation tick. In that
+    // case FrameLayer has no movement to report once prediction stops.
+    const flushSlideRect = () => {
+      if (!skippedRect || !lastRect || !rectOn) return;
+      skippedRect = false;
+      post(reg.ctx, { type: "rect", ...lastRect });
+    };
+    if (layered) window.addEventListener("mini:sidebar-settled", flushSlideRect);
     const offPlaced = layered ? onPlaced(item.id, (info) => { glass.changed(); if (rectOn) { cancelAnimationFrame(raf); pushRect(info); } }) : null;
     if (!layered) {
       window.addEventListener("resize", onResize);
@@ -846,6 +854,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (appHold) { appHold(); appHold = null; }
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
+      if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       stop(); stopScope(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
