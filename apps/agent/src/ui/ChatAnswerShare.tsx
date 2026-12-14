@@ -1,9 +1,9 @@
 import type { AnswerShareReceipt } from "../core/answer-share";
 import { Button, Dialog, IconButton } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import type { Context } from "@mini/types";
 import type { Conversation, KvStore, Run } from "../core/types";
-import { K } from "../core/store";
+import { K, sha256Hex } from "../core/store";
 import { AnswerShare } from "./AnswerShare";
 import type { Controller } from "./controller";
 import { activeHandoffScope } from "./handoffScope";
@@ -49,6 +49,7 @@ function PrivateAnswerHelp() {
 export function ChatAnswerShare({ c, run }: { c: Controller; run: Run }) {
   const scope = answerChatScope(c.mini.context, c.state.conv, run);
   const content = finalAnswer(run);
+  const digest = useMemo(() => content && sha256Hex(content), [content]);
   if (!content) return null;
   if (!scope) return !run.skillsContext?.project && activeHandoffScope(c.mini.context) && isOrdinaryChatRun(c.state.conv, run) ? <PrivateAnswerHelp /> : null;
   if (!c.mini.kv.compareExchange) return null;
@@ -79,6 +80,6 @@ export function ChatAnswerShare({ c, run }: { c: Controller; run: Run }) {
         project, answerSnapshot: receipt.snapshotId } });
     return true;
   };
-  return <AnswerShare key={JSON.stringify([contextKey, runId, endedAt])} answer={{ runId, title: "Agent answer", content }}
+  return <AnswerShare key={JSON.stringify([contextKey, conversationId, runId, endedAt, digest])} answer={{ runId, title: "Agent answer", content }}
     scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} onOpen={open} />;
 }
