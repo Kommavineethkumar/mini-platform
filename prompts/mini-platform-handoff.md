@@ -26782,3 +26782,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reserve Escape for the input method while a file name is being composed, even when the event is unflagged. Keep normal Escape once composition ends and explicit Cancel unchanged.
 
 **Verification:** 174 focused Files tests, one Kit focus test, and Files TypeScript passed on the exact source. Native input-method behavior was not run.
+
+## Prompt 3150: Portal restores finished handoff response after a temporary failure
+
+**Status:** Verified on main (06ddc150e8e517f6dcc092ad407ce7d89d574553). Not deployed.
+
+**Prompt:** Keep the last finished answer and selected step privately during a temporary list failure. Restore only after the same exact open offer is confirmed; discard on refusal or a changed offer, and never send or run anything automatically.
+
+**Verification:** 26 focused tests and Portal TypeScript passed; one opt-in skipped. Temporary failure and access refusal were isolated fixtures, with no writes or live Portal run.
+
+## Prompt 3151: Agent Work keeps interrupted report typing for review
+
+**Status:** Verified on main (d0c5ae6119858ec0492398017ba820b88b898be5). Not deployed.
+
+**Prompt:** If a held report becomes unreadable mid-composition, keep the visible draft and retire only the old editor. Require explicit Keep this draft or a finished edit before Post, with no automatic sharing.
+
+**Verification:** 43 focused offline tests and Agent TypeScript passed. Both recovery paths tested exact report revision and text; late events and early Post issue no action. No native input or live run.
