@@ -675,7 +675,9 @@ export function Main() {
     if (!t.pinned && t.group) { quietToast("Take it out of its group first."); return; }
     const unpin = !!t.pinned;
     try {
-      const r = await handleSidebarCommand("sidebar.action", { id: t.id, action: unpin ? "unpin" : "pin" });
+      const r = await handleSidebarCommand("sidebar.action", unpin
+        ? { id: t.id, action: "unpin" }
+        : { id: t.id, action: "pin", requireUngrouped: true });
       const undo = r.undo;
       quietToast(unpin ? "Unpinned" : "Pinned", undo ? { label: "Undo", run: () => { void handleSidebarCommand("sidebar.action", { id: t.id, action: undo }).catch((e) => quietToast((e as Error).message)); } } : undefined, undo ? 10_000 : undefined);
     } catch (e) { quietToast((e as Error).message); }

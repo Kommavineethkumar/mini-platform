@@ -6,7 +6,7 @@ import { ready as init, mini } from "../mini";
 import { isApplePlatform } from "@mini/kit";
 import { activeTab, bm, bookmarks, boot, dispatch, mutateBookmarks, tabs, uid } from "../state";
 import { toasts, type QuietToast } from "../live";
-import type { TabsState } from "../core/types";
+import { KV, type TabsState } from "../core/types";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {
@@ -244,6 +244,41 @@ it("a tab in a group is not pinned: the person is told to take it out first", as
     expect(activeTab.peek()?.pinned).toBe(false);
     expect(activeTab.peek()?.group).toBe("g1");
     expect(text()).toBe("Take it out of its group first.");
+  });
+});
+
+it.each([["refresh", 1], ["save", 2]] as const)("keeps a group confirmed during shortcut Pin %s", async (_, readNumber) => {
+  await withPinRig(async ({ press, open, text }) => {
+    const id = await open("https://pin.example/shared-work");
+    const current = tabs.peek();
+    const peer = {
+      ...current, rev: current.rev + 1,
+      groups: [{ id: "shared", name: "Shared work", color: "#123456", collapsed: false }],
+      tabs: current.tabs.map(t => t.id === id ? { ...t, group: "shared" } : t),
+    };
+    expect(current.tabs.find(t => t.id === id)?.group).toBeNull();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async (key, workspace) => {
+      if (key === KV.tabs && ++reads === readNumber) await held;
+      return get(key, workspace);
+    });
+    const pending = press();
+    try {
+      await vi.waitFor(() => expect(reads).toBe(readNumber));
+      await mini.kv.set(KV.tabs, peer);
+      release();
+      await pending;
+      await act(async () => { await vi.waitFor(() => expect(text()).toBeDefined()); });
+      expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject({ group: "shared", pinned: false });
+      expect(text()).toBe("Take it out of its group first.");
+    } finally { release(); await pending; read.mockRestore(); }
+    // The deliberate sidebar-menu command still pins the very same grouped tab in the established way.
+    const { handleSidebarCommand } = await import("../sidebar");
+    await act(async () => { await handleSidebarCommand("sidebar.action", { id, action: "pin" }); });
+    expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject({ group: null, pinned: true });
   });
 });
 

@@ -1161,6 +1161,8 @@ function renamePlan(t: Tab, raw: unknown): Plan {
   return { actions: [{ type: "rename", id: t.id, name }], effects: [] };
 }
 
+export const PIN_GROUP_NOTICE = "Take it out of its group first.";
+
 export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
   if (action === RENAME_ACTION) return renamePlan(t, args.name);
@@ -1196,7 +1198,13 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   }
   switch (action) {
     // Pinning keeps where the person is on the page as the place's spot (quietly: a sleeping page has none to read).
-    case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return { actions: [{ type: "pin", id: t.id, pinned: true }], effects: t.private ? [] : [{ kind: "spot", id: t.id, quiet: true }] };
+    case "pin": {
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned.");
+      const requireUngrouped = args.requireUngrouped === true;
+      if (requireUngrouped && t.group) throw new CommandError("conflict", PIN_GROUP_NOTICE);
+      return { actions: [{ type: "pin", id: t.id, pinned: true, ...(requireUngrouped ? { requireUngrouped } : {}) }],
+        effects: t.private ? [] : [{ kind: "spot", id: t.id, quiet: true }] };
+    }
     // Unpinning ends the place; it is kept a minute, and the answer names the way to bring it back (Mini offers Undo).
     case "unpin": {
       const place = t.pinned && !t.private && !t.agent && !!t.home;

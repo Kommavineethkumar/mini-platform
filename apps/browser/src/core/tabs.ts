@@ -358,7 +358,7 @@ export type TabAction =
   /** The person's own name for a tab (see `tabName` for how it is cleaned). An empty name removes it. Private and agent tabs are left alone. */
   | { type: "rename"; id: string; name: string }
   /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
-  | { type: "pin"; id: string; pinned: boolean; now?: number }
+  | { type: "pin"; id: string; pinned: boolean; now?: number; requireUngrouped?: true }
   /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
   | { type: "rehome"; id: string; now?: number }
   /** Pins as places: Undo of an unpin or a "Pin this page instead" that kept the place (`placeBack` only while it can). */
@@ -762,6 +762,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, { tabs: pinnedFirst(s.tabs) });
       const t = nth(s.tabs, idx);
+      if (a.pinned && a.requireUngrouped && t.group) return s;
       const give = (): Tab => {
         if (a.pinned) { if (!t.given) return t; const { given: _g, ...rest } = t; return rest; }
         return a.now != null && t.pinned ? givePlace(t, "unpinned", a.now) : t;

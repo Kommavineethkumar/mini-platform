@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
@@ -394,7 +394,15 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     if (e instanceof CommandError) throw new MiniApiError(e.code, e.message);
     throw e;
   }
-  if (plan.actions.length) await dispatch(...plan.actions);
+  if (plan.actions.length) {
+    const saved = await dispatch(...plan.actions);
+    // The batched write can replay on a newer group than the query we just planned against.
+    if (name === "sidebar.action" && a.action === "pin" && a.requireUngrouped === true) {
+      const target = saved.tabs.find(tab => tab.id === a.id);
+      if (target?.group) throw new MiniApiError("conflict", PIN_GROUP_NOTICE);
+      if (!target?.pinned) throw new MiniApiError("conflict", "Browser couldn’t confirm pinning this tab. Check it before trying again.");
+    }
+  }
   let extra: { undo?: string } = {};
   for (const e of plan.effects) extra = { ...extra, ...(await perform(e)) };
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
