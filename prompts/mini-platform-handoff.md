@@ -26758,3 +26758,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the last same-workspace Dashboard card expires in an untouched Browser tab, remove stale figures but retain the existing recovery link without fetching again or widening scope.
 
 **Verification:** 209 focused tests and Browser TypeScript passed. Exact fake-clock expiry and visibility recovery checked; Dashboard opens only on click, and private tabs, disabled widgets and other workspaces remain unaffected. No installed verification.
+
+## Prompt 3147: Canvas keeps an exact private copy after unconfirmed text save
+
+**Status:** Verified on main (2ccd129d0efe20e750983d15348ad686e74ec384). Not deployed.
+
+**Prompt:** Use the existing conflict recovery receipt for standalone Canvas text too. Preserve submitted text privately if a teammate's newer edit wins, without replaying the write. Keep auto-height and Undo behavior.
+
+**Verification:** Four exact regression/control cases and Canvas TypeScript passed. A broader same-production-code collaboration run passed 188 with three opt-ins skipped. Offline two-relay fixture, no native or deployment.
+
+## Prompt 3148: Team Board Notes recognizes exact known merges
+
+**Status:** Verified on main (215387c2084bd758a91c8fd01fb7d0f01d027a30). Not deployed.
+
+**Prompt:** For shared Task Sheet Notes, accept the exact server reply for the known non-overlapping merge of the draft and teammate edit. Keep the draft if the response contains unseen or peer-only changes.
+
+**Verification:** 147 focused tests, one opt-in skipped, and Team Board TypeScript. Exact known merge reproduced on old code; peer-only, unseen, and unexpected responses remain unconfirmed. No backend or live check.
+
+## Prompt 3149: Files keeps the naming dialog open during text composition
+
+**Status:** Verified on main (4850644479878cbb93492286814fdcc307a1ac15). Not deployed.
+
+**Prompt:** Reserve Escape for the input method while a file name is being composed, even when the event is unflagged. Keep normal Escape once composition ends and explicit Cancel unchanged.
+
+**Verification:** 174 focused Files tests, one Kit focus test, and Files TypeScript passed on the exact source. Native input-method behavior was not run.
