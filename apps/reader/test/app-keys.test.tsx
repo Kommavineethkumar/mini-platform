@@ -690,6 +690,37 @@ it.each([false, true])("submits the actual PDF password field without waiting fo
   }
 });
 
+it("waits for the Reader password composition before submitting", async () => {
+  const reader = session(), before = reader.state;
+  const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
+  try {
+    await act(() => {
+      reader.state = { ...before, status: "password" };
+      reader.observe(149);
+    });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]')!;
+    const send = () => field.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = "あ";
+      field.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: field.value }));
+      send();
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(field.value).toBe("あ");
+    expect(host.querySelector('input[aria-label="PDF password"]')).toBe(field);
+    await act(() => {
+      field.value = "あさ";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: field.value }));
+      send();
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith("あさ");
+  } finally {
+    submit.mockRestore();
+    await act(() => { reader.state = before; reader.observe(149); });
+  }
+});
+
 it.each(["submit", "cancel"] as const)("retires the old Reader password form when another PDF opens (%s)", async action => {
   const reader = session(), before = reader.state;
   const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);

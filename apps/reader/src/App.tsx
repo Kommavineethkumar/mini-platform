@@ -1537,14 +1537,17 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
 
 function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry: boolean; onSubmit: (pw: string) => void; onCancel: () => void }) {
   const password = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();
-      if (password.current) onSubmit(password.current.value);
+      if (!composing.current && password.current) onSubmit(password.current.value);
     }}>
       <Icon name="lock" size={22} />
       <p>{name} is password protected.{retry ? " That password was not right." : ""}</p>
-      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password" />
+      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password"
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }} />
       <div class="row2"><Button type="submit" kind="primary">Open</Button><Button onClick={onCancel}>Cancel</Button></div>
     </form>
   );
