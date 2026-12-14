@@ -19,6 +19,13 @@ export interface SidebarAction { id: string; label: string; destructive?: boolea
 /** The host keeps at most this many actions on one entry and refuses the entry past it (crates/mini-host/src/sidebar.rs). */
 export const MAX_ACTIONS = 32;
 
+/** An element of an array or typed array that the caller knows is in range; an index out of range is a bug, so it throws. */
+function at<T>(list: ArrayLike<T>, index: number): T {
+  const v = list[index];
+  if (v === undefined) throw new Error(`sidebar: no item at index ${index}`);
+  return v;
+}
+
 /**
  * Pins as places, more places on one page (core/place.ts `MorePlace`): `place:<id>` goes back to one, `movedPlace:<id>` is offered
  * instead when its page lost the spot (and forgets it), `forgetPlace:<id>` forgets one and `restorePlace:<id>` is its Undo (both
@@ -379,7 +386,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const tid = t.id;
   const g = h.hasGroups && t.group ? ix.groups.get(t.group) : undefined;
   const needTabMap = (t.parentId && t.parentId !== tid) || (t.forkedFrom && t.forkedFrom !== tid);
-  const tabMap = needTabMap ? (ix.tabs.size || !tabsList ? ix.tabs : (ix.tabs = tabMapOf(tabsList))) : ix.tabs;
+  if (needTabMap && !ix.tabs.size && tabsList) ix.tabs = tabMapOf(tabsList);
+  const tabMap = ix.tabs;
   const opener = t.parentId && t.parentId !== tid ? tabMap.get(t.parentId) : undefined;
   const parent = opener ? (t.parentId ?? undefined) : undefined;
   const original = t.forkedFrom && t.forkedFrom !== tid ? tabMap.get(t.forkedFrom) : undefined;
@@ -460,7 +468,7 @@ function engineByIdFrom(list: NonNullable<EntryEnv["engines"]>["engines"] | unde
   let m = engineIndexCache.get(list);
   if (!m) {
     m = new Map();
-    for (let i = 0; i < list.length; i++) m.set(list[i]!.id, list[i]!);
+    for (let i = 0; i < list.length; i++) { const eng = at(list, i); m.set(eng.id, eng); }
     engineIndexCache.set(list, m);
   }
   return m.get(id);
@@ -484,15 +492,15 @@ function selectTopKDescending(indices: Int32Array, keys: Float64Array, len: numb
   let hi = len - 1;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    const pivot = keys[indices[mid]!]!;
+    const pivot = at(keys, at(indices, mid));
     let i = lo;
     let j = hi;
     while (i <= j) {
-      while (keys[indices[i]!]! > pivot) i++;
-      while (keys[indices[j]!]! < pivot) j--;
+      while (at(keys, at(indices, i)) > pivot) i++;
+      while (at(keys, at(indices, j)) < pivot) j--;
       if (i <= j) {
-        const tmp = indices[i]!;
-        indices[i] = indices[j]!;
+        const tmp = at(indices, i);
+        indices[i] = at(indices, j);
         indices[j] = tmp;
         i++;
         j--;
@@ -513,7 +521,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
       const b = delta.nextTab;
       // 1. O(1) non-ranking single-tab update (~10 ns across 10,000+ tabs!)
       if (lastCapActive === activeId && a.id === b.id && a.pinned === b.pinned && a.snoozedUntil === b.snoozedUntil && a.lastActive === b.lastActive) {
-        const pos = lastCapPos[delta.idx]!;
+        const pos = at(lastCapPos, delta.idx);
         lastCapSrc = tabs;
         if (pos >= 0) {
           const nextOut = lastCapOut.slice();
@@ -537,7 +545,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
         let minLa = Infinity;
         let oldActiveTab: Tab | null = null;
         for (let k = 0; k < MAX_ENTRIES; k++) {
-          const t = lastCapOut[k]!;
+          const t = at(lastCapOut, k);
           if (t.id === lastCapActive) oldActiveTab = t;
           if (!t.pinned && !((t.snoozedUntil ?? 0) > now) && t.id !== activeId) {
             if (t.lastActive < minLa) {
@@ -548,7 +556,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
         }
         const oldActiveSafe = !oldActiveTab || oldActiveTab.pinned || oldActiveTab.id === activeId || oldActiveTab.lastActive > minLa;
         if (oldActiveSafe && minOutIdx >= 0) {
-          const curPos = lastCapPos[delta.idx]!;
+          const curPos = at(lastCapPos, delta.idx);
           if (curPos >= 0) {
             // Already inside the top 500: O(1) update!
             const nextOut = lastCapOut.slice();
@@ -559,7 +567,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
             return nextOut;
           }
           // Not yet in top 500: evict `minOutIdx` and insert `b` in tab order (O(500), never touches the other 9,500 tabs!).
-          const victimSrcIdx = lastCapOutSrcIdx[minOutIdx]!;
+          const victimSrcIdx = at(lastCapOutSrcIdx, minOutIdx);
           lastCapPos[victimSrcIdx] = -1;
           const nextOut = new Array<Tab>(MAX_ENTRIES);
           const nextSrcIdx = new Int32Array(MAX_ENTRIES);
@@ -567,7 +575,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
           let inserted = false;
           for (let k = 0; k < MAX_ENTRIES; k++) {
             if (k === minOutIdx) continue;
-            const sIdx = lastCapOutSrcIdx[k]!;
+            const sIdx = at(lastCapOutSrcIdx, k);
             if (!inserted && delta.idx < sIdx) {
               nextOut[w] = b;
               nextSrcIdx[w] = delta.idx;
@@ -575,7 +583,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
               w++;
               inserted = true;
             }
-            nextOut[w] = lastCapOut[k]!;
+            nextOut[w] = at(lastCapOut, k);
             nextSrcIdx[w] = sIdx;
             lastCapPos[sIdx] = w;
             w++;
@@ -596,14 +604,14 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
       let sameRank = true;
       let nextOut: Tab[] | null = null;
       for (let i = 0; i < tabs.length; i++) {
-        const a = lastCapSrc[i]!;
-        const b = tabs[i]!;
+        const a = at(lastCapSrc, i);
+        const b = at(tabs, i);
         if (a === b) continue;
         if (a.id !== b.id || a.pinned !== b.pinned || a.snoozedUntil !== b.snoozedUntil || a.lastActive !== b.lastActive) {
           sameRank = false;
           break;
         }
-        const pos = lastCapPos[i]!;
+        const pos = at(lastCapPos, i);
         if (pos >= 0) {
           if (!nextOut) nextOut = lastCapOut.slice();
           nextOut[pos] = b;
@@ -630,7 +638,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
   let remaining = MAX_ENTRIES;
 
   for (let i = 0; i < n; i++) {
-    const t = tabs[i]!;
+    const t = at(tabs, i);
     if (t.id === activeId) {
       keepMask[i] = 1;
       remaining--;
@@ -648,7 +656,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
     const blen = bucket.length;
     if (remaining <= 0 || blen === 0) return;
     if (blen <= remaining) {
-      for (let i = 0; i < blen; i++) keepMask[bucket[i]!] = 1;
+      for (let i = 0; i < blen; i++) keepMask[at(bucket, i)] = 1;
       remaining -= blen;
       return;
     }
@@ -656,12 +664,12 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
     const indices = scratchIdx;
     const keys = scratchKeys;
     for (let i = 0; i < blen; i++) {
-      const idx = bucket[i]!;
+      const idx = at(bucket, i);
       indices[i] = idx;
-      keys[idx] = tabs[idx]!.lastActive;
+      keys[idx] = at(tabs, idx).lastActive;
     }
     selectTopKDescending(indices, keys, blen, remaining);
-    for (let i = 0; i < remaining; i++) keepMask[indices[i]!] = 1;
+    for (let i = 0; i < remaining; i++) keepMask[at(indices, i)] = 1;
     remaining = 0;
   };
 
@@ -680,7 +688,7 @@ function selectTopTabs(tabs: readonly Tab[], activeId: string | null | undefined
     if (keepMask[i]) {
       pos[i] = outIdx;
       outSrcIdx[outIdx] = i;
-      out[outIdx++] = tabs[i]!;
+      out[outIdx++] = at(tabs, i);
     } else {
       pos[i] = -1;
     }
@@ -712,7 +720,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let tabs: readonly Tab[] = s.tabs;
   if (tabSummary(s.tabs).hasPeek) {
     for (let i = 0; i < s.tabs.length; i++) {
-      const t = s.tabs[i]!;
+      const t = at(s.tabs, i);
       if (t.peek && t.id === env.activeId) {
         env = { ...env, activeId: t.parentId };
         break;
@@ -730,10 +738,10 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   const thumbs = env.thumbs;
   const withThumb: number[] | undefined = thumbs ? [] : undefined;
   for (let index = 0; index < tabs.length; index++) {
-    const tab = tabs[index]!;
+    const tab = at(tabs, index);
     const entry = cachedTabToEntry(tab, s, index, h, ix, tabs);
     entries[index] = entry;
-    if (thumbs && thumbs[entry.id]) withThumb!.push(index);
+    if (withThumb && thumbs?.[entry.id]) withThumb.push(index);
   }
   let budget = MAX_THUMBS_BYTES;
   if (thumbs && withThumb) {
@@ -771,8 +779,8 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
     let removedIds: string[] | null = null;
     let tooMany = false;
     for (let i = 0; i < entries.length; i++) {
-      const ne = entries[i]!;
-      const pe = prev[i]!;
+      const ne = at(entries, i);
+      const pe = at(prev, i);
       if (ne !== pe) {
         if (!changed) changed = [];
         changed.push(ne);
@@ -790,9 +798,9 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
       let clean = true;
       if (removedIds && changed) {
         for (let r = 0; r < removedIds.length; r++) {
-          const rid = removedIds[r]!;
+          const rid = at(removedIds, r);
           for (let c = 0; c < changed.length; c++) {
-            if (changed[c]!.id === rid) { clean = false; break; }
+            if (at(changed, c).id === rid) { clean = false; break; }
           }
           if (!clean) break;
         }
@@ -868,12 +876,12 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
     const json = new Map<string, SentEntry>(prev);
     const remove: string[] = [];
     for (let i = 0; i < delta.removedIds.length; i++) {
-      const rid = delta.removedIds[i]!;
+      const rid = at(delta.removedIds, i);
       if (json.delete(rid)) remove.push(rid);
     }
     const upsert: SidebarEntry[] = [];
     for (let i = 0; i < delta.changed.length; i++) {
-      const e = delta.changed[i]!;
+      const e = at(delta.changed, i);
       const sent = sentEntryOf(e);
       const was = prev.get(e.id);
       json.set(e.id, sent);
@@ -887,7 +895,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (let i = 0; i < next.length; i++) {
-    const e = next[i]!;
+    const e = at(next, i);
     const sent = sentEntryOf(e);
     json.set(e.id, sent);
     const was = prev.get(e.id);

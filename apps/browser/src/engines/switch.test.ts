@@ -3,7 +3,7 @@ import { signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 
 type FixtureTab = Pick<Tab, "id" | "url" | "openedAt" | "private" | "agent" | "control">;
-const sourceTab = (id: string): FixtureTab => ({ id, url: "https://" + id + ".fixture.invalid/", openedAt: 1, private: false, agent: false });
+const sourceTab = (id: string): FixtureTab => ({ id, url: `https://${id}.fixture.invalid/`, openedAt: 1, private: false, agent: false });
 const engines = signal<any[]>([]), tabs = signal<{ tabs: FixtureTab[] }>({ tabs: [] });
 const changeTab = (id: string, update: Partial<FixtureTab>) => {
   tabs.value = { tabs: tabs.peek().tabs.map(t => t.id === id ? { ...t, ...update } : t) };

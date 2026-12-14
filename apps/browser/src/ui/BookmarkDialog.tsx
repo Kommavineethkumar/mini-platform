@@ -22,7 +22,7 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
 export function BookmarkDialog(props: {
   title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | BookmarkSaveProblem>; onClose: () => void;
   /** Editing a saved bookmark: its folder now, and Remove. */
-  editing?: { folder: string | null; onRemove: () => void | Promise<void | BookmarkRemoveProblem> };
+  editing?: { folder: string | null; onRemove: () => unknown };
 }) {
   useOcclusion(true, "bookmark");
   const startFolder = props.editing?.folder ?? NO_FOLDER;

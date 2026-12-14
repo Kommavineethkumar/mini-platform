@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asHostRead } from "./test-support/hostJson";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const storage = new Map<string, unknown>();
 let onWrite: ((key: string, value: any) => Promise<void>) | undefined;
 /** Runs after a frame's `kv.get` read its value and before the frame sees it (the read is then stale). */
@@ -71,7 +73,7 @@ describe("new tab ownership during creation", () => {
   async function fresh() {
     const view = await frame("here");
     await view.state.dispatch({ type: "open", id: "fresh", url: "https://new.example/", activate: false, now: Date.now() });
-    return { ...view, open: () => view.pages.ensurePage(view.state.tabs.value.tabs[0]!) };
+    return { ...view, open: () => view.pages.ensurePage(must(view.state.tabs.value.tabs[0])) };
   }
 
   it("preserves the provisional owner if a heartbeat runs before the page exists", async () => {

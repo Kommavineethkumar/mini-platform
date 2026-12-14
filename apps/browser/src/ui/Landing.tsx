@@ -39,7 +39,7 @@ export function DownloadLanding() {
   // Removing a focused card or its action need not dispatch blur, even if the strip stays open.
   useLayoutEffect(() => {
     const area = strip.current;
-    if (focusWithin && (!area || !area.contains(area.ownerDocument.activeElement))) setFocusWithin(false);
+    if (focusWithin && !area?.contains(area.ownerDocument.activeElement)) setFocusWithin(false);
   });
   useLayoutEffect(() => {
     const anchor = retryAnchor.current;

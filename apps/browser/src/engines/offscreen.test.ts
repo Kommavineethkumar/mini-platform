@@ -4,6 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const handlers = new Map<string, (e: any) => void>();
 const pages = signal({ tab1: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal({ tabs: [{ id: "tab1", title: "Tab" }] });
@@ -96,7 +97,7 @@ describe("frame pump", () => {
       expect(log).toEqual(["draw 1", "ack 1", "ack 2", "ack 3"]);
       expect(closed).toEqual([2]);
       // Next vsync paints only the newest queued frame (3).
-      rafs.shift()!(16);
+      must(rafs.shift())(16);
       expect(log).toEqual(["draw 1", "ack 1", "ack 2", "ack 3", "draw 3"]);
     } finally {
       globalThis.requestAnimationFrame = origRaf;
@@ -141,18 +142,18 @@ describe("frame pump", () => {
     await Promise.resolve();
     expect(log).toEqual(["start 1", "start 2", "ack 1", "ack 2"]);
     // Frame 2 finishes before frame 1 -> draws 2 immediately and starts frame 3 in the freed slot.
-    gates.get(2)!();
+    must(gates.get(2))();
     await tick();
     expect(log).toContain("draw 2");
     expect(log).toContain("start 3");
     // Late frame 1 finishes after frame 2 already drew -> must be closed and dropped, never drawn.
-    gates.get(1)!();
+    must(gates.get(1))();
     await tick();
     expect(closed).toEqual([1]);
     expect(log).not.toContain("draw 1");
     expect(p.dropped).toBe(1);
     // Frame 3 finishes -> draws 3 and pump becomes idle.
-    gates.get(3)!();
+    must(gates.get(3))();
     await tick();
     expect(log).toContain("draw 3");
     expect(p.drawn).toBe(2);
@@ -164,19 +165,19 @@ describe("frame pump", () => {
     const payload = new Uint8Array(64 * 1024);
     const bufA = encodeWireFrame({ id: "wv-tab-alpha", seq: 42, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload);
     const bufB = encodeWireFrame({ id: "wv-tab-beta", seq: 43, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload);
-    const fA = parseWireFrame(bufA)!;
+    const fA = must(parseWireFrame(bufA));
     expect(fA.id).toBe("wv-tab-alpha");
     expect(fA.seq).toBe(42);
     expect(fA.generation).toBe(3);
     expect((fA.data as Uint8Array).byteLength).toBe(payload.byteLength);
     // Switching tabs invalidates the 1-entry cache cleanly.
-    expect(parseWireFrame(bufB)!.id).toBe("wv-tab-beta");
-    expect(parseWireFrame(bufA)!.id).toBe("wv-tab-alpha");
+    expect(must(parseWireFrame(bufB)).id).toBe("wv-tab-beta");
+    expect(must(parseWireFrame(bufA)).id).toBe("wv-tab-alpha");
     // Steady-state 120Hz benchmark on active tab (10,000 frames).
     const iters = 10_000;
     const t0 = performance.now();
     let seqSum = 0;
-    for (let i = 0; i < iters; i++) seqSum += parseWireFrame(bufA)!.seq;
+    for (let i = 0; i < iters; i++) seqSum += must(parseWireFrame(bufA)).seq;
     const elapsedMs = performance.now() - t0;
     expect(seqSum).toBe(42 * iters);
     const nsPerFrame = (elapsedMs * 1e6) / iters;
@@ -200,7 +201,7 @@ describe("surfaces", () => {
     expect(c.drawn).toHaveLength(1);
     expect(c.el.width).toBe(1600);
     expect(c.el.height).toBe(1000);
-    const s = O.surfaceOf("wv1")!;
+    const s = must(O.surfaceOf("wv1"));
     expect(s.scale).toBe(2);
     expect(s.viewport).toEqual({ width: 800, height: 500 }); // CSS pixels: pixels / scale
     expect(c.el.style.cursor).toBe("pointer");
@@ -275,7 +276,7 @@ describe("surfaces", () => {
     document.body.append(root);
     try {
       await act(async () => render(h(OffscreenPages, { shownId: "tab1" }), root));
-      const canvas = root.querySelector("canvas")!;
+      const canvas = must(root.querySelector("canvas"));
       expect(s.canvas).toBe(canvas);
       canvas.width = 1600; canvas.height = 1000;
       await act(async () => render(h(OffscreenPages, { shownId: null }), root));
@@ -310,10 +311,10 @@ describe("surfaces", () => {
     const c = fakeCanvas();
     O.attachCanvas("wv1", c.el);
     const stop = O.startFrames();
-    handlers.get("webview.frame")!({ ...frame(1), appId: "someone.else" });
+    must(handlers.get("webview.frame"))({ ...frame(1), appId: "someone.else" });
     await tick();
     expect(c.drawn).toHaveLength(0);
-    handlers.get("webview.frame")!({ ...frame(2), appId: "dev.mini.browser" });
+    must(handlers.get("webview.frame"))({ ...frame(2), appId: "dev.mini.browser" });
     await tick();
     expect(c.drawn).toHaveLength(1);
     stop();
@@ -347,7 +348,7 @@ describe("pointer, keyboard, IME and paste", () => {
     c.el.dispatchEvent(new MouseEvent("mouseup", { clientX: 300, clientY: 150, button: 0, buttons: 0, detail: 1, bubbles: true }));
     await tick(); await tick();
     expect(sent().map((e) => [e.type, e.action, e.x, e.y, e.button])).toEqual([["mouse", "down", 200, 100, "left"], ["mouse", "up", 200, 100, "left"]]);
-    expect(input.mock.calls[0]![0]).toBe("wv1");
+    expect(must(input.mock.calls[0])[0]).toBe("wv1");
     expect(ta.style.left).toBe("200px");
     expect(ta.style.top).toBe("100px");
   });
@@ -628,7 +629,7 @@ describe("mobile touch gestures and soft keyboards", () => {
       await vi.advanceTimersByTimeAsync(64);
       const coastEvents = sent().filter((e) => e.type === "wheel");
       expect(coastEvents.length).toBeGreaterThan(0);
-      expect(coastEvents[0]!.deltaY).toBeGreaterThan(0);
+      expect(must(coastEvents[0]).deltaY).toBeGreaterThan(0);
 
       // Touching while coasting stops momentum and releasing immediately does NOT fire a tap click
       input.mockClear();

@@ -189,12 +189,13 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
     chooseScope(choice.value);
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
   };
+  // Scope selection moves focus; one held Enter must not also choose a scope or submit the query.
+  const holdEnter = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229 && !composing.current) e.preventDefault();
+  };
   return (
-    <div class="start-field" ref={field} onKeyDown={e => {
-      // Scope selection moves focus; one held Enter must not also choose a scope or submit the query.
-      if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229 && !composing.current) e.preventDefault();
-    }}>
-      <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
+    <div class="start-field" ref={field}>
+      <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit} onKeyDown={holdEnter}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
@@ -210,7 +211,7 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
         </button>
       </form>
       {menu && (
-        <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
+        <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
           {SEARCH_SCOPES.map((x) => (
             <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
               onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>

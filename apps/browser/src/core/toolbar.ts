@@ -196,13 +196,13 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   m.push(MENU_FIND);
   if (i.web) {
-    for (let k = 0; k < MENU_PAGE_ENTRIES.length; k++) m.push(MENU_PAGE_ENTRIES[k]!);
+    for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
   if (i.canSnooze) {
-    for (let k = 0; k < MENU_SNOOZE_ENTRIES.length; k++) m.push(MENU_SNOOZE_ENTRIES[k]!);
+    for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
   }
   if (i.snoozed.length) {
     m.push(MENU_SEP_4, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });

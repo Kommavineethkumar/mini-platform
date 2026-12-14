@@ -148,7 +148,7 @@ it.each([false, true])("keeps the Find query while Escape belongs to the page nu
 
     const jump = jumpInput();
     const page = jump.placeholder;
-    const escape = (repeat = false) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, repeat });
+    const escapeKey = (repeat = false) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, repeat });
     jump.focus();
     await act(() => {
       if (composing) jump.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -157,7 +157,7 @@ it.each([false, true])("keeps the Find query while Escape belongs to the page nu
       if (!composing) jump.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     if (!composing) expect(jump.getAttribute("aria-invalid")).toBe("true");
-    const owned = escape(); // A renderer may omit isComposing even after compositionstart.
+    const owned = escapeKey(); // A renderer may omit isComposing even after compositionstart.
     await act(() => { jump.dispatchEvent(owned); });
     expect(findInput()).toBe(find);
     expect(find.value).toBe("Characters");
@@ -168,14 +168,14 @@ it.each([false, true])("keeps the Find query while Escape belongs to the page nu
     if (composing) {
       expect(jump.value).toBe("1.5");
       await act(() => { jump.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
-      await act(() => { jump.dispatchEvent(escape()); });
+      await act(() => { jump.dispatchEvent(escapeKey()); });
     }
     expect(jump.value).toBe("");
     expect(jump.hasAttribute("aria-invalid")).toBe(false);
-    await act(() => { jump.dispatchEvent(escape(true)); });
+    await act(() => { jump.dispatchEvent(escapeKey(true)); });
     expect(findInput()).toBe(find);
 
-    await act(() => { jump.dispatchEvent(escape()); });
+    await act(() => { jump.dispatchEvent(escapeKey()); });
     expect(findInput()).toBeNull();
   } finally {
     await mini.kv.set(KV.readerPrefs, DEFAULT_READER);

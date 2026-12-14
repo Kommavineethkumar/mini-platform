@@ -125,7 +125,7 @@ export const TabStrip = memo(function TabStrip() {
   const virtualized = shown.length > VIRTUAL_TAB_THRESHOLD;
   const moveFocus = useCallback((from: HTMLElement, key: StripFocusKey) => {
     const strip = stripRef.current;
-    if (!strip || !strip.contains(from)) return false;
+    if (!strip?.contains(from)) return false;
     const fromId = from.dataset.tabId ?? "";
     const index = findTabIndex(shown, fromId);
     if (index < 0 || !currentStripTab(fromId)) return false;

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import worker from "./worker";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 function ctx(initial: Record<string, unknown> = {}) {
   const kv = new Map<string, unknown>(Object.entries(initial));
   return {
@@ -73,7 +75,7 @@ describe("browser.tabs.export.v1", () => {
     expect(out.markdown).not.toContain("b.example");
   });
   const overflowKey = `${KV.tabs}.shard.1`;
-  const overflowTab = { ...tabsState.tabs[0]!, id: "overflow", title: "Overflow research", url: "https://overflow.example/reading" };
+  const overflowTab = { ...must(tabsState.tabs[0], "first tab"), id: "overflow", title: "Overflow research", url: "https://overflow.example/reading" };
 
   it("includes open tabs from overflow in the Markdown export's saved groups", async () => {
     const c = ctx({
@@ -204,7 +206,7 @@ describe("bookmarks", () => {
     expect(list.bookmarks).toHaveLength(1);
     expect(list.bookmarks[0]).toMatchObject({ title: "Docs v2", folder: "Research", url: "https://example.com/docs" });
     const stored = c.kv.get(KV.bookmarks) as BookmarksState;
-    expect(stored.items[0]!.folder).toBe(stored.folders[0]!.id);
+    expect(must(stored.items[0], "first item").folder).toBe(must(stored.folders[0], "first folder").id);
   });
   it("rejects non-web URLs with invalid_input", async () => {
     await expect(worker["browser.bookmark.add.v1"]({ url: "javascript:alert(1)" }, ctx())).rejects.toMatchObject({ code: "invalid_input" });
@@ -258,12 +260,12 @@ describe("browser.snooze.wake.v1", () => {
     const out = await worker["browser.snooze.wake.v1"]({}, c);
     expect(out).toEqual({ woken: 1 });
     const saved = c.kv.get(KV.tabs) as TabsState;
-    expect(saved.tabs.find((t) => t.id === "s")!.snoozedUntil).toBeNull();
-    expect(saved.tabs.find((t) => t.id === "t")!.snoozedUntil).toBeGreaterThan(Date.now());
-    const up = c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert")!;
+    expect(must(saved.tabs.find((t) => t.id === "s"), "tab s").snoozedUntil).toBeNull();
+    expect(must(saved.tabs.find((t) => t.id === "t"), "tab t").snoozedUntil).toBeGreaterThan(Date.now());
+    const up = must(c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert"), "sidebar upsert");
     expect(up.args.entries[0]).toMatchObject({ id: "s", icon: "data:image/png;base64,REAL" });
     expect(up.args.entries[0].snoozedUntil).toBeUndefined();
-    expect(c.calls.find((x) => x.cap === "notify")!.args.text).toBe("Slow read is back");
+    expect(must(c.calls.find((x) => x.cap === "notify"), "notify call").args.text).toBe("Slow read is back");
     expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
   });
 
@@ -346,15 +348,15 @@ describe("browser.tabs.group.v1", () => {
     expect(out.applied.grouped).toBe(2); // b into Shopping, then b again into the existing Research
     expect(out.applied.skipped).toEqual(expect.arrayContaining([{ id: "c", reason: "pinned" }, { id: "p", reason: "not_found" }, { id: "zz", reason: "not_found" }, { id: "s", reason: "snoozed" }]));
     const saved = c.kv.get(KV.tabs) as TabsState;
-    expect(saved.tabs.find((t) => t.id === "b")!.group).toBe(saved.groups.find((g) => g.name === "Research")!.id);
-    expect(saved.tabs.find((t) => t.id === "p")!.group).toBeNull();
+    expect(must(saved.tabs.find((t) => t.id === "b"), "tab b").group).toBe(must(saved.groups.find((g) => g.name === "Research"), "Research group").id);
+    expect(must(saved.tabs.find((t) => t.id === "p"), "tab p").group).toBeNull();
     expect(saved.groups.map((g) => g.name)).not.toContain("Shopping"); // emptied again by the second request, so removed
   });
   it("creates a group with a valid colour, ungroups, and removes a group nobody is in", async () => {
     const c = ctx({ [KV.tabs]: many });
     const made = await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["b"], color: "#ff0000" }] }, c);
     expect(made.groups.find((g) => g.name === "Reading")).toEqual({ name: "Reading", count: 1 });
-    expect((c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading")!.color).toBe("#ff0000");
+    expect(must((c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading"), "Reading group").color).toBe("#ff0000");
     const gone = await worker["browser.tabs.group.v1"]({ ungroup: ["a", "b", "nope"] }, c);
     expect(gone.applied).toMatchObject({ ungrouped: 2, skipped: [{ id: "nope", reason: "not_found" }] });
     expect((c.kv.get(KV.tabs) as TabsState).groups).toEqual([]);

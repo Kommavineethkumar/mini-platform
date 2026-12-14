@@ -6,6 +6,12 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineInfo, SiteRules } from "../engines/model";
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
+
 const builtIn: EngineInfo = { id: "system", family: "webkit", label: "Built-in", builtIn: true, installed: true, downloaded: true, available: true };
 const chromium: EngineInfo = { id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
 
@@ -60,7 +66,7 @@ describe("the ring", () => {
     engines.value = [builtIn, chromium]; here = "chromium"; siteRules.value = { "huddle.example": "chromium" };
     const open = vi.fn();
     await act(() => render(h(LensRing, { view: lensView(tab), onOpen: open }), root));
-    const ring = root.querySelector<HTMLButtonElement>("[data-testid=lens-ring]")!;
+    const ring = must(root.querySelector<HTMLButtonElement>("[data-testid=lens-ring]"), "lens ring");
     expect(ring.classList.contains("lens-chromium")).toBe(true);
     expect(ring.textContent).toContain("Chromium");
     expect(ring.textContent).toContain("site");
@@ -88,7 +94,7 @@ describe("with one engine on this computer", () => {
     engines.value = []; here = undefined as unknown as string;
     await panel();
     expect(say()).toBe("This version of Mini lists one engine, so there is no other lens to turn to.");
-    expect(root.querySelector("[data-testid=lens-why]")!.textContent).toContain("lists one engine");
+    expect(must(root.querySelector("[data-testid=lens-why]"), "lens why").textContent).toContain("lists one engine");
   });
 });
 

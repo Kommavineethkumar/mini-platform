@@ -586,7 +586,8 @@ export function meaningfulChanges(before: string, after: string): Meaningful {
   const steps = diffParagraphs(paragraphsOf(before), paragraphsOf(after)).filter((e) => e.kind !== "same") as { kind: "added" | "removed"; text: string }[];
   const removedByKey = new Map<string, { list: number[]; head: number }>();
   for (let i = 0; i < steps.length; i++) {
-    const e = steps[i]!;
+    const e = steps[i];
+    if (!e) continue;
     if (e.kind !== "removed") continue;
     const k = noiseKey(e.text);
     const bucket = removedByKey.get(k);
@@ -596,19 +597,23 @@ export function meaningfulChanges(before: string, after: string): Meaningful {
   const drop = new Set<number>();
   const swapped = new Map<number, ChangedEntry>();
   for (let i = 0; i < steps.length; i++) {
-    const e = steps[i]!;
+    const e = steps[i];
+    if (!e) continue;
     if (e.kind !== "added") continue;
     const twin = removedByKey.get(noiseKey(e.text));
     if (!twin || twin.head >= twin.list.length) continue;
-    const j = twin.list[twin.head++]!;
+    const j = twin.list[twin.head++];
+    const gone = j === undefined ? undefined : steps[j];
+    if (j === undefined || !gone) continue;
     drop.add(j);
-    const c = figureChange(steps[j]!.text, e.text);
+    const c = figureChange(gone.text, e.text);
     if (c) swapped.set(i, c); else drop.add(i);
   }
   const entries: DiffEntry[] = [];
   let added = 0, removed = 0, changed = 0;
   for (let i = 0; i < steps.length; i++) {
-    const e = steps[i]!;
+    const e = steps[i];
+    if (!e) continue;
     const c = swapped.get(i);
     if (c) {
       entries.push(c);

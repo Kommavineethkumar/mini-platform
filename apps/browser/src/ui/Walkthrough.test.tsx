@@ -533,7 +533,7 @@ describe("presenter", () => {
   it.each(["clears exact check", "lost cleanup reply", "replacement", "explicit null", "scope changed"] as const)(
     "keeps the verified share separate from local cleanup (%s)", async outcome => {
       const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
-      const key = "browser.walkthrough.share.v1." + createHash("sha256").update(owner).digest("hex");
+      const key = `browser.walkthrough.share.v1.${createHash("sha256").update(owner).digest("hex")}`;
       const ref = { v: 1, owner, room: "walkthrough-abc", operationId: "fixture-operation-001",
         expectedHead: 3, expectedEpoch: 42, started: 12, reservedAt: Date.now() };
       const replacement = { ...ref, operationId: "fixture-operation-002" };
@@ -2236,7 +2236,7 @@ describe("teammate", () => {
     "does not overwrite a reused Walkthrough tab repurposed during %s", async stage => {
       await join();
       const first = "https://docs.example/guide";
-      const next = first + "#install";
+      const next = `${first}#install`;
       const myPage = "https://docs.example/my-own-work";
       await act(() => {
         follower.apply({ type: "access", guests: [guest], self: guest.id });

@@ -43,7 +43,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       restore.row.focus({ preventScroll: true });
     }
   }, [list]);
-  const heading = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[]; awaitsCancel?: boolean }>();
   useLayoutEffect(() => {
     const restore = dismissFocus.current;
@@ -143,8 +143,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
-        <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}
-          onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</span>
+        <h2 ref={heading} tabIndex={-1}
+          onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
@@ -161,7 +161,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         return (
-        <div class="dl-row" key={d.id} tabIndex={-1} role="group" aria-label={d.name}
+        <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -190,7 +190,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           }} />}
           {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
-        </div>
+        </fieldset>
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}

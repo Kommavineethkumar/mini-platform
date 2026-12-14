@@ -783,8 +783,8 @@ describe("StartPage", () => {
 
   it("does not retarget the focused New Tab bookmark when another view removes the preceding bookmark", async () => {
     const marks = ["A", "B", "C"].map((name, i) => ({
-      id: "bookmark-" + name, title: "Saved " + name,
-      url: "https://bookmark.fixture.invalid/" + name, addedAt: i + 1, folder: null,
+      id: `bookmark-${name}`, title: `Saved ${name}`,
+      url: `https://bookmark.fixture.invalid/${name}`, addedAt: i + 1, folder: null,
     }));
     const b = must(marks[1]);
     S.bookmarks.value = { folders: [], items: marks };

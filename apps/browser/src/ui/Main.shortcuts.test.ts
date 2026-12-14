@@ -6,13 +6,19 @@ import { ready as init, mini } from "../mini";
 import { isApplePlatform } from "@mini/kit";
 import { activeTab, bm, bookmarks, boot, dispatch, mutateBookmarks, tabs } from "../state";
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
+
 it("closes the currently selected tab after tabs change", async () => {
   await init();
   await boot({ wipePrivate: false });
   const root = document.createElement("div");
   document.body.appendChild(root);
   await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 100)); });
-  const add = root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!;
+  const add = must(root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]'), "New tab button");
   await act(async () => { add.click(); await new Promise((r) => setTimeout(r, 100)); });
   const before = tabs.value.tabs.length;
   expect(before).toBeGreaterThan(1);
@@ -78,7 +84,7 @@ it.each([
   const before = tabs.peek();
   const now = Date.now();
   const due = now + 3_600_000;
-  const url = "mini://" + page.toLowerCase();
+  const url = `mini://${page.toLowerCase()}`;
   const old = "t-snoozed-internal", ready = "t-visible-internal", priv = "t-private-internal", start = "t-internal-start";
   await dispatch(
     { type: "replace", state: { tabs: [], groups: [], activeId: null, rev: before.rev } },
@@ -115,7 +121,7 @@ it.each([
 
     if (visible && surface === "keyboard") {
       await openMore();
-      const wake = document.querySelector<HTMLElement>('[data-snoozed-tab="' + old + '"]')?.closest("button");
+      const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());
       await vi.waitFor(() => expect(reminder()).toBeNull());

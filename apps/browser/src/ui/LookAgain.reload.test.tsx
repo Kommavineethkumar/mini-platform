@@ -9,6 +9,12 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
+
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const ready = signal(true);
@@ -113,7 +119,7 @@ describe("with the switch on", () => {
   it("a page with nothing kept yet gets plain Reload; once a reading is kept it offers Look again", async () => {
     expect(reloadButton()?.getAttribute("aria-label")).toBe("Reload");
     await visit(P("Alpha"), P("Bravo"));
-    const b = reloadButton()!;
+    const b = must(reloadButton(), "reload button");
     expect(b.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
     expect(b.title).toContain("Option-click to only reload");
     expect(root.querySelector(".la-rl-dot")?.getAttribute("aria-hidden")).toBe("true");
@@ -189,7 +195,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"), `Day return €22, ${filler}`);
     t += DAY * 2;
     afterReload = html(P("Alpha"), P("Charlie"), `Day return €24, ${filler}`, P("Delta"));
-    const press = act(async () => { reloadButton()!.click(); });
+    const press = act(async () => { must(reloadButton(), "reload button").click(); });
     await press;
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     await settle();

@@ -551,7 +551,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       }
       setPendingShare(undefined);
       setConfirmedShare(undefined);
-      setPresentationNote("Confirmed shared step " + reviewed.step + ". No saved check remains.");
+      setPresentationNote(`Confirmed shared step ${reviewed.step}. No saved check remains.`);
     } catch {
       if (current()) setPresentationNote("Mini could not confirm the saved check was cleared.");
     } finally {

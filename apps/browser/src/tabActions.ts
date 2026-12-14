@@ -44,7 +44,7 @@ export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
   const t = findTab(tabs.peek().tabs, id);
-  if (t && t.sleeping && !t.private) preconnectUrl(t.url);
+  if (t?.sleeping && !t.private) preconnectUrl(t.url);
   await dispatch({ type: "activate", id, now: Date.now() });
 }
 

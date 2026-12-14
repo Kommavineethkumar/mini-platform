@@ -1,6 +1,7 @@
 // Prompt 33 glue: clearing one profile, switching the profile for new tabs with tabs open, and reopening Mini.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const store = new Map<string, unknown>();
 const context = { workspace: "fixture-workspace" };
 const kvGet = vi.fn(async (k: string, _workspace?: string) => store.get(k));
@@ -308,8 +309,8 @@ it.each(["before choice", "during save"] as const)("keeps a new tab on the chose
   let releaseWrite!: () => void;
   const heldRead = new Promise<unknown>(resolve => { releaseRead = resolve; });
   const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
-  const read = kvGet.getMockImplementation()!;
-  const save = kvSet.getMockImplementation()!;
+  const read = must(kvGet.getMockImplementation());
+  const save = must(kvSet.getMockImplementation());
   let called = false;
   kvGet.mockImplementation((key, workspace) => {
     if (key === KV.newTabProfile && !called) { called = true; return heldRead; }

@@ -7,7 +7,7 @@ try {
   const page = await browser.newPage();
   await page.route("**/fixture", route => route.fulfill({ contentType: "text/html",
     body: '<div class="eng-surface"><canvas class="eng-canvas"></canvas></div>' }));
-  await page.goto(process.env.TEST_BASE_URL + "/fixture");
+  await page.goto(`${process.env.TEST_BASE_URL}/fixture`);
   const mismatches = await page.evaluate(async () => {
     await import("/src/ui/styles.css");
     const { openSurface, attachCanvas, onFrame } = await import("/src/engines/offscreen.ts");
@@ -34,7 +34,7 @@ try {
     // Hold a single frame across a slide, then deliver a late frame with a different scale.
     await paint(1600, 1000, 2);
     for (let i = 0; i <= 32; i++) {
-      surface.style.width = (800 + Math.min(i, 32 - i) * 17.25) + "px";
+      surface.style.width = `${800 + Math.min(i, 32 - i) * 17.25}px`;
       surface.style.height = "500px";
       if (i === 16) await paint(934, 499, 1);
       if (i === 32) await paint(800, 500, 1);
@@ -48,7 +48,7 @@ try {
   // Inspect composited pixels, including the very first and last row, while the
   // previous 800 x 500 image is still the only available frame.
   for (const width of [1076, 891, 640, 800]) {
-    await page.locator(".eng-surface").evaluate((el, w) => { el.style.width = w + "px"; }, width);
+    await page.locator(".eng-surface").evaluate((el, w) => { el.style.width = `${w}px`; }, width);
     const png = await page.screenshot({ clip: { x: 0, y: 0, width, height: 500 } });
     const gaps = await page.evaluate(async data => {
       const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
