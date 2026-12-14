@@ -25430,3 +25430,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the acknowledged cursor for the exact current member when a delayed list returns the same message head and an older cursor. Preserve server membership and row metadata; count genuinely new messages and leave other conversations untouched.
 
 **Verification:** Old rendered regression brought the unread badge back. 127 offline tests passed (two opt-ins skipped), plus Team Board TypeScript. No actual delivery or deployment.
+
+## Prompt 2982: Files confirms a saved copy before refreshing the folder
+
+**Status:** Verified on main (b1ddf4303ebfa027dc09660e40b66527b0d3f04b). Not deployed.
+
+**Prompt:** Show the exact saved-copy receipt as soon as the write is confirmed, without waiting on the folder listing. Retry only the list on failure, keep the original editor open, and do not create another copy.
+
+**Verification:** Old code withheld the receipt during a stalled list; 171 focused offline tests and Files TypeScript passed with the correction. No native or deployed verification.
+
+## Prompt 2983: Portal delivery report refresh keeps text that is still being composed
+
+**Status:** Verified on main (a33d347ed5cdb1315223666ae11bf566da2a1381). Not deployed.
+
+**Prompt:** Defer a submission-context refresh while input composition is active so the current report field stays mounted. Keep the final committed text and allow a deliberate refresh afterward without submitting anything.
+
+**Verification:** Old code triggered a refresh before composition ended. All 15 focused offline tests and Portal TypeScript passed; the regression used mocked reads and no submissions.
+
+## Prompt 2984: Agent keeps a checkpoint save visible after Escape
+
+**Status:** Verified on main (5bd75033a1fbe29dcdba717e5d8fce62fb47a5e8). Not deployed.
+
+**Prompt:** Make Escape respect the same pending checkpoint-save guard as Cancel. Keep the one save and its result visible; preserve idle Escape and do not change the save itself.
+
+**Verification:** Old rendered regression hid the pending form. Nine focused offline tests and Agent TypeScript passed; 29 unrelated cases were filtered out.
