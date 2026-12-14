@@ -24708,3 +24708,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require a pin result for the exact snapshot, project and requested state, with an explicit changed flag. If Portal cannot confirm it, refresh the project evidence without sending the pin again.
 
 **Verification:** Rendered tests cover incomplete and mismatched responses. Candidate performs one synthetic POST and a scoped read, without false success. All 25 focused tests and TypeScript passed. No live or deployed verification.
+
+## Prompt 2892: Agent Work: treat a cleared report draft as a private edit
+
+**Status:** Verified on main (4d484b58ef640eb33d4236abe936520e088090cb). Not deployed.
+
+**Prompt:** An intentionally blank report draft belongs to the original unsent revision. If a replacement arrives, keep the private edit separate and require the usual explicit review before acting on the replacement.
+
+**Verification:** Rendered fixture empties the original report, injects a replacement and checks that the blank draft remains marked as intentional while review is required. All 40 focused tests and TypeScript passed; zero work actions or sends.
