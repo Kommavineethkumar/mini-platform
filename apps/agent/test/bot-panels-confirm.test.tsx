@@ -53,6 +53,27 @@ it("retires confirmation when its dialog leaves the view", async () => {
   expect(confirm).not.toHaveBeenCalled();
 });
 
+it("does not replace an unsaved Bot Studio memory edit when another row is opened", async () => {
+  mocked.readBotMemory.mockResolvedValue({ ...memDoc, keys: { ...memDoc.keys, y: { value: "2", updatedAt: 1 } } });
+  mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
+  await tick();
+  await click(byLabel("Edit memory key: x"));
+  const draft = byLabel("Value of x") as HTMLTextAreaElement;
+  await type(draft, "Unsaved first edit");
+
+  await click(byLabel("Edit memory key: y"));
+  expect((byLabel("Value of x") as HTMLTextAreaElement | null)?.value).toBe("Unsaved first edit");
+  expect(byLabel("Value of y")).toBeNull();
+  expect(document.activeElement).toBe(draft);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Save or cancel your current edit");
+  expect(mocked.setBotMemory).not.toHaveBeenCalled();
+
+  await click(buttonText("Cancel edit"));
+  await click(byLabel("Edit memory key: y"));
+  expect((byLabel("Value of y") as HTMLTextAreaElement | null)?.value).toBe("2");
+  expect(mocked.setBotMemory).not.toHaveBeenCalled();
+});
+
 describe("deleting a memory key", () => {
   const open = async () => {
     mount(<MemoryInspector c={C} conv={conv([])} running={false} />);

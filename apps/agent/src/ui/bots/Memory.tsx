@@ -1,6 +1,6 @@
 // A bot's working memory (`bot-mem:<id>`), key by key: see what it keeps, correct it, add to it, remove from it.
 import { Button, Chip, IconButton, Select } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { botMemorySlots } from "../../core/bot-state";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
 import type { Controller } from "../controller";
@@ -35,6 +35,8 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [kind, setKind] = useState<Kind>("");
   const [editing, setEditing] = useState<string | undefined>();
   const [draft, setDraft] = useState("");
+  const initialDraft = useRef("");
+  const editBox = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const [retry, setRetry] = useState(0);
@@ -66,6 +68,18 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
     if (!value.trim()) { setNote({ ok: false, text: "Enter a value." }); return; }
     void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(value), kind || undefined), `Saved “${k}”.`, () => { setKey(""); setValue(""); setKind(""); });
   };
+  const openEdit = (key: string, slot: string | undefined, entry: BotMemoryEntry) => {
+    const next = rowId({ key, slot });
+    if (editing !== undefined && (editing === next || (editBox.current?.value ?? draft) !== initialDraft.current)) {
+      if (editing !== next) setNote({ ok: false, text: "Save or cancel your current edit before opening another key." });
+      editBox.current?.focus();
+      return;
+    }
+    initialDraft.current = show(entry.value);
+    setEditing(next);
+    setDraft(initialDraft.current);
+    setNote(undefined);
+  };
   const entries = Object.keys(doc?.keys ?? {});
   const rows = memRows(doc);
   const seen = Object.entries(doc?.seen ?? {});
@@ -89,15 +103,15 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
                 {/* Round sixty-three: beside a Room's value of the same key, the one every Room reads. */}
                 {slot === "" && <Chip>Shared</Chip>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
-                <IconButton icon="edit" label={named(`Edit memory key: ${label}`)} disabled={lock} onClick={() => { setEditing(rowId({ key: k, slot })); setDraft(show(e.value)); setNote(undefined); }} />
+                <IconButton icon="edit" label={named(`Edit memory key: ${label}`)} disabled={lock} onClick={() => openEdit(k, slot, e)} />
                 <IconButton icon="trash" label={named(`Delete memory key: ${label}`)} disabled={lock} onClick={() => setAsking({ botId: conv.id, key: k, entry: JSON.stringify(e), ...(slot !== undefined ? { slot, ...(e.roomName ? { roomName: e.roomName } : {}) } : {}) })} />
               </div>
               {editing === rowId({ key: k, slot }) ? (
                 <div class="bsx-mem-edit">
-                  <textarea class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${label}`} value={draft} onInput={(ev) => setDraft(ev.currentTarget.value)} />
+                  <textarea ref={editBox} class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${label}`} value={draft} onInput={(ev) => setDraft(ev.currentTarget.value)} />
                   <div class="bs-row">
                     <Button size="sm" kind="primary" disabled={lock || !draft.trim()} onClick={() => void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(draft), undefined, slot), `Saved “${k}”.`, () => setEditing(undefined))}>Save value</Button>
-                    <Button size="sm" kind="ghost" onClick={() => setEditing(undefined)}>Cancel edit</Button>
+                    <Button size="sm" kind="ghost" onClick={() => { setEditing(undefined); setNote(undefined); }}>Cancel edit</Button>
                   </div>
                 </div>
               ) : <pre class="bsx-mem-value">{show(e.value)}</pre>}
