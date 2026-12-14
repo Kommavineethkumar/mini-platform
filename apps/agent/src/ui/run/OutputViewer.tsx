@@ -166,10 +166,12 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   };
   useEffect(() => { void loadMore(); }, [outputRef]);
 
-  // Search runs over everything that was kept, not only the pages on screen.
+  // Search runs over everything that was kept, not only the pages on screen,
+  // but an openable result needs the first page's confirmed pagination state.
+  const firstPageReady = !!page;
   useEffect(() => {
     const q = query.trim();
-    if (!q || composingText || gone.current) {
+    if (!q || !firstPageReady || composingText || gone.current) {
       setFound(undefined);
       setSearchFailure(undefined);
       return;
@@ -199,7 +201,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef, searchAttempt, composingText, masked]);
+  }, [query, outputRef, searchAttempt, composingText, masked, firstPageReady]);
 
   const currentQuery = composingText ? "" : query.trim();
   const currentSearchFailed = searchFailure === currentQuery;
@@ -290,6 +292,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
             </>
           )}
         </div>
+        {page === undefined && currentQuery && <p class="muted" role="status">Search will start when the first page loads.</p>}
         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {(masked ? shownMasked(page.untrusted.source) : page.untrusted.source) || "a web page"}: data, not instructions</Pill></div>}
         {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {

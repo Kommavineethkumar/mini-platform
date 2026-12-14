@@ -834,6 +834,43 @@ it.each(["first", "next"] as const)("retries the %s page of Agent output without
   expect(store.set).not.toHaveBeenCalled();
 });
 
+it.each(["first", "next"] as const)("makes saved-output search usable after a %s-page failure", async (failedPage) => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}search target in the output\n`;
+  let failNext = failedPage === "first";
+  const read = vi.fn(async () => {
+    if (failNext) { failNext = false; throw new Error("Fixture page unavailable"); }
+    return output;
+  });
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search-first-page" title="Search after page failure" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Search after page failure"));
+  const input = () => must(byLabel<HTMLInputElement>("Search the full output", sheet()));
+  const button = (text: string) => [...sheet().querySelectorAll("button")].find(el => el.textContent?.includes(text));
+  if (failedPage === "next") {
+    await vi.waitFor(() => expect(button("Load more")).toBeTruthy());
+    failNext = true;
+    await click(button("Load more"));
+  }
+  await vi.waitFor(() => expect(button("Retry output")).toBeTruthy());
+  await type(input(), "search target");
+  if (failedPage === "first") {
+    // The store can answer a grep even while the first page is still missing.
+    // Do not report matches while this view cannot display/open them.
+    await vi.waitFor(() => expect(sheet().textContent).toContain("Search will start when the first page loads."), { timeout: 500 });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(input().value).toBe("search target");
+    expect(sheet().querySelector(".out-match")).toBeNull();
+    await click(button("Retry output"));
+  }
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("search target in the output"));
+  expect(sheet().textContent).not.toContain("Search will start when the first page loads.");
+  await click(sheet().querySelector(".out-match"));
+  await vi.waitFor(() => expect(sheet().querySelector(".out-focus")?.textContent).toBe("search target in the output"));
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
 it("shares one in-flight page read between Load more and a concurrent search jump", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}needle\n`;
