@@ -129,3 +129,69 @@ it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in t
     root.remove();
   }
 });
+
+it.each(["approval", "revision request"] as const)("reports unconfirmed %s only for the reviewed plan", async kind => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (accepted: boolean) => void;
+  let finishOld!: (accepted: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const retired = new Promise<boolean>(resolve => { finishOld = resolve; });
+  const decide = vi.fn().mockReturnValueOnce(held).mockReturnValueOnce(retired);
+  const original = { id: "same-plan", title: "Plan", summary: "Original summary", steps: [], createdAt: 1, status: "draft" } as const;
+  const replacement = { ...original, summary: "Replacement summary" };
+  const show = (plan: typeof original | typeof replacement) => act(() => render(<PlanCard
+    plan={{ ...plan, steps: [] }} onApprovePlan={kind === "approval" ? decide : undefined}
+    onRevisePlan={kind === "revision request" ? decide : undefined} />, root));
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent === text)!;
+  const field = () => root.querySelector("input");
+  const display = () => root.querySelector('[role="status"]')?.textContent;
+  const press = () => button(kind === "approval" ? "Approve & Execute" : "Send feedback");
+  const feedback = "Keep my exact revision wording.";
+  try {
+    await show(original);
+    if (kind === "revision request") await act(() => {
+      button("Revise…").click();
+    });
+    if (field()) await act(() => {
+      field()!.value = feedback;
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { press().click(); press().click(); });
+    expect(display()).toBe("Checking the plan…");
+    await act(async () => { finish(false); await held; });
+    expect(display()).toContain(`Mini couldn’t confirm this ${kind}.`);
+    expect(root.textContent).not.toContain("Sent back for changes.");
+    expect(root.textContent).not.toContain("Starting the plan");
+    expect(decide.mock.calls).toEqual([[kind === "approval" ? undefined : feedback]]);
+    if (kind === "revision request") expect(field()?.value).toBe(feedback);
+
+    await act(() => { press().click(); });
+    expect(decide).toHaveBeenCalledTimes(2);
+    await show(replacement);
+    await act(async () => { finishOld(false); await retired; });
+    expect(display()).not.toContain("couldn’t confirm");
+    expect(root.textContent).toContain("Replacement summary");
+    expect(decide).toHaveBeenCalledTimes(2);
+  } finally { finish(false); finishOld(false); await act(() => render(null, root)); root.remove(); }
+});
+
+it("preserves the dispatch warning when an approval was already saved on that same plan", async () => {
+  const root = document.createElement("div");
+  let finish!: (accepted: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const approve = vi.fn().mockReturnValue(held);
+  const show = (status: "draft" | "approved") => act(() => render(<PlanCard plan={{
+    id: "same-plan", title: "Plan", summary: "Same content", steps: [], status, createdAt: 1,
+    ...(status === "approved" ? { approvedAt: 10 } : {}),
+  }} onApprovePlan={approve} />, root));
+  try {
+    await show("draft");
+    await act(() => { [...root.querySelectorAll("button")].find(b => b.textContent === "Approve & Execute")?.click(); });
+    await show("approved");
+    await act(async () => { finish(false); await held; });
+    expect(root.textContent).toContain("Approved");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this approval.");
+    expect(root.textContent).not.toContain("Starting the plan");
+    expect(approve).toHaveBeenCalledTimes(1);
+  } finally { finish(false); await act(() => render(null, root)); }
+});
