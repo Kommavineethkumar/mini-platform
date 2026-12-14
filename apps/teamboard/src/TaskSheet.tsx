@@ -550,6 +550,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
+  const chooseCommentMention = (select: HTMLSelectElement) => {
+    const id = select.value;
+    select.value = "";
+    if (!id || !sheet.open || postingComment.current || currentDiscard.current || composingComment.current) return;
+    setText(`${commentDraft.current.text} @{${id}} `);
+  };
+
   const chooseReply = (id: string) => {
     const { text, parent } = commentDraft.current;
     if (postingComment.current || currentDiscard.current || composingComment.current ||
@@ -850,7 +857,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
                 <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
-              </p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting || !!discard} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && !currentDiscard.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </p>}{!personal && <label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
+                disabled={posting || !!discard || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
+                <option value="">Choose a person…</option>{data.people.map(person => <option value={person.id}>{person.name}</option>)}
+              </select></label>}</div>
             )}
           </div>
         </div>

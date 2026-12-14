@@ -634,6 +634,47 @@ describe("task sheet comments", () => {
     expect(root.textContent).not.toContain("Fixture temporarily refused the comment");
   });
 
+  it("does not edit a composing shared comment from a teammate mention control", async () => {
+    const teammate = { id: "fixture-peer", name: "Fixture teammate", email: "peer@fixture.test", role: "member" };
+    const before = "Release: ";
+    const finished = "Release: 確認をお願いします";
+    const body = `${finished} @{${teammate.id}}`;
+    const comment: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body, createdAt: 1 };
+    const request = vi.fn(async (method: string, path: string) => path.endsWith("/comments")
+      ? method === "POST" ? { comment } : { comments: [] } : { members: [] });
+    const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
+    await act(async () => {
+      render(<TaskSheet task={task} data={{ ...data(), people: [teammate] }} meId="p" api={api} today="2026-12-03" agents={[]}
+        onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const mention = root.querySelector<HTMLSelectElement>('select[aria-label="Mention teammate"]')!;
+    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    const choose = () => { mention.value = teammate.id; mention.dispatchEvent(new Event("change", { bubbles: true })); };
+    const writes = () => request.mock.calls.filter(c => c[0] === "POST");
+    await act(() => { input.value = before; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(mention.disabled).toBe(false);
+
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      choose(); // The original enabled selector can still dispatch before repaint.
+      post.click();
+    });
+    expect(input.value).toBe(before);
+    expect(mention.disabled).toBe(true);
+    expect(writes()).toEqual([]);
+
+    await act(() => { input.value = finished; input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    expect(mention.disabled).toBe(false);
+    await act(() => choose());
+    expect(input.value).toBe(`${body} `);
+    expect(writes()).toEqual([]);
+    await act(async () => { post.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(writes()).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined }]]);
+    expect(root.querySelector(".cm-body")?.textContent).toBe(`${finished} @${teammate.name}`);
+  });
+
   it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;
