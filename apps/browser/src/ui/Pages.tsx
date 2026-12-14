@@ -561,6 +561,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   useLayoutEffect(() => () => { activeConfirm.current = undefined; }, []);
   const deleting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
   type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[] };
@@ -622,16 +623,22 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
-  const undo = async (receipt: HistoryClearReceipt) => {
+  const undo = async (receipt: HistoryClearReceipt, e: MouseEvent) => {
     if (deleting.current || activeReceipt.current !== receipt || !receipt.undo) return;
     if (mini.context?.workspace !== receipt.workspace) { setDone(undefined); return; }
+    const from = e.currentTarget;
     deleting.current = true;
     setBusy(true);
-    try { await restoreHistory(receipt.undo, receipt.workspace); setDone(undefined); }
-    catch {
+    setRestoring(true);
+    try {
+      await restoreHistory(receipt.undo, receipt.workspace);
+      if (activeReceipt.current === receipt && mini.context?.workspace === receipt.workspace && document.activeElement === from) {
+        historyHeading.current?.focus({ preventScroll: true });
+      }
+      setDone(undefined);
+    } catch {
       if (activeReceipt.current === receipt) setDone({ ...receipt, text: "Couldn’t put those pages back. You can try Undo again." });
-    }
-    finally { deleting.current = false; setBusy(false); }
+    } finally { deleting.current = false; setBusy(false); setRestoring(false); }
   };
   const rangeHasItems = useMemo(() => {
     if (!choosing) return null;
@@ -698,8 +705,11 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? "mini://history" : `mini://history · ${allHistory.value.length.toLocaleString()} pages`}
         right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
       <LookAgainForget />
-      {busy && <p role="status">Deleting history…</p>}
-      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => void undo(done)}>Undo</Button>}</p>}
+      {busy && !restoring && <p role="status">Deleting history…</p>}
+      {done && (!busy || restoring) && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+        {restoring ? "Restoring history…" : done.text}
+        {done.undo && <Button size="sm" kind="ghost" busy={restoring} onClick={(e) => void undo(done, e)}>Undo</Button>}
+      </p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       {status === "loading" && <p role="status">Loading saved history…</p>}
       {status === "unavailable" && <div>
