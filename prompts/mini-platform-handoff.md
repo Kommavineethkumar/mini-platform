@@ -25164,3 +25164,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate removes the selected shape, retain the exact local unsent annotation as copy-only until explicit Close. A retained Send must not send it, write the board, or discard it.
 
 **Verification:** Both normal and same-turn deletion fixtures lost the draft on old code. 56 candidate tests and Canvas TypeScript passed; no Agent/provider calls or native proof.
+
+## Prompt 2949: Show suggested onboarding apps that do not have a current workspace offer
+
+**Status:** Verified on main (6c283fe8152ba3e92781af2fd496343b440e349e). Not deployed.
+
+**Prompt:** Distinguish an event-listed suggested app with no confirmed catalog offer from a truly empty list, an installed suggestion and an actionable Add. Keep normal review if an offer later appears.
+
+**Verification:** Two old synthetic cases conflated missing offers and empty recommendations. Ten candidate tests and Shell TypeScript passed; zero installs and no deployed test.
+
+## Prompt 2950: Keep a milestone draft if Team Board cannot confirm deletion
+
+**Status:** Verified on main (1e4494790fe0d386a300a56f30a0211d83803363). Not deployed.
+
+**Prompt:** Close the exact milestone editor only for a positive removal confirmation. Missing, false, or malformed results keep unsaved text and explain to check milestones. Do not resend.
+
+**Verification:** Three old cases treated an unconfirmed response as success. 132 candidate tests and TypeScript passed; synthetic only, no real deletion.
+
+## Prompt 2951: Keep Reader keyboard focus usable during Recent PDFs retry
+
+**Status:** Verified on main (4722cb1c26476f8c5ea48a226dcf6a18c994345b). Not deployed.
+
+**Prompt:** When the focused Retry button disappears after acceptance, move focus to the workspace PDF path without changing its input. Leave any newer or unrelated focus in place and do not open a document.
+
+**Verification:** The old renderer dropped focus when Retry disappeared. 110 candidate tests and Reader TypeScript passed; synthetic read only.
