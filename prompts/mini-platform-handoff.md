@@ -27630,3 +27630,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before any shared board mutation, confirm the exact reviewed history moment still exists in the already confirmed timeline and still represents the same contents after the safety backup. If retention retired it, stop and explain; allow an unrelated metadata rewrite or compaction that preserves the contents. Do not issue extra reads or replay writes.
 
 **Verification:** 141 offline tests and Canvas TypeScript passed. A two-actor fixture confirms the old path overwrote a teammate’s shape after retention; the corrected path made zero board mutations. No native or live coverage.
+
+## Prompt 3256: Team Board: protect unsent feedback on revised Agent plans
+
+**Status:** Verified on main (34db634c82d791cc18b8c0fead42cc3aedb1c187). Not deployed.
+
+**Prompt:** Apply the existing Keep or Discard guard to exact version 2 and 3 feedback when Escape, backdrop, or header Close would otherwise dismiss the task. Keep the raw draft and focus or let the reviewer discard explicitly. Preserve active composition and intentional Cancel without changing reads, writes, or decision authority.
+
+**Verification:** 130 offline tests and Team Board TypeScript passed; 2 opt-ins skipped. Eight rendered cases reproduced before the fix. No native or live claim.
+
+## Prompt 3257: Files Compare: show when an unconfirmed save already matches the on-disk file
+
+**Status:** Verified on main (3847babf6815e02653a8dc5274e5cb79a707969b). Not deployed.
+
+**Prompt:** After an unconfirmed Save, report a match only when Compare verifies the exact path and file contents against the same unchanged completed draft. Keep the existing diff, save warning, draft and base revision intact. Never retry a write, reopen the file, attribute the write, or show a match for a stale draft or active composition.
+
+**Verification:** 200 offline Files tests and TypeScript passed. Exact missing status failed before the fix with four controls passing. No native disk or installed-app claim.
+
+## Prompt 3258: Portal partner attachment: recheck available result shares without attaching
+
+**Status:** Verified on main (f3a5f3ae3457996203ae0cea2989aa00f90c79db). Not deployed.
+
+**Prompt:** Do not treat an unavailable result-share list as confirmed empty. Offer a read-only recheck for this agreement, first looking for its saved attachment and only then refreshing the exact eligible list. Do not select, preview, attach, message, or write automatically; retire the control on close.
+
+**Verification:** 30 offline Portal tests and TypeScript passed. Four intended regressions reproduced before the fix, including stale control and availability behavior. No actual Portal or contact call.
