@@ -400,6 +400,48 @@ it("removes saved worker evidence and retires its controls when Inspector change
   }
 });
 
+it("does not describe a known saved plan as absent before or after an inconclusive read", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const existing = "known-saved-graph";
+  const unrelated = graphOf(DIAMOND);
+  const state = { inspectorOpen: true, inspectorTab: "plan", interactionMode: "act", session: { running: false },
+    conv: { id: "fixture-chat", activeGraphId: existing }, taskGraph: unrelated, runs: {},
+  } as unknown as UiState;
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const read = vi.fn<Controller["loadTaskGraph"]>().mockReturnValueOnce(held);
+  const run = vi.fn(), setInteractionMode = vi.fn();
+  const c = { state, todoItems: () => [], loadTaskGraph: read,
+    mini: { context: { account: "fixture", workspace: "fixture", project: "plan-review" } },
+    ownsTaskGraph: () => false, canPreviewTaskGraphProgress: () => false, runTaskGraph: run, setInteractionMode,
+  } as unknown as Controller;
+  const view = () => act(() => render(<Inspector c={c} s={state} />, root));
+  const status = () => root.querySelector('[role="tabpanel"] [role="status"]')?.textContent;
+  const switchToPlan = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Switch to Plan");
+  try {
+    await view();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(existing, { readOnly: true }));
+    expect(status()).toBe("Saved plan details aren’t available here.");
+    expect(switchToPlan()).toBeUndefined();
+    expect(root.textContent).not.toContain(unrelated.title);
+    await act(async () => { finish(); await held; });
+    expect(status()).toBe("Saved plan details aren’t available here.");
+    expect(switchToPlan()).toBeUndefined();
+
+    state.conv = { ...need(state.conv, "saved chat"), activeGraphId: undefined };
+    await view();
+    expect(status()).toContain("No plan in this chat.");
+    expect(switchToPlan()).toBeDefined();
+    expect(read).toHaveBeenCalledExactlyOnceWith(existing, { readOnly: true });
+    expect(run).not.toHaveBeenCalled();
+    expect(setInteractionMode).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { finish(); await held; });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("retries one exact read of a completed saved plan without restarting or changing it", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const graph = graphOf(DIAMOND);

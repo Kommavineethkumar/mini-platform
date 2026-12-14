@@ -274,8 +274,9 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   if (!plan && !todo.length && !goal && !graph && !unreadable) {
     return (
       <>
-        {empty("No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
-        {s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
+        {empty(graphId ? "Saved plan details aren’t available here."
+          : "No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
+        {!graphId && s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
         {savedProgress}
       </>
     );
