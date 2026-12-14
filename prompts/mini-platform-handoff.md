@@ -22616,3 +22616,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show loading and let users cancel with the button or Escape. On a current load failure, leave the same PDF open and explain it. Ignore results after cancellation or replacement.
 
 **Verification:** Five intended regressions before the fix; 174 mock-driven tests and Reader TypeScript passed. No actual print, native shortcut or PDF I/O.
+
+## Prompt 2631: Browser Walkthrough keeps keyboard focus on Explore and Rejoin
+
+**Status:** Verified on main (520cb8808f63b98526095d87cec1f3eb1290dda0). Not deployed.
+
+**Prompt:** Preserve the control as its mode changes, and ignore held Enter so it cannot immediately reverse the choice. Leave unrelated focus and navigation unchanged.
+
+**Verification:** Two intended offline failures; 114 related tests and Browser TypeScript passed, one installed opt-in skipped. No native or assistive-technology test.
