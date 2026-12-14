@@ -1065,6 +1065,23 @@ describe("ReaderSession: the position is saved when a document is left", () => {
     } finally { s.close(); }
   });
 
+  it.each([{ page:0, pages:5 }, { page:2.5, pages:5 }, { page:1, pages:0 }])("does not save a fallback over a malformed Reader resume record (%j)", async invalid => {
+    const path = "docs/a.pdf";
+    put(path, PAGED);
+    h.openPdf.mockImplementation(() => openFixture(PAGED));
+    h.library.push({ path, ...invalid });
+    const s = new ReaderSession();
+    try {
+      const result = await s.openPath(path);
+      s.close();
+      await Promise.resolve();
+      expect(saves()).toEqual([]);
+      expect(result).toMatchObject({ status:"ready", page:1 });
+      h.library.splice(0, 1, { path, page:4, pages:5, rotation:90 });
+      expect(await s.openPath(path)).toMatchObject({ status:"ready", page:4, rotation:90 });
+    } finally { s.close(); }
+  });
+
   it("Close PDF saves a waiting page turn once, as the closed document's own place", async () => {
     const s = await settled();
     const title = s.state.title;
