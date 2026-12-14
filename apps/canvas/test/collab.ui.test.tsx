@@ -628,6 +628,54 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDelete + 1);
   });
 
+  it("keeps a submitted Canvas label after a teammate change refuses the in-flight write", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const shape = rect({ text: "Original shared label" });
+    await asha.update(id, shape);
+    let release!: () => void, writes = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const open = net.driver;
+    const draft = "  My submitted text\nexactly  ";
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === id && (op.value as Shape).text === draft)) {
+          writes++;
+          await gate;
+        }
+        return driver.send(ops);
+      } };
+    });
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const field = must(editor());
+    try {
+      await act(() => {
+        field.value = draft;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.dispatchEvent(new FocusEvent("blur"));
+      });
+      await waitFor(() => expect(writes).toBe(1));
+      expect(editor()).toBeNull();
+      expect(asha.get(id)?.value.text).toBe("Original shared label");
+      await act(async () => { await asha.update(id, { ...shape, text: "Teammate's newer confirmed label" }); });
+      const afterPeer = net.log.length;
+      await act(() => release());
+      // The send hit a real shared-board conflict, rather than a mocked UI failure.
+      await waitFor(() => expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept."));
+      const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]');
+      await waitFor(() => expect(copy()?.value).toBe(draft));
+      expect(copy()?.readOnly).toBe(true);
+      expect(copy()?.closest("section")?.textContent).toContain("could not confirm");
+      expect(asha.get(id)?.value.text).toBe("Teammate's newer confirmed label");
+      expect(net.log).toHaveLength(afterPeer);
+      expect(writes).toBe(1);
+    } finally { release(); }
+  });
+
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
     const asha = await teammate();
     await mount(teamScope("member"));

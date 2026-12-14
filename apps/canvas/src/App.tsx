@@ -128,7 +128,7 @@ export function App() {
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
@@ -429,15 +429,28 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
+  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "unconfirmed") => {
+    const id = ++conflictId.current;
+    setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
+      { room: original, epoch, id, text, reason }]);
+  };
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
-      if (!original) return;
-      const epoch = boardEpoch.current, id = ++conflictId.current;
-      setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
-        { room: original, epoch, id, text, reason }]);
+      if (original) rememberLabel(original, boardEpoch.current, text, reason);
+    },
+    commitLabel: (id, text) => {
+      const original = roomRef.current, epoch = boardEpoch.current, edit = edits.current;
+      if (!original || !edit) return;
+      const keep = () => {
+        if (text && edits.current === edit && roomRef.current === original && boardEpoch.current === epoch) {
+          rememberLabel(original, epoch, text, "unconfirmed");
+        }
+      };
+      void edit.commitConfirmed([{ op: "update", id, patch: { text } }])
+        .then(result => { if (result !== "confirmed") keep(); }, keep);
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.

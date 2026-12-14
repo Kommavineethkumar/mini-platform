@@ -43,6 +43,7 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
+  commitLabel?(id: ShapeId, text: string): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
@@ -163,7 +164,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
-    const { store, mode, mind, fresh, roomRef, commit, keepConflictingText } = hostRef.current;
+    const { store, mode, mind, fresh, roomRef, commit, commitLabel, keepConflictingText } = hostRef.current;
     const started = textStart.current;
     if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
     const s = store.current.doc.get(id);
@@ -184,7 +185,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
       else if (isKnown(s)) {
         const lines = text.split("\n").length;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
+        if (s.kind !== "text") {
+          if (text !== (s.text ?? "")) {
+            if (commitLabel) commitLabel(id, text);
+            else commit([{ op: "update", id, patch: { text } }]);
+          }
+        }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
         else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
       }
