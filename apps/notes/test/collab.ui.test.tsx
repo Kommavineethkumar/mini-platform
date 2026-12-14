@@ -889,7 +889,7 @@ async function openProjectNoteAsReader(role: CollabRole = "viewer", project = "p
   return { asha, c };
 }
 
-it("compares only the two received texts in an open shared note and keeps that pair stable when a teammate updates it", async () => {
+it.each(["focused refresh", "unfocused refresh", "newer focus"] as const)("keeps the exact shared note comparison stable and preserves focus for %s", async focus => {
   const { asha, c } = await openProjectNoteAsReader();
   expect(textarea().readOnly).toBe(true);
   expect(byText(compareLabel)).toBeUndefined();
@@ -917,7 +917,13 @@ it("compares only the two received texts in an open shared note and keeps that p
   expect(reviewDialog()?.textContent).toContain("A newer change arrived.");
   expect(displayedComparison()).toEqual([beforeReading, laterReading]);
   const secondTraffic = { ...net.traffic };
-  await click(byText("Compare latest received text"));
+  const latest = must(byText("Compare latest received text"));
+  const close = must(byText("Close comparison"));
+  if (focus === "unfocused refresh") textarea().focus();
+  else latest.focus();
+  if (focus === "newer focus") await act(() => { latest.click(); textarea().focus(); });
+  else await click(latest);
+  expect(document.activeElement).toBe(focus === "focused refresh" ? close : textarea());
   expect(displayedComparison()).toEqual([beforeReading, newestReading]);
   expect(reviewDialog()?.textContent).not.toContain("A newer change arrived.");
   expect(net.traffic).toEqual(secondTraffic);
