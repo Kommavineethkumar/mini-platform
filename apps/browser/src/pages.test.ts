@@ -706,6 +706,20 @@ describe("webview events", () => {
 });
 
 describe("controls, find, eval, reader", () => {
+  it("retires navigation when its tab closes before the address save settles", async () => {
+    await open("remaining", "https://remaining.fixture.invalid/", { activate: false });
+    await open("closing", "https://closing.fixture.invalid/");
+    await vi.waitFor(() => expect(P.pages.peek().closing?.wvId).toBe("wv1"));
+
+    const navigation = P.navigate("closing", "https://closing.fixture.invalid/next");
+    const close = S.dispatch({ type: "close", id: "closing" });
+    await expect(navigation).resolves.toBeUndefined();
+    await close;
+    expect(wv.navigate).not.toHaveBeenCalled();
+    expect(S.tabs.peek().tabs).toMatchObject([{ id: "remaining", url: "https://remaining.fixture.invalid/" }]);
+    expect(S.tabs.peek().activeId).toBe("remaining");
+  });
+
   it("navigate uses webview.navigate; controls map to ops; zoom is clamped and stored", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
