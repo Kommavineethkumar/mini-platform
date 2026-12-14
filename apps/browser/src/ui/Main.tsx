@@ -199,10 +199,12 @@ function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[];
     setLimit(requested.current);
   };
   const waking = useRef(false);
+  const [wakeProblem, setWakeProblem] = useState<Tab>();
   const bringBack = async (tab: Tab) => {
     const get = () => tabs.peek().tabs.find(row => row.id === tab.id);
     if (waking.current || !live() || !sameSnooze(get(), tab)) return;
     waking.current = true;
+    setWakeProblem(undefined);
     try {
       await refreshTabs();
       if (!live() || !sameSnooze(get(), tab)) return;
@@ -210,12 +212,15 @@ function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[];
       onChoose();
       // The tab store can retry after a concurrent update. Carry the reviewed reminder into that reducer too.
       await dispatch({ type: "unsnooze", id: tab.id, now: Date.now(), expected: { url, profile, openedAt, snoozedUntil } });
-    } catch { /* An unverified read leaves the reminder alone for deliberate retry. */ }
-    finally { waking.current = false; }
+    } catch {
+      if (live() && sameSnooze(get(), tab)) setWakeProblem(tab);
+    } finally { waking.current = false; }
   };
   return <div ref={group} role="group" aria-label="Snoozed tabs">
     <MenuSep />
     <div class="sec-title">Snoozed ({rows.length})</div>
+    {wakeProblem && rows.some(t => t.id === wakeProblem.id && sameSnooze(t, wakeProblem)) &&
+      <p role="alert" class="muted">Couldn’t check this snoozed tab. Try again.</p>}
     {rows.slice(0, limit).map(t => (
       <MenuItem key={t.id} icon="clock" sub={snoozeLabel(t.snoozedUntil!)} onClick={() => void bringBack(t)}>
         <span data-snoozed-tab={t.id}>{titleOf(t)}</span>
