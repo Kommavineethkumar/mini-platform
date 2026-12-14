@@ -601,6 +601,8 @@ export function App() {
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,

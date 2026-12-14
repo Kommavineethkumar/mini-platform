@@ -57,7 +57,7 @@ const key = async (k: string) => { await act(async () => { document.body.dispatc
 const notices = () => [...el.querySelectorAll(".canvas-follow-who")].map((n) => n.textContent);
 const view = () => el.querySelector(".canvas-present");
 const following = () => view()?.hasAttribute("data-following") === true;
-const said = () => view()?.querySelector('[role="status"]')?.textContent ?? null;
+const said = () => view()?.querySelector('.sr-only[role="status"]')?.textContent ?? null;
 const title = () => [...(view()?.querySelectorAll(".canvas-present-title") ?? [])].map((n) => n.textContent).join(" | ");
 
 let net: ReturnType<typeof relay>;
@@ -494,6 +494,70 @@ describe("presenting to teammates", () => {
       expect(canvas.getAttribute("aria-label")).not.toContain("selected");
       expect([net.log.length, nextNet.log.length]).toEqual(writes);
     } finally { render(null, el); leo.close(); }
+  });
+
+  it.each(["accepted", "refused"] as const)("holds the current shared slide until skipping it is %s", async outcome => {
+    await mount("member");
+    await click("Present frames as slides");
+    await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F1, index: 0 }));
+    await click("Slides");
+    const skip = () => el.querySelector<HTMLInputElement>('input[aria-label="Show Intro"]');
+    const before = net.log.length;
+    net.pause();
+    try {
+      await act(() => { skip()?.click(); });
+      await vi.waitFor(() => expect(net.waiting).toBe(1));
+      await cross();
+      expect(mine(asha), "an optimistic skip must not move the teammate's presentation").toEqual({ slide: F1, index: 0 });
+      expect(said()).toBe("Slide 1 of 2: Intro");
+      expect(skip()?.checked).toBe(true);
+      expect(skip()?.disabled).toBe(true);
+      await act(() => { skip()?.click(); });
+      expect(net.waiting).toBe(1);
+      expect(net.log).toHaveLength(before);
+      if (outcome === "refused") net.refuseAfter(0);
+      await act(() => net.resume());
+      await vi.waitFor(() => expect(skip()?.disabled).toBe(false));
+      if (outcome === "accepted") {
+        await vi.waitFor(() => expect(mine(ben)).toEqual({ slide: F2, index: 0 }));
+        expect(said()).toBe("Slide 1 of 1: Plan");
+        expect(net.log).toHaveLength(before + 1);
+        expect(asha.get(F1)?.value).toMatchObject({ skip: true });
+      } else {
+        expect(said()).toBe("Slide 1 of 2: Intro");
+        expect(mine(ben)).toEqual({ slide: F1, index: 0 });
+        expect(net.log).toHaveLength(before);
+        expect(skip()?.checked).toBe(true);
+      }
+    } finally { net.resume(); }
+  });
+
+  it("does not publish a slide advance when the SDK queues a skip without a receipt", async () => {
+    const driver = net.driver;
+    let attempts = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const connection = driver(ctx);
+      return { ...connection, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === F1 && (op.value as BoxShape).skip)) {
+          attempts++;
+          return { head: asha.get(F1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return connection.send(ops);
+      } };
+    });
+    await mount("member");
+    await click("Present frames as slides");
+    await click("Slides");
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="Show Intro"]');
+    const before = net.log.length;
+    await act(() => input?.click());
+    await cross();
+    expect(attempts).toBe(1);
+    expect(input?.disabled).toBe(true);
+    expect(input?.checked).toBe(true);
+    expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(net.log).toHaveLength(before);
   });
 
   it("carries the slide in presence while the show runs, and withdraws it at the end", async () => {

@@ -327,6 +327,7 @@ describe("presenting", () => {
     const navHost: NavigationHost = {
       ready: true, readOnly: false, selection: [], layout: () => ({ doc, tree: buildTree(doc), bounds: () => undefined }),
       stage: () => null, viewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: noop, setSelection: noop, commit, zoom: { min: .1, max: 4 },
+      commitConfirmed: async ops => commit(ops) ? "confirmed" : "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => () => true, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
       toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
