@@ -1692,6 +1692,51 @@ it("retries the exact Browser packet revision without starting a new share", asy
   expect(stored.size).toBe(0);
 });
 
+it.each(["confirms", "cannot confirm"] as const)("announces the exact Browser packet revision Retry until Portal %s it", async (outcome) => {
+  failAction(Object.assign(new Error("Previous revision read unavailable"), { status: 503 }));
+  await openRevision();
+  await vi.waitFor(() => expect(root.textContent).toContain("Previous revision read unavailable"));
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry loading this revision"), "revision Retry");
+  const before = request.mock.calls.length;
+  let finish!: (reply: unknown) => void;
+  let fail!: (error: Error) => void;
+  const held = new Promise<unknown>((resolve, reject) => { finish = resolve; fail = reject; });
+  nextAction = () => held;
+  try {
+    retry.focus();
+    await act(async () => { retry.click(); retry.click(); });
+    expect([...root.querySelectorAll('[role="status"]')].some(p => p.textContent?.includes("Checking the packet you opened in Portal"))).toBe(true);
+    expect(root.textContent).not.toContain("Previous revision read unavailable");
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement === retry).toBe(true);
+    const expectedReads = [
+      ["fixture", "GET", "/me"], ["fixture", "GET", "/snapshots/saved-revision-2"],
+      ["fixture", "GET", `/projects/p-1/research-packets/${revisionLink.packetId}`],
+    ];
+    const calls = () => request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path]);
+    expect(calls()).toEqual(expectedReads);
+    if (outcome === "confirms") {
+      await act(async () => {
+        finish({
+          snapshot: { id: revisionLink.snapshotId, projectId: "p-1", createdBy: { id: fixtureAuthor }, packetLineage: { packetId: revisionLink.packetId, revision: 2 } },
+          content: JSON.stringify({ type: "research-packet", version: 1, title: "Original packet", revision: 2, entries: [originalPage] }),
+        });
+      });
+      await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+      expect(calls()).toEqual(expectedReads);
+    } else {
+      await act(async () => { fail(Object.assign(new Error("Current revision read unavailable"), { status: 503 })); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Current revision read unavailable"));
+      expect(calls()).toEqual(expectedReads);
+      expect(retry.getAttribute("aria-disabled")).toBeNull();
+      expect(document.activeElement === retry).toBe(true);
+    }
+    expect(root.textContent).not.toContain("Checking the packet you opened in Portal");
+    expect(posts()).toEqual([]);
+    expect(stored.size).toBe(0);
+  } finally { finish({}); }
+});
+
 it("reloads Portal projects without closing the Browser packet or dropping a picked page", async () => {
   discoveryError = new Error("Synthetic destination lookup timed out");
   await openDialog();
