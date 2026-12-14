@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Template } from "./types";
 
 const fixture = vi.hoisted(() => ({
@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   account: "account-first",
   workspace: "account-first/ws_one",
   kv: new Map<string, unknown>(),
-  create: vi.fn(), check: vi.fn(), close: vi.fn(), confirm: vi.fn(), legacy: vi.fn(),
+  get: vi.fn(), create: vi.fn(), check: vi.fn(), close: vi.fn(), confirm: vi.fn(), legacy: vi.fn(),
 }));
 vi.mock("./session", () => ({ useSession: () => ({
   org: { id: "org_one" }, me: { user: { id: fixture.actor } },
@@ -19,7 +19,7 @@ vi.mock("./host", async original => ({
   mini: {
     get context() { return { workspace: fixture.workspace }; },
     kv: {
-      get: async (key: string) => fixture.kv.get(key),
+      get: async (key: string, workspace?: string) => fixture.get(key, workspace),
       compareExchange: async (key: string, before: unknown, after: unknown) => {
         if (fixture.kv.get(key) !== before) return false;
         if (after === undefined) fixture.kv.delete(key);
@@ -60,11 +60,46 @@ const addDraft = async (location = root) => {
   await click("Add", location);
   await vi.waitFor(() => expect(button("Save template", location).disabled).toBe(false));
 };
+beforeEach(() => { fixture.get.mockReset().mockImplementation(async (key: string) => fixture.kv.get(key)); });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove(); fixture.kv.clear(); vi.clearAllMocks();
   fixture.create.mockReset(); fixture.check.mockReset(); fixture.close.mockReset(); fixture.confirm.mockReset();
   fixture.workspace = "account-first/ws_one";
+});
+
+it.each([undefined, "12345678-1234-4123-8123-123456789abc"])("retries a temporarily unreadable private template check without writing (%s)", async saved => {
+  let finish!: (value: string | undefined) => void;
+  const held = new Promise<string | undefined>(resolve => { finish = resolve; });
+  fixture.get.mockRejectedValueOnce(new Error("Temporary private storage outage")).mockReturnValueOnce(held);
+  try {
+    await renderEditor();
+    const retry = await vi.waitFor(() => {
+      const current = button("Retry saved template check");
+      expect(current).toBeDefined();
+      return current;
+    });
+    expect(button("Save template").disabled).toBe(true);
+    await act(() => { retry.click(); retry.click(); });
+    expect(fixture.get).toHaveBeenCalledTimes(2);
+    expect(fixture.get.mock.calls[1]).toEqual(fixture.get.mock.calls[0]);
+    expect(button("Save template").disabled).toBe(true);
+    await act(async () => { finish(saved); await held; });
+    if (saved) {
+      await vi.waitFor(() => expect(button("Check template creation")).toBeDefined());
+      expect(button("Save template").disabled).toBe(true);
+    } else {
+      await addDraft();
+      expect(button("Save template").disabled).toBe(false);
+    }
+    expect(fixture.create).not.toHaveBeenCalled();
+    expect(fixture.check).not.toHaveBeenCalled();
+    expect(fixture.close).not.toHaveBeenCalled();
+    expect(fixture.legacy).not.toHaveBeenCalled();
+    expect(fixture.kv.size).toBe(0);
+    await act(() => retry.click());
+    expect(fixture.get).toHaveBeenCalledTimes(2);
+  } finally { finish(saved); }
 });
 
 it("recovers the exact creation through a same-name arrival and editor reopen without another post", async () => {

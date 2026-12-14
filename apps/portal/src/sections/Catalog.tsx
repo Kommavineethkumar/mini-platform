@@ -512,13 +512,25 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
   const [creation, setCreation] = useState<CreationCheck>({ kind: supportsSavedCheck ? "loading" : "unavailable" });
   const live = useRef(true);
   const sameContext = () => live.current && api.getAccount() === account && templateHostWorkspace() === hostWorkspace;
+  const creationRead = useRef<"idle" | "reading" | "retry" | "complete">("idle");
+  const readCreation = async () => {
+    if (!supportsSavedCheck || !sameContext() || (creationRead.current !== "idle" && creationRead.current !== "retry")) return;
+    creationRead.current = "reading";
+    setCreation({ kind: "loading" });
+    try {
+      const operation = await journal().read();
+      if (!sameContext()) return;
+      creationRead.current = "complete";
+      setCreation(operation ? { kind: "pending", operation } : { kind: "empty" });
+    } catch {
+      if (!sameContext()) return;
+      creationRead.current = "retry";
+      setCreation({ kind: "unavailable" });
+    }
+  };
   useLayoutEffect(() => {
     live.current = true;
-    if (supportsSavedCheck) {
-      void journal().read().then(operation => {
-        if (sameContext()) setCreation(operation ? { kind: "pending", operation } : { kind: "empty" });
-      }).catch(() => { if (sameContext()) setCreation({ kind: "unavailable" }); });
-    }
+    void readCreation();
     return () => { live.current = false; };
   }, []);
   const selectedCreation = creation.kind === "pending" && creation.result && "templateId" in creation.result
@@ -622,8 +634,11 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           if (removed && sameContext()) setCreation({ kind: "empty" });
         })}>Continue editing</Button>}
       </div>}
+      {creation.kind === "loading" && <p role="status">Checking saved template creation…</p>}
       {creation.kind === "unavailable" && (supportsSavedCheck || !existing) &&
-        <Note>This Mini cannot safely check a new template creation on this device.</Note>}
+        <Note>This Mini cannot safely check a new template creation on this device.{" "}
+          {supportsSavedCheck && <Button size="sm" onClick={() => void readCreation()}>Retry saved template check</Button>}
+        </Note>}
       {conflict && <div role="status">
         <p>{triedRefresh && !changed ? "Portal has not returned a newer revision. Your draft is still here." :
           "Portal refused the old revision. Refresh the current template before trying again."}</p>
