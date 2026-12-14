@@ -133,6 +133,54 @@ it.each(["removed", "retained"] as const)("keeps the latest blocker result when 
   }
 });
 
+it.each(["restored exact blocker", "kept only the same-title neighbour"] as const)(
+  "distinguishes a confirmed blocker removal from a newer Board update that %s", async outcome => {
+    const removed = { id: "first", title: "Release checklist" }, neighbour = { ...removed, id: "second" };
+    const task: Task = {
+      id: "task", title: "Ship the release", boardId: "board", workspaceId: "workspace", projectId: "project",
+      column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+      labels: [], fields: {}, createdBy: { id: "person", name: "Teammate" }, via: null,
+      createdAt: 1, updatedAt: 1, commentCount: 0, blocked: true, blockedBy: [removed, neighbour],
+    };
+    const reply = { ...task, updatedAt: 2, blockedBy: [neighbour] };
+    const restored = outcome === "restored exact blocker";
+    const current = { ...task, title: "Teammate’s release update", updatedAt: 3, blockedBy: restored ? [removed, neighbour] : [neighbour] };
+    let resolve: (value: { task: Task }) => void = () => {};
+    const held = new Promise<{ task: Task }>(result => { resolve = result; });
+    const request = vi.fn().mockReturnValueOnce(held);
+    const api = boardApi({ request }, { account: "account", workspace: "workspace", project: "project" });
+    const onChanged = vi.fn();
+    const root = document.body.appendChild(document.createElement("div"));
+    const show = (row: Task) => act(() => render(<DependencyPicker task={row} tasks={[row]} api={api} canEdit onChanged={onChanged} />, root));
+    const removeButtons = () => root.querySelectorAll<HTMLButtonElement>('button[aria-label="Remove blocker Release checklist"]');
+    const message = "The removal was confirmed, but the latest board still shows this blocker.";
+    try {
+      await show(task);
+      const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "the search");
+      await act(() => { search.value = "Waiting on QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      const remove = must(removeButtons()[0], "the first blocker");
+      await act(() => { remove.click(); remove.click(); });
+      expect(request.mock.calls).toEqual([["DELETE", "/tasks/task/dependencies/first"]]);
+      await show(current);
+      expect(root.textContent).not.toContain(message);
+      await act(async () => { resolve({ task: reply }); await held; });
+      expect(removeButtons()).toHaveLength(restored ? 2 : 1);
+      expect(search.value).toBe("Waiting on QA");
+      if (restored) expect.soft(root.querySelector('[role="status"]')?.textContent).toBe(message);
+      else expect(root.textContent).not.toContain(message);
+      expect(onChanged).not.toHaveBeenCalled();
+      await show({ ...current, updatedAt: 4, blockedBy: [neighbour] });
+      expect(root.textContent).not.toContain(message);
+      expect(request.mock.calls).toEqual([["DELETE", "/tasks/task/dependencies/first"]]);
+      expect(onChanged).not.toHaveBeenCalled();
+    } finally {
+      resolve({ task: reply });
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it.each(["target still present", "missing list", "missing task", "exact remaining", "exact empty"] as const)(
   "requires an exact blocker removal acknowledgment (%s)", async outcome => {
     const first = { id: "first", title: "Release checklist" };

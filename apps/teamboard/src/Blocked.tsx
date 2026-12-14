@@ -70,6 +70,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [supersededRemoval, setSupersededRemoval] = useState<Task>();
   const blockers = task.blockedBy ?? [];
   const open = openBlockers(task);
   const statusOf = (id: string) => {
@@ -102,7 +103,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const add = async (other: Task) => {
     if (pending.current || composingQuery.current || queryRevision.current !== shownQuery) return;
     pending.current = true;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setSupersededRemoval(undefined);
     const reviewedSearch = queryRevision.current;
     try {
       const t = await api.addDependency(task.id, other.id);
@@ -126,7 +127,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const remove = async (b: BlockedBy) => {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setSupersededRemoval(undefined);
     try {
       const t = await api.removeDependency(task.id, b.id);
       // An absent list is not proof of an empty list. Accept the exact task's remaining blockers.
@@ -134,6 +135,17 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           !t.blockedBy.every(blocker => typeof blocker?.id === "string" && blocker.id.trim() &&
             blocker.id !== b.id && typeof blocker.title === "string")) {
         setError("Team Board could not confirm removing this blocker. Check the task before trying again.");
+        return;
+      }
+      const current = latestTask.current;
+      if (current.id === task.id && current.boardId === task.boardId &&
+          current.workspaceId === task.workspaceId && current.projectId === task.projectId &&
+          t.workspaceId === task.workspaceId && t.projectId === task.projectId &&
+          Number.isSafeInteger(t.updatedAt) && Number.isSafeInteger(current.updatedAt) &&
+          t.updatedAt >= task.updatedAt && current.updatedAt > t.updatedAt &&
+          current.blockedBy?.some(blocker => blocker.id === b.id)) {
+        // The earlier removal was acknowledged, but don't overwrite a later re-add by a teammate.
+        setSupersededRemoval(current);
         return;
       }
       showConfirmation(t);
@@ -183,6 +195,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
         </div>
       )}
       {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}
+      {supersededRemoval === task && <p class="muted" role="status">The removal was confirmed, but the latest board still shows this blocker.</p>}
       <ErrorNote error={error} />
     </div>
   );
