@@ -22784,3 +22784,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Render dated milestones for a valid project even with zero tasks. Keep Board/Table ordinary empty states and the exact milestone reader unchanged.
 
 **Verification:** One intended failure; 91 offline tests and Team Board TypeScript passed. Two live opt-ins and known unrelated resync excluded. No shared writes.
+
+## Prompt 2652: Shared Notes distinguishes offline cache from an empty Project Brief
+
+**Status:** Verified on main (3f9b42d794f0dddc1dd2bddfe9a3424a93a790ef). Not deployed.
+
+**Prompt:** Say that no sections are available offline rather than saying nobody wrote a brief. Keep confirmed empty and cached nonempty states; show the latest readable sections on reconnect.
+
+**Verification:** One intended offline false-empty failure; 81 active tests and Notes TypeScript passed. Four existing skips; no real provider or shared writes.
