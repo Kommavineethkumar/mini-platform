@@ -1351,6 +1351,47 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(during + 1); // then refreshed
   });
 
+  it.each([
+    ["milestone", "Milestone: Review release", ["t1"]],
+    ["no milestone", "No milestone", ["t3", "t4"]],
+    ["Decisions", "Decisions only", ["t3"]],
+    ["Tasks", "Tasks only", ["t1", "t2", "t4"]],
+  ] as const)("names the exact %s filter before sharing a Board snapshot", async (pick, description, ids) => {
+    const milestone: Milestone = {id: "target-release", title: "Review release", status: "open", dueDate: null};
+    const other = {...milestone, id: "other-release"};
+    tasks = [
+      mk("t1", "Target milestone task", "todo", 0, {milestoneId: milestone.id}),
+      mk("t2", "Different milestone task", "todo", 1, {milestoneId: other.id}),
+      mk("t3", "Recorded choice", "todo", 2, {labels: ["Decision"]}),
+      mk("t4", "Unscheduled task", "todo", 3),
+    ];
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "projects/prj_1/milestones") return {milestones: [milestone, other]};
+      return original(account, method, path, body);
+    });
+    await mount();
+    await act(() => {
+      if (pick === "milestone" || pick === "no milestone") {
+        const control = must(host.querySelector<HTMLSelectElement>('[aria-label="Filter by milestone"]'));
+        control.value = pick === "milestone" ? milestone.id : "none";
+        control.dispatchEvent(new Event("change", {bubbles: true}));
+      } else {
+        const group = must(host.querySelector('[aria-label="Show tasks or decisions"]'));
+        must([...group.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.trim() === pick)).click();
+      }
+    });
+    expect([...host.querySelectorAll("[data-task]")].map(row => row.getAttribute("data-task"))).toEqual(ids);
+    const reads = sdk.mini.portal.request.mock.calls.length;
+    await act(() => must(button("Share snapshot", host)).click());
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Share a snapshot"]'));
+    expect(dialog.querySelector(".tb-share-sum")?.textContent).toBe(`${ids.length} of 4 tasks, filtered by ${description}. It does not change when the board does.`);
+    expect(dialog.querySelector<HTMLInputElement>('input[type="text"]')?.value)
+      .toBe(`Engineering · Mini 1.4 board: ${description} (${ids.length} of 4)`);
+    expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+  });
+
   it("shares a snapshot of the filtered board through the portal", async () => {
     await mount();
     await act(async () => { ([...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });

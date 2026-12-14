@@ -450,6 +450,56 @@ describe("choice steps: focus and keyboard", () => {
   });
 });
 
+it("checks an accepted invitation's workspace after read failure without another registration or activation", async () => {
+  mockHost();
+  vi.spyOn(api, "shellApps").mockResolvedValue([]);
+  const other = { id: "acct_other", status: "online", portalUrl: "https://old.example.test",
+    user: { id: "other", email: "other@example.test", name: "Other" },
+    orgs: [{ id: "other_team", name: "Previous Team", role: "owner", workspaces: [{ id: "old", name: "Previous Workspace" }] }] };
+  const joined = { id: "acct_joined", status: "online", portalUrl: "https://team.example.test",
+    user: { id: "invitee", email: "sam@example.test", name: "Sam" },
+    orgs: [{ id: "new_team", name: "New Team", role: "member", workspaces: [{ id: "new", name: "New Workspace" }] }] };
+  const tree = { local: [{ id: "local:ws_1", name: "Personal" }], accounts: [other],
+    active: { account: other.id, org: "other_team", workspace: "old" } };
+  const contexts = vi.mocked(api.contexts);
+  contexts.mockResolvedValue(tree as never);
+  const setActive = vi.spyOn(api, "setActive").mockResolvedValue(undefined as never);
+  const joinedAccount = vi.spyOn(api, "connectAccount").mockImplementation(async () => {
+    contexts.mockRejectedValueOnce(new Error("Workspace directory unavailable"));
+    return { id: joined.id };
+  });
+  await openJoin();
+  await fill("invite", INVITE); await fill("name", "Sam"); await fill("email", "sam@example.test"); await fill("password", "hunter2-hunter2");
+  const obsoleteJoin = button("Join and register")!;
+  await key(input("password"), "Enter");
+  await settle();
+  expect(text()).toContain("Workspace directory unavailable");
+  expect(button("Join and register"), "Confirmed invite must not offer a second registration").toBeUndefined();
+  expect(text()).toContain("Invitation accepted");
+  expect(root.querySelector('[name="invite"]')).toBeNull();
+  expect(root.querySelector('[name="password"]')).toBeNull();
+
+  const read = button("Check workspace")!;
+  const before = contexts.mock.calls.length;
+  let finishRead!: (value: typeof tree) => void;
+  contexts.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve as typeof finishRead; }));
+  await act(async () => { obsoleteJoin.click(); read.click(); read.click(); });
+  expect(contexts).toHaveBeenCalledTimes(before + 1);
+  expect(joinedAccount).toHaveBeenCalledTimes(1);
+  await act(async () => { finishRead(tree); });
+  await vi.waitFor(() => expect(text()).toContain("Mini could not confirm workspaces for the account that just joined."));
+  expect(text()).not.toContain("Previous Team");
+
+  contexts.mockResolvedValueOnce({ ...tree, accounts: [other, joined] } as never);
+  await click(button("Check workspace"));
+  await vi.waitFor(() => expect(text()).toContain("New Workspace"));
+  expect(text()).not.toContain("Previous Workspace");
+  expect(setActive).not.toHaveBeenCalled();
+  expect(joinedAccount).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "managed", connectedAccount: joined.id });
+  expect(localStorage.getItem(PROGRESS_KEY)).not.toMatch(/hunter2|abcdefghijklmnop1234/);
+});
+
 it("finishes onboarding with the Portal just connected when a different team is still active", async () => {
   mockHost();
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {

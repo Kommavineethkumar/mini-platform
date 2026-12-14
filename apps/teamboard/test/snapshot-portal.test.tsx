@@ -139,6 +139,44 @@ it("requires a fresh snapshot review when the tasks change under the confirmatio
   } finally { await act(() => render(null, root)); root.remove(); }
 });
 
+it.each([
+  ["same-title milestone", {milestone: {id: "old", title: "Review release"}}, {milestone: {id: "current", title: "Review release"}}],
+  ["task kind", {kind: "tasks"}, {kind: "decisions"}],
+] as const)("requires a fresh snapshot review when only the %s filter changes", async (_label, before, after) => {
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
+  const request = vi.fn(async (_method: string, _path: string, body: {title: string; content: string}) => ({ snapshot: {
+    id: "snap_fixture", title: body.title, kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } }));
+  const api = boardApi({request: request as PortalClient["request"]}, ctx);
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (change: typeof before | typeof after) => act(() => render(
+    <ShareDialog api={api} board={board} scope={{workspaceId: "workspace"}} total={2} shown={[]} view="board"
+      filter={{who: "everyone", query: "", quick: [], field: null, ...change}} onClose={() => {}} />, root));
+  const submit = () => act(() => required([...root.querySelectorAll("button")].find(e => e.textContent?.trim() === "Share snapshot")).click());
+  try {
+    await show(before);
+    const title = required(root.querySelector<HTMLInputElement>('input[type="text"]'));
+    const exactTitle = "Reviewed empty selection";
+    await act(() => { title.value = exactTitle; title.dispatchEvent(new Event("input", {bubbles: true})); });
+    await show(after);
+    await submit();
+    expect(request).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Reopen Share to review");
+    expect(title.value).toBe(exactTitle);
+
+    await act(() => render(null, root));
+    await show(after);
+    await show(structuredClone(after));
+    await submit();
+    expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots",
+      expect.objectContaining({workspaceId: "workspace", visibility: "org"}));
+    const body = JSON.parse(required(request.mock.calls[0])[2].content);
+    expect(body).toMatchObject({filter: after, counts: {shown: 0, total: 2}, tasks: []});
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
 it("only shares the finalized title with teammates after text composition ends", async () => {
   const request = vi.fn().mockResolvedValue({ snapshot: {
     id: "snap_fixture", title: "共同レビュー", kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,

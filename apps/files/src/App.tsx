@@ -240,8 +240,13 @@ export function App() {
   }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
+  const copyWorkspaceVisit = useRef(0);
+  const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
+  const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
   const setNameDialog = (next: typeof nameDialog) => {
+    uncertainCopies.current.clear();
+    setCopyMatched(false);
     composingName.current = false;
     activeNameDialog.current = next;
     showNameDialog(next);
@@ -500,6 +505,7 @@ export function App() {
     const offContext = mini.on("context", () => {
       if (workspace === mini.context?.workspace) return;
       workspace = mini.context?.workspace;
+      copyWorkspaceVisit.current++;
       setTaken([]);
     });
     return () => { offAccess(); offContext(); };
@@ -898,7 +904,7 @@ export function App() {
     } else void restoreNow(target);
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
-  const submitName = async () => {
+  const submitName = async (checkOnly: boolean) => {
     if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current || composingName.current) return;
     if (nameDialog.mode === "copy" && fileTextComposing()) {
       setNameError("Finish composing the file text before creating a copy.");
@@ -912,6 +918,7 @@ export function App() {
     renamingFile.current = nameDialog.mode === "rename";
     setNamePending(true);
     setNameError("");
+    setCopyMatched(false);
     try {
       const name = requireLeafName(nameRef.current?.value ?? nameValue);
       if (nameDialog.mode === "create") {
@@ -948,13 +955,42 @@ export function App() {
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
+        const opening = editOpening.current, visit = copyWorkspaceVisit.current;
+        const current = () => mounted.current && activeNameDialog.current === nameDialog && copyWorkspaceVisit.current === visit &&
+          originalView === previewRequest.current && workspace === mini.context?.workspace &&
+          workspace === openedWorkspace.current && editOpening.current === opening && selectionRef.current === original;
+        const prior = uncertainCopies.current.get(destination);
+        // An old Check button cannot create a newly typed name, nor can an old Create repeat an uncertain write.
+        if (checkOnly !== !!prior || (checkOnly && name !== nameValue.trim())) return;
+        if (prior) {
+          if (prior.opening !== opening) throw new Error("The original edit changed. Check the folder before creating another copy.");
+          const unknown = "Files still could not verify the copy.";
+          try {
+            const result = await api.read(destination, { trackRecent: false });
+            if (!current()) return;
+            const disk = rawText(result?.preview ?? null);
+            if (result?.path !== destination || typeof disk !== "string" || result.revision !== contentHash(disk) ||
+                result.size !== new TextEncoder().encode(disk).byteLength) setNameError(unknown);
+            else if (disk === prior.text && result.size === prior.bytes) setCopyMatched(true);
+            else setNameError("The destination contains different text.");
+          } catch { if (current()) setNameError(unknown); }
+          return;
+        }
         const text = currentDraft.current;
         const bytes = new TextEncoder().encode(text).byteLength;
-        const created = await api.create(destination, text);
-        if (created?.path !== destination || created.bytes !== bytes) {
-          if (workspace === mini.context?.workspace) {
-            setNameError("Files could not confirm this copy. Your draft is still open. Check the folder before trying again.");
-          } else setNameDialog(null);
+        const unconfirmed = () => {
+          if (current()) {
+            uncertainCopies.current.set(destination, { text, bytes, opening });
+            setNameError("Files could not confirm this copy. Your draft is still open. Check the destination before trying again.");
+          } else if (mounted.current && activeNameDialog.current === nameDialog) setNameDialog(null);
+        };
+        try {
+          const created = await api.create(destination, text);
+          if (created?.path !== destination || created.bytes !== bytes) { unconfirmed(); return; }
+        } catch (error) {
+          const code = (error as { code?: unknown } | null)?.code;
+          if (code !== "timeout" && code !== "network_error" && code !== "not_ready") throw error;
+          unconfirmed();
           return;
         }
         setNameDialog(null);
@@ -1038,6 +1074,8 @@ export function App() {
     } catch (e) { setNameError(explain(e)); }
     finally { renamingFile.current = false; submittingName.current = false; setNamePending(false); }
   };
+  const checkingCopy = nameDialog?.mode === "copy" &&
+    uncertainCopies.current.has(joinPath(parent(nameDialog.target), nameValue.trim()));
   const updateFileText = (text: string) => {
     draftRevision.current++;
     dirtyRef.current = draftIsDirty(text);
@@ -1510,7 +1548,7 @@ export function App() {
       </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
-    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) setNameValue(e.currentTarget.value); }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} />{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>

@@ -13,7 +13,7 @@ import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLi
 import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
-import { onboarded, relaySessionId } from "../../state/store";
+import { loadContext, onboarded, relaySessionId } from "../../state/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
 import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
@@ -28,7 +28,7 @@ import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
-import { connectLabel, isLoopbackIp, parseInvite } from "../settings/accountsLogic";
+import { connectDoneText, connectLabel, isLoopbackIp, parseInvite } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
@@ -823,6 +823,9 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
   const [opening, setOpening] = useState(false);
   const live = useRef(true);
   const activationSent = useRef(false);
+  const confirmedInvite = useRef<string>();
+  const [workspaceCheck, setWorkspaceCheck] = useState(false);
+  const checkingWorkspace = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [problem, setProblem] = useState<string | undefined>();
   const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
@@ -832,13 +835,14 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
-  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, email: c.email ?? "", password: c.password ?? "", mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
+  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, email: c.email ?? "", password: c.password ?? "", mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (message, res) => {
     if (!live.current) return;
+    const rid = (res as { id?: string } | null | undefined)?.id;
+    if (message === connectDoneText("invite") && typeof rid === "string" && rid) confirmedInvite.current = rid;
     setBusyAfter(true);
     try {
       const tree = await api.contexts();
       if (!live.current) return;
-      const rid = (res as any)?.id as string | undefined;
       const id = rid ?? newAccountId(before, tree.accounts, (res as { portalUrl?: string } | null | undefined)?.portalUrl);
       const acct = tree.accounts.find((a) => a.id === id && a.status !== "signed_out");
       if (!acct) throw new Error("Mini could not identify the connected account. Verify the Portal account before continuing.");
@@ -846,6 +850,8 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
       const only = !portalUnavailable(acct) && destinations.length === 1 ? destinations[0] : undefined;
       await refreshContexts();
       if (!live.current) return;
+      // Once the account is in the workspace directory, keep the ordinary activation path.
+      confirmedInvite.current = undefined;
       // A context switch can apply required apps. Recheck the account and the same sole destination at that boundary.
       let opened: JoinedDestination | undefined;
       if (only) {
@@ -867,13 +873,41 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
       if (!live.current) return;
       c.onConnected(acct.id, opened);
       c.next();
-    } catch (e) { if (live.current) setProblem(humanError(e)); } finally {
+    } catch (e) {
+      if (live.current) {
+        if (confirmedInvite.current) setWorkspaceCheck(true);
+        setProblem(humanError(e));
+      }
+    } finally {
       activationSent.current = false;
       if (live.current) { setBusyAfter(false); setOpening(false); }
     }
   });
   // The door (Labs, `labs.door`): an invite shows the organisation's door first; Accept runs `conn.go`, as the button below did.
-  const gate = useDoorGate(conn);
+  const go = async () => { if (live.current && !confirmedInvite.current) await conn.go(); };
+  const gate = useDoorGate({ ...conn, go });
+  const checkWorkspace = async () => {
+    const id = confirmedInvite.current;
+    if (!id || !live.current || checkingWorkspace.current) return;
+    checkingWorkspace.current = true;
+    setBusyAfter(true);
+    setProblem(undefined);
+    try {
+      const loaded = await loadContext(true);
+      if (!live.current) return;
+      if (!loaded || !contextsSignal.peek()?.accounts.some(account => account.id === id && account.status !== "signed_out")) {
+        throw new Error("Mini could not confirm workspaces for the account that just joined.");
+      }
+      // Resume in the existing workspace picker. Checking a confirmed invite never activates a workspace.
+      c.onConnected(id);
+      c.next();
+    } catch (e) {
+      if (live.current) setProblem(humanError(e));
+    } finally {
+      checkingWorkspace.current = false;
+      if (live.current) setBusyAfter(false);
+    }
+  };
   const back = () => {
     // Leaving abandons setup, not any connection the Portal already accepted.
     if (activationSent.current) return;
@@ -881,16 +915,26 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
     if (conn.busy) conn.cancel();
     c.back();
   };
+  if (workspaceCheck) return (
+    <Frame title="Invitation accepted" sub="Mini couldn’t check your team workspace. You don’t need to join again." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={back}>Back</Button><Button kind="primary" disabled={busyAfter}
+        onClick={() => void checkWorkspace()}>{busyAfter ? "Checking…" : "Check workspace"}</Button></>}>
+      <ErrorNote error={problem} />
+    </Frame>
+  );
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
-      right={gate.showing ? <DoorButtons gate={gate} c={conn} busy={busyAfter} /> : <><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void (doorApplies(conn.f) ? gate.ask() : conn.go()); }} disabled={conn.busy || busyAfter}>{doorApplies(conn.f) && !conn.busy && !busyAfter ? DOOR_CONTINUE : connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      right={gate.showing ? <DoorButtons gate={gate} c={conn} busy={busyAfter} /> : <><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); if (live.current && !confirmedInvite.current) void (doorApplies(conn.f) ? gate.ask() : go()); }} disabled={conn.busy || busyAfter}>{doorApplies(conn.f) && !conn.busy && !busyAfter ? DOOR_CONTINUE : connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
       {gate.stage === "door" && <DoorPanel m={gate.model} />}
       {gate.stage === "reading" && <p role="status" class="muted">Reading the invite…</p>}
       {gate.showing && conn.busy && <ConnectProgress onCancel={conn.cancel} />}
       {!gate.showing && conn.f.mode === "invite" && !conn.busy && !busyAfter && <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
-      {!gate.showing && <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} onSubmit={doorApplies(conn.f) ? () => { setProblem(undefined); void gate.ask(); } : undefined} /></fieldset>}
+      {!gate.showing && <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} onSubmit={() => {
+        if (!live.current || confirmedInvite.current) return;
+        if (doorApplies(conn.f)) { setProblem(undefined); void gate.ask(); } else void go();
+      }} /></fieldset>}
       {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}
       <ErrorNote error={problem} />
     </Frame>
