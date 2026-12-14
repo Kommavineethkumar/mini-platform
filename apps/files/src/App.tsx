@@ -184,7 +184,8 @@ export function App() {
   const [checkpointList, setCheckpointList] = useState<"loading" | "ready" | {
     error: string; file?: string; workspace?: string; request: number; preview: number;
   }>("loading");
-  const [diffText, setDiffText] = useState("");
+  const [checkpointComparison, setCheckpointComparison] = useState<{ diff: string; currentMissing: boolean }>();
+  const diffText = checkpointComparison?.diff ?? "";
   const [comparisonPending, setComparisonPending] = useState<CheckpointScope & { request: number }>();
   const [comparisonError, setComparisonError] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
@@ -468,7 +469,7 @@ export function App() {
     setComparisonPending(undefined);
     restoreComparison.current = null;
     setCheckpointRows([]);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setInspectId(CURRENT_ID);
     try {
@@ -490,7 +491,7 @@ export function App() {
     setComparisonPending(undefined);
     restoreComparison.current = null;
     setRestoreTarget(null);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setInspectId(CURRENT_ID);
     setCheckpointOpen(false);
@@ -751,7 +752,7 @@ export function App() {
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
       if (dirtyRef.current || fileTextComposing()) {
         restoreComparison.current = null;
-        setDiffText("");
+        setCheckpointComparison(undefined);
         setSaveError("The checkpoint was restored on disk. Your newer draft is still open.");
         return;
       }
@@ -761,7 +762,7 @@ export function App() {
       if (current(view + 1, list + 1)) mini.ui.toast("Checkpoint restored");
     } catch (e) {
       closeSpentConfirmation();
-      if (current(view, list)) { restoreComparison.current = null; setDiffText(""); setError(explain(e)); }
+      if (current(view, list)) { restoreComparison.current = null; setCheckpointComparison(undefined); setError(explain(e)); }
     } finally {
       restoreFlight.current = false;
       if (mounted.current) setRestoring(false);
@@ -779,7 +780,7 @@ export function App() {
     if (!currentCheckpointScope(target)) {
       restoreComparison.current = null;
       setRestoreTarget(null);
-      setDiffText("");
+      setCheckpointComparison(undefined);
       setError("The file changed. Reopen checkpoints and review the file again.");
       return;
     }
@@ -993,7 +994,7 @@ export function App() {
     const current = () => request === diffRequest.current && currentCheckpointScope(scope);
     restoreComparison.current = null;
     setInspectId(id);
-    setDiffText("");
+    setCheckpointComparison(undefined);
     setComparisonError("");
     setComparisonPending(id === CURRENT_ID ? undefined : { ...scope, request });
     if (id === CURRENT_ID) return;
@@ -1007,7 +1008,7 @@ export function App() {
         setComparisonError("Files could not verify this comparison. Choose the checkpoint again before restoring.");
         return;
       }
-      setDiffText(result.diff);
+      setCheckpointComparison({ diff: result.diff, currentMissing: result.currentExists === false && review.currentHash === null });
       const choice = { ...scope, checkpoint, review, diff: result.diff };
       restoreComparison.current = choice;
       if (forRestore) setRestoreTarget(choice);
@@ -1301,7 +1302,11 @@ export function App() {
       </div>}
       {comparisonPending?.request === diffRequest.current && currentCheckpointScope(comparisonPending) && <p role="status">Reading checkpoint comparison…</p>}
       {comparisonError && <p class="error-note" role="alert">{comparisonError}</p>}
-      {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
+      {diffText && <section class="diff-panel" aria-label="Checkpoint difference">
+        <strong>Checkpoint comparison</strong>
+        {checkpointComparison?.currentMissing && <p role="status">The current file was missing when Files checked.</p>}
+        <pre>{diffText}</pre>
+      </section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}

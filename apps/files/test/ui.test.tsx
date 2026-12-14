@@ -14,7 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   read: vi.fn(async (_path: string): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
   search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
-  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
+  diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
@@ -1746,6 +1746,46 @@ it.each(["comparison text", "current revision"])("blocks Restore until the check
   expect(host.querySelector('[aria-label="Reviewed checkpoint comparison"]')?.textContent).toContain("+new");
   expect(host.textContent).not.toContain("Files could not verify this comparison");
   expect(apiMocks.restore).toHaveBeenCalledTimes(count);
+});
+
+it.each([false, true])("distinguishes an existing empty file from a missing file in Files checkpoint comparison (missing: %s)", async missing => {
+  sdkMocks.slot = "sidebar-panel";
+  const file = "README.md";
+  const { ctx, files, calls } = fakeCtx({ [file]: "" });
+  const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: file, label: "Saved empty fixture" }, ctx);
+  if (missing) files.delete(file);
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: missing ? [] : [
+    { path: file, name: file, kind: "file", size: 0, mtime: 1, hidden: false, blocked: false },
+  ] });
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: [checkpoint] });
+  apiMocks.diff.mockImplementationOnce(async id => worker["files.checkpoint.diff.v1"]({ id }, ctx));
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const savedCheckpoint = [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes("Saved empty fixture"));
+  if (!savedCheckpoint) throw new Error("Missing the saved empty checkpoint fixture");
+  const firstCall = calls.length, reads = apiMocks.diff.mock.calls.length, writes = apiMocks.write.mock.calls.length, restores = apiMocks.restore.mock.calls.length;
+
+  await act(async () => { savedCheckpoint.click(); await apiMocks.diff.mock.results.at(-1)?.value; });
+  const comparison = host.querySelector('[aria-label="Checkpoint difference"]');
+  const response = await apiMocks.diff.mock.results.at(-1)?.value;
+  expect(response?.currentExists).toBe(!missing);
+  expect(response?.review.currentHash).toBe(missing ? null : contentHash(""));
+  // The worker's diff is identical for these two cases. Only the confirmed existence is different.
+  expect(comparison?.querySelector("pre")?.textContent).toBe("--- checkpoint\n+++ current\n ");
+  const message = "The current file was missing when Files checked.";
+  expect(comparison?.querySelector('[role="status"]')?.textContent ?? "").toBe(missing ? message : "");
+  expect(apiMocks.diff.mock.calls.slice(reads)).toEqual([[checkpoint.id]]);
+  expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+  expect(apiMocks.restore).toHaveBeenCalledTimes(restores);
+  expect(calls.slice(firstCall).filter(call => call.capability === "host.fs").map(call => call.op))
+    .toEqual(missing ? ["stat"] : ["stat", "read"]);
+
+  const slider = host.querySelector<HTMLElement>('.mk-rewind [role="slider"]');
+  if (!slider) throw new Error("Missing checkpoint timeline");
+  await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')).toBeNull();
+  expect(host.textContent).not.toContain(message);
+  expect(apiMocks.diff.mock.calls.slice(reads)).toEqual([[checkpoint.id]]);
 });
 
 it("does not replace the selected checkpoint comparison with a slower one", async () => {
