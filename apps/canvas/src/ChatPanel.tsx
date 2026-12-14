@@ -289,7 +289,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       setProblem("Portal has not confirmed this send. The text is still on this device.");
     }
   });
-  const submit = () => !composing.current && write(async () => {
+  const submit = () => !composing.current && !activeCloseReview.current && write(async () => {
     const { text, picked } = currentDraft.current;
     const encoded = encodeMentions(text, picked);
     const body = encoded.trim();

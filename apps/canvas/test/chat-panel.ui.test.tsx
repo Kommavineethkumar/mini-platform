@@ -233,6 +233,44 @@ it("does not send from the Canvas chat button until composition ends", async () 
 });
 
 
+it.each(["Send button", "Enter key"] as const)("does not deliver an unsent Canvas chat draft from a queued %s while Close is under review", async trigger => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const current = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!input || !current || !submit) throw new Error("Missing Canvas chat controls");
+  const draft = "  Private text not ready to send\nyet.  ";
+  await act(() => {
+    input.value = draft;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    current.click();
+    expect(submit.isConnected).toBe(true);
+    if (trigger === "Send button") submit.click();
+    else input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(input.value).toBe(draft);
+  const keep = [...root.querySelectorAll("button")].find(b => b.textContent === "Keep chat open");
+  if (!keep) throw new Error("Missing Close confirmation");
+  await act(() => keep.click());
+  expect(input.value).toBe(draft);
+  expect(send).not.toHaveBeenCalled();
+  await act(() => { submit.click(); submit.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith(draft.trim(), undefined);
+  expect(close).not.toHaveBeenCalled();
+});
+
 it("does not send or close twice from a dismissed Canvas chat", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
