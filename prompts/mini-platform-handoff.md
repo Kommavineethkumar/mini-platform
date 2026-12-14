@@ -24308,3 +24308,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the copy warning visible while paging the same PDF. Clear it as soon as a replacement PDF starts opening. Do not download anything on a stale warning.
 
 **Verification:** Old rendered fixture carried the warning onto a valid replacement PDF. All 45 focused tests and scoped TypeScript passed; no mock download fired. No native/deployed check.
+
+## Prompt 2842: Retire expired evidence pins on Portal Project Home
+
+**Status:** Verified on main (ce400638d600bff27aec122740bec1bae6f3053d). Not deployed.
+
+**Prompt:** Remove pins with a known elapsed expiry without waiting for another list read, and stop stale Open or Pin actions at the expiry boundary. Keep current items and legacy entries with no expiry.
+
+**Verification:** Old rendered case tried to open an expired pin. All 23 focused tests and scoped TypeScript passed against 212 inputs. No additional Portal requests; this is UI behavior, not an access-control or deployment claim.
+
+## Prompt 2843: Keep focused Browser New Tab bookmarks tied to the same site
+
+**Status:** Verified on main (c6f127c480050b41f1c94c0b74474eff950708aa). Not deployed.
+
+**Prompt:** Keep a focused bookmark tile attached to its exact saved identity after another pane removes an earlier tile. Activating the retained tile must open the same URL without generating additional storage activity.
+
+**Verification:** Old rendered fixture opened the wrong bookmark after reordering. All 153 focused tests and scoped TypeScript passed. This is a rendered keyboard-focus fixture, not native address-bar acceptance.
+
+## Prompt 2844: Retry the exact selected Shared Playbook revision in place
+
+**Status:** Verified on main (9c5d1464d6b29bef189d927ca03db4f24cc33a39). Not deployed.
+
+**Prompt:** If a shared preview read fails, offer a read-only retry for the exact publisher, method and revision. Prevent rapid presses from creating duplicate reads or starting a run.
+
+**Verification:** Old renderer lacked Retry. All 14 focused recipient-library tests and scoped TypeScript passed; same-title decoys were not requested and no method started.
