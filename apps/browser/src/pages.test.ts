@@ -71,6 +71,20 @@ beforeEach(async () => {
 });
 
 describe("native webview placement", () => {
+  it("uses the shell width for a full-width Browser card even before innerWidth updates", async () => {
+    const el = document.createElement("div");
+    try {
+      vi.stubGlobal("innerWidth", 900);
+      el.dataset.fillWidth = "";
+      el.getBoundingClientRect = () => new DOMRect(0, 40, 624, 600);
+      P.setContainer(el);
+      wv.create.mockResolvedValueOnce({ id: "cef_full" });
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_full"));
+      expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ bounds: { x: 100, y: 90, w: 900, h: 600 } }));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps a flush right edge when the iframe shrinks before the shell rect arrives", async () => {
     const el = document.createElement("div");
     try {

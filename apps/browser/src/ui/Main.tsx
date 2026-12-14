@@ -1202,7 +1202,7 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        <div class="br-page" ref={setContainer}>
+        <div class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
             const t = src ? findTab(allTabs, id) : undefined;

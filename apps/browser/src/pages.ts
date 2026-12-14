@@ -252,7 +252,7 @@ export function onShellRect() {
         if (b && b.w >= 2 && b.h >= 2) {
           const next = toSent(b);
           if (sameSent(sentBounds.get(active), next)) return;
-          if (miniEnv.fastSetBounds(active, b, b.radius)) {
+          if (miniEnv.fastSetBounds(active, b, b.radius, fillsPaneWidth())) {
             sentBounds.set(active, next);
             return;
           }
@@ -283,10 +283,15 @@ export function pageRadius(page: Bounds, frame: Bounds & { radius?: number }): n
   return flush ? Math.max(0, Math.min(r, page.w / 2, page.h / 2)) : 0;
 }
 
+// A normal Browser card stretches across its pane. During iframe reflow
+// innerWidth and the card box can reflect different layouts for one paint.
+const fillsPaneWidth = () => container?.hasAttribute("data-fill-width") === true;
+
 function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   if (!container) return null;
   const box = container.getBoundingClientRect();
-  const left = Math.max(0, box.left), top = Math.max(0, box.top);
+  const fillWidth = fillsPaneWidth();
+  const left = fillWidth ? 0 : Math.max(0, box.left), top = Math.max(0, box.top);
   const boxRight = box.left + box.width;
   const boxBottom = box.top + box.height;
   // The iframe can reflow before OR after the shell sends its rect. For a
@@ -296,7 +301,7 @@ function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   const vh = typeof window !== "undefined" ? window.innerHeight : 0;
   const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2;
   const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2;
-  const rightEdge = flushRight ? r.w : Math.min(r.w, boxRight);
+  const rightEdge = fillWidth || flushRight ? r.w : Math.min(r.w, boxRight);
   const bottomEdge = flushBottom ? r.h : Math.min(r.h, boxBottom);
   const page = {
     x: r.x + left, y: r.y + top,
@@ -325,7 +330,7 @@ async function place(id: string, b: Placed, scale?: number) {
   if (!register && sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
   if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
-    if (miniEnv.fastSetBounds(id, b, b.radius)) return;
+    if (miniEnv.fastSetBounds(id, b, b.radius, fillsPaneWidth())) return;
   }
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);

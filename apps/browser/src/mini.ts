@@ -198,13 +198,14 @@ export function cachedRect(): FrameRect | null {
  * Direct fire-and-forget bounds update through the shell's native IPC bridge (skips HTTP fetch round-trip).
  * Returns true when sent via desktop IPC; false when caller should use `wv.setBounds()` over HTTP.
  */
-export function fastSetBounds(pageId: string, bounds: { x: number; y: number; w: number; h: number }, radius?: number): boolean {
+export function fastSetBounds(pageId: string, bounds: { x: number; y: number; w: number; h: number }, radius?: number, fillWidth = false): boolean {
   if (standalone || shellDesktop !== true || typeof window === "undefined" || window.parent === window) return false;
   try {
     window.parent.postMessage(
       {
         mini: 1,
         type: "webview.bounds",
+        ...(fillWidth ? { fillWidth } : {}),
         pageId,
         bounds: { x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.max(1, Math.round(bounds.w)), h: Math.max(1, Math.round(bounds.h)) },
         ...(radius !== undefined ? { radius: Math.round(radius) } : {}),

@@ -122,6 +122,8 @@ it.each([
   place(99);
   await frame.handler({ type: "webview.bounds.clear", pageId: "cef_background" });
   if (deferred) {
+    // The iframe still measures x=3 while the layer has already placed x=99.
+    await frame.handler({ type: "requestRect" });
     const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
     await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1101, h: 650 } });
     clock.mockRestore();
@@ -132,6 +134,12 @@ it.each([
     expect(edges).toEqual([3]);
     expect(phases.at(-1)).toBe("prepare");
     tick();
+  }
+  if (deferred) {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
+    await frame.handler({ type: "webview.bounds", pageId, fillWidth: true, bounds: { x: 3, y: 48, w: 1101, h: 650 }, radius: 0 });
+    clock.mockRestore();
+    expect(edges.at(-1)).toBe(99);
   }
   place(118);
   tick();

@@ -79,7 +79,7 @@ export type AppMessage =
   /** Pointer tail (labs.pointertail): where the pointer or the caret is in the frame, or that it left, or Shift+Escape there; positions only (`@mini/types/tail`). */
   | TailAtMessage
   | { type: "requestRect"; id?: string }
-  | { type: "webview.bounds"; pageId: string; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
+  | { type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "webview.bounds.clear"; pageId?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -370,7 +370,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const x = Number(b.x), y = Number(b.y), w = Number(b.w), h = Number(b.h);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return null;
       const radius = typeof d.radius === "number" && Number.isFinite(d.radius) ? d.radius : undefined;
-      return { type: "webview.bounds", pageId, bounds: { x, y, w, h }, ...(radius !== undefined ? { radius } : {}) };
+      return { type: "webview.bounds", pageId, ...(d.fillWidth === true ? { fillWidth: true } : {}), bounds: { x, y, w, h }, ...(radius !== undefined ? { radius } : {}) };
     }
     case "webview.bounds.clear":
       if (d.pageId === undefined) return { type: "webview.bounds.clear" };

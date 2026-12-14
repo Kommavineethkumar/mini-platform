@@ -681,9 +681,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "requestRect": {
           rectOn = true;
-          // During a glide the child may ask between its own reflow and the
-          // next placement. Keep the x and width of the same layout together.
-          const r = skippedRect && lastRect ? lastRect : measure();
+          // A child refresh must not overwrite the placement between Instant
+          // prepare and commit, or between two Slide ticks.
+          const r = (skippedRect || slideFrame !== null) && lastRect ? lastRect : measure();
           if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
@@ -695,13 +695,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (activePageInset && activePageInset.pageId === msg.pageId && (skippedRect || slideFrame !== null || now - lastPredictedAt < 80)) {
             break;
           }
+          // Full-width pages have no horizontal inset, even when the child
+          // reports a width from a previous layout after the echo guard expires.
+          // Use this pane's edges (also in split view), never the window width.
+          const bounds = msg.fillWidth && lastRect ? { ...msg.bounds, x: lastRect.x, w: lastRect.w } : msg.bounds;
           if (lastRect && now - lastRectAt >= 120) {
-            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            const candidate = computePageInset(msg.pageId, bounds, lastRect);
             if (candidate.left + candidate.right < lastRect.w * 0.5 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
               activePageInset = candidate;
             }
           } else if (lastRect && !activePageInset) {
-            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            const candidate = computePageInset(msg.pageId, bounds, lastRect);
             if (candidate.left <= 4 && candidate.right <= 4 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
               activePageInset = candidate;
             }
@@ -709,7 +713,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
             cancelSlideBounds();
-            sendWebviewBounds(msg.pageId, msg.bounds, msg.radius);
+            sendWebviewBounds(msg.pageId, bounds, msg.radius);
           }
           break;
         }

@@ -65,6 +65,12 @@ try {
       await frame.handler({ type: "webview.bounds.clear" });
       await frame.handler({ type: "requestRect" });
       await frame.handler({ type: "webview.bounds", pageId: "cef_test", bounds: { x, y, w, h } });
+      // A late child measurement can arrive after both prediction guard windows.
+      // Its width belongs to a different layout and must never become a right inset.
+      await new Promise(resolve => setTimeout(resolve, 150));
+      await frame.handler({ type: "webview.bounds", pageId: "cef_test", fillWidth: true,
+        bounds: { x, y, w: w - 276, h } });
+      if (native.x !== x || native.x + native.w !== right) throw Error("late child width displaced the native right edge");
       let frames = 0;
       const failures = [];
       for (const step of ["close", "changeWidth", "reverse", "close", "open", "reverse"]) {
