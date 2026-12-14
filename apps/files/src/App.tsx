@@ -983,19 +983,22 @@ export function App() {
     } catch (e) {
       if (!canReport()) return;
       const text = explain(e);
-      if (premendedOn()) {
-        // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
-        const opened = openedRevision;
-        const checkpoint = await api.checkpoints(selection)
-          .then(result => {
-            const rows = result?.checkpoints;
-            return Array.isArray(rows) && rows.every(readableCheckpoint)
-              && rows.some(c => c.path === selection && c.hash === opened);
-          }, () => false);
-        if (!canReport()) return;
-        setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
-      }
       setSaveError(text);
+      if (premendedOn()) {
+        const details = { name: basename(selection), error: e };
+        const failure = { path: selection, text, card: filesSaveFailureCard({ ...details, checkpoint: false }) };
+        setSaveFail(failure);
+        // Recovery is available now; only enrich this same failure if its exact checkpoint can be confirmed.
+        void api.checkpoints(selection).then(result => {
+          if (!sameView() || workspace !== mini.context?.workspace) return;
+          const rows = result?.checkpoints;
+          if (Array.isArray(rows) && rows.every(readableCheckpoint) &&
+              rows.some(c => c.path === selection && c.hash === openedRevision)) {
+            setSaveFail(current => current === failure
+              ? { ...failure, card: filesSaveFailureCard({ ...details, checkpoint: true }) } : current);
+          }
+        }, () => { /* The save failure is already shown without a checkpoint claim. */ });
+      }
     }
     finally { writingFile.current = undefined; setSavingFile(false); }
   };

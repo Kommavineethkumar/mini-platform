@@ -82,6 +82,29 @@ describe("a failed save in Files", () => {
     expect(root.querySelector("textarea")?.value).toBe("# Mine");
   });
 
+  it("shows failed-save recovery before an optional checkpoint lookup finishes", async () => {
+    act(() => premended.setPremended(true));
+    let finish!: (reply: { checkpoints: unknown[] }) => void;
+    const hold = new Promise<{ checkpoints: unknown[] }>(resolve => { finish = resolve; });
+    apiMocks.checkpoints.mockReturnValueOnce(hold);
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    try {
+      await editAndSave();
+      expect(apiMocks.checkpoints).toHaveBeenCalledExactlyOnceWith("README.md");
+      expect(card()?.dataset.failure).toBe("full");
+      expect(fact(2)).toBe("Your edits are still open here.");
+      expect(button("Save file")?.disabled).toBe(false);
+      apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: "# Pa", size: 4 }, revision: contentHash("# Pa") });
+      await press("Compare with disk");
+      expect(root.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Pa");
+      expect(root.querySelector("textarea")?.value).toBe("# Mine");
+      const reply = { checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] };
+      await act(async () => { finish(reply); await hold; });
+      await vi.waitFor(() => expect(fact(2)).toContain("Files has a checkpoint"));
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    } finally { finish({ checkpoints: [] }); }
+  });
+
   it("does not compare another file after a save failure", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
