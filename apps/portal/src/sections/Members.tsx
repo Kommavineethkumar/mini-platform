@@ -336,6 +336,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<InviteAttempt[] | null>(null);
+  const [notAttempted, setNotAttempted] = useState<string[]>([]);
   const [saved, paintSaved] = useState<InviteBatch | null>(null);
   const visibleSaved = useRef<InviteBatch | null>(null);
   const setSaved = (next: InviteBatch | null) => {
@@ -351,7 +352,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   useEffect(() => mini.on("context", () => {
     if (sameContext()) return;
     moved.current = true; setContextMoved(true);
-    setAttempts(null); setSaved(null); setChecks({}); setEmails([]); setDraft(""); setMessage("");
+    setAttempts(null); setNotAttempted([]); setSaved(null); setChecks({}); setEmails([]); setDraft(""); setMessage("");
   }), []);
   const journal = () => inviteBatchJournal(mini.kv, { account: s.account, org, issuer, hostWorkspace });
   const batch = useRef<InviteBatch>();
@@ -418,6 +419,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     if (!all.length || !begin()) return;
     setSendError(null);
     const next: InviteAttempt[] = [];
+    let batchPrepared = false;
     try {
       const access = currentAccess.current;
       const offered = new Set(projectOptions(access.wsIds).map(project => project.id));
@@ -438,6 +440,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         return;
       }
       batch.current = prepared;
+      batchPrepared = true;
       for (const request of reviewed) {
         const reserved = await store.beforeCreate(batch.current ?? prepared, request.operationId);
         if (!isCurrent()) return;
@@ -470,7 +473,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       if (isCurrent() && next.some((entry) => entry.issued)) onSent();
     } catch (e) {
       if (isCurrent()) setSendError(plainReason(e as Error));
-    } finally { end(); }
+    } finally {
+      if (isCurrent() && batchPrepared && next.length < all.length) {
+        setAttempts([...next]);
+        setNotAttempted(all.slice(next.length));
+      }
+      end();
+    }
   };
 
   const changeAttempt = (entry: InviteAttempt, next: InviteAttempt) =>
@@ -646,6 +655,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             </>}
           </div>;
         })}
+        {notAttempted.length > 0 && <section aria-label="Invitations not attempted">
+          <p>Mini did not send an invitation request for these recipients:</p>
+          <ul>{notAttempted.map(email => <li key={email}>{email}</li>)}</ul>
+        </section>}
         {sendError && <div role="status" class="hint">{sendError}</div>}
         {(hasLink || hasCodeOnly) && <Note>
           {hasLink && <>Share the invite link with the intended teammate. They can paste it into <b>Invite link or token</b>. The link fills in the Portal address. </>}

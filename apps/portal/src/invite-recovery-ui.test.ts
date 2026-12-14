@@ -292,6 +292,29 @@ it("shows partial batch progress without calling an unconfirmed invite created",
   expect(posts()).toHaveLength(2);
 });
 
+it("names only unattempted recipients when a batch stops after the first confirmed invite", async () => {
+  let verified = 0;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return { invite: invite("first", "one@acme.test"), token: "fixture-once" };
+    if (route === "/me" && ++verified === 3) throw new PortalError("network_error", "Fixture stopped before the next request.");
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test two@acme.test three@acme.test");
+  await click("Create 3 invites");
+  await text("Fixture stopped before the next request.");
+  const remaining = root.querySelector('[aria-label="Invitations not attempted"]');
+  expect(remaining?.textContent, "shows each recipient who was not contacted").toContain("two@acme.test");
+  expect(remaining?.textContent).toContain("three@acme.test");
+  expect(remaining?.textContent).not.toContain("one@acme.test");
+  expect(codes()).toEqual(["fixture-once"]);
+  expect(posts()).toEqual([[fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test" })]]);
+  const stored = JSON.stringify([...fx.saved.values()]);
+  for (const privateText of ["one@acme.test", "two@acme.test", "three@acme.test", "fixture-once"]) {
+    expect(stored).not.toContain(privateText);
+  }
+});
+
 it("stops the remaining batch and hides an old invite code on an account switch", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
