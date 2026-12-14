@@ -334,7 +334,7 @@ async function publishedAndCurrent() {
 const earlier = (host: HTMLElement) => host.querySelector('[aria-label="Earlier workshop outcomes"]');
 const previousDecision = (host: HTMLElement) => host.querySelector('[aria-label="Published decision and follow-ups"]');
 
-it("reads the exact retained workshop outcome in place without changing another facilitator’s draft or current round", async () => {
+it.each([true, false])("reads the exact retained workshop outcome without mutations and preserves keyboard position (choice focused: %s)", async (choiceFocused) => {
   const { net, a, b, aRequest, bRequest, original, active, idea } = await publishedAndCurrent();
   const draft = must(b.host.querySelector<HTMLTextAreaElement>(idea), "current unsent idea");
   const ops = net.room(WORKSHOP_ROOM).log.length;
@@ -369,6 +369,11 @@ it("reads the exact retained workshop outcome in place without changing another 
   await a.click("View earlier outcomes");
   await a.click(choice);
   expect(previousDecision(a.host)?.textContent).toContain("Earlier published follow-up");
+  const outcomeButton = must(b.button(choice), "Ben’s exact earlier outcome");
+  const outside = must(b.button("Close workshop"), "Ben’s Workshop header control");
+  const focused = choiceFocused ? outcomeButton : outside;
+  focused.focus();
+  expect(document.activeElement).toBe(focused);
   await a.type(".wk-form input", original.title);
   net.room(WORKSHOP_ROOM).queueNext();
   await a.click("Start a new workshop");
@@ -378,6 +383,11 @@ it("reads the exact retained workshop outcome in place without changing another 
   await act(() => net.room(WORKSHOP_ROOM).flushQueued());
   await vi.waitFor(() => expect(previousDecision(b.host)).toBeNull());
   expect(b.text()).not.toContain("Earlier published follow-up");
+  expect(outcomeButton.isConnected).toBe(false);
+  const fallback = must(b.button("View earlier outcomes"), "the same disclosure’s fallback");
+  expect(document.activeElement).toBe(choiceFocused ? fallback : outside);
+  expect(fallback.getAttribute("aria-expanded")).not.toBe("true");
+  expect(b.button(choice)).toBeNull();
 });
 
 it.each(["workshop room replacement", "offline", "access refusal", "changed scope", "changed role"] as const)(
