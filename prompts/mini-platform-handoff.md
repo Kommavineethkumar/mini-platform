@@ -25744,3 +25744,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not discard the exact review draft on Escape or incidental dismissal, including while composing text. Keep explicit Close and normal dismissal for clean reviews. Do not add persistence or change any decision.
 
 **Verification:** Old dirty dialogs closed in two cases. All 23 focused offline tests and Portal TypeScript passed. Mocked reads only.
+
+## Prompt 3021: Agent Playbooks retries the exact failed replacement search page
+
+**Status:** Verified on main (6d731257fdc41ba338f27f1e2311ebd7c62a0741). Not deployed.
+
+**Prompt:** In the retirement review, retry the original replacement query at its failed cursor even if newer text is not submitted. Ignore duplicate and stale retries. Do not retire, start, or confirm anything on the read.
+
+**Verification:** Old review had no exact-page Retry. Two focused offline cases and Agent TypeScript passed; 53 outside filter. No real run or write.
+
+## Prompt 3022: Browser Start restores an unsent query only in its original ordinary tab visit
+
+**Status:** Verified on main (39a4b1f2b1b14f896367558e294fbcc242e1e269). Not deployed.
+
+**Prompt:** Implement prompt #2497. Restore the completed unsent query and explicitly selected provider when returning to the same ordinary blank-tab visit. Never store unfinished input, private or Agent drafts, or persist on disk. Do not autofocus, submit, or restore after navigation or scope changes.
+
+**Verification:** Two old rendered regressions failed. All 264 focused offline tests and Browser TypeScript passed, including controls for other tab, profile, project, and unfinished text. No native verification.
