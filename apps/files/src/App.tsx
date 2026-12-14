@@ -757,6 +757,7 @@ export function App() {
     }
     const current = () => mounted.current && view === previewRequest.current && workspace === mini.context?.workspace;
     const beforeList = checkpointListRequest.current;
+    const hadDraft = dirtyRef.current || fileTextComposing();
     creatingCheckpoint.current = true;
     setCheckpointCreating(true);
     try {
@@ -768,7 +769,9 @@ export function App() {
       }
       setCheckpointOpen(true);
       void loadCheckpointList(file, current);
-      mini.ui.toast("Checkpoint created");
+      mini.ui.toast(hadDraft || dirtyRef.current || fileTextComposing()
+        ? "Checkpoint created from disk, not from the editor draft."
+        : "Checkpoint created");
     } catch (e) { if (current() && beforeList === checkpointListRequest.current) setError(explain(e)); }
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };

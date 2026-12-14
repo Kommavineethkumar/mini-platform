@@ -72,6 +72,54 @@ it("stores one exact worker checkpoint and does not reopen Rewind over a differe
 });
 
 
+it.each(["already editing", "typing before confirmation"] as const)("discloses that a Files checkpoint did not include unsaved edits (%s)", async route => {
+  const path = "first.txt", original = "Fixture", draft = "Unsaved checkpoint fixture";
+  const { ctx, store, files, calls } = fakeCtx({ [path]: original });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  api.checkpoints.mockReset().mockImplementation((file?: string) => worker["files.checkpoint.list.v1"]({ path:file }, ctx));
+  api.createCheckpoint.mockReset().mockImplementation(async (file: string, label: string) => {
+    const result = await worker["files.checkpoint.create.v1"]({ path:file, label }, ctx);
+    await pending;
+    return result;
+  });
+  lifecycle.toast.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const create = () => root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]')!;
+  const typeDraft = async () => {
+    const edit = [...root.querySelectorAll("button")].find(button => button.textContent === "Edit");
+    if (!edit) throw new Error("Missing Edit");
+    await act(() => edit.click());
+    const editor = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(() => {
+      editor.value = draft;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return editor;
+  };
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector(".preview-content")?.textContent).toContain(original));
+    let editor = route === "already editing" ? await typeDraft() : undefined;
+    await act(() => create().click());
+    await vi.waitFor(() => expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith(path, "Manual checkpoint"));
+    if (!editor) editor = await typeDraft();
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Checkpoints / Rewind"));
+    const { checkpoints } = await worker["files.checkpoint.list.v1"]({ path }, ctx);
+    expect(checkpoints).toHaveLength(1);
+    expect(store.get(checkpoints[0]!.contentKey)).toBe(original);
+    expect(files.get(path)?.content).toBe(original);
+    expect(root.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(lifecycle.toast).toHaveBeenCalledExactlyOnceWith("Checkpoint created from disk, not from the editor draft.");
+    expect(calls.filter(call => call.capability === "host.fs").every(call => call.op === "stat" || call.op === "read")).toBe(true);
+  } finally {
+    await act(async () => { finish(); await pending; render(null, root); });
+    root.remove();
+  }
+});
+
 it("shows a confirmed new checkpoint while Rewind is still reading and keeps a close final", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const checkpoint = { id:"created-checkpoint", path:"first.txt", label:"Manual checkpoint", size:7, createdAt:1 };
