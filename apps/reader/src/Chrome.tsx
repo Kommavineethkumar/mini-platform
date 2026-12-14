@@ -70,6 +70,7 @@ export interface BarProps {
   onRotate?: (dir: 1 | -1) => void;
   onOpen: () => void;
   pageInput: { current: HTMLInputElement | null };
+  onLeavePageField?: () => void;
 }
 
 const FITS: { fit: Fit; label: string }[] = [{ fit: "width", label: "Fit width" }, { fit: "page", label: "Fit page" }, { fit: "actual", label: "Actual size" }];
@@ -178,8 +179,12 @@ export function Bar(p: BarProps) {
                   return;
                 }
                 p.onPage(Math.min(p.pages, page));
-                e.currentTarget.blur();
-              } else if (e.key === "Escape") e.currentTarget.blur();
+              } else if (e.key !== "Escape") return;
+              const field = e.currentTarget;
+              if (field.ownerDocument.activeElement === field) {
+                p.onLeavePageField?.();
+                if (field.ownerDocument.activeElement === field) field.blur();
+              }
             }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>

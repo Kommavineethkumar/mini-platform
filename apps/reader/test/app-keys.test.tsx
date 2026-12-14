@@ -1400,6 +1400,35 @@ it("reveals Reader controls when keyboard focus enters the auto-hidden toolbar",
   }
 });
 
+it.each(["Enter", "Escape"] as const)("returns Reader focus to the document after page entry (%s)", async finish => {
+  const stage = host.querySelector<HTMLElement>("main.stage")!;
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 300"]')!;
+  const pageKey = (target: HTMLElement, value: string) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+  const before = session().state.page;
+  await act(() => { stage.focus(); pageKey(stage, "g"); });
+  expect(document.activeElement).toBe(field);
+  await act(() => {
+    field.value = "-17";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    pageKey(field, "Enter");
+  });
+  expect(document.activeElement).toBe(field);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(session().state.page).toBe(before);
+  await act(() => {
+    field.value = "23";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    pageKey(field, finish);
+  });
+  const expected = finish === "Enter" ? 23 : before;
+  expect(session().state.page).toBe(expected);
+  expect(document.activeElement).toBe(stage);
+  expect(field.value).toBe(String(expected));
+  await act(() => { pageKey(stage, "ArrowRight"); });
+  expect(session().state.page).toBe(expected + 1);
+});
+
 it.each(["original", "newer"] as const)("respects %s focus while Reader Find opens", async route => {
   vi.useFakeTimers();
   const stage = host.querySelector<HTMLElement>("main.stage")!;
