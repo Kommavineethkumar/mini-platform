@@ -231,7 +231,12 @@ export function FeedbackPanel(p: FeedbackProps) {
       {roomVisible && (
         <div class="chat-log">
           {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
-          {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
+          {shown.length > 0 && <p class="chat-note" role="status">
+            {state.status === "offline"
+              ? `Cached comments: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
+              : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
+                : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
+          </p>}
           {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           {!focus && room && state.status === "live" && p.reviewQueue?.current() &&
             <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true} />}
