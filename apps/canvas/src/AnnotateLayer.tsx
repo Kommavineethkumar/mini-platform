@@ -74,6 +74,35 @@ async function appendAnnotation(storage: AnnotateStorage, item: Annotation, curr
   throw new Error("Mini couldn’t confirm this annotation was saved. Queue again to check the same annotation.");
 }
 
+async function checkAnnotation(storage: AnnotateStorage, reviewed: Annotation, checked: boolean, current: () => boolean) {
+  const { kv, key, workspace } = storage;
+  let legacy = false;
+  for (let attempt = 0; attempt < 4 && current(); attempt++) {
+    const raw = await kv.get<unknown>(key, workspace);
+    if (!current()) return;
+    const queue = readQueue(raw), stored = raw as { v?: unknown; items?: unknown } | null | undefined;
+    if (stored != null && (stored.v !== 1 || !Array.isArray(stored.items) || stored.items.length !== queue.length)) {
+      throw new Error("This pane could not safely read the saved queue.");
+    }
+    const row = queue.find(item => item.id === reviewed.id);
+    if (!row || row.created !== reviewed.created || row.shape !== reviewed.shape || row.text !== reviewed.text) {
+      return { queue, changed: true };
+    }
+    if (row.checked === checked) return { queue, changed: false };
+    const next = queue.map(item => item === row ? { ...row, checked } : item);
+    if (legacy) {
+      // A proven older Host has no CAS. Keep its guarded read/write behavior, but never write the pane's old list.
+      await kv.set(key, storedQueue(next), workspace);
+      return { queue: next, changed: false };
+    }
+    const saved = await compareAnnotation(storage, raw, storedQueue(next));
+    if (saved === true) return { queue: next, changed: false };
+    if (saved === UNSUPPORTED_COMPARE) legacy = true;
+    else if (saved !== false) break;
+  }
+  throw new Error("Mini couldn’t confirm this checkbox was saved.");
+}
+
 type QueueAppend = { item: Annotation; text: string; composerRevision: number };
 
 
@@ -154,6 +183,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const writeRevision = useRef(0);
   const [queueWrite, setQueueWrite] = useState<"pending" | "unconfirmed">();
+  const checkFlight = useRef(false);
+  const [checkWrite, setCheckWrite] = useState<"pending" | "unconfirmed">();
+  const queueStatus = checkWrite ?? queueWrite;
   const mounted = useRef(true);
   const composerRevision = useRef(0);
   const appendFlight = useRef(false);
@@ -246,6 +278,29 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
       if (mounted.current) setAppending(false);
     });
   };
+  const check = (row: Annotation, checked: boolean) => {
+    if (appendFlight.current || checkFlight.current) return;
+    if (!storage?.kv.compareExchange) {
+      if (queueRef.current.find(item => item.id === row.id)?.checked !== checked) setQueue(toggle(queueRef.current, row.id));
+      return;
+    }
+    // Don't replace an earlier unconfirmed legacy queue change with a fresh checkbox read.
+    if (queueWrite || !loaded.current) return;
+    checkFlight.current = true;
+    setCheckWrite("pending");
+    const attempt = writes.current.then(() => checkAnnotation(storage, row, checked, () => mounted.current));
+    writes.current = attempt.catch(() => { /* Keep the exact painted state when the checkbox receipt is uncertain. */ });
+    void attempt.then(result => {
+      if (!mounted.current || !result) return;
+      setQueue(result.queue, false);
+      setCheckWrite(undefined);
+      if (result.changed) onError("That annotation changed in another pane. Nothing was changed here.");
+    }, error => {
+      if (!mounted.current) return;
+      setCheckWrite("unconfirmed");
+      onError(explain(error));
+    }).finally(() => { checkFlight.current = false; });
+  };
   const earlierAppend = failedAppend.current?.composerRevision !== composerRevision.current ? failedAppend.current : undefined;
 
   const run = (action: Action) => {
@@ -255,7 +310,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const t = describe(composeFor);
     if (!t) { setDraft(raw); onError("That shape is no longer on the canvas. Your annotation was kept."); return; }
     if (action === "queue") {
-      if (!loaded.current) return;
+      if (!loaded.current || checkFlight.current) return;
       if (storage?.kv.compareExchange) {
         const revision = composerRevision.current, prior = failedAppend.current;
         if (prior && (prior.composerRevision !== revision || prior.text !== raw)) {
@@ -285,7 +340,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   };
 
   const sendChecked = () => {
-    if (appendFlight.current) return;
+    if (appendFlight.current || checkFlight.current) return;
     const picked = queueRef.current.filter((a) => a.checked);
     if (!picked.length) return;
     // A shape still on the canvas is described as it is now; a removed one as it was when queued.
@@ -357,9 +412,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
               <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
                 <header class="annot-head">
                   <span>{count(queue.length)}</span>
-                  <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending} onClick={sendChecked} />
+                  <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending || checkWrite === "pending"} onClick={sendChecked} />
                 </header>
-                {queueWrite && <p role="status" class="chat-note">{queueWrite === "pending"
+                {queueStatus && <p role="status" class="chat-note">{queueStatus === "pending"
                   ? "Saving this queue on this device…"
                   : "Could not confirm this queue was saved on this device. Copy your text before leaving."}</p>}
                 <ul class="annot-list">
@@ -367,9 +422,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
                     const gone = !describe(a.shape);
                     return (
                       <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
-                        <Checkbox checked={a.checked} disabled={appending} onChange={() => { if (!appendFlight.current) setQueue(toggle(queueRef.current, a.id)); }} label={a.text}
+                        <Checkbox checked={a.checked} disabled={appending || checkWrite === "pending" || (!!storage?.kv.compareExchange && !!queueWrite)} onChange={checked => check(a, checked)} label={a.text}
                           sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
-                        <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending} onClick={() => { if (!appendFlight.current) setQueue(removeIds(queueRef.current, [a.id])); }} />
+                        <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending || checkWrite === "pending"} onClick={() => { if (!appendFlight.current && !checkFlight.current) setQueue(removeIds(queueRef.current, [a.id])); }} />
                       </li>
                     );
                   })}
@@ -431,7 +486,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           {(appending || appendMessage) && <p class="annot-hint" role="status">{appending ? "Saving this annotation on this device…" : appendMessage}</p>}
           <div class="annot-actions">
             <Button size="sm" kind="ghost" label="Add to the Agent chat" disabled={appending || !draft.trim()} onClick={() => run("chat")}>Add to chat</Button>
-            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={appending || !loaded.current || !draft.trim()} onClick={() => run("queue")}>Queue</Button>
+            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={appending || checkWrite === "pending" || !loaded.current || !draft.trim()} onClick={() => run("queue")}>Queue</Button>
             <Button size="sm" kind="primary" icon="send" label="Send to the Agent now" disabled={appending || !draft.trim()} onClick={() => run("now")}>Send</Button>
           </div>
         </div>
