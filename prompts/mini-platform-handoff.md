@@ -22704,3 +22704,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While the existing read-only retry is pending, show Checking saved mail on the exact row instead of the previous error. Leave healthy rows, sends and read actions alone.
 
 **Verification:** Two intended pending-label failures; five focused offline tests and Agent TypeScript passed. No live mailbox, provider or new reads.
+
+## Prompt 2642: Library explains when a selected screenshot cannot load
+
+**Status:** Verified on main (44167e5d0341e3ba729a3a3280f40a0b8968b157). Not deployed.
+
+**Prompt:** Keep the preview open, show a status for the exact failed image, and retain the current caption, Close and available image navigation. Do not add fetches or retries.
+
+**Verification:** Two intended failures; 26 related tests and full Shell TypeScript passed on the updated Shell. Image failure was simulated, not native or live.
