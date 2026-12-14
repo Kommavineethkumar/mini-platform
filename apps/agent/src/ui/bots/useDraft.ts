@@ -17,6 +17,7 @@ export function useDraft<T>(conv: Conversation, none: T) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
@@ -29,6 +30,9 @@ export function useDraft<T>(conv: Conversation, none: T) {
   const discard = () => { setDraft(none); setHeld(undefined); setError(""); setSaved(false); };
   /** Run `write` with the draft; on success the draft is kept until the bot is read again, on failure the error is said. */
   const save = async (write: (draft: T) => Promise<void>) => {
+    // A second submit can arrive before the busy state paints.
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError("");
     setSaved(false);
@@ -40,6 +44,7 @@ export function useDraft<T>(conv: Conversation, none: T) {
     } catch (e) {
       if (alive.current) setError(saveErrorText(e, conv.title));
     } finally {
+      saving.current = false;
       if (alive.current) setBusy(false);
     }
   };
