@@ -26622,3 +26622,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the milestone read has failed, keep known tasks and last-confirmed dates, explain the missing information, and offer the existing exact milestone retry. Do not claim the schedule is empty when dates are unconfirmed or trigger a new Board reload.
 
 **Verification:** Two old rendered initial/cached failure cases showed no recovery. 137 focused tests and independent Team Board TypeScript passed; two opt-ins skipped. No live Portal or writes.
+
+## Prompt 3130: Reveal Reader’s toolbar when keyboard focus reaches it
+
+**Status:** Verified on main (43454e7b480d9117d4d99252762d444af21a1389). Not deployed.
+
+**Prompt:** When keyboard focus reaches a control in the auto-hidden toolbar, reveal the existing toolbar without moving focus. Keep the existing timed hide when focus leaves and do not alter presenting mode.
+
+**Verification:** Old rendered toolbar stayed hidden despite receiving focus. 158 focused tests across three suites and independent Reader TypeScript passed. No native keyboard test.
+
+## Prompt 3131: Let a new Portal Project Search replace an obsolete request
+
+**Status:** Verified on main (857b4b4b96258db302567a44cd0ced0210d14b43). Not deployed.
+
+**Prompt:** On an explicit search for a different normalized query, retire the old search and allow the new read immediately. Typing alone must not issue a query; late success and failure cannot repaint results. Keep Open and Ask rechecks independent.
+
+**Verification:** Two old rendered cases issued only the obsolete query. 11 focused offline tests and independent Portal TypeScript passed. Existing scoped no-store GET only; no live Portal.
