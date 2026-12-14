@@ -764,18 +764,36 @@ describe("presenter", () => {
     await act(async () => { press("Check saved presentation"); });
     await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined());
     await act(async () => { press("Manage invited guests"); });
-    await type("Find project teammate", "Sam");
+    await type("Find project teammate", "Earlier query");
+    const field = need(root.querySelector<HTMLInputElement>('section[aria-label="Find invitees"] input'), "teammate search field");
+    const edit = (text: string) => {
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     expect(checkWalkthrough.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+    checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
+    await act(async () => { edit("Sam"); press("Find teammate"); });
+    await vi.waitFor(() => expect(checkWalkthrough.mock.calls.at(-1)?.[2]).toMatchObject({ query: "Sam" }));
+    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
+    expect(button("Review inviting Sam (u-one)")).toBeDefined();
+    const retiredResult = need(button("Review inviting Sam (u-two)"), "previous reviewed result");
+    await act(() => { edit("Jordan"); retiredResult.click(); });
+    expect(button("Confirm invite guest")).toBeUndefined();
+    expect(button("Review inviting Sam (u-one)")).toBeUndefined();
+    expect(field.value).toBe("Jordan");
+
+    await type("Find project teammate", "Sam");
     checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
     await act(async () => { press("Find teammate"); });
     await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
-    expect(button("Review inviting Sam (u-one)")).toBeDefined();
     await act(async () => { press("Review inviting Sam (u-two)"); });
     expect(root.textContent).toContain("Invite Sam (u-two) to this walkthrough?");
     checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error("Fixture lost the invite reply")).mockResolvedValueOnce(snapshot(2, [two]));
     await act(async () => { press("Confirm invite guest"); });
     await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-two) is listed as an invited guest."));
     expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([
+      ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite-candidates?account=acct-a&org=org-a",
+        { expectedEpoch: 42, expectedHead: 1, started: 12, query: "Sam" }],
       ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite-candidates?account=acct-a&org=org-a",
         { expectedEpoch: 42, expectedHead: 1, started: 12, query: "Sam" }],
       ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite?account=acct-a&org=org-a",

@@ -303,8 +303,14 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const [presentationCanInvite, setPresentationCanInvite] = useState(false);
   const [presentationCanRemove, setPresentationCanRemove] = useState(false);
   const [manageGuests, setManageGuests] = useState(false);
-  const [guestQuery, setGuestQuery] = useState("");
-  const [candidateList, setCandidateList] = useState<ReturnType<typeof savedInviteCandidates>>();
+  const [guestQuery, paintGuestQuery] = useState("");
+  const guestDraft = useRef({ text: guestQuery });
+  const [candidateList, setCandidateList] = useState<ReturnType<typeof savedInviteCandidates> & { draft: typeof guestDraft.current }>();
+  const setGuestQuery = (text: string) => {
+    guestDraft.current = { text };
+    paintGuestQuery(text);
+    setCandidateList(undefined);
+  };
   const [guestReview, setGuestReview] = useState<{ mode: "remove" | "invite"; person: WalkthroughPerson; label: string }>();
   const presentationScopeActive = useRef(true);
   const presentationCurrent = (binding: WalkthroughBinding) => presentationScopeActive.current && canConnect() && sameWalkthroughBinding(binding, true);
@@ -555,7 +561,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function findSavedGuest() {
-    const binding = presenterBinding, exact = presentation, fence = presentationFence, query = guestQuery.trim();
+    const draft = guestDraft.current;
+    const binding = presenterBinding, exact = presentation, fence = presentationFence, query = draft.text.trim();
     if (!binding || !exact || !fence || !presentationCanInvite || !manageGuests || guestReview || query.length < 2 ||
         query.length > 80 || !presentationCurrent(binding) || savedAction.current || busy) return;
     savedAction.current = true;
@@ -574,12 +581,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationNote("The saved presentation changed. Check the current reference.");
         return false;
       };
-      if (!await sameReference()) return;
+      if (!await sameReference() || guestDraft.current !== draft) return;
       const response = await mini.request("POST", walkthroughCheckPath(binding, exact, "walkthrough-invite-candidates"), { ...fence, query });
-      if (!await sameReference()) return;
-      setCandidateList(savedInviteCandidates(response));
+      if (guestDraft.current !== draft || !await sameReference() || guestDraft.current !== draft) return;
+      setCandidateList({ ...savedInviteCandidates(response), draft });
     } catch {
-      if (presentationCurrent(binding)) setPresentationNote("Mini could not find teammates for this presentation. Check the saved presentation again.");
+      if (presentationCurrent(binding) && guestDraft.current === draft) setPresentationNote("Mini could not find teammates for this presentation. Check the saved presentation again.");
     } finally {
       savedAction.current = false;
       if (canConnect()) setSavedBusy(false);
@@ -927,7 +934,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           {presentationFence && presentationCanShare && pendingShareReady && !pendingShare && !reviewEnd && !shareReview && !manageGuests && <Button disabled={savedBusy || busy} onClick={() => void reviewSavedShare()}>Review sharing current page</Button>}
           {presentationFence && (presentationCanInvite || !!presentationGuests?.length) && !reviewEnd && !shareReview &&
             <Button disabled={savedBusy || busy} onClick={() => {
-              setManageGuests(!manageGuests); setGuestReview(undefined); setGuestQuery(""); setCandidateList(undefined);
+              setManageGuests(!manageGuests); setGuestReview(undefined); setGuestQuery("");
             }}>
               {manageGuests ? "Hide invited guests" : "Manage invited guests"}
             </Button>}
@@ -942,7 +949,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             })}
           </ul>}
           {presentationFence && manageGuests && !guestReview && presentationCanInvite && <section aria-label="Find invitees">
-            <Field label="Find project teammate" value={guestQuery} onInput={(value) => { setGuestQuery(value); setCandidateList(undefined); }}
+            <Field label="Find project teammate" value={guestQuery} onInput={setGuestQuery}
               disabled={savedBusy || busy} onEnter={() => void findSavedGuest()} />
             <Button disabled={savedBusy || busy || guestQuery.trim().length < 2} onClick={() => void findSavedGuest()}>Find teammate</Button>
             {candidateList && <>
@@ -951,7 +958,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
                   const name = person.name || person.id;
                   const label = candidateList.candidates.some((other) => other.id !== person.id && other.name === person.name)
                     ? `${name} (${person.id})` : name;
-                  return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => setGuestReview({ mode: "invite", person, label })}>
+                  return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => {
+                    if (candidateList.draft === guestDraft.current) setGuestReview({ mode: "invite", person, label });
+                  }}>
                     Review inviting {label}
                   </Button></li>;
                 })}
