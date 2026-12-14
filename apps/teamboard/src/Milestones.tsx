@@ -18,9 +18,15 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
   const current = editing && editing !== "new" ? milestones.find((m) => m.id === editing) ?? null : null;
-  if (editing && (editing === "new" || current)) {
+  const opened = useRef<{ id: string; api: BoardApi }>();
+  const missing = !current && !!opened.current && opened.current.id === editing && opened.current.api === api;
+  useLayoutEffect(() => {
+    if (current) opened.current = { id: current.id, api };
+    else if (!missing) opened.current = undefined;
+  }, [api, current, missing]);
+  if (editing && (editing === "new" || current || missing)) {
     return (
-      <MilestoneForm key={editing} milestone={current} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
+      <MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
         onBack={() => setEditing(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} />
     );
   }
@@ -57,25 +63,27 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   );
 }
 
-function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, onClose, onChanged, onOpenTask }: {
-  milestone: Milestone | null; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean;
+function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, onBack, onClose, onChanged, onOpenTask }: {
+  milestone: Milestone | null; missing: boolean; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean;
   onBack: () => void; onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [draft, setDraft] = useState(() => ({
     title: milestone?.title ?? "", description: milestone?.description ?? "", due: milestone?.dueDate ?? "",
     status: milestone?.status ?? "open",
   }));
+  const targetMissing = useRef(missing);
+  targetMissing.current = missing;
   const initialDraft = useRef(draft);
   const currentDraft = useRef(draft);
   const edit = (patch: Partial<typeof draft>) => {
-    if (!active.current || !canWrite || operation.current) return;
+    if (!active.current || !canWrite || targetMissing.current || operation.current) return;
     currentDraft.current = { ...currentDraft.current, ...patch };
     setDraft(currentDraft.current);
   };
   const composing = useRef(false);
   const [isComposing, showComposing] = useState(false);
   const startComposition = () => {
-    if (!active.current || !canWrite || operation.current) return;
+    if (!active.current || !canWrite || targetMissing.current || operation.current) return;
     composing.current = true; showComposing(true);
   };
   const finishComposition = (field: "title" | "description", value: string) => {
@@ -87,6 +95,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ token: symbol; review: string; title: string }>();
   const operation = useRef<symbol | "write">();
+  const writeActive = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
   type Destination = () => (() => void) | undefined;
@@ -98,7 +107,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     open();
   };
   const leave = (destination: Destination) => {
-    if (!active.current || operation.current || composing.current) return;
+    const pending = operation.current;
+    if (!active.current || composing.current || (pending && !(targetMissing.current && pending === "write"))) return;
     if (Object.keys(changes(currentDraft.current)).length) {
       const token = Symbol();
       operation.current = token;
@@ -109,13 +119,13 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   };
   const settleDiscard = (leaveNow: boolean) => {
     if (!active.current || !discard || operation.current !== discard.token) return;
-    operation.current = undefined;
+    operation.current = writeActive.current ? "write" : undefined;
     setDiscard(undefined);
     if (leaveNow) finishLeaving(discard.destination);
   };
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
-    if (!active.current || !milestone || operation.current) return;
+    if (!active.current || !milestone || targetMissing.current || operation.current) return;
     operation.current = Symbol();
     setConfirmDelete({ token: operation.current, review: deleteReview(milestone), title: milestone.title });
   };
@@ -124,8 +134,15 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     operation.current = undefined;
     setConfirmDelete(undefined);
   };
-  const begin = () => { operation.current = "write"; setSaving(true); setError(null); setComparing(false); };
-  const end = () => { operation.current = undefined; if (active.current) setSaving(false); };
+  useLayoutEffect(() => { if (missing && confirmDelete) cancelDelete(); }, [missing, confirmDelete]);
+  const begin = () => {
+    writeActive.current = true; operation.current = "write"; setSaving(true); setError(null); setComparing(false);
+  };
+  const end = () => {
+    writeActive.current = false;
+    if (operation.current === "write") operation.current = undefined;
+    if (active.current) setSaving(false);
+  };
   const finish = () => {
     if (!active.current) return;
     active.current = false;
@@ -174,12 +191,12 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const comparison = comparing && canWrite ? conflicts(changes(draft)) : [];
   const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
-  const fieldsLocked = !canWrite || saving || !!confirmDelete || !!discard;
-  const ready = canSave(draft) && !saving && !isComposing;
+  const fieldsLocked = missing || !canWrite || saving || !!confirmDelete || !!discard;
+  const ready = !missing && canSave(draft) && !saving && !isComposing;
 
   const save = async () => {
     const submitted = currentDraft.current;
-    if (!active.current || !canWrite || composing.current || !canSave(submitted) || operation.current) return;
+    if (!active.current || !canWrite || targetMissing.current || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
     if (conflicts(patch).length) {
       setError(null);
@@ -211,11 +228,11 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           return;
         }
       }
-      finish();
+      if (!targetMissing.current && operation.current === "write") finish();
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!active.current || !canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
+    if (!active.current || !canWrite || !milestone || targetMissing.current || !confirmDelete || operation.current !== confirmDelete.token) return;
     if (deleteReview(milestone) !== confirmDelete.review) {
       cancelDelete();
       setError("Milestone changed. Review it again before deleting.");
@@ -229,20 +246,21 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
 
   return (
     <>
-      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => leave(() => onClose)}
+      <Sheet label={missing ? "Milestone unavailable" : milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone || missing ? "Milestone" : "New milestone"} width={440} onClose={() => leave(() => onClose)}
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
             {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving || !!discard}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => leave(() => onBack)} disabled={saving || !!discard}>Back</Button>
-            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
+            <Button onClick={() => leave(() => onBack)} disabled={(saving && !missing) || !!discard}>Back</Button>
+            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone || missing ? "Save" : "Add milestone"}</Button>}
           </>
         }>
         <div class="sheet-body">
+          {missing && <p role="status">This milestone is no longer on the board. You can copy your draft before leaving.</p>}
           <div class="kv">
             <label for="ms-title">Title</label>
-            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
+            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}
               onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={startComposition}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
@@ -250,7 +268,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               <DateField ariaLabel="Target date" value={due} disabled={fieldsLocked} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
               {due && canWrite && <button type="button" class="btn ghost sm" disabled={fieldsLocked} onClick={() => edit({ due: "" })}>Clear</button>}
             </div>
-            {milestone && (
+            {(milestone || missing) && (
               <>
                 <label for="ms-status">Status</label>
                 <select id="ms-status" class="inp" value={status} disabled={fieldsLocked} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>

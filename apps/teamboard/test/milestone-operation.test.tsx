@@ -310,7 +310,7 @@ it("does not save a milestone from a retained control after Back", async () => {
   }
 });
 
-it("does not close a newer milestone editor when an older save finishes", async () => {
+it.each(["during discard", "after reopening"] as const)("does not let an earlier milestone save close the next view (%s)", async settleWhen => {
   const root = document.body.appendChild(document.createElement("div"));
   const first: Milestone = { id: "one", title: "First milestone", dueDate: null, status: "open" };
   const second: Milestone = { ...first, id: "two", title: "Second milestone" };
@@ -331,9 +331,14 @@ it("does not close a newer milestone editor when an older save finishes", async 
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" });
 
     await show([second]);
+    expect(input()?.value).toBe("Submitted earlier");
+    const settle = () => act(async () => { resolve({ ...first, title: "Submitted earlier" }); await pending; });
+    await act(() => button("Back").click());
+    if (settleWhen === "during discard") await settle();
+    await act(() => button("Discard changes").click());
     await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
     await act(() => edit("New unsent title"));
-    await act(async () => { resolve(first); await pending; });
+    if (settleWhen === "after reopening") await settle();
     await vi.waitFor(() => expect(input()?.value).toBe("New unsent title"));
     expect(changed).not.toHaveBeenCalled();
 
@@ -621,6 +626,51 @@ it.each([
       expect([name.value, notes.value, date.value]).toEqual([title, description, dueDate]);
       expect(add.disabled).toBe(false);
     }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps private milestone wording to copy when a teammate removes the exact milestone", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Release review", description: "Original notes", dueDate: null, status: "open" };
+  const other = { ...milestone, id: "other" };
+  const request = vi.fn();
+  const api = boardApi({ request }, { account: "acct", workspace: "work", project: "proj" });
+  const onChanged = vi.fn();
+  const show = (items: Milestone[]) => act(() => render(<MilestoneManager milestones={items} tasks={[]} doneColumn={undefined}
+    api={api} canWrite focus={milestone.id} onClose={() => {}} onChanged={onChanged} onOpenTask={() => {}} />, root));
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const title = () => must(root.querySelector<HTMLInputElement>("#ms-title"), "milestone draft title");
+  const desc = () => must(root.querySelector<HTMLTextAreaElement>("#ms-desc"), "milestone draft description");
+  const edit = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await show([milestone, other]);
+    await act(() => { edit(title(), "Review draft"); edit(desc(), "My unsent findings"); });
+    const oldSave = button("Save");
+    await show([other]);
+    expect(title().value).toBe("Review draft");
+    expect(desc().value).toBe("My unsent findings");
+    expect(desc().readOnly).toBe(true);
+    expect(root.textContent).toContain("This milestone is no longer on the board.");
+    expect(button("Save").disabled).toBe(true);
+    await act(() => oldSave.click());
+    expect(request).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    await act(() => button("Back").click());
+    await act(() => button("Keep editing").click());
+    expect(desc().value).toBe("My unsent findings");
+    await act(() => button("Back").click());
+    await act(() => button("Discard changes").click());
+    expect(root.querySelector("#ms-title")).toBeNull();
+    expect(root.querySelectorAll(".ms-row")).toHaveLength(1);
+    await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
+    expect(desc().value).toBe(other.description);
+    expect(request).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
     root.remove();
