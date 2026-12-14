@@ -22520,3 +22520,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Respect the teammate’s explicit Explore choice even if no page has arrived. Rejoin restores waiting; a first page arriving while paused does not open it.
 
 **Verification:** One intended offline regression; 111 tests and Browser TypeScript passed. Installed-Host opt-in skipped; no actual walkthrough or native behavior claimed.
+
+## Prompt 2619: Portal Org Chart applies the current search immediately
+
+**Status:** Verified on main (b824335759339ecd918d270307d7b0211ef8fd74). Not deployed.
+
+**Prompt:** Filter the already-loaded chart on each edit without waiting for the list’s server search. Preserve manager-staff context and restore the previous fold state when cleared.
+
+**Verification:** One intended red; twelve focused offline tests and TypeScript passed. No extra directory reads, staffing changes or live accounts.
