@@ -161,6 +161,37 @@ it("cancels a team bot edit before a stale Save can change the shared bot", asyn
   }
 });
 
+it.each(["", "Prepare a summary for our next meeting."])("saves only the latest valid team bot instructions (%j)", async instructions => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original = bot({ instructions: "Review our team standup notes." });
+  const onSaved = vi.fn(async () => {});
+  request.mockReset().mockResolvedValue({ bot: original });
+  try {
+    setAccount("exact-bot-save-fixture");
+    await act(() => render(h(BotSheet, { org: "o", bot: original, workspaces: [], onClose: vi.fn(), onSaved }), root));
+    const field = root.querySelector("textarea");
+    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save bot");
+    if (!field || !save) throw new Error("Missing bot form controls");
+    await act(() => {
+      field.value = instructions;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      save.click(); save.click();
+    });
+    const saves = request.mock.calls.map(([account, method, path, body]) => [account, method, path, body.instructions]);
+    expect(saves, "Team bot Save must use the final field before repaint").toEqual(instructions
+      ? [["exact-bot-save-fixture", "PATCH", "/orgs/o/bots/bot_1", instructions]] : []);
+    if (instructions) {
+      await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    } else {
+      expect(root.textContent).toContain("Write what the bot should do.");
+      expect(onSaved).not.toHaveBeenCalled();
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
 it("adds a team bot once per deliberate action even before the button repaints", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let finish = (_value: { conversationId: string } | undefined) => {};

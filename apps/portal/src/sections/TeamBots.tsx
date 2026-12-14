@@ -173,12 +173,13 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
 
   const save = () => {
     if (closed.current || saving.current) return;
+    const draft = latest.current;
     setShow(true);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(validateBot(draft)).length) return;
     saving.current = true;
     return wrap(async () => {
       try {
-        const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f, bot)) : api.createBot(org, botInput(f))));
+        const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(draft, bot)) : api.createBot(org, botInput(draft))));
         if (ok) await onSaved();
       } finally {
         saving.current = false;
