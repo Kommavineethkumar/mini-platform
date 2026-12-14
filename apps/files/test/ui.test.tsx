@@ -2760,15 +2760,27 @@ it("recovers the Files Recent filter without opening or forgetting any file", as
   const initial = apiMocks.recent.mock.calls.length;
   await mount();
   const controls = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const count = () => host.querySelector(".location-count")?.textContent;
+  expect(count()).toBe("2 items");
   await act(() => controls("Recent")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Saved recent files could not be loaded"));
   expect(host.textContent).not.toContain("Folder is empty");
+  expect(count()).toBeUndefined();
   const retry = controls("Retry recent files");
   if (!retry) throw new Error("Missing read-only Retry");
-  apiMocks.recent.mockResolvedValueOnce({ items: [{ id: "later.md" }] });
+  let complete!: (value: { items: { id: string }[] }) => void;
+  const pending = new Promise<{ items: { id: string }[] }>(resolve => { complete = resolve; });
+  apiMocks.recent.mockReturnValueOnce(pending);
   const opened = apiMocks.read.mock.calls.length;
-  await act(() => { retry.click(); retry.click(); });
+  try {
+    await act(() => { retry.click(); retry.click(); });
+    expect(host.textContent).toContain("Checking saved recent files");
+    expect(count()).toBeUndefined();
+  } finally {
+    await act(async () => { complete({ items: [{ id: "later.md" }] }); await pending; });
+  }
   await vi.waitFor(() => expect([...host.querySelectorAll(".file-row .file-name")].map(r => r.textContent)).toEqual(["README.md", "later.md"]));
+  expect(count()).toBe("2 items");
   expect(apiMocks.recent.mock.calls).toHaveLength(initial + 2);
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
@@ -2789,6 +2801,7 @@ it.each([{}, { items: [{ id: "later.md" }, { id: 42 }] }])("offers read-only Rec
   apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as unknown as Awaited<ReturnType<typeof apiMocks.recent>>);
   await act(() => controls("Retry recent files")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("No recent files in this folder"));
+  expect(host.querySelector(".location-count")?.textContent).toBe("0 items");
   expect(host.textContent).not.toContain("Saved recent files could not be loaded");
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
