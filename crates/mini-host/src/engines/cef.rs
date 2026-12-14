@@ -1601,7 +1601,8 @@ impl CefRuntime {
     /// Whether the tab `id` is open and was opened by `app`. A page's tab id is easy to guess (`cef_1`, `cef_2`), so
     /// every command that reaches a page, and above all one that reads its answer back, must check this first.
     pub fn owns(&self, id: &str, app: &str) -> bool {
-        self.tabs.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|t| t.app_id == app)
+        let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        pool.tabs.get(id).is_some_and(|t| pool.resolve(t.app_id) == app)
     }
 
     /// Sends one JSON command to the helper and waits for its reply: the `ack` for a plain op, or the `evalResult`
@@ -2778,25 +2779,31 @@ mod tests {
 
     /// Puts a tab in the runtime's map without a browser behind it, so `eval` can be tried against the fake helper.
     fn put_tab(rt: &CefRuntime, id: &str, lifecycle: TabLifecycle) {
-        rt.tabs.lock().unwrap().insert(
+        let mut pool = rt.pool.lock().unwrap();
+        let app_id = pool.intern("app");
+        let empty = pool.intern("");
+        if lifecycle == TabLifecycle::Live {
+            pool.live_ids.insert(id.to_owned());
+        }
+        pool.tabs.insert(
             id.to_owned(),
             CefTab {
-                app_id: "app".into(),
-                view_instance: String::new(),
-                pack: String::new(),
                 url: "https://example.com/".into(),
-                title: String::new(),
-                loading: false,
-                visible: true,
-                lifecycle,
+                title: Box::from(""),
                 page_key: 1,
-                window: String::new(),
-                bounds: (0.0, 0.0, 100.0, 100.0),
+                last_active_seq: 0,
+                bounds: [0.0, 0.0, 100.0, 100.0],
                 scale: 1.0,
                 zoom: 1.0,
+                app_id,
+                view_instance: empty,
+                pack: empty,
+                window: empty,
+                lifecycle,
+                loading: false,
+                visible: true,
                 muted: false,
                 inspected: false,
-                last_active_seq: 0,
             },
         );
     }
