@@ -26934,3 +26934,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a failed team skills read, keep the section and its disabled Retry button visible while checking. Coalesce rapid retries, show confirmed skills, and retain the ordinary empty-state behavior.
 
 **Verification:** 17 focused tests and Portal TypeScript passed. Populated and empty replies both reproduced the old disappearing section and now wait for fresh readback. No live Portal call.
+
+## Prompt 3169: Agent names the pending progress-share check
+
+**Status:** Verified on main (c69ec91e26f7eee7ef5771a7217d819f6576abd9). Not deployed.
+
+**Prompt:** Show whether Agent is checking the saved progress receipt or whether the share ended. Keep the exact snapshot scope, ignore repeat clicks, and do not resend.
+
+**Verification:** 11 focused tests and Agent TypeScript passed. Both held checks named their action, dispatched once, and showed the exact settled receipt. No model or live write.
+
+## Prompt 3170: Browser Look Again keeps newer focus when clearing marks
+
+**Status:** Verified on main (3f37d1c497f11de040b2b69c31be022512bfdfdc). Not deployed.
+
+**Prompt:** Clearing marks should return focus only if the same tab and the original control still own it. Never move focus back from a different input; preserve normal fallback from the panel or chip.
+
+**Verification:** 61 focused Browser tests and TypeScript passed. Both old focus thefts reproduced in rendered fixtures, with ordinary clear and Show Marks controls passing. No native verification.
