@@ -97,7 +97,7 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
     <Button disabled={busy} onClick={() => void perform(async () => { setReview(undefined); await refresh(); })}>Refresh team review status</Button>
-    {state && !state.currentProposal && <p>This proposal was superseded. Shares and responses are historical.</p>}
+    {!busy && state && !state.currentProposal && <p>This proposal was superseded. Shares and responses are historical.</p>}
     {review ? <>
       <h5>Share revision {revision} with {review.proposal.recipient.name}?</h5>
       <p>{review.proposal.proposedGoal}</p>
@@ -106,10 +106,10 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
       </li>)}</ul>
       <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel sharing review</Button>
       <Button disabled={busy} kind="primary" onClick={() => void send(review)}>Share reviewed proposal</Button>
-    </> : state && <ul aria-label="Affected teams">{state.teams.map(row => <li key={row.recipient.id}>
+    </> : state && <ul aria-label="Affected teams" aria-busy={busy}>{state.teams.map(row => <li key={row.recipient.id}>
       <strong>{row.recipient.name}</strong>
-      {row.share ? <> · Shared{row.decision?.choice === "acknowledged" ? " · Acknowledged" : row.decision?.choice === "changes_requested"
-        ? ` · Changes requested: ${row.decision.reason ?? ""}` : " · Awaiting response"}</> : " · Not shared"}
+      {!busy && (row.share ? <> · Shared{row.decision?.choice === "acknowledged" ? " · Acknowledged" : row.decision?.choice === "changes_requested"
+        ? ` · Changes requested: ${row.decision.reason ?? ""}` : " · Awaiting response"}</> : " · Not shared")}
       {!row.share && state.currentProposal && <Button disabled={busy} onClick={() => void preview(row.recipient)}>Review share with {row.recipient.name}</Button>}
     </li>)}</ul>}
   </section>;

@@ -776,3 +776,47 @@ it("keeps Mark reviewed inactive through the ordinary portfolio refresh and uses
     root.remove();
   }
 });
+
+it.each(["Not shared", "Awaiting response"] as const)(
+  "keeps last team sharing status from looking current while refreshing: %s", async previous => {
+    const path = "portfolios/first/goal-proposals/requester/3/review-shares";
+    const recipient = { id: "peer", name: "Peer team" };
+    const base = { portfolioId: "first", requestingWorkspaceId: "requester", proposalRevision: 3, currentProposal: true };
+    const shared = { shareId: "existing", reviewBinding: "a".repeat(64) };
+    const before = { ...base, teams: [{ recipient, share: previous === "Awaiting response" ? shared : null, decision: null }] };
+    const current = { ...base, teams: [{ recipient, share: shared, decision: { choice: "acknowledged", reason: null } }] };
+    let deliver = (_status: typeof current) => {};
+    const held = new Promise<typeof current>(resolve => { deliver = resolve; });
+    fx.request.mockReset().mockResolvedValueOnce(before).mockReturnValueOnce(held);
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+    const teams = () => root.querySelector('ul[aria-label="Affected teams"]')!;
+    const calls = () => fx.request.mock.calls;
+    try {
+      await act(() => render(<GoalProposalSharing account="fixture" portfolio="first" workspace="requester"
+        revision={3} goal="Ship the pilot" checkScope={() => {}} />, root));
+      await vi.waitFor(() => expect(teams().textContent).toContain(previous));
+      const refresh = button("Refresh team review status");
+      await act(() => { refresh.click(); refresh.click(); });
+      expect(root.textContent).toContain("Checking Portal…");
+      expect(teams().textContent).toContain(recipient.name);
+      expect(teams().textContent).not.toContain(previous);
+      if (previous === "Not shared") {
+        const preview = button("Review share with Peer team");
+        expect(preview.disabled).toBe(true);
+        await act(() => preview.click());
+      }
+      expect(calls()).toEqual(Array.from({ length: 2 }, () => ["fixture", "GET", path, undefined]));
+
+      await act(async () => { deliver(current); await held; });
+      await vi.waitFor(() => expect(teams().textContent).toContain("Shared · Acknowledged"));
+      expect(teams().textContent).not.toContain(previous);
+      expect(root.textContent).not.toContain("Checking Portal…");
+      expect(calls()).toHaveLength(2);
+    } finally {
+      deliver(current);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
