@@ -23356,3 +23356,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep a newly reopened editor on the same file open when a previous exact save confirms. Use confirmed text for an untouched editor and leave newer typing or active composition unchanged.
 
 **Verification:** Two old-source cases closed a reopened editor or showed stale text after reopening. All 229 offline tests and Files TypeScript passed. No extra reads/writes, CAS change, actual save or native session.
+
+## Prompt 2723: Team Board: retain reply draft until the exact comment is confirmed
+
+**Status:** Verified on main (c4839d3667af979bc056d5c3b37203c96798673a). Not deployed.
+
+**Prompt:** After a shared reply returns, keep the exact typed draft and parent if the response doesn’t confirm the submitted comment. Do not mark it posted or retry automatically.
+
+**Verification:** Three old response cases cleared the draft incorrectly. 75 focused offline tests and Team Board TypeScript passed; three opt-ins skipped. Exact confirmation still clears once; no additional read, write, real comment or deployed verification.
