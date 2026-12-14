@@ -772,7 +772,14 @@ export function App() {
         : r);
     } else void openReview(n.reference);
   };
-  const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  const reviewChanged = (view: ReviewView) => {
+    if (commentRefresh) {
+      // The GET after a send must not replace a verified review with an older or out-of-scope snapshot.
+      if (commentRefresh.current() && commentRefresh.matches(view)) commentRefresh.apply(view);
+      return;
+    }
+    setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  };
   const shareAccount = mini.context?.account;
   const shareWorkspace = mini.context?.workspace;
   const shareVisit = reviewVisit.current;
