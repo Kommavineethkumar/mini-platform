@@ -5,7 +5,10 @@ import { expect, it, vi } from "vitest";
 import { PacketCorrections } from "./sections/PacketCorrections";
 
 const scope = { projectId: "project", packetId: "packet", revision: 1, snapshotId: "snapshot" };
-const { read, exchange, get } = vi.hoisted(() => ({ read: vi.fn(), exchange: vi.fn(), get: vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined) }));
+const { read, exchange, get, history, followUp } = vi.hoisted(() => ({
+  read:vi.fn(), exchange:vi.fn(), get:vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined),
+  history:vi.fn(), followUp:vi.fn(),
+}));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
   mini: { context: { workspace: "team", project: "project" }, kv: { get, compareExchange: exchange } },
@@ -13,7 +16,8 @@ vi.mock("./host", async original => ({
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   getAccount: () => "fixture",
-  packetCorrections: { list: read },
+  packetCorrections: { list: read, followUp },
+  packetHistory: history,
 }));
 
 it("reviews the current correction note rather than the previously painted draft", async () => {
@@ -103,5 +107,51 @@ it("lets the packet author retry the private follow-up journal without recording
     await act(() => render(null, root));
     root.remove();
     get.mockReset().mockResolvedValue(undefined);
+  }
+});
+
+it("retains the packet follow-up choice while appending older eligible revisions", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const correction = { ...scope, id:"correction", authorId:"author", requesterId:"recipient",
+    note:"Check this claim.", response:{ action:"acknowledged", recordedAt:10 } };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const select = () => root.querySelector<HTMLSelectElement>("select");
+  read.mockResolvedValue({ ...scope, current:true, canRequest:false, canFollowUp:true, truncated:false, corrections:[correction] });
+  followUp.mockResolvedValue({ ...scope, correctionId:correction.id, followUp:null });
+  history.mockResolvedValueOnce({ revisions:[{ revision:3, snapshotId:"revision-three", readable:true }], nextBefore:3 })
+    .mockResolvedValueOnce({ revisions:[{ revision:2, snapshotId:"revision-two", readable:true }], nextBefore:null });
+  try {
+    const open = vi.fn();
+    await act(() => render(h(PacketCorrections, { scope, account:"fixture", person:"author", author:"author",
+      authorName:"Fixture author", title:"Fixture packet", onOpen:open }), root));
+    await act(() => button("Read correction requests").click());
+    await vi.waitFor(() => expect(button("Choose follow-up revision")).toBeDefined());
+    await act(() => button("Choose follow-up revision").click());
+    await vi.waitFor(() => expect(select()).not.toBeNull());
+    await act(() => {
+      const choice = select()!;
+      choice.value="revision-three";
+      choice.dispatchEvent(new Event("change", { bubbles:true }));
+    });
+    expect(button("Confirm follow-up").disabled).toBe(false);
+    await act(() => button("Show older follow-up choices").click());
+    await vi.waitFor(() => expect([...select()!.options].map(option => option.value)).toEqual(["","revision-three","revision-two"]));
+    expect(select()?.value, "Showing earlier revisions must not erase the reviewed choice").toBe("revision-three");
+    expect(button("Confirm follow-up").disabled).toBe(false);
+    expect(history.mock.calls).toEqual([["fixture","project","packet",undefined], ["fixture","project","packet",3]]);
+    expect(followUp).toHaveBeenCalledTimes(1);
+    expect(exchange).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+    followUp.mockReset();
+    history.mockReset();
+    exchange.mockReset();
   }
 });

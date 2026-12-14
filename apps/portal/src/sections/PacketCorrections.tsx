@@ -297,6 +297,8 @@ export function PacketCorrections(p: {
   const loadFollowChoices = async (row: PacketCorrection, before?: number) => {
     if (!inScope() || lock.current || sender || !followReady || pendingFollow || !list?.canFollowUp ||
       row.response?.action !== "acknowledged" || !list.corrections.includes(row)) return;
+    const previous = before === undefined ? undefined : choices;
+    if (before !== undefined && (previous?.row !== row || previous.before !== before)) return;
     const era = generation.current;
     const active = () => inScope() && generation.current === era;
     lock.current = true; setBusy(true); setNotice("");
@@ -309,10 +311,10 @@ export function PacketCorrections(p: {
       }
       const page = await packetHistory(account,scope.projectId,scope.packetId,before);
       if (!active()) return;
-      const earlier = before === undefined ? [] : choices?.revisions ?? [];
+      const earlier = previous?.revisions ?? [];
       const revisions = page.revisions.filter(r => r.readable && r.revision > scope.revision && safeId(r.snapshotId) &&
         !earlier.some(existing => existing.revision === r.revision));
-      setChoices({row,revisions:[...earlier,...revisions],before:page.nextBefore !== null && page.nextBefore > scope.revision
+      setChoices({row,revisions:[...earlier,...revisions],selected:previous?.selected,before:page.nextBefore !== null && page.nextBefore > scope.revision
         ? page.nextBefore : null});
     } catch { if (active()) setNotice("Could not verify later published revisions for this correction."); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
