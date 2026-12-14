@@ -522,6 +522,42 @@ it.each(["Enter", "suggestion click"] as const)("does not commit an older in-pan
   }
 });
 
+it.each([
+  ["reload", { key: "r", ctrlKey: true }],
+  ["back", { key: "ArrowLeft", altKey: true }],
+  ["forward", { key: "ArrowRight", altKey: true }],
+  ["back", { key: "[", ctrlKey: true }],
+  ["forward", { key: "]", ctrlKey: true }],
+] as const)("sends the %s keyboard shortcut to the newly selected tab before repaint (%j)", async (action, keys) => {
+  const { openTab, activate } = await import("../tabActions");
+  const control = vi.spyOn(await import("../pages"), "control").mockResolvedValue();
+  const original = tabs.peek();
+  const send = () => {
+    const event = new KeyboardEvent("keydown", { ...keys, bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  };
+  try {
+    let earlier = "", newer = "";
+    await act(async () => {
+      earlier = await openTab("https://navigation.fixture.invalid/original");
+      newer = await openTab("https://navigation.fixture.invalid/next", { activate: false });
+    });
+    expect(tabs.peek().activeId).toBe(earlier);
+    await act(async () => {
+      const selection = activate(newer);
+      expect(tabs.peek().activeId).toBe(newer);
+      send();
+      await selection;
+    });
+    if (action === "reload") expect(reloadOrLookAgain).toHaveBeenCalledExactlyOnceWith(newer, expect.any(Function));
+    else expect(control).toHaveBeenCalledExactlyOnceWith(newer, action);
+  } finally {
+    control.mockRestore();
+    await act(() => { tabs.value = original; });
+  }
+});
+
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);

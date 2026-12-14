@@ -586,7 +586,12 @@ export function Main() {
       case "browser.focusAddress": focusAddress(); break;
       case "browser.find": openFind(); break;
       // Look again (Labs): on a page with a kept earlier reading, ⌘R looks again (reloads, then shows what changed); else it reloads.
-      case "browser.reload": if (tab) void reloadOrLookAgain(tab.id, (id) => control(id, "reload")).catch(toastErr); break;
+      case "browser.reload": {
+        // Keyboard commands follow the selection immediately; the previous tab may still be painted.
+        const current = activeTab.peek();
+        if (current) void reloadOrLookAgain(current.id, (id) => control(id, "reload")).catch(toastErr);
+        break;
+      }
       case "browser.closeTab": {
         if (activeTab.peek()?.peek) { void dismissPeek(); break; }
         const id = tabs.peek().activeId;
@@ -630,6 +635,10 @@ export function Main() {
     if (!t || !isWebUrl(t.url) || !inspectable) return;
     try { await inspectTab(t.id, { mode }); } catch (e) { setNote((e as Error).message); }
   }
+  function stepHistory(direction: "back" | "forward") {
+    const current = activeTab.peek();
+    if (current) void control(current.id, direction).catch(toastErr);
+  }
   function shortcut(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
     if (e.key === "Escape" && e.keyCode !== 229 && tab?.peek && !menu && !pageMenu && !find.open && !document.querySelector('[role="dialog"], [role="menu"]')) {
@@ -644,7 +653,7 @@ export function Main() {
     if (inspection) { e.preventDefault(); runCommand(inspection === "pick" ? "browser.inspectPick" : "browser.inspect"); return; }
     if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
       if (e.shiftKey || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]"))) return;
-      e.preventDefault(); if (tab) void control(tab.id, e.key === "ArrowLeft" ? "back" : "forward").catch(toastErr); return;
+      e.preventDefault(); stepHistory(e.key === "ArrowLeft" ? "back" : "forward"); return;
     }
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
@@ -677,8 +686,8 @@ export function Main() {
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
     else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
-    else if (e.key === "[") { e.preventDefault(); if (tab) void control(tab.id, "back").catch(toastErr); }
-    else if (e.key === "]") { e.preventDefault(); if (tab) void control(tab.id, "forward").catch(toastErr); }
+    else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
+    else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
     else if (e.key === "-") { e.preventDefault(); changePageZoom("out"); }
     else if (e.key === "0") { e.preventDefault(); changePageZoom("reset"); }
