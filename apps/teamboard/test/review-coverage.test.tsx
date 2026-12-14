@@ -111,6 +111,56 @@ it("opens a fresh exact task, sends one acceptance, and recovers a lost response
   expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
 });
 
+it.each([
+  ["withdrawn", "This review offer was withdrawn."],
+  ["expired", "This review offer expired."],
+] as const)("lets an accepted backup verify that the exact offer is now %s without reopening or acting again", async (status, label) => {
+  const route = "/tasks/task/review-coverage";
+  const accepted = "You accepted this review. The task is still in Review.";
+  let loseReply: ((error: Error) => void) | undefined;
+  let outcome: "held" | "earlier" | "confirmed" = "held";
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected mutation");
+    if (path === route) return { reviewCoverage: 2, offer: {...offer, status: "accepted"} };
+    if (path !== `${route}/offer`) throw new Error("Unexpected route");
+    if (outcome === "held") return new Promise((_, reject) => { loseReply = reject; });
+    return { offer: {...offer, status: outcome === "earlier" ? "offered" : status} };
+  });
+  const storage: CoverageReceiptStore = {read: vi.fn().mockResolvedValue(undefined), save: vi.fn(), clear: vi.fn()};
+  await mount({request: request as PortalClient["request"]}, "backup", task, "rule", undefined, storage);
+  await vi.waitFor(() => expect(root.textContent).toContain(accepted));
+  expect(request.mock.calls).toEqual([["GET", route]]);
+
+  const check = find("Check review offer");
+  expect(check?.disabled, "an accepted backup can recheck without reopening").toBe(false);
+  await act(() => { check?.click(); check?.click(); });
+  await vi.waitFor(() => expect(loseReply).toBeTypeOf("function"));
+  expect(find("Check review offer")?.disabled).toBe(true);
+  expect(root.textContent).toContain(accepted);
+  expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`]]);
+  await act(() => loseReply?.(new Error("Temporary disconnect")));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not check this offer."));
+  expect(root.textContent).toContain(accepted);
+
+  outcome = "earlier";
+  await click("Check review offer");
+  await vi.waitFor(() => expect(find("Check review offer")?.disabled).toBe(false));
+  expect(root.textContent).toContain(accepted);
+  expect(root.textContent).toContain("Could not check this offer.");
+  for (const name of ["Open review offer", "Accept review", "Decline review", "Withdraw offer"]) expect(find(name)).toBeUndefined();
+
+  outcome = "confirmed";
+  await click("Check review offer");
+  await vi.waitFor(() => expect(root.textContent).toContain(label));
+  expect(root.textContent).not.toContain(accepted);
+  expect(root.textContent).not.toContain("Could not check this offer.");
+  expect(find("Check review offer")).toBeUndefined();
+  for (const name of ["Open review offer", "Accept review", "Decline review", "Withdraw offer"]) expect(find(name)).toBeUndefined();
+  expect(request.mock.calls).toEqual([["GET", route], ...Array.from({length: 3}, () => ["GET", `${route}/offer`])]);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+});
+
 it("recovers a committed backup acceptance after only the recipient reopens, without accepting again", async () => {
   const decoy: TaskReview = { task:{ ...saved.task, id:"same-title-task", notes:"Other task notes" }, reviewedRevision:"b".repeat(64) };
   const tasks = new Map([saved, decoy].map(row => [row.task.id, row]));
@@ -172,7 +222,7 @@ it("recovers a committed backup acceptance after only the recipient reopens, wit
     const freshBackup = clientFor("backup");
     await mount(freshBackup.client, "backup", saved.task, "rule", undefined, undefined, true, true, reopened);
     await vi.waitFor(() => expect(reopened.textContent).toContain("You accepted this review. The task is still in Review."));
-    expect(reopened.querySelector("button")).toBeNull();
+    expect([...reopened.querySelectorAll("button")].map(button => button.textContent?.trim())).toEqual(["Check review offer"]);
     expect(freshBackup.request.mock.calls).toEqual([["GET", coveragePath]]);
 
     expect(root.textContent).toContain("Waiting for Backup teammate");
