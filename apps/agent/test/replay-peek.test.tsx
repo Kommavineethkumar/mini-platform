@@ -6,7 +6,7 @@
 // Nothing is written or switched until Switch to this branch is pressed, and Switch back follows it.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_BRANCH_ID, branchFromItem } from "../src/core/branch";
 import { PEEK_TURNS_SHOWN, PEEK_WORDS, branchRunIds, branchView, peekBranch, peekSummary } from "../src/core/replay-peek";
 import type { Conversation, ConvItem, ModelMessage, Run, RunCheckpoint, Step } from "../src/core/types";
@@ -104,7 +104,7 @@ async function setup(settings: Record<string, unknown> = { labsReplay: true }, c
 }
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
-const peekEl = () => root.querySelector(".ag-replay-peek");
+const peekEl = () => root.querySelector<HTMLElement>(".ag-replay-peek");
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === label || b.getAttribute("aria-label") === label);
 const press = async (el: Element | undefined | null) => { await act(async () => { must(el as HTMLElement | null, "button").click(); }); await settle(); };
 
@@ -191,6 +191,41 @@ describe("Replay's look at a set-aside branch: in the Agent", () => {
     expect(c.state.conv?.activeBranchId).toBe(active);
     expect(c.state.conv?.items.map((i) => i.id)).toEqual(["m1", "i1"]);
     expect(c.replayPeekBackReady()).toBeUndefined();
+    expect(invoked).toEqual([]);
+  });
+
+  it("keeps a pending branch switch visible on Escape and switches only once", async () => {
+    const { c, invoked } = await setup();
+    const active = must(c.state.conv?.activeBranchId, "active branch");
+    await act(async () => { await c.openReplayRun({ replay: { runId: "r2", from: "ledger" } }); });
+    await settleUntil(() => !!peekEl());
+    const realSwitch = c.switchChatBranch.bind(c);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const switchBranch = vi.spyOn(c, "switchChatBranch").mockImplementation(async id => {
+      await held;
+      return realSwitch(id);
+    });
+    const look = must(peekEl());
+    const go = must(button("Switch to this branch"));
+    try {
+      await act(() => { go.click(); go.click(); });
+      expect(c.state.conv?.activeBranchId).toBe(active);
+      await act(() => {
+        look.focus();
+        look.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(peekEl()).toBe(look);
+      expect(look.textContent).toContain("Switching to this branch…");
+      expect(switchBranch).toHaveBeenCalledExactlyOnceWith(MAIN_BRANCH_ID);
+      expect(must(button("Close")).disabled).toBe(true);
+    } finally {
+      await act(async () => { release(); await held; });
+    }
+    await settleUntil(() => (root.textContent ?? "").includes(PEEK_WORDS.switched("Main")));
+    expect(c.state.conv?.activeBranchId).toBe(MAIN_BRANCH_ID);
+    expect(peekEl()).toBeNull();
+    expect(button("Switch back")).toBeDefined();
     expect(invoked).toEqual([]);
   });
 

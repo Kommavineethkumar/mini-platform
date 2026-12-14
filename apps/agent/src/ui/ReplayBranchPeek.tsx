@@ -123,6 +123,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
   const p = s.replayPeek && s.replayPeek.convId === conv.id ? s.replayPeek : undefined;
   const peek = useMemo(() => (p ? peekBranch(conv, p.branchId, p.runs, p.runId) : undefined), [p, conv]);
   const [busy, setBusy] = useState(false);
+  const switching = useRef(false);
   // The one step whose files are open, by `WorldStep.id`, for this look only.
   const [filesOf, setFilesOf] = useState<string | undefined>(undefined);
   useEffect(() => setFilesOf(undefined), [p?.n]);
@@ -143,7 +144,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
   // Focus moves to the look when it opens, so a keyboard user lands on it.
   useLayoutEffect(() => { if (peek) root.current?.focus(); }, [p?.n]);
   if (!p || !peek) return null;
-  const close = () => c.closeReplayPeek();
+  const close = () => { if (!switching.current) c.closeReplayPeek(); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.preventDefault();
@@ -151,8 +152,11 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     close();
   };
   const doSwitch = async () => {
+    if (switching.current || locked) return;
+    switching.current = true;
     setBusy(true);
-    try { await c.replayPeekSwitch(); } finally { setBusy(false); }
+    try { await c.replayPeekSwitch(); }
+    finally { switching.current = false; setBusy(false); }
   };
   return (
     <section ref={root} tabIndex={-1} class="ag-replay-peek" aria-labelledby="ag-replay-peek-h" onKeyDown={onKeyDown}
@@ -161,7 +165,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
         <Icon name="branch" size={13} />
         <h3 id="ag-replay-peek-h" class="ag-replay-peek-title">The branch “{peek.label}”, set aside</h3>
       </div>
-      <p class="muted ag-replay-peek-line" role="status">{PEEK_WORDS.looking} {peekSummary(peek)}</p>
+      <p class="muted ag-replay-peek-line" role="status">{busy ? "Switching to this branch…" : `${PEEK_WORDS.looking} ${peekSummary(peek)}`}</p>
       {peek.turns.length > 0 && (
         <ol class="ag-replay-peek-turns" aria-label="Turns set aside">
           {peek.turns.map((t) => (
@@ -208,7 +212,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
       <div class="ag-replay-peek-actions">
         <Button size="sm" kind="primary" disabled={locked || busy} busy={busy} onClick={() => void doSwitch()}
           title={locked ? PEEK_WORDS.busy : `Make “${peek.label}” the branch on screen; Switch back follows`}>Switch to this branch</Button>
-        {onCompare && <Button size="sm" kind="ghost" disabled={busy} onClick={() => onCompare(peek.branchId)}>Compare beside the thread</Button>}
+        {onCompare && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!switching.current) onCompare(peek.branchId); }}>Compare beside the thread</Button>}
         <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the look (Escape); nothing was changed">Close</Button>
       </div>
       {locked && <span class="muted">{PEEK_WORDS.busy}</span>}
