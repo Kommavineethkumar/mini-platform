@@ -877,6 +877,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
 }) {
   const [kind, setKind] = useState<ConversationKind>(initial);
+  const latestKind = useRef(kind);
   const people = useMemo(() => directory.people.filter((p) => p.address !== me), [directory.people, me]);
   const base = { outside: directory.outside, orgName: directory.orgName };
   const dmTo = useRecipients(people, { ...base, remote: true, single: true });
@@ -894,10 +895,28 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     if (!titleComposition.current) latestTitle.current = value;
     setTitle(value);
   };
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [mailText, paintMailText] = useState({ subject: "", body: "" });
+  const latestMail = useRef(mailText);
+  type MailField = keyof typeof mailText;
+  const mailComposition = useRef(new Set<MailField>());
+  const [composingMail, paintMailComposition] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const editMail = (field: MailField, value: string) => {
+    if (submitting.current) return;
+    if (!mailComposition.current.has(field)) latestMail.current = { ...latestMail.current, [field]: value };
+    paintMailText(current => ({ ...current, [field]: value }));
+  };
+  const beginMailComposition = (field: MailField) => {
+    if (submitting.current) return;
+    mailComposition.current.add(field);
+    paintMailComposition(true);
+  };
+  const finishMailComposition = (field: MailField, value: string) => {
+    if (!mailComposition.current.delete(field)) return;
+    paintMailComposition(mailComposition.current.size > 0);
+    editMail(field, value);
+  };
   const visible = useRef(false);
   const visit = useRef(0);
   const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
@@ -937,6 +956,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const submit = async (reopen?: SentMail) => {
     if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
     if (!reopen && kind === "channel" && titleComposition.current) return;
+    if (!reopen && kind === "mail" && (latestKind.current !== kind || mailComposition.current.size > 0)) return;
     submitting.current = true;
     setError("");
     try {
@@ -963,6 +983,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         const to = mailTo.commit();
         if (!to) return;
         if (!to.length) { setError("Add at least one person to mail."); return; }
+        const { subject, body } = latestMail.current;
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
         setBusy(true);
@@ -986,7 +1007,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
         {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
@@ -994,6 +1015,12 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
             setTitleComposition(false);
             setTitle(latestTitle.current);
           }
+          if (k !== "mail" && mailComposition.current.size > 0) {
+            mailComposition.current.clear();
+            paintMailComposition(false);
+            paintMailText(latestMail.current);
+          }
+          latestKind.current = k;
           setKind(k); setError("");
         }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
         {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
@@ -1012,10 +1039,13 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         {kind === "mail" && (
           <>
             <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
-            <Field label="Subject" value={subject} disabled={busy}
-              onInput={value => { if (!submitting.current) setSubject(value); }} />
-            <TextArea label="Message" rows={5} value={body} disabled={busy}
-              onInput={value => { if (!submitting.current) setBody(value); }} />
+            <Field label="Subject" value={mailText.subject} disabled={busy} onInput={value => editMail("subject", value)}
+              onCompositionStart={() => beginMailComposition("subject")} onCompositionEnd={value => finishMailComposition("subject", value)} />
+            <div onCompositionStart={() => beginMailComposition("body")} onCompositionEnd={event => {
+              if (event.target instanceof HTMLTextAreaElement) finishMailComposition("body", event.target.value);
+            }}>
+              <TextArea label="Message" rows={5} value={mailText.body} disabled={busy} onInput={value => editMail("body", value)} />
+            </div>
           </>
         )}
       </>}

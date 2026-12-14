@@ -1325,3 +1325,54 @@ it("locks new Mail wording until the exact first send settles, then restores edi
     send.mockReset();
   }
 });
+
+it.each(["finished edits before repaint", "subject composition", "message composition"] as const)(
+  "uses only the latest finished wording for the first Team Board mail: %s", async mode => {
+    seedTeam();
+    const send = sdk.mini.messages.mail.send;
+    send.mockReset().mockRejectedValue(new Error("Fixture first send refused"));
+    try {
+      await mount(TEAM);
+      await click(btn("New"));
+      const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+      await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await type(need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
+      const subjectLabel = need([...dialog.querySelectorAll("label")].find(el => el.textContent === "Subject"));
+      const subj = need(document.getElementById(subjectLabel.htmlFor)) as HTMLInputElement;
+      const message = need(dialog.querySelector<HTMLTextAreaElement>("textarea"));
+      await type(subj, "Earlier subject");
+      await type(message, "Earlier body");
+      const submit = need(btn("Send mail"));
+      const finishField = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+        field.value = text;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const subject = "設計レビュー", body = "The design revision is ready.";
+      if (mode === "finished edits before repaint") {
+        await act(async () => { finishField(subj, subject); finishField(message, body); submit.click(); });
+      } else {
+        const field = mode === "subject composition" ? subj : message;
+        await act(() => {
+          field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          finishField(field, "候補");
+          submit.click();
+        });
+        expect(send).not.toHaveBeenCalled();
+        expect(submit.disabled).toBe(true);
+        expect(field.value).toBe("候補");
+        await act(() => {
+          field.value = field === subj ? subject : body;
+          field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+          finishField(field === subj ? message : subj, field === subj ? body : subject);
+        });
+        await click(submit);
+      }
+      await flush();
+      expect(send).toHaveBeenCalledExactlyOnceWith({ to: [PRIYA], subject, body });
+      expect(subj.value).toBe(subject);
+      expect(message.value).toBe(body);
+      expect(host.textContent).toContain("Fixture first send refused");
+      expect(fake.sent).toEqual([]);
+    } finally { send.mockReset(); }
+  },
+);
