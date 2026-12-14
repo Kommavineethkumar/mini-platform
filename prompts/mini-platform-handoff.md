@@ -28350,3 +28350,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Clear a submitted pinned-comment draft only on a complete, exact positive receipt from the immediate result or an existing matching readback/event. Incomplete or mismatched acknowledgments keep the exact text and pending attempt without resending. Keep explicit refusal and existing scope rules unchanged.
 
 **Verification:** Four old-source incomplete/mismatched receipt cases reproduced. Candidate passed 46 offline review UI/model tests, one adjacent synthetic collab retry, and Canvas TypeScript. No native or live test or deployment.
+
+## Prompt 3346: Team Board follows teammate changes to untouched milestone text
+
+**Status:** Verified on main (aaea6aa12149ad45f0fa39ea37b6c9dca18e3cec). Not deployed.
+
+**Prompt:** When the same exact milestone receives a confirmed teammate update, refresh the untouched title and description and their baselines independently. Preserve any locally edited or actively composing field, and retain existing same-field conflict handling. Do not add reads or writes.
+
+**Verification:** Four old-source rendered cases kept stale untouched wording. All 123 offline milestone/planning tests and Team Board TypeScript passed. Normal exact-field synthetic save unchanged; no live requests, native test or deployment.
+
+## Prompt 3347: Files keeps the original destination behind an open discard confirmation
+
+**Status:** Verified on main (71160224e074749cf9d22d9f1bf37adfcc6f722d). Not deployed.
+
+**Prompt:** A later plain Files link in the same workspace must not replace or queue behind an open discard review. Keep the current draft and exact original destination until the user chooses. Explicit Cancel lets a fresh later link open a new review; preserve checkpoint and composition behavior.
+
+**Verification:** Old rendered test discarded into the wrong second destination. Candidate passed all 199 offline Files tests and TypeScript. No pre-confirm reads or writes in the fixture, no actual files or deployment.
+
+## Prompt 3348: Portal keeps fresh rollout status ahead of older list responses
+
+**Status:** Verified on main (618033480934b4b6997a06be7d4ecb97388ae2db). Not deployed.
+
+**Prompt:** An explicit rollout check can report a matching pilot, but must never claim which request created it. Apply its exact result against older outstanding list reads without superseding a genuinely later authoritative refresh. Do not resend the start or add reads, writes or permissions.
+
+**Verification:** Original rendered fixture erased the fresh pilot with an older empty list. Candidate passed all eight offline rollout tests and scoped Portal TypeScript, including both response orderings. No live rollout, native test or deployment.
