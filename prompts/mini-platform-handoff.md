@@ -24884,3 +24884,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For an ordinary shared Board cross-column move, show Moved and Undo only for an exact task, board and destination receipt. On mismatch reload once without repeating the move.
 
 **Verification:** Old implementation offered Undo for wrong state, task and board; 141 focused offline tests and Team Board TypeScript passed. Two opt-ins skipped; no installed or deployed test.
+
+## Prompt 2914: Keep newer Browser keyboard focus after Look Again cleanup
+
+**Status:** Verified on main (c55ff44964f00eb376dc3d95012cdc1febca3391). Not deployed.
+
+**Prompt:** After a delayed Look Again site preference cleanup, leave focus where the user moved it. Focus the exact available Undo only when it replaces the focused control on the same tab and page.
+
+**Verification:** Old rendering stole focus from the outside field; 48 candidate tests and Browser TypeScript passed. No native Mini, website or production check.
+
+## Prompt 2915: Reader confirms a private reply from the exact save receipt
+
+**Status:** Verified on main (f7bb440a2baeef0c10688204182437f5a8751fd6). Not deployed.
+
+**Prompt:** Show Restore immediately after the exact local Keep reply draft save succeeds even if a follow-up list would fail. Retire only matching composer text, and reread the exact private draft on Restore.
+
+**Verification:** Original misreported a committed write and offered duplicate Keep; 146 candidate tests passed and Reader TypeScript passed. Two opt-ins skipped; no native or deployed Portal test.
+
+## Prompt 2916: Keep a Portal teammate’s edit to an untouched Person field
+
+**Status:** Verified on main (2400e097716fc2928d40c8cd3a77f5ae7dd3edba). Not deployed.
+
+**Prompt:** Refresh untouched title and manager fields from current Person data while retaining the admin’s typed field. Send only the genuine edit on Save.
+
+**Verification:** Old case overwrote a teammate’s update in either direction; 14 focused UI tests and Portal TypeScript passed. Same-field concurrent writes and live deployment are not covered.
