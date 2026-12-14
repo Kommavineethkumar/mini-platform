@@ -138,3 +138,55 @@ it("keeps a historical skill body and Copy tied to the exact selected version", 
     fx.read.mockReset();
   }
 });
+
+it("keeps a chosen historical skill revision through a same-skill publication", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const skill = (version: number) => ({ name: "release-guide", version, body: `Guide instructions v${version}`, publishedAt: 1 });
+  let latest = 3;
+  fx.list.mockClear().mockImplementation(async () => [skill(latest)]);
+  fx.versions.mockReset().mockImplementation(async () => Array.from({ length: latest }, (_, i) =>
+    ({ version: latest - i, description: `Revision ${latest - i}`, publishedAt: 1 })));
+  fx.read.mockReset().mockResolvedValue(skill(1));
+  setAccount(fx.base);
+  const row = (version: number) => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Versions"] button')]
+    .find(b => b.textContent?.startsWith(`v${version}Revision`));
+  const shown = (version: number) => root.querySelector(`[aria-label="Instructions, version ${version}"]`)?.textContent;
+  const publishElsewhere = async (version: number) => {
+    latest = version;
+    await act(async () => { window.dispatchEvent(new Event("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(row(version)).toBeDefined());
+  };
+  try {
+    await act(() => render(h(Shared, {}), root));
+    const open = await vi.waitFor(() => {
+      const btn = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
+      if (!btn) throw new Error("Missing skill row");
+      return btn;
+    });
+    await act(() => open.click());
+    await vi.waitFor(() => expect(row(1)).toBeDefined());
+    expect(shown(3)).toBe(skill(3).body);
+    await act(() => row(1)!.click());
+    await vi.waitFor(() => expect(shown(1)).toBe(skill(1).body));
+    await publishElsewhere(4);
+    expect(shown(1), "A teammate publication must not replace the explicitly selected instructions").toBe(skill(1).body);
+    expect(shown(4)).toBeUndefined();
+    expect(row(1)?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.textContent).toContain("Agents use v4");
+    expect(button("Copy")).toBeDefined();
+    await act(() => row(4)!.click());
+    expect(shown(4)).toBe(skill(4).body);
+    await publishElsewhere(5);
+    expect(shown(5)).toBe(skill(5).body);
+    // The original selection and the existing invalidation recheck both read only that exact revision.
+    expect(fx.read.mock.calls).toEqual(Array.from({ length: 2 }, () => ["org", { kind: "org" }, "release-guide", 1]));
+    expect(fx.retract).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    fx.list.mockReset().mockResolvedValue([skill(1)]);
+    fx.versions.mockReset().mockResolvedValue([]);
+    fx.read.mockReset();
+  }
+});

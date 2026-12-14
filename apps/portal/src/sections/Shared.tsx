@@ -456,10 +456,13 @@ function Skills() {
 function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Skill; scope: SkillScope; onClose: () => void; onEdit: () => void; onRetracted: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [version, setVersion] = useState<number>(skill.version);
-  useEffect(() => setVersion(skill.version), [skill.name, skill.version]);
   const publisher = canPublishScoped(scope, s.role, s.org);
   const seesVersions = scope.kind === "org" ? canSeeSkillVersions(s.role) : publisher;
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const identity = JSON.stringify([s.account, s.me.user.id, org, scope.kind, scopeId, skill.name]);
+  const [selection, setSelection] = useState<{ identity: string; version: number }>();
+  // The default follows current instructions; a deliberate historical review does not.
+  const version = seesVersions && selection?.identity === identity ? selection.version : skill.version;
   const versions = useResource(() => api.scopedSkillVersions(org, scope, skill.name), [org, skill.name, skill.version], !seesVersions);
   const old = useResource(async () => {
     const selected = await api.scopedSkill(org, scope, skill.name, version);
@@ -472,7 +475,6 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
     !old.loading && !old.error && old.data?.name === skill.name && old.data.version === version ? old.data : undefined;
   const where = skillScopeLabel(scope, s.org);
   const canRetract = canRetractScoped(scope, s.role, s.org);
-  const scopeId = scope.kind === "org" ? "" : scope.id;
   const review = useMemo(() => ({ abort: new AbortController(), pending: false }),
     [s.account, s.me.user.id, org, scope.kind, scopeId, skill.name, skill.version, canRetract]);
   useLayoutEffect(() => () => review.abort.abort(), [review]);
@@ -515,7 +517,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
               <ul class="portal-list" aria-label="Versions">
                 {vs.map((v) => (
                   <li key={v.version} class="portal-row">
-                    <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setVersion(v.version)}>
+                    <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setSelection(v.version === skill.version ? undefined : { identity, version: v.version })}>
                       <span class="num" style={{ fontWeight: "var(--fw-semibold)", width: 34 }}>v{v.version}</span>
                       <span style={{ flex: 1, minWidth: 0 }} class="ell">{v.description || "No description"}</span>
                       <span class="muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
