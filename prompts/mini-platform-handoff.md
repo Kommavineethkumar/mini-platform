@@ -27238,3 +27238,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recheck the current automatic idle-sleep setting during the exact request after slow form/scroll checks and before discarding the background page. Disabling sleep or extending its delay must preserve the page. Leave budget and memory-pressure paths unchanged.
 
 **Verification:** Three old discard failures reproduced; 109 offline tests and scoped TypeScript passed. Fake tabs only, no native acceptance.
+
+## Prompt 3207: Block another Canvas History write while a shared restore is unresolved
+
+**Status:** Verified on main (58d43c5289a80b04d7175c88e97090fe652f7f02). Not deployed.
+
+**Prompt:** After an exact shared restore dispatch, reopened History must allow browse and close but block another Restore or Copy for the same board generation until confirmation. A late result must not close the newer view; preserve other boards and do not replay unconfirmed writes.
+
+**Verification:** Two old duplicate-write allowance failures; 66 offline History tests and scoped Canvas TypeScript passed. No live room or cross-relaunch recovery tested.
+
+## Prompt 3208: Team Board keeps the latest task custom-field edit on Save or Close
+
+**Status:** Verified on main (98b4753d911b445c234f896a22f244a688451999). Not deployed.
+
+**Prompt:** Include the latest synchronous custom-field value in shared task draft checks. Avoid an incomplete save from an older rendered draft, and show the normal discard review on immediate Close. Preserve unrelated fields and require a fresh deliberate Save.
+
+**Verification:** Both old defects reproduced, 215 offline tests passed, four opt-ins skipped, scoped TypeScript passed. No real task changed.
+
+## Prompt 3209: Retry the same reattached folder without losing a Files draft
+
+**Status:** Verified on main (d5d0bf72974bbeaffdc55193704a585a9ff29e0f). Not deployed.
+
+**Prompt:** If a current same-folder refresh reports a missing workspace folder while editing, use the existing exact read-only Retry route. Keep the draft and editor in place. Retire the action on a workspace change and leave normal navigation/discard behavior intact.
+
+**Verification:** Two intended missing-Retry failures; 34 synthetic tests and scoped Files TypeScript passed. No actual package, remote service or workspace data used.
