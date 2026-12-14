@@ -23064,3 +23064,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the latest conversation list cannot be confirmed, show that instead of an empty Inbox or no search matches. Preserve known rows and keep the existing read-only Retry.
 
 **Verification:** Two intended failures and a passing mail-preview control; 46 offline Inbox tests and Team Board TypeScript passed. No message or read-cursor writes.
+
+## Prompt 2687: Canvas History preserves keyboard focus during Retry
+
+**Status:** Verified on main (d6b3baed986a7755204064265bc81965ddd6814d). Not deployed.
+
+**Prompt:** If the failed History retry button owns focus, move it to the same History pane before the button disappears. Leave outside focus and retry behavior unchanged.
+
+**Verification:** One intended failure and one passing outside-focus control. All 80 offline Canvas History tests and TypeScript passed; no live or native verification.
