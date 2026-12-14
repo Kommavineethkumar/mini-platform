@@ -371,3 +371,46 @@ it("keeps a workflow draft without overwriting a teammate's newly assigned revie
   expect(expectControl().checked).toBe(true);
   expect(root.textContent).toContain("The review workflow changed since you opened settings.");
 });
+
+it.each(["finished change", "reserved name", "unfinished composition"] as const)(
+  "stages only the latest valid completed shared field: %s", async scenario => {
+    const { put } = mount(data(board));
+    const find = (label: string, container: ParentNode) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === label)!;
+    await act(() => find("Add field", root).click());
+    const dialog = () => root.querySelector<HTMLElement>('[aria-label="Add a field"]');
+    const name = dialog()!.querySelector<HTMLInputElement>("#fe-name")!;
+    const edit = (s: string) => { name.value = s; name.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => edit("Review notes"));
+    const done = find("Add field", dialog()!);
+    const final = "Joint release review";
+    await act(() => {
+      if (scenario === "unfinished composition") name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      edit(scenario === "reserved name" ? "Status" : scenario === "unfinished composition" ? "共同" : final);
+      done.click();
+      done.click();
+    });
+    expect(put).not.toHaveBeenCalled();
+    if (scenario === "reserved name") {
+      expect(dialog()).not.toBeNull();
+      expect(dialog()?.textContent).toContain("already built in");
+      expect(done.disabled).toBe(true);
+      return;
+    }
+    if (scenario === "unfinished composition") {
+      expect(dialog()).not.toBeNull();
+      expect(done.disabled).toBe(true);
+      await act(() => {
+        name.value = final;
+        name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      await act(() => done.click());
+    }
+    expect(dialog()).toBeNull();
+    expect(root.querySelectorAll('button[aria-label="Edit Joint release review"]')).toHaveLength(1);
+    expect(root.querySelector('button[aria-label="Edit Review notes"]')).toBeNull();
+    await submit();
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }),
+      expect.objectContaining({ fields: [expect.objectContaining({ name: final })] }));
+  },
+);

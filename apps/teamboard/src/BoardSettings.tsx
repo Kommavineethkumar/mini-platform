@@ -284,37 +284,59 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const latest = useRef(def);
   const [dismissHint, setDismissHint] = useState(false);
   const composing = useRef(false);
+  const [isComposing, setIsComposing] = useState(false);
+  const retired = useRef(false);
+  const cancel = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onCancel();
+  };
   const set = (p: Partial<FieldDef>) => {
+    if (retired.current) return;
     latest.current = { ...latest.current, ...p };
     setD(latest.current);
   };
   const textEvents = (edit: (value: string) => void) => ({
     onInput: (e: { currentTarget: HTMLInputElement }) => edit(e.currentTarget.value),
-    onCompositionStart: () => { composing.current = true; },
-    onCompositionEnd: (e: { currentTarget: HTMLInputElement }) => { composing.current = false; edit(e.currentTarget.value); },
+    onCompositionStart: () => { composing.current = true; setIsComposing(true); },
+    onCompositionEnd: (e: { currentTarget: HTMLInputElement }) => {
+      composing.current = false; setIsComposing(false); edit(e.currentTarget.value);
+    },
   });
   const dismiss = () => {
-    if (composing.current) return;
+    if (retired.current || composing.current) return;
     const values = (field: FieldDef) => JSON.stringify([field.name, field.type, field.description ?? "",
       !!field.required, !!field.hidden, field.options ?? [], field.min, field.max]);
     if (values(latest.current) !== values(def)) setDismissHint(true);
-    else onCancel();
+    else cancel();
   };
   const hasOptions = d.type === "select" || d.type === "multiselect";
   const options = d.options ?? [];
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
   const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
-  const name = d.name.trim();
-  const clash = others.some((o) => o.name.trim().toLowerCase() === name.toLowerCase());
-  const reserved = ["title", "status", "column", "assignee", "due", "labels", "notes"].includes(name.toLowerCase());
-  const nameError = !name ? undefined : clash ? "Another field has this name." : reserved ? `"${d.name.trim()}" is already built in.` : undefined;
-  const ok = !!name && !nameError;
+  const validate = (field: FieldDef) => {
+    const name = field.name.trim();
+    const folded = name.toLowerCase();
+    const clash = others.some(other => other.name.trim().toLowerCase() === folded);
+    const reserved = ["title", "status", "column", "assignee", "due", "labels", "notes"].includes(folded);
+    const nameError = !name ? undefined : clash ? "Another field has this name." : reserved ? `"${name}" is already built in.` : undefined;
+    const bad = field.min !== undefined && field.max !== undefined && field.min > field.max;
+    return { name, nameError, bad, ok: !!name && !nameError && !bad };
+  };
+  const { nameError, bad, ok } = validate(d);
   const typeChanged = !isNew && d.type !== def.type;
-  const bad = d.min !== undefined && d.max !== undefined && d.min > d.max;
+  const done = () => {
+    if (retired.current || composing.current) return;
+    const field = latest.current;
+    const checked = validate(field);
+    if (!checked.ok) return;
+    retired.current = true;
+    onDone({ ...field, name: checked.name });
+  };
 
   return (
     <Dialog title={isNew ? "Add a field" : `Edit ${def.name || "field"}`} width={500} onClose={dismiss}
-      footer={<><Button onClick={onCancel}>Cancel</Button><Button kind="primary" disabled={!ok || bad} onClick={() => onDone({ ...d, name })}>{isNew ? "Add field" : "Done"}</Button></>}>
+      footer={<><Button onClick={cancel}>Cancel</Button><Button kind="primary" disabled={!ok || isComposing} onClick={done}>{isNew ? "Add field" : "Done"}</Button></>}>
       <div>
         <label class="lbl" for="fe-name">Name</label>
         <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} {...textEvents(name => set({ name }))} />
