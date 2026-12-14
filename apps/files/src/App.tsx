@@ -1106,6 +1106,13 @@ export function App() {
     const revision = draftRevision.current, submittedOpening = editOpening.current;
     const text = currentDraft.current;
     const view = previewRequest.current;
+    // Finish an unchanged edit locally only when the displayed text is the verified base.
+    if (mounted.current && submittedOpening && renderedPreview === view && selectionRef.current === selection &&
+        !saveError && !restoreFlight.current && closedRestoreNotice?.view !== view &&
+        rawText(preview) === text && contentHash(text) === openedRevision) {
+      setEdit(false);
+      return;
+    }
     const sameView = () => mounted.current && view === previewRequest.current;
     const canReport = () => {
       if (!sameView()) return false;

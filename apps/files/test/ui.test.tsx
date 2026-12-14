@@ -1087,6 +1087,33 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
+  it.each(["untouched", "reverted before repaint", "changed before repaint"] as const)("finishes a verifiably unchanged Files edit without touching the worker: %s", async route => {
+    apiMocks.write.mockClear();
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(byText("Edit"));
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+    const save = must(byText("Save file"));
+    const setText = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    const reads = () => [apiMocks.read.mock.calls.length, apiMocks.list.mock.calls.length, apiMocks.checkpoints.mock.calls.length];
+    const before = reads();
+    await act(async () => {
+      if (route !== "untouched") setText("# A new draft");
+      if (route === "reverted before repaint") setText("# Welcome");
+      (save as HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    if (route === "changed before repaint") {
+      expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# A new draft", contentHash("# Welcome"));
+    } else {
+      expect(apiMocks.write).not.toHaveBeenCalled();
+      expect(sdkMocks.toast).not.toHaveBeenCalled();
+      expect(host.querySelector("textarea")).toBeNull();
+      expect(host.querySelector(".preview-content")?.textContent).toContain("Welcome");
+    }
+    expect(reads()).toEqual(before);
+  });
+
   it("submits the opened revision and keeps an edit private when disk changed", async () => {
     apiMocks.write.mockClear();
     apiMocks.write.mockRejectedValueOnce(new Error("The file changed since you opened it. Review the current file before saving again."));
