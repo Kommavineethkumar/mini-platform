@@ -228,7 +228,14 @@ export function usePlaces(d: PlacesDeps) {
     if (!currentPins().has(path)) throw new Error("Pin this PDF first: a pin is a place.");
     const spot = spotHere(path);
     if (!spot) throw new Error("Couldn't keep a spot in this PDF. Try again.");
-    await changePlaces((p) => (p.pins.some((x) => x.path === path) ? withPin(p, pdf, spot) : p));
+    const workspace = workspaceNow();
+    await changePlaces((places) => {
+      if (places.pins.some((pin) => pin.path === path)) return withPin(places, pdf, spot);
+      // The last confirmed menu can outlive a peer pane's Unpin. Use the fresh read, not a no-op write.
+      const read = pinReadNow.current;
+      if (read.workspace === workspace && read.state === "ready") setPinRead({ ...read, pins: infoOf(places) });
+      return refuse("This PDF is no longer pinned. Pin it again to remember a spot.");
+    });
     deps.current.tell(`Mini will bring you back to page ${spot.page} of ${pdf.title}`);
   };
   const rememberSpot = async () => {
