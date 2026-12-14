@@ -1125,9 +1125,12 @@ export function App() {
     setBookmarkPending(true);
     const workspace = mini.context?.workspace;
     try {
-      const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path);
+      const adding = !bookmarks.includes(path);
+      const result = adding ? await api.addBookmark(path) : await api.removeBookmark(path);
       if (!mounted.current || workspace !== mini.context?.workspace) return;
-      if (!Array.isArray(result?.bookmarks)) throw new Error("Files did not return a bookmark list.");
+      if (!Array.isArray(result?.bookmarks) || result.bookmarks.includes(path) !== adding) {
+        throw new Error("Files could not confirm this bookmark change.");
+      }
       setBookmarks(result.bookmarks);
     } catch (e) {
       if (!mounted.current || workspace !== mini.context?.workspace) return;
