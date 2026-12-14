@@ -25188,3 +25188,29 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused Retry button disappears after acceptance, move focus to the workspace PDF path without changing its input. Leave any newer or unrelated focus in place and do not open a document.
 
 **Verification:** The old renderer dropped focus when Retry disappeared. 110 candidate tests and Reader TypeScript passed; synthetic read only.
+
+## Prompt 2952: Return focus when closing Agent’s private progress preview
+
+**Status:** Verified on main (5bd7fa1709c14902fa9ef094e91eea3ded14fb2e). Not deployed.
+
+**Prompt:** When Close held focus, return it to Preview progress, even during a pending refresh. Leave unrelated focus unchanged and continue ignoring a stale refresh result.
+
+**Verification:** Both original renderer cases dropped keyboard focus. Six candidate tests and Agent TypeScript passed; no send or native verification.
+
+## Prompt 2953: Prevent an older Browser address draft from navigating a newly selected tab
+
+**Status:** Verified on main (d7bdf1daeb1fca0ed576739c494cf4bed45054c6). Not deployed.
+
+**Prompt:** Before handling Enter or a retained suggestion in the in-pane address bar, check the exact tab identity. Refuse the stale commit even when the new tab has the same URL, while allowing fresh deliberate input.
+
+**Verification:** Both originals called synthetic navigate on the newly selected tab. 141 candidate tests and Browser TypeScript passed. No native Mac address-bar click-away verification.
+
+## Prompt 2954: Confirm the exact Agent task proposal after a lost share reply
+
+**Status:** Proposed. No implementation or verification.
+
+**Why now:** When the share response is lost, Agent preserves the wording, but the current proposal list is not proof that the sender’s exact submission was saved. An unrelated proposal can have the same title, and the original can disappear from the current-revision list after the task changes. This extends the existing private recovery in #2214, not the apply receipt or generic proposal history.
+
+**Prompt:** Add an exact, sender-scoped receipt for an explicitly shared task-text proposal. Bind it to the submission and the existing reviewed task revision, and let the sender explicitly check that receipt without resending or running a model. Keep the existing review, visibility and access rules. If Portal does not support the receipt or its response is absent, mismatched or unavailable, keep the result Unconfirmed. Do not identify a submission by title, list position or absence.
+
+**Acceptance:** With synthetic users, save proposal A but drop the reply. Record a same-title decoy B and advance the task revision. A deliberate read-only check recovers only A, with one A proposal total, no repeat POST or model call, and no change to the task. A failed or mismatched check leaves the sender’s private wording available and does not claim success.
