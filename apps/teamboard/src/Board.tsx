@@ -354,6 +354,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const busy = useRef(0); // writes in flight: the poll waits for them
   const completing = useRef(new Set<string>());
   const movingSharedCards = useMemo(() => new Set<string>(), [api]);
+  const reschedulingSharedCards = useMemo(() => new Set<string>(), [api]);
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
@@ -732,14 +733,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   /** A timeline bar dragged to another day: the task's due date moves there. */
   const reschedule = async (t: Task, due: string) => {
     if (!data || t.due === due || liveBoardApi.current !== api) return;
+    const shared = !data.board.personal;
+    if (shared && reschedulingSharedCards.has(t.id)) {
+      mini.ui.toast("Wait for the current due-date change before moving this task again.");
+      return;
+    }
+    if (shared) reschedulingSharedCards.add(t.id);
     try {
-      const fresh = await api.updateTask(t.id, { due, ...(!data.board.personal ? { base: t } : {}) });
+      const fresh = await api.updateTask(t.id, { due, ...(shared ? { base: t } : {}) });
       if (liveBoardApi.current !== api) return;
       if (fresh?.id !== t.id || fresh.due !== due) {
         mini.ui.toastError("Team Board could not confirm this due date. Check the task before trying again.");
         return;
       }
-      const shared = !data.board.personal;
       const current = latestBoard.current?.tasks.find(task => task.id === t.id);
       if (shared && !current) return;
       if (shared && current && current.updatedAt > fresh.updatedAt && current.due !== due) {
@@ -749,6 +755,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       replaceTask(fresh, { keepNewer: shared });
       say(`${current?.title ?? t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
+    finally { if (shared) reschedulingSharedCards.delete(t.id); }
   };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
