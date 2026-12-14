@@ -309,6 +309,50 @@ describe("StartPage", () => {
     expect(document.activeElement).toBe(radio("GitHub"));
   });
 
+  it.each(["opened the scope picker", "chosen the scope"] as const)("keeps held Enter from acting again after it has %s", async (phase) => {
+    await mount();
+    const form = must(q(".start-search"));
+    const input = must(q<HTMLInputElement>("input[name=q]"));
+    const enter = (at: HTMLElement, repeat: boolean, defaultAction: () => void) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+      at.dispatchEvent(e);
+      if (!e.defaultPrevented) defaultAction(); // Happy DOM does not supply the key's native click or form submit.
+      return e.defaultPrevented;
+    };
+    const submit = () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); };
+    const search = "unsent picker query";
+    await act(() => {
+      input.value = search;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await openScopes();
+    const web = must(radio("Web"));
+    expect(document.activeElement === web).toBe(true);
+    if (phase === "opened the scope picker") {
+      await act(() => { enter(web, true, () => web.click()); });
+      expect(q('[role="radiogroup"]')).not.toBeNull();
+      expect(document.activeElement === web).toBe(true);
+    }
+    await act(() => {
+      web.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      const github = must(radio("GitHub"));
+      expect(document.activeElement === github).toBe(true);
+      enter(github, false, () => github.click());
+    });
+    expect(q(".start-scope-chip")?.getAttribute("aria-label")).toBe("Search with: GitHub");
+    expect(q('[role="radiogroup"]')).toBeNull();
+    expect(document.activeElement === input).toBe(true);
+    await act(() => { enter(input, true, submit); });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(input.value).toBe(search);
+
+    const composing = new KeyboardEvent("keydown", { key: "Enter", repeat: true, isComposing: true, bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(composing); });
+    expect(composing.defaultPrevented).toBe(false);
+    await act(() => { enter(input, false, submit); });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(P.resolveStartInput(search, "github"));
+  });
+
   it("keeps unfinished start-page input private until composition finishes", async () => {
     await mount();
     const form = must(q("form"), "start search form");

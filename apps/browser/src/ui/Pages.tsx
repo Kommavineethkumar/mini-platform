@@ -176,7 +176,10 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
   };
   return (
-    <div class="start-field" ref={field}>
+    <div class="start-field" ref={field} onKeyDown={e => {
+      // Scope selection moves focus; one held Enter must not also choose a scope or submit the query.
+      if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229 && !composing.current) e.preventDefault();
+    }}>
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
