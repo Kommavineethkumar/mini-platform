@@ -121,6 +121,36 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.event.join.v1",
+      "title": "Join meeting",
+      "description": "Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. Needs Schedule to be open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Optional. One event to join. Leave it out to join the one starting next."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "joined": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "joined"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     }
   ],
   "widgets": [
