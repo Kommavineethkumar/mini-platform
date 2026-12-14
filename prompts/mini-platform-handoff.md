@@ -25310,3 +25310,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On deliberate review, move focus from the draft control to the selected recipient summary. Edit returns focus to the draft without losing typed fields; do not steal newer outside focus.
 
 **Verification:** Two original focus transitions fell through. 15 candidate tests passed, one opt-in skipped, and Agent TypeScript passed. No sends or native verification.
+
+## Prompt 2967: Send Browser navigation shortcuts to the currently selected tab
+
+**Status:** Verified on main (ca01cd790edaab755bff7bdb18492fe6c58aaca1). Not deployed.
+
+**Prompt:** Resolve the current tab at keypress for Reload, Back and Forward even before repaint. Keep editable-field exceptions and hosted toolbar behavior unchanged.
+
+**Verification:** Five original keyboard cases used the old tab. 114 candidate tests and Browser TypeScript passed; no native verification.
