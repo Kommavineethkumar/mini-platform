@@ -8,6 +8,7 @@ import type { Sort } from "./table";
 import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
+import { isDay, shortDay } from "./plan";
 
 /** The most custom fields shown as their own columns; the rest are in the task. */
 const MAX_FIELD_COLUMNS = 4;
@@ -15,7 +16,7 @@ const MAX_FIELD_COLUMNS = 4;
 /** A dense, sortable list of the tasks on the board. Rows open the task; the status can be changed in place. */
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
-  filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean;
+  filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
@@ -57,7 +58,11 @@ export function TableView(p: {
         </thead>
         <tbody>
           {rows.map((t) => {
-            const due = dueInfo(t.due, p.today);
+            const completed = t.column === p.doneColumn;
+            const due = completed ? null : dueInfo(t.due, p.today);
+            const target = completed && isDay(t.due) ? t.due : null;
+            const date = () => target ? <time class="due" dateTime={target} title={`Target date ${target}`}>Target {shortDay(target)}</time>
+              : due && <span class={`due ${due.tone}`}>{due.label}</span>;
             const who = assigneeName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
             const also = p.alsoOn?.(t.id) ?? "";
@@ -71,7 +76,7 @@ export function TableView(p: {
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
-                  <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
+                  <span class="tv-sub">{who}{due || target ? <> · {date()}</> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
@@ -85,7 +90,7 @@ export function TableView(p: {
                     : <span>{colName(t.column)}</span>}
                 </td>
                 <td class="tv-c-assignee"><span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span></td>
-                <td class="tv-c-due num">{due ? <span class={`due ${due.tone}`}>{due.label}</span> : <span class="muted">—</span>}</td>
+                <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
                 {showMs && <td class="tv-c-ms">{msName(t) ? <span class="t-ms" title={`Milestone: ${msName(t)}`}><Icon name="flag" size={11} /><span class="ell">{msName(t)}</span></span> : <span class="muted">—</span>}</td>}
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>

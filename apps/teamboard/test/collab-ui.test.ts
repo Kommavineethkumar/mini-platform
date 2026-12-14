@@ -208,6 +208,65 @@ describe("organisation board", () => {
     expect(writes()).toEqual([]);
   });
 
+  it.each(["ordinary", "configured"] as const)("uses the saved target in both Table cells for a %s completed task", async mode => {
+    const done = mode === "ordinary" ? "done" : "doing";
+    if (mode === "configured") reviewWorkflow = { reviewColumn: "review", doneColumn: done,
+      reviewerId: "u1", revision: "table-workflow-dates", requireExactReview: true };
+    const historical = offset(-30);
+    const preferences = { view: "table", sort: { key: "due", dir: "desc" } };
+    sdk.kv.set("teamboard.view.prj_1", preferences);
+    tasks = [
+      mk("completed", "Release follow-up", done, 0, { due: historical }),
+      mk("open", "Release follow-up", mode === "ordinary" ? "doing" : "done", 1, { due: historical }),
+      mk("completed-today", "Today's target", done, 2, { due: today }),
+      mk("undated", "No target", done, 3),
+    ];
+    await mount();
+    await vi.waitFor(() => expect(host.querySelector("table.tv")).not.toBeNull());
+    const row = (id: string) => must(host.querySelector(`table [data-task="${id}"]`)?.closest("tr"));
+    const dates = (id: string) => [...row(id).querySelectorAll(".tv-sub .due, .tv-c-due .due")];
+    const assertTarget = (id: string, due: string) => {
+      const shown = dates(id);
+      expect(shown).toHaveLength(2);
+      for (const target of shown) {
+        expect.soft(target.textContent).toMatch(/^Target /);
+        expect.soft(target.getAttribute("datetime")).toBe(due);
+        expect.soft(target.classList.contains("overdue") || target.classList.contains("today")).toBe(false);
+      }
+    };
+    const assertOverdue = (id: string) => {
+      const shown = dates(id);
+      expect(shown).toHaveLength(2);
+      for (const target of shown) {
+        expect(target.classList.contains("overdue")).toBe(true);
+        expect(target.textContent).toMatch(/^Overdue /);
+      }
+    };
+    assertTarget("completed", historical);
+    assertTarget("completed-today", today);
+    assertOverdue("open");
+    expect(dates("undated")).toEqual([]);
+    expect(row("undated").querySelector(".tv-c-due")?.textContent).toBe("—");
+
+    const sortedDates = () => [...host.querySelectorAll("table [data-task]")]
+      .map(el => tasks.find(t => t.id === el.getAttribute("data-task"))?.due);
+    expect(sortedDates()).toEqual([today, historical, historical, null]);
+    expect(host.querySelector("thead .tv-c-due")?.getAttribute("aria-sort")).toBe("descending");
+    const reads = boardCalls;
+    tasks = tasks.map(t => t.id === "completed" ? { ...t, column: "todo", updatedAt: t.updatedAt + 1 } : t);
+    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    await vi.waitFor(() => expect(row("completed").querySelector("select")?.value).toBe("todo"));
+    assertOverdue("completed");
+    assertOverdue("open");
+    assertTarget("completed-today", today);
+    expect(sortedDates()).toEqual([today, historical, historical, null]);
+    expect(boardCalls).toBe(reads + 1);
+    expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
+  });
+
   it("opens a blocker the reader can see from the blocked task's sheet, and leaves one off the board as plain text", async () => {
     tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }, { id: "x", title: "Legal review" }] });
     await mount();
