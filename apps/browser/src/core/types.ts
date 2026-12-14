@@ -228,6 +228,11 @@ export const KV = {
   siteZoom: "browser.siteZoom",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /**
+   * Agent storage (agentStorage.ts): not one key but a prefix. Each site keeps its own key, `browser.agentStorage.<origin>`,
+   * so listing this prefix lists every site that has agent storage. Never written from private tabs.
+   */
+  agentStoragePrefix: "browser.agentStorage.",
 } as const;
 
 export const HISTORY_CAP = 5000;

@@ -1,0 +1,54 @@
+// Reads one site's agent storage for a screen and reads it again whenever it changes, whoever changed it: an agent writing
+// through an action, the person removing an entry, or another Browser view. The host's `storage.changed` word names the key,
+// never a value, so the value is read afresh each time.
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { agentStorageKey, readSiteStorage, type AgentSiteStore } from "../agentStorage";
+import { mini } from "../mini";
+
+export interface AgentStorageRead {
+  /** What is kept for the site; null until the first read, and while there is no site. */
+  store: AgentSiteStore | null;
+  /** The last read did not work, so what is shown (if anything) may be out of date. */
+  failed: boolean;
+  /** Read again now. */
+  reload: () => Promise<void>;
+}
+
+/** `origin` is the site's origin, or undefined when there is no site to read (a private tab, a page that is not on the web). */
+export function useAgentStorage(origin: string | undefined): AgentStorageRead {
+  const [store, setStore] = useState<AgentSiteStore | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Only the newest read may answer, so a slow read of a site left behind never replaces the one now shown.
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    if (!origin) return;
+    const n = ++latest.current;
+    try {
+      const next = await readSiteStorage(origin);
+      if (latest.current === n) { setStore(next); setFailed(false); }
+    } catch {
+      if (latest.current === n) setFailed(true);
+    }
+  }, [origin]);
+  useEffect(() => {
+    latest.current++;
+    setStore(null);
+    setFailed(false);
+    if (!origin) return;
+    void reload();
+    if (typeof mini.on !== "function") return;
+    const key = agentStorageKey(origin);
+    const again = () => { void reload(); };
+    const offChanged = mini.on("storage.changed", (event: { appId?: string; workspace?: string; key?: string } | undefined) => {
+      if (event?.key !== key) return;
+      if (event.appId && mini.app?.id && event.appId !== mini.app.id) return;
+      if (event.workspace && mini.context?.workspace && event.workspace !== mini.context.workspace) return;
+      again();
+    });
+    // A view that missed words while it was away (asleep, or behind a busy host) reads again when it is back.
+    const offHello = mini.on("hello", again);
+    const offLagged = mini.on("events.lagged", again);
+    return () => { latest.current++; offChanged?.(); offHello?.(); offLagged?.(); };
+  }, [origin, reload]);
+  return { store, failed, reload };
+}

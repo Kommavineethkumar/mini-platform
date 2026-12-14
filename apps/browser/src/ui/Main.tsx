@@ -37,6 +37,7 @@ import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
+import { AgentStorageSection } from "./AgentStorageSection";
 import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
@@ -117,7 +118,7 @@ import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
-import { askParams, openUrlOf, shareData } from "../core/share";
+import { AGENT_PAGE_TEXT_MAX, askParams, openUrlOf, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -612,6 +613,13 @@ export function Main() {
         break;
       }
       case "browser.newPrivateTab": openBlank(true); break;
+      // The shell's Agent button in front of this view (flow SHL-07): the Agent opens beside the page, with it attached.
+      case "browser.askAgent": {
+        const current = activeTab.peek();
+        const params = pageAskParams(current, current ? readerExcerpt(current.id, AGENT_PAGE_TEXT_MAX) : undefined);
+        mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params });
+        break;
+      }
       case "browser.downloads": {
         const el = document.querySelector('button[aria-label^="Downloads"]');
         setMenu({ kind: "downloads", ...(el ? anchorBelow(el, 340) : popupAt(undefined, 340, innerWidth)) });
@@ -1647,6 +1655,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} />}
+      <AgentStorageSection tab={tab} />
       <TaskPermissions tab={tab} name={permissionName} />
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}
       <LookAgainPage tab={tab} onDone={onClose} />

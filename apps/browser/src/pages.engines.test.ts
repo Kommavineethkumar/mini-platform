@@ -25,7 +25,8 @@ vi.mock("./mini", () => ({
   isDesktopShell: () => desktopShell,
   isVisible: () => true,
   iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
-  refreshRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  refreshRect: vi.fn(async () => ({ x: 100, y: 50, w: 900, h: 700 })),
+  fastSetBounds: (id: string) => id.startsWith("cef_"),
   hostRole: async () => "desktop",
   hostGet: async () => null,
   viewId: () => "main",
@@ -93,6 +94,27 @@ describe("adapter selection", () => {
     expect(created()[0].engine).toBeUndefined();
     expect(P.pages.value.a).toMatchObject({ adapter: "native" });
     expect(O.surfaceCount()).toBe(0);
+  });
+
+  it("commits the pane offset to the host before each CEF reveal even with cached bounds", async () => {
+    R.engines.value = [sys, { ...chr, id: "cef", kind: "native" }];
+    R.currentEngine.value = "cef";
+    const { refreshRect } = await import("./mini");
+    vi.mocked(refreshRect).mockResolvedValueOnce({ x: 310, y: 50, w: 900, h: 700 });
+    wv.create.mockImplementationOnce(async () => ({ id: "cef_a", loading: false }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_a"));
+    expect(created()[0]).not.toHaveProperty("visible");
+    expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 320, y: 90, w: 800, h: 600 });
+    P.visible.value = false;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("cef_a"));
+    wv.setBounds.mockClear();
+    wv.show.mockClear();
+    P.visible.value = true;
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_a"));
+    expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 110, y: 90, w: 800, h: 600 });
+    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]!);
+    expect(created()).toHaveLength(1);
   });
 
   it("Built-in: a native view placed at the window rect, engine named", async () => {

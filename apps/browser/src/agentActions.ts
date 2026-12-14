@@ -16,6 +16,7 @@ import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./
 import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
+import { STORAGE_ACTIONS } from "./agentStorage";
 import { assertAllowed } from "./orgPolicy";
 import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
@@ -267,6 +268,7 @@ const ACTIONS: Record<string, ActionHandler> = {
   "browser.screenshot.v1": screenshotAction,
   "browser.check_url.v1": checkUrlAction,
   ...AUTOMATION_ACTIONS,
+  ...STORAGE_ACTIONS,
 };
 
 /** Every agent action runs inside `withPrompts`: it answers `blocked_by_dialog` at once, returns `dialogOpened` when the action opened a dialog, and lists the tab's pending prompts. */

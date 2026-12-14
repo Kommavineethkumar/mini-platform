@@ -312,8 +312,8 @@ function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   return radius === undefined ? page : { ...page, radius };
 }
 
-async function measure(): Promise<Placed | null> {
-  const r = standalone ? null : await iframeRect();
+async function measure(fresh = false): Promise<Placed | null> {
+  const r = standalone ? null : await (fresh ? refreshRect() : iframeRect());
   if (!container || (!standalone && !r)) return null;
   if (!r) {
     const box = container.getBoundingClientRect();
@@ -322,14 +322,15 @@ async function measure(): Promise<Placed | null> {
   return measureWithRect(r);
 }
 
-async function place(id: string, b: Placed, scale?: number) {
+async function place(id: string, b: Placed, scale?: number, beforeCefShow = false) {
   const next = toSent(b, scale);
   // Creation and a previous show may already have identical host bounds.
   // The shell still needs the active CEF page id after webview.bounds.clear.
+  // A hibernated CEF page has no mounted view to receive desktop IPC: commit the pane bounds to the host even if our last measurement matches.
   const register = id.startsWith("cef_") && sentVis.get(id) !== true;
-  if (!register && sameSent(sentBounds.get(id), next)) return;
+  if (!register && !beforeCefShow && sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
-  if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
+  if (!beforeCefShow && !scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
     if (miniEnv.fastSetBounds(id, b, b.radius, fillsPaneWidth())) return;
   }
   // An older shell sends no radius: the call is then exactly what it always was.
@@ -1139,7 +1140,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   const b = measured ?? { x: 0, y: 0, w: 1000, h: 700 };
   // Start active, uncovered native tabs visible immediately so WebKit launches at foreground QoS
   // instead of stalling load_url behind a hidden NSView until a later wv.show round-trip.
-  const startVisible = !replacing && !off && measured !== null && visible.value && !cover.value && !ownHidden && !pendingNativeHides.size && activeTab.value?.id === tab.id;
+  const startVisible = target.id !== "cef" && !replacing && !off && measured !== null && visible.value && !cover.value && !ownHidden && !pendingNativeHides.size && activeTab.value?.id === tab.id;
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
@@ -1487,10 +1488,11 @@ async function sync() {
             const nativeHides = pendingNativeHides.size ? Promise.all(pendingNativeHides.values()) : null;
             let want = true;
             if (resize || sentVis.get(id) !== true) {
-              const b = isOff(info) ? measureBox() : await measure();
+              const beforeCefShow = info.engine === "cef" && sentVis.get(id) !== true;
+              const b = isOff(info) ? measureBox() : await measure(beforeCefShow);
               if (pages.value[tabId]?.wvId !== id) return;
               if (b && b.w >= 2 && b.h >= 2) {
-                await place(id, b, isOff(info) ? dpr() : undefined);
+                await place(id, b, isOff(info) ? dpr() : undefined, beforeCefShow);
                 // Size in parallel, but let native surfaces clear before revealing the still-wanted page.
                 if (nativeHides && (await nativeHides).includes(false)) return;
                 if (layoutDirty || pages.value[tabId]?.wvId !== id) return;

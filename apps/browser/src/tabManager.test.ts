@@ -95,6 +95,11 @@ describe("forPressure", () => {
   it("closes the older half of the eligible pages on a warning, pinned ones included", () => {
     expect(forPressure(view(), "warning")).toEqual(["p", "b", "c"]);
   });
+  it("keeps four recently cycled tabs on warnings but still releases older pages", () => {
+    const { view } = makeView([tab("a", 2 * MIN), tab("b", MIN + 1), tab("c", MIN + 2), tab("d", MIN + 3), tab("old", MIN)], "a");
+    expect(forPressure(view(), "warning", 2 * MIN)).toEqual(["old"]);
+    expect(forPressure(view(), "critical", 2 * MIN)).toEqual(["old", "b", "c", "d"]);
+  });
   it("closes every eligible page on critical, pinned ones included", () => {
     expect(forPressure(view(), "critical")).toEqual(["p", "b", "c", "d", "e"]);
   });

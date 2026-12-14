@@ -12,7 +12,7 @@
 // its page back. Three things ask for it:
 //   idle        a background tab not used for `sleepAfterMinutes` (the setting that was already there);
 //   budget      more open pages than `maxLiveTabs`: the least recently used eligible ones go until the count fits;
-//   pressure    the host's `memoryPressure` event: "warning" discards half the eligible pages (oldest first), "critical" all.
+//   pressure    the host's `memoryPressure` event: "warning" discards half the idle eligible pages (oldest first), "critical" all.
 //
 // Never discarded: the active tab, agent tabs (a running task may need the page at any moment; tabsToSleep already
 // skipped them), tabs playing sound, inspected tabs, internal pages, tabs whose page is mid hand-off or being created
@@ -249,10 +249,12 @@ export function overBudget(v: LifeView, max: number, alternates = false): string
   return out;
 }
 
-/** The pages to close for a memory-pressure level: half the eligible ones (rounded up) on "warning", all on "critical". */
-export function forPressure(v: LifeView, level: PressureLevel): string[] {
+/** Keep tabs used in the last minute through warning bursts while cycling. */
+export function forPressure(v: LifeView, level: PressureLevel, now = Date.now()): string[] {
   if (level === "normal") return [];
-  const list = candidates(v, level);
+  const cutoff = level === "warning" ? now - 60_000 : Infinity;
+  const all = candidates(v, level);
+  const list = cutoff === Infinity ? all : all.filter((t) => t.lastActive <= cutoff);
   const n = level === "warning" ? Math.ceil(list.length / 2) : list.length;
   const out = new Array<string>(n);
   for (let i = 0; i < n; i++) out[i] = list[i]!.id;
@@ -345,7 +347,7 @@ export function createTabManager(d: TabManagerDeps): TabManager {
     const v = d.view();
     if (reason === "idle") return idleToDiscard(v, now(), d.settings().sleepAfterMinutes);
     if (reason === "budget") return overBudget(v, max, true);
-    return forPressure(v, reason);
+    return forPressure(v, reason, now());
   };
 
   /** Slow devices can time out under pressure. Only discard a checked page on an explicit clean result. */

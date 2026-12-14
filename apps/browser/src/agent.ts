@@ -55,6 +55,10 @@ export const AGENT_ACTION_NAMES = [
   "browser.network.v1",
   "browser.prompt.answer.v1",
   "browser.prompt.dismiss.v1",
+  "browser.agent_storage.get.v1",
+  "browser.agent_storage.set.v1",
+  "browser.agent_storage.remove.v1",
+  "browser.agent_storage.list.v1",
 ] as const;
 
 let actions: Promise<typeof import("./agentActions")> | undefined;
