@@ -22864,3 +22864,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep shared snapshot contents and Copy hidden while an explicit retry verifies the exact failed snapshot; ignore duplicate clicks and late replies after changing sheets.
 
 **Verification:** Two intended failures before the fix; 32 offline tests passed, six existing opt-ins skipped, and Portal TypeScript passed. Synthetic author and reader; no live access or mutation.
+
+## Prompt 2662: Team Board stops following a departed teammate
+
+**Status:** Verified on main (13f1717e79bdbc0c7e8317a92ae84c4c4917d1ff). Not deployed.
+
+**Prompt:** Clear Follow when the exact selected session leaves. Do not navigate when that session reconnects until the viewer chooses to follow it again; unrelated sessions must not end Follow.
+
+**Verification:** One intended rendered failure before the fix; 57 offline tests and Team Board TypeScript passed. Three excluded tests, synthetic presence only; no Portal writes or native claim.
