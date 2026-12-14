@@ -26,7 +26,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     if (composingInput.current === e.currentTarget) composingInput.current = undefined;
   };
 
-  const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0 }), [api]);
+  const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
   useLayoutEffect(() => {
     scope.active = true;
     return () => { scope.active = false; scope.ticket++; scope.accessTicket++; };
@@ -40,11 +40,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
       if (!Array.isArray(list)) throw new Error("Team Board received an incomplete assigned-task list.");
+      scope.confirmed = list;
       setTasks(list);
       setError(null);
       void publishSidebar(list, ctx);
     } catch (e) {
-      if (current()) setError(explain(e));
+      if (current()) {
+        scope.confirmed = undefined;
+        setError(explain(e));
+      }
     }
   }, [api, scope]);
 
@@ -109,13 +113,13 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     finally { submission.current = false; setAdding(false); }
   };
 
-  const openTask = (t: MyTask) => {
-    if (!scope.active) return;
+  const openTask = useCallback((t: MyTask) => {
+    if (!scope.active) return false;
     const workspace = bare(t.scope.workspace.id);
     const project = bare(t.scope.project?.id);
     if (!workspace) {
       mini.ui.toastError("Mini could not tell which board this task belongs to.");
-      return;
+      return false;
     }
     const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
     // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board.
@@ -126,9 +130,21 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         ...(project ? { project } : {}),
       } } : {}),
     });
-  };
-  // picking one of my tasks in the shell's sidebar opens it on the board
-  useEffect(() => onSidebarActivate((id) => mini.ui.openView({ view: "main", params: { task: id } })), []);
+    return true;
+  }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);
+
+  // The shell can deliver its click back to the My Tasks pane that published the row.
+  useEffect(() => onSidebarActivate(id => {
+    if (!scope.active) return false;
+    const workspace = bare(ctx.workspace);
+    const rows = scope.confirmed?.filter(task => task.id === id);
+    const task = rows?.length === 1 ? rows[0] : undefined;
+    if (!workspace || !task || task.done || task.workspaceId !== workspace || bare(task.scope.workspace.id) !== workspace) {
+      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      return false;
+    }
+    return openTask(task);
+  }), [scope, ctx.workspace, openTask]);
 
   return (
     <div class="tb mini-root panel">

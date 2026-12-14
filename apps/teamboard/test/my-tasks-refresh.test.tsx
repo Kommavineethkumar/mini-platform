@@ -6,20 +6,26 @@ import type { ContextsTree } from "@mini/types";
 import { resolveContext, sameContext } from "../../../ui/shell/src/state/contextSwitch";
 import type { MyTask } from "../src/core";
 
-const fixture = vi.hoisted(() => ({ read: vi.fn(), sidebar: vi.fn(), openView: vi.fn(), board: vi.fn(async () => ({ can: { write: false } })) }));
+const fixture = vi.hoisted(() => ({ read: vi.fn(), sidebar: vi.fn(), openView: vi.fn(), toastError: vi.fn(),
+  onSidebar: vi.fn((_event: string, _handle: (input: { id: string }) => { opened: boolean }) => () => {}),
+  board: vi.fn(async () => ({ can: { write: false } })) }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: fixture.openView },
+  on: () => () => {}, activeInterval: () => () => {}, sidebar: { on: fixture.onSidebar },
+  ui: { setTitle() {}, openView: fixture.openView, toastError: fixture.toastError },
 } }));
 vi.mock("../src/api", () => ({
   apiFor: (ctx: { account: string }) => ({ board: fixture.board, orgTasks: () => fixture.read(ctx.account) }),
   whoAmI: async () => ({ id: "usr_fixture" }),
 }));
-vi.mock("../src/sidebar", () => ({ publishSidebar: fixture.sidebar, onSidebarActivate: () => () => {} }));
+vi.mock("../src/sidebar", async original => ({ ...await original<typeof import("../src/sidebar")>(), publishSidebar: fixture.sidebar }));
 vi.mock("../src/live", () => ({ useLiveSync: () => false }));
 import { MyTasks } from "../src/MyTasks";
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); root.remove(); fixture.read.mockReset(); fixture.sidebar.mockReset(); fixture.openView.mockReset(); });
+afterEach(() => {
+  render(null, root); root.remove();
+  fixture.read.mockReset(); fixture.sidebar.mockReset(); fixture.openView.mockReset(); fixture.onSidebar.mockClear(); fixture.toastError.mockReset();
+});
 const renderPanel = (account: string) => act(async () => {
   document.body.append(root);
   render(<MyTasks key={account} ctx={{ account, org: "fixture-org", workspace: "fixture-workspace" }} />, root);
@@ -157,4 +163,35 @@ it("opens each identical-title task on the exact workspace or project where it w
   const workspace = resolveContext(shell, fixture.openView.mock.calls[1]?.[0]?.context);
   expect(workspace).toEqual({ account: "acct", org: "org", workspace: "acct/current-ws" });
   expect(sameContext(workspace, shell.active)).toBe(false);
+});
+
+it("opens an assignment from its visible My Tasks owner in the exact project and stops after it is reassigned", async () => {
+  const [source] = tasks("Release checklist");
+  if (!source) throw new Error("Missing assignment fixture");
+  const workspace = { id: "here", name: "Fixture team" };
+  const assigned = (id: string, project: string) => ({
+    ...source, id, workspaceId: workspace.id, projectId: project, scope: { workspace, project: { id: project, name: project } },
+  });
+  const target = assigned("exact", "rollout");
+  const sibling = assigned("sibling", "planning");
+  fixture.read.mockResolvedValueOnce([target, sibling]).mockResolvedValue([sibling]);
+  document.body.append(root);
+  await act(() => render(<MyTasks ctx={{ account: "acct", org: "acct/org", workspace: "acct/here", project: "planning" }} />, root));
+  await vi.waitFor(() => expect(root.querySelectorAll(".mine-title")).toHaveLength(2));
+  const onActivate = fixture.onSidebar.mock.lastCall?.[1];
+  if (!onActivate) throw new Error("Missing Shell activate listener");
+  expect(onActivate({ id: target.id })).toEqual({ opened: true });
+  expect(onActivate({ id: sibling.id })).toEqual({ opened: true });
+  expect(fixture.openView.mock.calls).toEqual([
+    [{ view: "main", params: { task: "exact" }, context: { account: "acct", org: "org", workspace: "acct/here", project: "rollout" } }],
+    [{ view: "main", params: { task: "sibling" } }],
+  ]);
+  expect(fixture.read).toHaveBeenCalledTimes(1);
+
+  await refresh();
+  await vi.waitFor(() => expect(root.querySelectorAll(".mine-title")).toHaveLength(1));
+  expect(onActivate({ id: target.id })).toEqual({ opened: false });
+  expect(fixture.toastError).toHaveBeenCalledWith(expect.stringContaining("could not confirm that assignment"));
+  expect(fixture.openView).toHaveBeenCalledTimes(2);
+  expect(fixture.read).toHaveBeenCalledTimes(2);
 });
