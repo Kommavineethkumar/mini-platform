@@ -353,6 +353,41 @@ it.each(["Save", "Close"] as const)(
   },
 );
 
+it.each(["Save", "Close"] as const)(
+  "keeps the latest Shown on cards draft when the previous %s is activated before repaint", async action => {
+    const { put, close, saved } = mount(data({ ...board, fields: [
+      { id: "priority", name: "Priority", type: "text" }, { id: "impact", name: "Impact", type: "text" },
+    ] }));
+    const firstCardField = root.querySelector<HTMLSelectElement>(".bs-card-pick select");
+    if (!firstCardField) throw new Error("Missing first Shown on cards field");
+    const choose = (id: string) => {
+      firstCardField.value = id;
+      firstCardField.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    if (action === "Save") await act(() => choose("priority"));
+    const previous = footerButton(action);
+    expect(previous.disabled).toBe(false);
+
+    await act(async () => { choose("impact"); previous.click(); });
+    expect(put).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(firstCardField.value).toBe("impact");
+
+    if (action === "Close") {
+      await act(() => footerButton("Cancel").click());
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => footerButton("Keep editing").click());
+      expect(firstCardField.value).toBe("impact");
+    }
+    await submit();
+    expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+      onboarded: true, cardFields: ["impact"],
+    });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
 it("keeps fields added by a teammate while an admin is changing only a column", async () => {
   const { put, update } = mount(data(board));
   const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");

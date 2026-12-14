@@ -32,7 +32,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
   const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
   const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
-  const [cardFields, setCardFields] = useState<string[]>(board.cardFields ?? []);
+  const [cardFields, paintCardFields] = useState<string[]>(board.cardFields ?? []);
+  const latestCardFields = useRef(cardFields);
   const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
@@ -51,6 +52,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     if (closed.current || savingNow.current) return;
     latestColumns.current = change(latestColumns.current);
     paintColumns(latestColumns.current);
+  };
+  const setCardFields = (change: (current: string[]) => string[]) => {
+    if (closed.current || savingNow.current) return;
+    latestCardFields.current = change(latestCardFields.current);
+    paintCardFields(latestCardFields.current);
   };
   const setLevel = (next: SettingsLevel) => {
     if (closed.current || savingNow.current) return;
@@ -90,9 +96,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const dirty = projectReviewDirty || changes.length > 0;
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
+  // An older footer must not save or discard a layout that is still repainting.
+  const layoutCurrent = () => columns === latestColumns.current && cardFields === latestCardFields.current;
   const save = async () => {
-    // The previous footer cannot save until it shows the latest column draft.
-    if (closed.current || columns !== latestColumns.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
+    if (closed.current || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
     if (ruleConflict) {
       setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
@@ -125,7 +132,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     finally { savingNow.current = false; }
   };
   const close = () => {
-    if (closed.current || savingNow.current || columns !== latestColumns.current) return;
+    if (closed.current || savingNow.current || !layoutCurrent()) return;
     if (discardReview.current) setDiscard();
     else if (dirty) setDiscard(Symbol());
     else leave();
