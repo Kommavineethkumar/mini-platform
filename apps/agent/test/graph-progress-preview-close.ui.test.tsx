@@ -8,6 +8,7 @@ import type { Controller } from "../src/ui/controller";
 
 it("can close a private progress preview while refreshing without showing the late result", async () => {
   const root = document.createElement("div");
+  document.body.append(root);
   const c = {
     mini: { on: () => () => {} },
     canPreviewTaskGraphProgress: () => true,
@@ -26,14 +27,50 @@ it("can close a private progress preview while refreshing without showing the la
     await act(async () => { render(<GraphProgressPreview c={c as unknown as Controller} observe={inspect} />, root); });
     await act(async () => { button("Preview progress").click(); });
     await act(() => { button("Refresh preview").click(); });
-    await act(() => { button("Close preview").click(); });
+    await act(() => { button("Close preview").focus(); button("Close preview").click(); });
     expect(root.querySelector('[aria-label="Private progress preview"]')).toBeNull();
     expect(button("Preview progress").disabled).toBe(false);
+    expect(document.activeElement).toBe(button("Preview progress"));
     await act(async () => { finish({ status: "waiting-for-review", observedAt: 2 } as GraphProgressObservation); });
     expect(root.querySelector('[aria-label="Private progress preview"]')).toBeNull();
     expect(inspect).toHaveBeenCalledTimes(2);
   } finally {
     render(null, root);
+    root.remove();
+  }
+});
+
+it.each(["close button", "outside"] as const)("restores progress preview focus only from the %s", async (focused) => {
+  const root = document.createElement("div");
+  const outside = document.createElement("button");
+  document.body.append(root, outside);
+  const c = {
+    mini: { on: () => () => {} },
+    canPreviewTaskGraphProgress: () => true,
+    hasPendingAgentProgressSend: async () => false,
+    sendAgentProgress: vi.fn(), revokeAgentProgress: vi.fn(),
+  };
+  const inspect = vi.fn<() => Promise<GraphProgressObservation>>().mockResolvedValue({ status: "running", observedAt: 1 });
+  const button = (text: string) => {
+    const found = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    if (!found) throw new Error(`Missing progress button: ${text}`);
+    return found;
+  };
+  try {
+    await act(() => render(<GraphProgressPreview c={c as unknown as Controller} observe={inspect} />, root));
+    await act(async () => button("Preview progress").click());
+    const close = button("Close preview");
+    (focused === "close button" ? close : outside).focus();
+    await act(() => close.click());
+    expect(root.querySelector('[aria-label="Private progress preview"]')).toBeNull();
+    expect(document.activeElement).toBe(focused === "close button" ? button("Preview progress") : outside);
+    expect(c.sendAgentProgress).not.toHaveBeenCalled();
+    expect(c.revokeAgentProgress).not.toHaveBeenCalled();
+    expect(inspect).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
   }
 });
 

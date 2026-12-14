@@ -37,7 +37,10 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
     && receipt.scope === progressScope(receipt.owner);
   const receipt = confirmed && isCurrent(confirmed) ? confirmed : undefined;
   const sequence = useRef(0);
+  const opener = useRef<HTMLSpanElement>(null);
+  const focusAfterClose = useRef(false);
   const resetPreview = () => {
+    focusAfterClose.current = false;
     sequence.current++; lock.current = false;
     setSnapshot(undefined); setBusy(false); setFailed(false);
   };
@@ -46,6 +49,15 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
     const off = c.mini.on("context", () => { setConfirmed(); resetPreview(); });
     return () => { live.current = false; currentConfirmed.current = undefined; sequence.current++; off(); };
   }, [c]);
+
+  useLayoutEffect(() => {
+    if (snapshot || busy || !focusAfterClose.current) return;
+    focusAfterClose.current = false;
+    const button = opener.current?.querySelector("button");
+    if (button && !button.disabled && button.ownerDocument.activeElement === button.ownerDocument.body) {
+      button.focus({ preventScroll: true });
+    }
+  }, [snapshot, busy]);
 
   const refresh = async () => {
     if (lock.current) return;
@@ -65,14 +77,19 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
   if (!c.canPreviewTaskGraphProgress()) return null;
   const at = snapshot ? new Date(snapshot.observedAt) : undefined;
   return <div>
-    <Button size="sm" disabled={busy} onClick={() => void refresh()}>{snapshot ? "Refresh preview" : "Preview progress"}</Button>
+    <span ref={opener}><Button size="sm" disabled={busy} onClick={() => void refresh()}>{snapshot ? "Refresh preview" : "Preview progress"}</Button></span>
     {busy && <p role="status">Reading the plan status…</p>}
     {failed && <p role="alert">Mini could not read the current plan status.</p>}
     {snapshot && at && <section aria-label="Private progress preview">
       <p role="status">{progressStatusLabel[snapshot.status]} · Observed <time dateTime={at.toISOString()}>{at.toLocaleString()}</time></p>
       <p>This is a point-in-time status, not live progress or proof of a change. Previewing does not send a checkpoint.</p>
       {!busy && receipt?.snapshot !== snapshot && <GraphProgressSenderReview c={c} snapshot={snapshot} onReceipt={confirm} />}
-      <Button size="sm" onClick={resetPreview}>Close preview</Button>
+      <Button size="sm" onClick={event => {
+        const button = event.currentTarget as HTMLElement;
+        const hadFocus = button.ownerDocument.activeElement === button;
+        resetPreview();
+        focusAfterClose.current = hadFocus;
+      }}>Close preview</Button>
     </section>}
     {!snapshot && !busy && <GraphProgressSenderReview c={c} onReceipt={confirm} />}
     {receipt && <SavedGraphProgressReceipt key={receipt.id} c={c} checkpointId={receipt.id} current={() => isCurrent(receipt)} />}
