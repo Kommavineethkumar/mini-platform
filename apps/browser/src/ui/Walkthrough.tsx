@@ -4,7 +4,7 @@
 // own sign-in (`identityFor`), can pause to explore and rejoin, and shows a page it cannot open as a problem — it never
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
@@ -1189,10 +1189,25 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const canFollow = state.access === "invited" && !state.ended;
   const exploring = state.mode === "exploring";
   const blocked = state.blocked?.seq === state.step?.seq ? state.blocked : null;
-  const retryBlocked = () => {
+  const modeControl = useRef<HTMLButtonElement>(null);
+  const retryFocus = useRef<{ trigger: HTMLButtonElement; seq: number; follower: Follower }>();
+  useLayoutEffect(() => {
+    const retry = retryFocus.current;
+    if (!retry) return;
+    retryFocus.current = undefined;
+    const active = document.activeElement;
+    if (blocked || !canFollow || exploring || retry.follower !== follower || !following(follower) ||
+        retry.seq !== state.step?.seq || (active !== retry.trigger && active !== document.body)) return;
+    modeControl.current?.focus({ preventScroll: true });
+  }, [blocked, canFollow, exploring, follower, state.step?.seq]);
+  const retryBlocked = (e: MouseEvent) => {
     const current = follower.state();
     if (!blocked || !following(follower) || current.mode !== "following" || current.ended ||
         current.access !== "invited" || current.step?.seq !== blocked.seq || current.blocked !== blocked) return;
+    const trigger = e.currentTarget;
+    if (trigger instanceof HTMLButtonElement && document.activeElement === trigger) {
+      retryFocus.current = { trigger, seq: blocked.seq, follower };
+    }
     follower.rejoin();
   };
   const [saving, setSaving] = useState(false);
@@ -1229,7 +1244,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
-        {canFollow && <button type="button" class={exploring ? "btn primary sm" : "btn sm"}
+        {canFollow && <button ref={modeControl} type="button" class={exploring ? "btn primary sm" : "btn sm"}
           onKeyDown={(e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}
           onClick={() => { if (following(follower)) { if (exploring) follower.rejoin(); else follower.explore(); } }}>
           <Icon name={exploring ? "play" : "pause"} size={14} />
