@@ -543,13 +543,17 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     try {
       const page = await h.history(p.since, p.limit);
       if (handle.current !== h || olderFlight.current !== flight) return;
-      const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+      const el = log.current;
+      const top = el?.scrollTop ?? 0, before = el ? el.scrollHeight - top : 0;
       const r = mergeOlder(held.current, page, oldestSeq(held.current));
       olderPaused.current = false;
       setOlderError("");
       updateItems(() => r.list);
       setMore(r.more);
-      requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+      requestAnimationFrame(() => {
+        // Don't pull the reader back if the viewport moved after this page arrived.
+        if (el && log.current === el && handle.current === h && el.scrollTop === top) el.scrollTop = el.scrollHeight - before;
+      });
     } catch (e) {
       if (handle.current === h && olderFlight.current === flight) {
         olderPaused.current = true;

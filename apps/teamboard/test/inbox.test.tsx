@@ -925,6 +925,55 @@ it("keeps the next earlier Inbox page after repeated clicks on a pending page", 
   }
 });
 
+it.each(["reader scrolled", "reader stayed"] as const)("keeps Inbox paging from moving the reader after earlier history renders: %s", async outcome => {
+  seedTeam();
+  const cid = "c1";
+  const history = Array.from({ length: 80 }, (_, n) => msg(cid, n + 1, PRIYA, `Fixture message ${n + 1}`));
+  fake.hist[cid] = history;
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  let release = () => {};
+  const page = new Promise<typeof history>(resolve => { release = () => resolve(history.slice(0, 30)); });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return { ...handle, history: (since, limit) => {
+      if (id !== cid || since === undefined || (limit ?? 0) <= 1) return handle.history(since, limit);
+      earlier(since, limit);
+      return page;
+    } };
+  });
+  let pauseFrame: { mockRestore(): void } | undefined;
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    const log = need(host.querySelector<HTMLDivElement>('[role="log"]'));
+    const knownRead = [...fake.read];
+    let scrollHeight = 1000;
+    Object.defineProperties(log, { scrollHeight: { get: () => scrollHeight }, clientHeight: { value: 200 } });
+    const scroll = (top: number) => { log.scrollTop = top; log.dispatchEvent(new Event("scroll")); };
+    scroll(120);
+
+    const frames: FrameRequestCallback[] = [];
+    pauseFrame = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(cb => frames.push(cb));
+    await click(btn("Show earlier messages"));
+    expect(earlier).toHaveBeenCalledExactlyOnceWith(0, 30);
+    await act(async () => { release(); await page; });
+    await vi.waitFor(() => expect(host.querySelectorAll(".tb-in-item")).toHaveLength(80));
+    expect(frames).toHaveLength(1);
+    scrollHeight = 1500;
+    if (outcome === "reader scrolled") scroll(300);
+    await act(() => frames[0]!(0));
+    expect(log.scrollTop).toBe(outcome === "reader scrolled" ? 300 : 620);
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(fake.read).toEqual(knownRead);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release();
+    pauseFrame?.mockRestore();
+    spy.mockRestore();
+  }
+});
+
 it.each(["live first", "history first"] as const)("keeps the teammate message when earlier history settles in the same turn: %s", async order => {
   seedTeam();
   const cid = "c1";
