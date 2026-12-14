@@ -128,8 +128,18 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     const b = [...(box?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((x) => x.textContent?.trim().startsWith(text) && !x.disabled);
     b?.focus();
   };
-  // Focus follows the step the person is on: the confirm button once checked, Undo once done.
+  const previewFocus = useRef<{ from: HTMLButtonElement; owned: boolean }>();
+  // A preview can take a while. Only hand off focus that still belonged to its opener.
+  // The subsequent explicit rewind/Undo keeps its existing focus flow.
   useEffect(() => {
+    if (phase.at === "checked" || phase.at === "refused") {
+      const handoff = previewFocus.current;
+      previewFocus.current = undefined;
+      if (handoff) {
+        const doc = handoff.from.ownerDocument;
+        if (!handoff.owned || (doc.activeElement !== handoff.from && (handoff.from.isConnected || doc.activeElement !== doc.body))) return;
+      }
+    }
     if (phase.at === "checked") focusIn(panel.current, going(phase.plan) ? "Rewind" : phase.apps?.ready.length ? "Take back" : "Close");
     else if (phase.at === "done") focusIn(panel.current, canUndo(phase.result, phase.apps) ? "Undo" : "Done");
     else if (phase.at === "refused" || phase.at === "undone") focusIn(panel.current, "Done");
@@ -142,14 +152,17 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Rewind files to here"));
   };
-  const check = async () => {
-    if (current.current !== phase || phase.at !== "idle") return;
+  const check = async (from: EventTarget | null) => {
+    if (current.current !== phase || phase.at !== "idle" || !(from instanceof HTMLButtonElement)) return;
+    const doc = from.ownerDocument;
+    const beganWithoutFocus = doc.activeElement === doc.body;
     setError("");
     const pending = { at: "checking" } as const;
     setPhase(pending);
     try {
       const r = await c.replayToStepCheck(conv, step.id);
       if (current.current !== pending) return;
+      previewFocus.current = { from, owned: doc.activeElement === from || (beganWithoutFocus && doc.activeElement === doc.body) };
       // Steps go back through their apps only where they can be put back again: with no Undo for them, none is offered.
       const apps = r.ok && c.replayUndoToStepApps ? r.apps : undefined;
       if (r.ok) setPicked(new Set((apps?.ready ?? []).map((a) => a.id)));
@@ -208,7 +221,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     return (
       <div ref={opener} class="ag-replay-tostep" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "checking"} onClick={() => void check()}
+          <Button size="sm" kind="ghost" icon="history" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
             title="See what putting the files back to right after this step would change. Nothing changes until you confirm.">
             {phase.at === "checking" ? "Checking…" : "Rewind files to here…"}
           </Button>
