@@ -813,9 +813,9 @@ export function App() {
             if (!comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
                 reviewRooms.current.feedback !== comments || comments.readOnly || [room, comments].some(r =>
                   r.status !== "live" || r.scope.key !== scope || !r.capabilities.canRead)) return false;
-            const original = comments.get(thread), source = room.get(d.frame);
-            return numbered(original) && original?.value.kind === "thread" && original.value.frame === d.frame &&
-              numbered(source) && source?.value.kind === "frame";
+            // A retained thread can still receive a plain reply after its frame is removed. Links require live frames below.
+            const original = comments.get(thread);
+            return numbered(original) && original?.value.kind === "thread" && original.value.frame === d.frame;
           },
           canLinkReply(revision, seq, thread) {
             if (!history || !comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
