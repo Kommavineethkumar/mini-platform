@@ -223,7 +223,11 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
           {moment ? `${position} · ${label} · ${changes}` : ""}
         </span>
         <span class="grow" />
-        {state === "problem" && onRetry && <Button size="sm" onClick={onRetry}>Retry opening history</Button>}
+        {state === "problem" && onRetry && <Button size="sm" onClick={event => {
+          const pane = root.current;
+          if (pane && pane.ownerDocument.activeElement === event.currentTarget) pane.focus({ preventScroll: true });
+          onRetry();
+        }}>Retry opening history</Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
           <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>

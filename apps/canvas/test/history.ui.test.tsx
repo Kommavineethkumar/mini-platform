@@ -124,7 +124,7 @@ const ids = async () => { const r = await openBoard(); const out = r.entries().m
 const moments = async (): Promise<Timeline> => { const h = await openHistory(); const t = readTimeline(h.entries()); h.close(); return t; };
 
 describe("opening the history view", () => {
-  it("reopens history after a transient read failure without changing the board", async () => {
+  it.each([false, true])("reopens history without changing the board or stealing focus (outside: %s)", async outside => {
     await seed(THREE, [ONE, TWO, THREE]);
     const collab = mocks.collab as MiniCollab;
     const openRoom = collab.room;
@@ -147,7 +147,12 @@ describe("opening the history view", () => {
     expect(attempts).toBe(1);
 
     const retry = need(button("Retry opening history"), "retry after a history open failure");
-    await act(async () => { retry.click(); retry.click(); });
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      (outside ? other : retry).focus();
+      await act(async () => { retry.click(); retry.click(); });
+      expect(document.activeElement).toBe(outside ? other : view());
+    } finally { other.remove(); }
     expect(attempts).toBe(2);
     expect(view()?.textContent).toContain("Opening this board's history");
     expect(button("Retry opening history")).toBeNull();
