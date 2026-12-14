@@ -27774,3 +27774,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After placing a version, do not post an automatic completion note to the exact feedback thread if a teammate resolved it while the version was pending. Keep the placed version and unrelated open replies, including the existing retained-thread behavior, and report the skipped thread separately. Do not reopen, resend or run the Agent again.
 
 **Verification:** 66 offline Canvas tests and TypeScript passed. A two-actor fixture reproduced the old unwanted reply and verified only the still-open thread received one; no live Portal or provider.
+
+## Prompt 3274: Team Board: keep your reading position when a comment confirms late
+
+**Status:** Verified on main (66095d6d6e3f8b75167a7f9182593cc3a3761abf). Not deployed.
+
+**Prompt:** Keep the posted comment and exact acknowledgement. Reveal it only when the same open Task Sheet has not scrolled from submission through the reveal. Do not steal focus, issue extra requests, or alter draft cleanup. An unchanged position still gets the normal reveal.
+
+**Verification:** 45 offline tests and Team Board TypeScript passed after reproof on refreshed main; one opt-in skipped. Three old unconditional scrolls reproduced. No native or live verification.
+
+## Prompt 3275: Reader review: return keyboard focus to the same comment draft
+
+**Status:** Verified on main (f3eaa4785b65cec51987facc5e8138f19ddd10bd). Not deployed.
+
+**Prompt:** When the keyboard activates Return to draft page and the exact local navigation succeeds, restore focus to the same open comment editor. Preserve newer or outside focus, rejected or different-project navigation, and existing saved-draft behavior. Do not fetch or write anything.
+
+**Verification:** 140 offline Reader tests and TypeScript passed, two opt-ins skipped. Old position lost focus; two controls passed. Synthetic proof adds zero remote or local storage work.
+
+## Prompt 3276: Mini first-workspace setup: keep unsent names with their exact organization
+
+**Status:** Verified on main (f1596f0d83a1c8f95757d7e719c659e851749651). Not deployed.
+
+**Prompt:** Keep first-workspace drafts scoped by the exact Portal, account, person and organization. Move the submitted draft only to the exact newly confirmed team and retain a newer draft there. Preserve manual partial-setup recovery and prevent duplicate or retired-scope creation. Never infer identity from organization labels.
+
+**Verification:** 22 offline Shell onboarding tests and scoped TypeScript passed. Old same-name organization carried the wrong draft; existing partial setup controls stay green. No real setup or external writes.
