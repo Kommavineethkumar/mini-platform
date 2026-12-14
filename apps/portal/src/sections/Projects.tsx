@@ -95,7 +95,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
         right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
-      {s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
+      {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
