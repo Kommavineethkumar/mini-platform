@@ -25068,3 +25068,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When closing a Workshop with a private unsent title, offer Keep or Discard online and offline. Keep the exact text and retire a stale prompt when a teammate starts a new Workshop.
 
 **Verification:** Both old cases closed immediately. 103 candidate tests and Canvas TypeScript passed; five opt-ins skipped, no native or live test.
+
+## Prompt 2937: Review the refreshed Team Board Portfolio instead of its old version
+
+**Status:** Verified on main (dcf4fa54958720c1e6f9afffec1de287ba900e0e). Not deployed.
+
+**Prompt:** Keep the last readable commitments visible while checking the current portfolio. Mark reviewed requires fresh data on screen and a deliberate click for that exact version.
+
+**Verification:** Old renderer sent the previous version. 36 candidate tests and Team Board TypeScript passed; no deployed test.
+
+## Prompt 2938: Remove a confirmed deleted Reader reply from view immediately
+
+**Status:** Verified on main (d7ca5ed88b6b27be51fd93ce2794b0007e08fe3e). Not deployed.
+
+**Prompt:** Use the exact local removal result to hide the saved reply. Do not depend on a second read that can fail; keep newer composer text, sibling replies and send behavior unchanged.
+
+**Verification:** Original displayed a removed item after the read failed. 87 candidate tests and Reader TypeScript passed, two opted out. No native or deployed check.
+
+## Prompt 2939: Keep unsent Portal feedback when checking a partner attachment
+
+**Status:** Verified on main (33e3ebf584a0e81dfde4a07ac4eb815fdbff4b31). Not deployed.
+
+**Prompt:** Checking an attached result should not discard the exact private request-for-changes draft, even before the latest text paints. Explain the need to cancel first; do not send or save feedback.
+
+**Verification:** Old renderer erased the unsent text. 34 candidate tests and Portal TypeScript passed; five opt-ins skipped. No live or native verification.
