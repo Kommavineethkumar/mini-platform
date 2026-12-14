@@ -25680,3 +25680,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For the exact open milestone, update untouched status and its compare baseline from a confirmed refresh. Keep local status edits and title drafts intact, and do not write status when the user only saves a title.
 
 **Verification:** Two old rendered cases remained stale. 163 offline tests and Team Board TypeScript passed; two opt-ins skipped. No real milestone operations.
+
+## Prompt 3013: Reader immediately reports when comment preparation refused the send
+
+**Status:** Verified on main (59858b68a7b18be404fd59688e1006354e64b686). Not deployed.
+
+**Prompt:** Show the known Nothing was sent result before rereading private draft storage. Keep the exact draft and existing single-send guard during reconciliation; preserve Check Portal without automatic retry.
+
+**Verification:** Old UI showed no explanation during a held cross-pane read. 88 offline tests and Reader TypeScript passed; two opt-ins skipped. No live comment or native test.
+
+## Prompt 3014: Portal Approvals takes the reviewer to the exact Joint Run
+
+**Status:** Verified on main (43345b064d66a7e92f88f09d52ddca0b7b87745b). Not deployed.
+
+**Prompt:** Carry the exact Joint Run ID from Approvals and select only its authorized current list record, even when work-order IDs match. Distinguish a confirmed miss from failed loading. Keep other rows available and never approve, reserve, or trigger a run automatically.
+
+**Verification:** Two old navigation and missing-result cases failed as intended. All 11 focused rendered tests and Portal TypeScript passed. Mocked reads only.
+
+## Prompt 3015: Agent Tasks distinguishes an unreadable shared queue from confirmed idle
+
+**Status:** Verified on main (1b10fc03f7ecb3c459ea4f076ad14f054e71ab95). Not deployed.
+
+**Prompt:** If shared queue reading fails and no active run is listed, show that the queue is unknown rather than claiming Nothing is running. Preserve confirmed-empty and recovered-peer states without additional requests.
+
+**Verification:** The old UI showed false idle. Six focused offline tests and Agent TypeScript passed; 14 outside filter. No live providers or service changes.
