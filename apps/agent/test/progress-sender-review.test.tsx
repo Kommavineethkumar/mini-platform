@@ -111,6 +111,54 @@ it.each(["initial read", "after checking a receipt", "before changing project"] 
   },
 );
 
+it.each(["empty", "populated"] as const)("retires an old %s progress recipient list while rechecking", async (previous) => {
+  const root = document.createElement("div");
+  const snapshot = { status: "running", observedAt: 1 } as const;
+  const former = { userId: "old", name: "Old teammate", email: "old@example.test", role: "member" } as const;
+  const replacement = { ...former, userId: "new", name: "New teammate" };
+  let rejectReload!: (reason: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { rejectReload = reject; });
+  const progressRecipients = vi.fn().mockResolvedValueOnce(previous === "empty" ? [] : [former])
+    .mockReturnValueOnce(held).mockResolvedValueOnce([replacement]);
+  const reviewProgressRecipient = vi.fn(), sendAgentProgress = vi.fn();
+  const c = { canPreviewTaskGraphProgress: () => true, mini: { on: () => () => {} },
+    hasPendingAgentProgressSend: async () => false, progressRecipients, reviewProgressRecipient, sendAgentProgress } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  async function click(label: string) {
+    const target = await vi.waitFor(() => {
+      const found = button(label);
+      if (!found || found.disabled) throw new Error(`Missing or disabled ${label}`);
+      return found;
+    });
+    await act(() => target.click());
+  }
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} snapshot={snapshot} />, root));
+    await click("Choose progress recipient");
+    if (previous === "empty") expect(root.textContent).toContain("No project teammates are available");
+    else expect(root.querySelector("select")?.textContent).toContain(former.name);
+    await click("Reload project teammates");
+    expect(root.textContent).not.toContain("No project teammates are available");
+    expect(root.querySelector("select")).toBeNull();
+    expect(button("Checking project teammates…")?.disabled).toBe(true);
+    await act(async () => { rejectReload(new Error("Fixture roster unavailable")); await held.catch(() => {}); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture roster unavailable"));
+    expect(root.textContent).not.toContain("No project teammates are available");
+    expect(root.querySelector("select")).toBeNull();
+    expect(button("Review recipient")).toBeUndefined();
+    await click("Choose progress recipient");
+    await vi.waitFor(() => expect(root.querySelector("select")?.textContent).toContain(replacement.name));
+    expect(root.querySelector("select")?.textContent).not.toContain(former.name);
+    expect(progressRecipients.mock.calls).toEqual([[snapshot], [snapshot], [snapshot]]);
+    expect(reviewProgressRecipient).not.toHaveBeenCalled();
+    expect(sendAgentProgress).not.toHaveBeenCalled();
+  } finally {
+    held.catch(() => {});
+    rejectReload(new Error("Fixture closed"));
+    await act(() => render(null, root));
+  }
+});
+
 const reservationScope = { account: "fixture", org: "org", workspace: "fixture/workspace", project: "project" };
 const reservationSnapshot = { status: "waiting-for-review", observedAt: 100 } as const;
 const reservationPeer = { userId: "fixture-peer", name: "Teammate", email: "peer@example.test", role: "member" };

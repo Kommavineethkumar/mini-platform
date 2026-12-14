@@ -135,8 +135,9 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
       <Button size="sm" kind="primary" disabled={busy} onClick={() => send(reviewed)}>Send progress checkpoint</Button>
     </section> : <>
       <Button size="sm" disabled={busy} onClick={() => void work(
-        () => c.progressRecipients(snapshot), result => { setPeople(result); setTo(""); },
-      )}>{people ? "Reload project teammates" : "Choose progress recipient"}</Button>
+        () => { setPeople(undefined); setTo(""); return c.progressRecipients(snapshot); },
+        setPeople,
+      )}>{busy && !people ? "Checking project teammates…" : people ? "Reload project teammates" : "Choose progress recipient"}</Button>
       {people && (people.length ? <>
         <Select label="Progress recipient" value={to} disabled={busy} onChange={value => { setTo(value); setError(""); }}
           options={[{value: "", label: "Choose a project teammate"},
