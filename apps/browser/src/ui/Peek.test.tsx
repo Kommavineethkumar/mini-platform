@@ -167,6 +167,48 @@ it("keeps the preview when its source closes before a stale split click", async 
   } finally { act(() => render(null, root)); }
 });
 
+it("leaves Peek open when another pane takes its source before a retained Split click", async () => {
+  const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  await peekLink(source, url);
+  const preview = current();
+  const root = document.createElement("div");
+  const original = owners.peek();
+  try {
+    await act(() => render(h(PeekBar, { tab: preview }), root));
+    const splitButton = root.querySelector<HTMLButtonElement>('[aria-label="Open preview in split pane"]');
+    if (!splitButton) throw new Error("Missing Split button");
+    expect(splitButton.disabled).toBe(false);
+    await act(async () => {
+      owners.value = { ...original, [source]: { instance: "other-fixture-pane", at: Date.now() } };
+      splitButton.click();
+      await flushTabs();
+    });
+    expect(current()).toMatchObject({ id: preview.id, peek: true });
+    expect(split).not.toHaveBeenCalled();
+    expect(splitButton.disabled).toBe(true);
+    const keep = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Keep tab");
+    if (!keep) throw new Error("Missing Keep tab");
+    await act(async () => { keep.click(); await flushTabs(); });
+    expect(current().id).toBe(preview.id);
+    expect(current().peek).toBeUndefined();
+  } finally { owners.value = original; act(() => render(null, root)); }
+});
+
+it("does not launch a Peek split when its source moves while promotion saves", async () => {
+  const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  await peekLink(source, url);
+  const preview = current();
+  const original = owners.peek();
+  try {
+    const promotion = keepPeek(preview, true);
+    expect(current().id).toBe(source);
+    owners.value = { ...original, [source]: { instance: "other-fixture-pane", at: Date.now() } };
+    await promotion;
+    expect(tabs.peek().tabs.find(tab => tab.id === preview.id)?.peek).toBeUndefined();
+    expect(split).not.toHaveBeenCalled();
+  } finally { owners.value = original; }
+});
+
 it("previews a starter on Shift-click and leaves ordinary clicks alone", async () => {
   const root = document.createElement("div");
   history.value = [];

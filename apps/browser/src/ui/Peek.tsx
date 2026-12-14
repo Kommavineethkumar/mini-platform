@@ -2,10 +2,12 @@
 import { effect } from "@preact/signals";
 import { Button, IconButton } from "@mini/kit";
 import { activeTab, dispatch, noteVisit, tabs } from "../state";
-import { hidePageNow, pages, visible } from "../pages";
+import { hidePageNow, owners, pages, visible } from "../pages";
 import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
 import { hostOf } from "../core/url";
+import { canPlace, type Owners } from "../core/ownership";
+import { viewInstance } from "../mini";
 import type { Tab } from "../core/types";
 import { quietToast } from "../live";
 import { wv } from "../webview";
@@ -17,11 +19,14 @@ export function dismissPeek(expectedId?: string) {
   return dispatch(...closeActions(tab, tab.parentId ?? undefined));
 }
 
+const canSplitFrom = (source: Tab | undefined, held: Owners) =>
+  !!source && !source.snoozedUntil && canPlace(held, source.id, viewInstance(), Date.now());
+
 export async function keepPeek(tab: Tab, split: boolean) {
   const current = activeTab.peek();
   if (!current?.peek || current.id !== tab.id || current.url !== tab.url) return;
-  const landing = split && tabs.peek().tabs.find(t => t.id === current.parentId && !t.snoozedUntil);
-  if (split && (!landing || current.parentId !== tab.parentId)) return;
+  const landing = split ? tabs.peek().tabs.find(t => t.id === current.parentId) : undefined;
+  if (split && (!canSplitFrom(landing, owners.peek()) || current.parentId !== tab.parentId)) return;
   await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
     { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
   const latest = tabs.peek();
@@ -30,7 +35,8 @@ export async function keepPeek(tab: Tab, split: boolean) {
   noteVisit(kept, kept.url, kept.title);
   if (!landing) return;
   // The preview is kept, but saving it may have waited while the person moved elsewhere.
-  if (latest.activeId !== landing.id || kept.url !== tab.url) {
+  if (latest.activeId !== landing.id || kept.url !== tab.url ||
+      !canSplitFrom(latest.tabs.find(t => t.id === landing.id), owners.peek())) {
     quietToast("Preview kept as a tab. It wasn’t opened in a split pane.");
     return;
   }
@@ -66,7 +72,7 @@ export function PeekBar({ tab }: { tab: Tab }) {
     <IconButton icon="x" label="Close preview (Esc)" onClick={() => void dismissPeek(tab.id)} />
     <strong>Peek</strong>
     <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
-    <IconButton icon="split" label="Open preview in split pane" disabled={!parent || !!parent.snoozedUntil} onClick={() => keep(true)} />
+    <IconButton icon="split" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
     <Button size="sm" icon="plus" onClick={() => keep(false)}>Keep tab</Button>
   </section>;
 }
