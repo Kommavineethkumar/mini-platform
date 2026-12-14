@@ -283,7 +283,10 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
-              {!t.readError && going.length === 0 && shownQueued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
+              {!t.readError && going.length === 0 && shownQueued.length === 0 && (
+                t.queueReadError ? <p class="muted">No active runs are listed. The shared queue couldn’t be checked.</p>
+                  : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />
+              )}
               {going.map(runRow)}
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (

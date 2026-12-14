@@ -245,12 +245,17 @@ describe("reading the shared Tasks queue", () => {
     expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 here, shared count unavailable");
     expect(root.textContent).toContain("Couldn’t read the shared queue.");
     expect(root.textContent).not.toContain("Showing its last loaded entries.");
+    const inProgress = root.querySelector('[aria-labelledby="tasks-in-progress"]');
+    expect(inProgress?.textContent).not.toContain("Nothing is running");
+    expect(inProgress?.textContent).toContain("No active runs are listed. The shared queue couldn’t be checked.");
 
     unavailable = false;
     await click(btn("Retry shared queue", root));
     await until(() => expect(root.textContent).toContain("Teammate’s waiting report"));
     expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 1 ·");
     expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
+    expect(inProgress?.textContent).not.toContain("The shared queue couldn’t be checked.");
+    expect(inProgress?.textContent).not.toContain("Nothing is running");
     expect(await get(K.queued)).toEqual([waiting]);
     expect(streams()).toBe(0);
   });
