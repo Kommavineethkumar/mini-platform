@@ -5067,14 +5067,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.6.0",
-    "sha256": "67ab9602847f2fbbdccce1d1416322229a6ff17ef62ac8c6ceef0e9ad03e156d",
-    "size": 604357,
+    "version": "1.8.0",
+    "sha256": "d07c555e9858815ee320f0f93e3838268f5507245a636ab560dbbe55ef0f97a6",
+    "size": 625213,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.6.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7500,7 +7500,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask."
+          "reason": "Read selected page text aloud with Voice when you ask, and show a few of your Dashboard widgets on the new tab page."
         },
         {
           "id": "host.webview",
@@ -7508,7 +7508,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading."
+          "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
         },
         {
           "id": "condense",
@@ -7559,6 +7559,13 @@
           "default": "mini://newtab"
         },
         {
+          "key": "startWidgets",
+          "type": "boolean",
+          "title": "Show Dashboard widgets on new tabs",
+          "description": "Show up to four of your Dashboard widgets under the search field. Off hides them.",
+          "default": true
+        },
+        {
           "key": "sleepAfterMinutes",
           "type": "number",
           "title": "Sleep tabs after (minutes)",
@@ -7571,6 +7578,13 @@
           "title": "Open tabs kept in memory",
           "description": "Browser shares this target across panes in the same workspace on this device when supported. Each pane keeps at least one page. Active tabs, agent tabs, audio and unsaved forms can keep more pages awake. Pinned tabs can sleep and keep their place. Set to 0 to disable the limit.",
           "default": 8
+        },
+        {
+          "key": "tidyAfterDays",
+          "type": "number",
+          "title": "Count tabs as inactive after (days)",
+          "description": "Tabs you have not used for this many days (1 to 365) count as inactive. Pinned, grouped and private tabs never do. 0 turns this off.",
+          "default": 0
         },
         {
           "key": "blockThirdPartyCookies",
