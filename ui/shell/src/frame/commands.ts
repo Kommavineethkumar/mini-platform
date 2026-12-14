@@ -5,7 +5,7 @@ import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
-import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinBesidePaletteCommands, kinClosedPaletteCommands, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand, kinWindowPaletteCommands } from "./roomsCommands";
+import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
@@ -346,27 +346,21 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
 export function paletteCommands(): typeof PALETTE_COMMANDS {
+  // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Browser", "Open … in the Editor" and "Open … in Notes", one row per
+  // page the chat in front cited and per file or note it made or changed, named by its row's id.
+  const kinFound = [...kinPagePaletteCommands(), ...kinFilePaletteCommands(), ...kinNotePaletteCommands()];
   return [
     ...PALETTE_COMMANDS,
     // Kin (labs.kin; frame/roomsCommands.ts): "Stack 3 tabs from the … thread", one row per loose set the tray lists, named by its key.
     ...kinLoosePaletteCommands(),
     // Kin (labs.kin; frame/roomsCommands.ts, round two hundred and seventy-six): the loose tray's "Not now" for each of those sets.
     ...kinNotNowPaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Browser", one row per page the chat in front cited, named by its row's id.
-    ...kinPagePaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Editor", one row per file the chat in front made or changed, named by its row's id.
-    ...kinFilePaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts): "Open … in Notes", one row per note the chat in front made, named by its row's id.
-    ...kinNotePaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts, round two hundred and seventy-three): "Reopen …" and "Open … in Notes" for the
-    // closed tabs and notes related to what is in front, named by each relative's key.
-    ...kinClosedPaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts, round two hundred and eighty-two): "Open beside: …" for the relatives of what is in
-    // front other than the nearest, named by each relative's key.
-    ...kinBesidePaletteCommands(),
-    // Kin (labs.kin; frame/roomsCommands.ts, round two hundred and eighty-five): "Show the window with …" for the tabs related to
-    // what is in front that are in another window, named by each relative's key.
-    ...kinWindowPaletteCommands(),
+    ...kinFound,
+    // Kin (labs.kin; frame/roomsCommands.ts, rounds two hundred and seventy-three to two hundred and eighty-five): "Reopen …" and
+    // "Open … in Notes" for closed tabs and notes, "Open … beside this" and "Show … in the window …" for the relatives of what
+    // is in front, named by each relative's key; round two hundred and eighty-eight: in one list, nearest relative first, with
+    // none that reads the same as a row above.
+    ...kinRelativePaletteCommands(kinFound),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.

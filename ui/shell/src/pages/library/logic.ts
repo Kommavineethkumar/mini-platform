@@ -5,6 +5,7 @@ import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
 import { capabilityInfo } from "../common/capabilities";
+import { clock } from "../common/format";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -340,11 +341,14 @@ export function sideEffectText(sideEffect: string): string {
   }
 }
 
-/** "Until 11:00", "Always". */
+/**
+ * "Until 11:00", "Always". Round two hundred and eighty-nine: the time from `clock`, which writes it with the same options from one
+ * kept formatter, since the Granted table writes one for each grant on every draw of the app's page.
+ */
 export function grantUntil(expiresAt: number | undefined, now = Date.now()): string {
   if (!expiresAt) return "Always";
   if (expiresAt <= now) return "Expired";
-  return `Until ${new Date(expiresAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return `Until ${clock(expiresAt)}`;
 }
 
 // ---------------------------------------------------------------- id taken (SEC1)

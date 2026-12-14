@@ -98,7 +98,7 @@ describe("a found page whose open tab is in another window", () => {
     expect(vi.mocked(openUrl)).not.toHaveBeenCalled();
     expect(layout.value).toBe(before);
     expect(toasts.value).toHaveLength(0);
-    expect(await said()).toBe("Showing Queues, the window Durable queues is in.");
+    expect(await said()).toBe("Showing Durable queues in the window Queues.");
   });
 
   it("says another window when the title would not say which, and still brings the right one forward", async () => {
@@ -107,7 +107,7 @@ describe("a found page whose open tab is in another window", () => {
     expect(pageBtn().getAttribute("aria-label")).toBe("Show Durable queues in another window");
     act(() => { pageBtn().click(); });
     expect(focusWindow).toHaveBeenCalledWith("w3");
-    expect(await said()).toBe("Showing the window Durable queues is in.");
+    expect(await said()).toBe("Showing Durable queues in another window.");
     // This window's own title counts too (round one hundred and fifty).
     peerWindows.value = TWO();
     selfWindowTitle.value = "Queues";
@@ -170,7 +170,7 @@ describe("a found page whose open tab is in another window", () => {
     expect(m.site).toBe("example.com");
     expect(m.open()).toBe(true);
     expect(focusWindow).toHaveBeenCalledWith("w3");
-    expect(await said()).toBe("Showing Queues, the window Durable queues is in.");
+    expect(await said()).toBe("Showing Durable queues in the window Queues.");
     // A page with no tab open anywhere is as before.
     sidebarEntries.value = [CHAT, PAGE];
     expect(foundPageMenu(PAGE)).toMatchObject({ words: "Open Durable queues in the Browser", away: false });
@@ -187,7 +187,7 @@ describe("a found page whose open tab is in another window", () => {
     expect(paletteOpen.value).toBe(false);
     expect(focusWindow).toHaveBeenCalledWith("w3");
     expect(vi.mocked(openUrl)).not.toHaveBeenCalled();
-    expect(await said()).toBe("Showing Queues, the window Durable queues is in.");
+    expect(await said()).toBe("Showing Durable queues in the window Queues.");
   });
 
   it("reads no other window and offers nothing with the lab off", () => {

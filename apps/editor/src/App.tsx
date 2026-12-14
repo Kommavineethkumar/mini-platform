@@ -5,7 +5,7 @@ import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
-import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
+import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
 import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
@@ -135,7 +135,8 @@ export function App() {
   };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
-  const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string } | null>(null);
+  /** `own`: the text the Editor last loaded or saved for the file (the draft where it holds none), read with the disk version. */
+  const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string; own: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmClose, paintConfirmClose] = useState<{ path: string } | null>(null);
   const closeReview = useRef<typeof confirmClose>(null);
@@ -762,7 +763,7 @@ export function App() {
     const stillHere = () => seq === contextSeq.current && request === diskReviewRequest.current && activeRef.current === path;
     try {
       const disk = await fsx.read(path);
-      if (stillHere()) setDiskReview({ path, disk, draft });
+      if (stillHere()) setDiskReview({ path, disk, draft, own: saved.current.get(path)?.toString() ?? draft });
     } catch (e) {
       if (stillHere()) setError(`Could not compare the disk version: ${explain(e)}`);
     }
@@ -1792,6 +1793,13 @@ export function App() {
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a
+  // card or routing number masked (`checkpointShown`); the +/− counts are of the rows as Files gave them.
+  const cpRows = cp && "rows" in cp ? cp.rows : undefined;
+  const cpShown = useMemo(() => (cpRows ? checkpointShown(cpRows) : []), [cpRows]);
+  // Round two hundred and ninety: Compare versions draws the disk version's lines the Editor's own text lacks, what the change
+  // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
+  const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
   const modes: { value: Mode; label: string }[] = [{ value: "edit", label: "Edit" }, ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
@@ -1954,7 +1962,7 @@ export function App() {
                         setCheckpointAttempt(n => n + 1);
                       }}>Retry comparison</Button>} /></div>
                   : "none" in cp ? <div class="center"><Empty icon="history" title="No checkpoint yet" sub={`Files keeps a checkpoint of ${tab.name} before it is overwritten there.`} /></div>
-                  : cp.rows.length ? <LazyDiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
+                  : cp.rows.length ? <LazyDiffView rows={cpShown} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
                   : <div class="center"><Empty icon="check" title="No changes since the checkpoint" sub={cp.note ?? `${tab.name} on disk matches ${cp.label}.`} /></div>}
               </div>
             </div>
@@ -2006,7 +2014,7 @@ export function App() {
           <div class="ed-cmp">
             <section aria-label="Disk version"><h3>On disk</h3>
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
-              <pre tabIndex={0}>{diskReview.disk}</pre></section>
+              <pre tabIndex={0}>{diskShownText}</pre></section>
             <section aria-label="Your draft"><h3>Your draft</h3>
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
               <pre tabIndex={0}>{diskReview.draft}</pre></section>

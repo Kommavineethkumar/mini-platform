@@ -79,7 +79,7 @@ describe("Open beside, rows of two other apps", () => {
     const saved = layout.value;
     draw();
     press(must(rowOf("n1", N).querySelector(".sb-r")), "k");
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers chat beside Queue notes"]);
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers chat beside this"]);
     act(() => must(beside()[0]).click());
     const cols = shown();
     expect(cols.map((c) => c.appId)).toEqual([A, N]);

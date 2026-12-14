@@ -615,7 +615,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
  * (the row used last, else the selected row, else the first), ArrowUp / ArrowDown / Home / End move between rows, and
  * Enter or Space opens the focused row. Keys pressed on a control inside a cell stay with that control.
  */
-export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label, chunkSize = DEFAULT_CHUNK_INITIAL, hasMore, onEndReached }: {
+export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label, chunkSize = DEFAULT_CHUNK_INITIAL, hasMore, onEndReached, resetKey }: {
   columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[];
   rows: T[];
   rowKey?: (row: T, index: number) => string | number;
@@ -630,6 +630,11 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
   hasMore?: boolean;
   /** Called automatically as the user approaches the end of the table so cursor-paginated data streams seamlessly. */
   onEndReached?: () => unknown;
+  /**
+   * When this changes (a search or filter), the rows mounted go back to the first chunk and load ahead of scroll again, as on the
+   * first paint, instead of mounting every row the table had grown to at once (round two hundred and ninety-two).
+   */
+  resetKey?: unknown;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
@@ -646,6 +651,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
     minShown: Math.max(selectedIdx >= 0 ? selectedIdx + 1 : 0, cursor >= 0 ? cursor + 1 : 0),
     hasMoreRemote: hasMore,
     onEndReached,
+    resetKey,
   });
   useLayoutEffect(() => {
     const box = fit.current, host = box?.parentElement, table = box?.firstElementChild as HTMLElement | null | undefined;

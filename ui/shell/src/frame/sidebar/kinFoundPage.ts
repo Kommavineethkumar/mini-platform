@@ -49,7 +49,7 @@ import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById, launchable } from "../../state/store";
 import { sidebarCommand } from "./commands";
-import { showTabWindow, tabAwayOf, type TabAway } from "./kinBeside";
+import { kinWindowWords, showTabWindow, tabAwayOf, type TabAway } from "./kinBeside";
 
 /** The longest address the press opens (the Browser cuts a row's address at the same length). */
 export const KIN_PAGE_URL_MAX = 2000;
@@ -127,7 +127,7 @@ export const foundPageAway = (url: string): TabAway | null => foundPageTab(url)?
  */
 export function foundPageWords(name: string, url?: string): string {
   const away = url ? foundPageAway(url) : null;
-  if (away) return `Show ${name} ${away.name ? `in the window ${away.name}` : "in another window"}`;
+  if (away) return kinWindowWords(name, away.name);
   return `Open ${name} ${inMiniBrowser() ? "in the Browser" : "in your web browser"}`;
 }
 

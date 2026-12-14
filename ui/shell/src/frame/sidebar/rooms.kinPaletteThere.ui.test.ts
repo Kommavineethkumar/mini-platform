@@ -6,7 +6,8 @@
 //   - the palette asks Notes, as it opens, which closed notes related to what is in front a press of Open would still find
 //     (ids only, one question, a ready Notes frame only), and its "Open … in Notes" rows leave out a note in Trash or gone; a
 //     press on such a name says so and sends nothing; the answer holds only until Notes publishes another set of rows;
-//   - "Open beside: …" for each relative of what is in front other than the nearest, the thread's own Open beside.
+//   - "Open … beside this" for each relative of what is in front other than the nearest, the thread's own Open beside (it read
+//     "Open beside: …" until round two hundred and eighty-eight put the relative's name right after the verb).
 // With the lab off: nothing asked, listed or said.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -284,7 +285,9 @@ describe("Open beside from the palette for a relative other than the nearest", (
     const two = must(rows().find((c) => c.name === "rooms.kinBeside"), "the nearest's row");
     expect(two.title).toBe("Open 2 side by side from this thread");
     expect(two.sub).toMatch(/^Queues chat and Queue notes/);
-    expect(besideTitles()).toEqual(["Open beside: Retry plan"]);
+    // Round two hundred and eighty-eight: the verb, the relative's name, then where, as "Open Old plan in Notes" and the thread's
+    // own button say it (was "Open beside: Retry plan").
+    expect(besideTitles()).toEqual(["Open Retry plan beside this"]);
     const row = must(rows().find((c) => c.name.startsWith(KIN_BESIDE_PREFIX)));
     expect(row.sub).not.toMatch(/\bkin\b|n_r|c1/i);
     expect(row.keywords).toEqual(expect.arrayContaining(["beside", "related", "retry", "plan", "kin"]));

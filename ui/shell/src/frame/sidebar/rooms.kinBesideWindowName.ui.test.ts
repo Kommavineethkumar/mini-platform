@@ -105,15 +105,15 @@ describe("naming the window when two or more show a Browser view", () => {
     // Never an id.
     expect(line.textContent).not.toContain("w3");
     const win = must(line.querySelector<HTMLButtonElement>(".rm-kin-window"));
-    expect(win.title).toBe("Ring buffers is in the window Queues. Show that window");
-    expect(win.getAttribute("aria-label")).toBe("Show Queues, the window Ring buffers is in");
+    expect(win.title).toBe("Show Ring buffers in the window Queues");
+    expect(win.getAttribute("aria-label")).toBe("Show Ring buffers in the window Queues");
     expect(win.title + (win.getAttribute("aria-label") ?? "")).not.toContain("w3");
     const before = layout.value;
     act(() => win.click());
     expect(focusWindow).toHaveBeenCalledTimes(1);
     expect(focusWindow).toHaveBeenCalledWith("w3");
     await settle();
-    expect(politeText.value).toBe("Showing Queues, the window Ring buffers is in.");
+    expect(politeText.value).toBe("Showing Ring buffers in the window Queues.");
     // Nothing moved here: no layout change, no toast, nothing asked of any app.
     expect(layout.value).toBe(before);
     expect(toasts.value).toHaveLength(0);
@@ -167,7 +167,7 @@ describe("naming the window when two or more show a Browser view", () => {
     expect(showTabWindow(TAB)).toBe(true);
     expect(focusWindow).toHaveBeenCalledWith("w3");
     await settle();
-    expect(politeText.value).toBe("Showing the window Ring buffers is in.");
+    expect(politeText.value).toBe("Showing Ring buffers in another window.");
     // A window with no title is not named either.
     peerWindows.value = [peer("w2", "Reading", [[B, "b4"]]), peer("w3", " ", [[B, "b9"]])];
     expect(tabAwayOf(TAB)).toMatchObject({ window: { windowId: "w3" }, name: null });
@@ -216,7 +216,7 @@ describe("a window that shares this window's title", () => {
     expect(focusWindow).toHaveBeenCalledTimes(1);
     expect(focusWindow).toHaveBeenCalledWith("w3");
     await settle();
-    expect(politeText.value).toBe("Showing the window Ring buffers is in.");
+    expect(politeText.value).toBe("Showing Ring buffers in another window.");
     expect(layout.value).toBe(before);
     expect(calls()).toEqual([]);
   });

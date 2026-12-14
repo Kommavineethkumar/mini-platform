@@ -495,6 +495,23 @@ export function tabAwayOf(e: SbEntry | null | undefined): TabAway | null {
   return { tab: e, window: holds ?? (withBrowser.length === 1 ? withBrowser[0] ?? null : null), name: null };
 }
 
+/**
+ * Round two hundred and ninety-one: the one phrase for bringing forward the window that holds a related tab, "Show Durable
+ * queues in the window Queues" (or "… in another window" when its title would not say which), used alike by the pulled
+ * thread's window button (its tooltip and its name), the palette's window row, a cited page's row and button in another
+ * window (kinFoundPage.ts `foundPageWords`), and, as `kinWindowShown`, the status line after the press.
+ */
+export const kinWindowWords = (name: string, window: string | null | undefined): string =>
+  `Show ${name} ${window ? `in the window ${window}` : "in another window"}`;
+/** What the polite status line says once that window was brought forward: "Showing Durable queues in the window Queues." */
+export const kinWindowShown = (name: string, window: string | null | undefined): string =>
+  `Showing ${name} ${window ? `in the window ${window}` : "in another window"}.`;
+/**
+ * Round two hundred and ninety-one: the one phrase for Open beside on a relative, "Open Retry plan beside this", used alike by the
+ * pulled thread's button (its tooltip and its name; the thread calls its own row "this tab" or "this one") and the palette's row.
+ */
+export const kinBesideWords = (name: string): string => `Open ${name} beside this`;
+
 /** Round one hundred and forty-seven: the title of the window that holds the tab `e`, when the words name it, else null. */
 export const awayWindowName = (e: SbEntry): string | null => tabAwayOf(e)?.name ?? null;
 
@@ -517,7 +534,8 @@ export function showTabWindow(e: SbEntry, name: string = e.title): boolean {
   // Round two hundred and thirty-four: that window is also asked to bring the tab itself to the front in the Browser view that
   // holds it (ids only; browser windows, as the desktop's IPC cannot carry it). Never a tab Kin may not show now (`kinMayShow`).
   if (e.ownerInstance && kinMayShow(e)) bus.showTab?.(w.windowId, { view: e.ownerInstance, id: e.id });
-  announce(away.name ? `Showing ${away.name}, the window ${name} is in.` : `Showing the window ${name} is in.`);
+  // Round two hundred and ninety-one: in the words of the button and the palette row that asked for it.
+  announce(kinWindowShown(name, away.name));
   recordLabUse("kin");
   return true;
 }

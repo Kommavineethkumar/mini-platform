@@ -105,6 +105,13 @@ export function knownNotKept(r: Pick<KinRelative, "key">): boolean {
   return !!p?.asked.has(id) && !p.kept.has(id) && p.mark === browserRowsMark.value;
 }
 
+/**
+ * Round two hundred and ninety-one: the one phrase for reopening a closed related tab, "Reopen Lunch menu", used alike by the
+ * pulled thread's button (its tooltip and its name) and the palette's row. A closed note says "Open Old plan in Notes"
+ * (kinFoundNote.ts `foundNoteWords`, the same words as a note a chat made).
+ */
+export const kinReopenWords = (name: string): string => `Reopen ${name}`;
+
 /** Can "Reopen" be offered for this relative: the lab is on, it is a closed Browser tab, not private, and not known to be gone. */
 export function canReopen(r: Pick<KinRelative, "key" | "entry" | "private">): boolean {
   const id = closedTabId(r.key);
@@ -248,7 +255,7 @@ export async function reopenKin(r: Pick<KinRelative, "key" | "entry" | "private"
  * related to what is in front), with Notes' rows as they were when it was asked (`notesRowsMark`). It counts only while Notes
  * has published no other set of rows since, as `kinKeptAtOpen` does for the Browser. Only in memory; null until Notes answered.
  */
-export const kinThereAtOpen = signal<{ mark: string; asked: ReadonlySet<string>; there: ReadonlySet<string> } | null>(null);
+export const kinThereAtOpen = signal<{ mark: string; asked: ReadonlySet<string>; there: ReadonlySet<string>; trash?: ReadonlySet<string> } | null>(null);
 
 /** Changes when Notes publishes another set of rows (a note pinned, unpinned, trashed, restored or newly among the recent). */
 export const notesRowsMark = computed(() => {
@@ -268,6 +275,16 @@ export function knownNotThere(r: Pick<KinRelative, "key">): boolean {
   return !!id && p.asked.has(id) && !p.there.has(id) && p.mark === notesRowsMark.value;
 }
 
+/**
+ * Round two hundred and eighty-eight: whether Notes' same answer also said this closed note is in Trash (rather than deleted
+ * for good), so the palette can say so. False before any answer, for an older Notes that does not say, and once the answer no
+ * longer holds.
+ */
+export function knownInTrash(r: Pick<KinRelative, "key">): boolean {
+  const id = closedNoteId(r.key);
+  return !!id && knownNotThere(r) && !!kinThereAtOpen.value?.trash?.has(id);
+}
+
 /** The closed, non-private notes on a thread, by id, as asked about: each once, at most `KIN_THERE_MAX`. */
 export function closedNoteIds(list: readonly Pick<KinRelative, "key" | "entry" | "private">[]): string[] {
   const ids = new Set<string>();
@@ -278,13 +295,18 @@ export function closedNoteIds(list: readonly Pick<KinRelative, "key" | "entry" |
   return [...ids].slice(0, KIN_THERE_MAX);
 }
 
-/** Notes' answer to `kin:there`, read strictly: the ids it names that were asked, or null when it is not an answer. */
-function thereAnswer(v: unknown, asked: readonly string[]): Set<string> | null {
+/**
+ * Notes' answer to `kin:there`, read strictly: the ids it names that were asked, or null when it is not an answer. Round two
+ * hundred and eighty-eight: and those of the rest it says are in Trash (`trash`; empty when an older Notes does not say).
+ */
+function thereAnswer(v: unknown, asked: readonly string[]): { there: Set<string>; trash: Set<string> } | null {
   if (!v || typeof v !== "object") return null;
-  const there = (v as Record<string, unknown>).there;
+  const { there, trash } = v as Record<string, unknown>;
   if (!Array.isArray(there)) return null;
   const want = new Set(asked);
-  return new Set(there.filter((x): x is string => typeof x === "string" && want.has(x)));
+  const ok = new Set(there.filter((x): x is string => typeof x === "string" && want.has(x)));
+  const bin = new Set(Array.isArray(trash) ? trash.filter((x): x is string => typeof x === "string" && want.has(x) && !ok.has(x)) : []);
+  return { there: ok, trash: bin };
 }
 
 let thereAsk = 0;
@@ -307,8 +329,8 @@ export async function askKinThereAtOpen(list: readonly Pick<KinRelative, "key" |
   try { out = await sidebarQuery(NOTES_APP, "action", { id: first, action: KIN_THERE_ACTION, ids }); }
   catch { out = null; }
   if (my !== thereAsk || !labKin.peek()) return;
-  const there = thereAnswer(out, ids);
-  if (there) kinThereAtOpen.value = { mark, asked: new Set(ids), there };
+  const answer = thereAnswer(out, ids);
+  if (answer) kinThereAtOpen.value = { mark, asked: new Set(ids), there: answer.there, trash: answer.trash };
 }
 
 /**

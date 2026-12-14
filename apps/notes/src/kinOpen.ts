@@ -52,7 +52,8 @@ export function kinStoredNote(v: unknown, id: string): NoteView | "trash" | null
 // about to offer "Open … in Notes" for the closed notes related to what is in front (ui/shell/src/frame/sidebar/kinReopen.ts
 // `askKinThereAtOpen`), never by Notes itself and never a button (no row lists it). It mirrors the Browser's `kin:kept`
 // question: `sidebar.action {id, action: "kin:there", ids: [note ids]}`, ids in and ids out, answered `{done: true, there: [ids]}`
-// with the asked notes a press of Open would still find (the same lookup `sidebar.activate {kin: true}` makes: the live notes
+// (round two hundred and eighty-eight: with `trash: [ids]`, those of the rest that are in Trash) with the asked notes a press of
+// Open would still find (the same lookup `sidebar.activate {kin: true}` makes: the live notes
 // of this personal workspace, or a note older than the newest listed read by its id from this workspace's storage, and not in
 // Trash). It reads only: nothing is opened, written, pinned or published. A question it cannot answer truthfully (a team
 // space, a read that failed, the workspace changed meanwhile) is refused with `conflict`, not `not_found`, so the shell does
@@ -99,22 +100,29 @@ export interface KinThereReads {
  * changed while reading, since then "not there" would not be true. Reads only.
  */
 export async function kinThere(ids: unknown, read: KinThereReads): Promise<string[]> {
+  return (await kinThereAnswer(ids, read)).there;
+}
+
+/**
+ * Kin, round two hundred and eighty-eight: the same answer, with which of the asked notes that are not there are in Trash
+ * (`trash`, in the order asked), so the shell can say "Old plan is in Trash in Notes" rather than only that Notes can't find
+ * it. A note that is neither there nor in Trash was deleted for good (or never was one). Ids only, as `there`; reads only.
+ */
+export async function kinThereAnswer(ids: unknown, read: KinThereReads): Promise<{ there: string[]; trash: string[] }> {
   const asked = kinThereAsked(ids);
-  if (!asked.length) return [];
+  if (!asked.length) return { there: [], trash: [] };
   let live: readonly { id: string }[];
   try { live = await read.live(); } catch { throw new KinThereRefusal("failed"); }
   if (!read.current() || !Array.isArray(live)) throw new KinThereRefusal("failed");
   const listed = new Set(live.map((n) => n?.id));
   const rest = asked.filter((id) => !listed.has(id));
-  let stored: (readonly [string, boolean])[];
+  let stored: (readonly [string, NoteView | "trash" | null])[];
   try {
-    stored = await Promise.all(rest.map(async (id) => {
-      const found = kinStoredNote(await read.stored(id), id);
-      return [id, found !== null && found !== "trash"] as const;
-    }));
+    stored = await Promise.all(rest.map(async (id) => [id, kinStoredNote(await read.stored(id), id)] as const));
   }
   catch { throw new KinThereRefusal("failed"); }
   if (!read.current()) throw new KinThereRefusal("failed");
-  const there = new Set([...asked.filter((id) => listed.has(id)), ...stored.filter(([, ok]) => ok).map(([id]) => id)]);
-  return asked.filter((id) => there.has(id));
+  const there = new Set([...asked.filter((id) => listed.has(id)), ...stored.filter(([, found]) => found !== null && found !== "trash").map(([id]) => id)]);
+  const trash = new Set(stored.filter(([, found]) => found === "trash").map(([id]) => id));
+  return { there: asked.filter((id) => there.has(id)), trash: asked.filter((id) => trash.has(id)) };
 }

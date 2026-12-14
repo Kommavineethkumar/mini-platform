@@ -67,7 +67,7 @@ describe("Open beside, from a pulled thread", () => {
     const items = [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-item")].map((b) => b.getAttribute("aria-label"));
     expect(items).toEqual(["Ring buffers, opened it", "Queue notes, opened from it"]);
     // The note is kin in another app: it can go beside the tab too (rooms.kinBesideApps.ui.test.ts).
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside Durable queues", "Open Queue notes beside Durable queues"]);
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside this", "Open Queue notes beside this"]);
     expect(beside()[0]!.closest("li")!.querySelector(".rm-kin-item")!.getAttribute("aria-label")).toBe("Ring buffers, opened it");
     // From the button, the arrows move on through the thread.
     beside()[0]!.focus();
@@ -103,7 +103,7 @@ describe("Open beside, from a pulled thread", () => {
     layout.value = { mode: 2, items: [v("b", B), v("e", "editor"), { ...v("b2", B), slot: "pane" }] };
     draw();
     press(rowOf("t1").querySelector(".sb-r")!, "k");
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Durable queues beside Ring buffers"]);
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Durable queues beside this"]);
     act(() => beside()[0]!.click());
     expect(shownCols()).toEqual(["b", "b2"]);
     expect(focusedId.value).toBe("b");

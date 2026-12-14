@@ -91,8 +91,9 @@ describe("Notes answers the shell's kin:there question", () => {
     await mount();
     const listed = apiMocks.list.mock.calls.length;
     const out = await ask(["n_older", "n_bin", "n_old", "n_gone", "n_oldbin", "n_1"]);
-    // A live note, a live pinned one, and one older than the newest listed read from storage; not Trash, not gone.
-    expect(out).toEqual({ done: true, there: ["n_older", "n_old", "n_1"] });
+    // A live note, a live pinned one, and one older than the newest listed read from storage; not Trash, not gone. Round two
+    // hundred and eighty-eight: the answer also names those of the rest that are in Trash (n_gone was deleted for good).
+    expect(out).toEqual({ done: true, there: ["n_older", "n_old", "n_1"], trash: ["n_bin", "n_oldbin"] });
     // One list read, and storage read only for the notes the list did not hold.
     expect(apiMocks.list.mock.calls.length).toBe(listed + 1);
     expect(noteReads().map(([k]) => k).sort()).toEqual(["note:n_bin", "note:n_gone", "note:n_oldbin", "note:n_older"]);
@@ -100,6 +101,16 @@ describe("Notes answers the shell's kin:there question", () => {
     expect(writes()).toBe(0);
     expect(ta()).toBeNull();
     expect(host.textContent).not.toMatch(/Trash\. Restore|can't find/);
+  });
+
+  it("names as in Trash only notes in Trash, and none a press of Open would find (round two hundred and eighty-eight)", async () => {
+    await mount();
+    const out = (await ask(["n_bin", "n_old", "n_gone", "n_oldbin"])) as { there: string[]; trash: string[] };
+    expect(out.trash).toEqual(["n_bin", "n_oldbin"]);
+    expect(out.trash.some((id) => out.there.includes(id))).toBe(false);
+    // What a press of Open then does for a note named in Trash: it is not opened.
+    for (const id of out.trash) expect(((await command("activate", { id, kin: true })) as { opened: boolean }).opened).toBe(false);
+    expect(writes()).toBe(0);
   });
 
   it("agrees with what a press of Open then does", async () => {
@@ -114,13 +125,13 @@ describe("Notes answers the shell's kin:there question", () => {
 
   it("drops what is not a note id, counts repeats once and looks at no more than forty", async () => {
     await mount();
-    expect(await ask(["../n_1", 5, null, "n_1", "n_1", "t_abc"])).toEqual({ done: true, there: ["n_1"] });
+    expect(await ask(["../n_1", 5, null, "n_1", "n_1", "t_abc"])).toEqual({ done: true, there: ["n_1"], trash: [] });
     const many = Array.from({ length: 60 }, (_, i) => `n_x${i}`);
     sdk.kvGet.mockClear();
-    expect(await ask(many)).toEqual({ done: true, there: [] });
+    expect(await ask(many)).toEqual({ done: true, there: [], trash: [] });
     expect(noteReads().length).toBe(KIN_THERE_MAX);
-    expect(await ask([])).toEqual({ done: true, there: [] });
-    expect(await command("action", { id: "n_1", action: KIN_THERE_ACTION })).toEqual({ done: true, there: [] });
+    expect(await ask([])).toEqual({ done: true, there: [], trash: [] });
+    expect(await command("action", { id: "n_1", action: KIN_THERE_ACTION })).toEqual({ done: true, there: [], trash: [] });
   });
 
   it("refuses with conflict, never not_found, in a team space, reading nothing", async () => {
@@ -141,7 +152,7 @@ describe("Notes answers the shell's kin:there question", () => {
     await expect(ask(["n_old", "n_older"])).rejects.toMatchObject({ code: "conflict" });
     // Nothing said to the person: the question is the shell's, not theirs.
     expect(host.textContent).not.toContain("Synthetic");
-    expect(await ask(["n_old", "n_older"])).toEqual({ done: true, there: ["n_old", "n_older"] });
+    expect(await ask(["n_old", "n_older"])).toEqual({ done: true, there: ["n_old", "n_older"], trash: [] });
     expect(writes()).toBe(0);
   });
 

@@ -71,7 +71,7 @@ describe("Open beside, across apps", () => {
   it("puts the tab and the note that cites it in two panes, tab on the left, and Undo puts the panes back", async () => {
     draw();
     press(must(rowOf("t1").querySelector(".sb-r")), "k");
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Queue notes beside Ring buffers"]);
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Queue notes beside this"]);
     act(() => must(beside()[0]).click());
     const cols = shown();
     expect(cols.map((c) => c.appId)).toEqual([B, N]);

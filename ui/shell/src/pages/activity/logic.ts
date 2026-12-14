@@ -101,6 +101,24 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
 
 export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey }
 
+/**
+ * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
+ * in the log is never changed, and a read of the log gives new objects for what it read). Each key typed in the search read every
+ * loaded event's detail through `redactSecrets`, `detailMasked` and two `JSON.stringify`s again: about 20 ms a key for 1,000 events.
+ * Kept in a `WeakMap`, so an event no longer loaded takes its words with it; nothing is read until a search asks.
+ */
+const searchWords = new WeakMap<ActivityEvent, string>();
+function wordsOf(e: ActivityEvent): string {
+  let hay = searchWords.get(e);
+  if (hay === undefined) {
+    // The log as written first, so a person typing a number's full digits still finds its row (shown masked); then the line and
+    // the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six).
+    hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventDetailShown(e)].join(" ").toLowerCase();
+    searchWords.set(e, hay);
+  }
+  return hay;
+}
+
 export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
   const since = sinceFor(f.range, now);
   const q = f.q.trim().toLowerCase();
@@ -108,12 +126,7 @@ export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()
     if (e.at < since) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
-    if (q) {
-      // The log as written first, so a person typing a number's full digits still finds its row (shown masked); then the
-      // line and the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six).
-      const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventDetailShown(e)].join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
+    if (q && !wordsOf(e).includes(q)) return false;
     return true;
   });
 }

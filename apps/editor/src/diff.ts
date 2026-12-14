@@ -1,5 +1,7 @@
 // Line diff for the Diff view (pure). `a` is the old side (the saved file), `b` the new side (the buffer).
 
+import { digitsMasked } from "./stainNumber";
+
 export type LineRow = { kind: "ctx" | "add" | "del"; /** Line number on the old side. */ a?: number; /** Line number on the new side. */ b?: number; text: string };
 export type DiffRow = LineRow | { kind: "gap"; count: number };
 
@@ -90,4 +92,39 @@ export function parseUnified(diff: string): { rows: LineRow[]; note?: string } {
     else if (line.trim()) note = line.trim();
   });
   return note ? { rows, note } : { rows };
+}
+
+/**
+ * Round two hundred and eighty-seven: the rows of the Diff view's "Last checkpoint" as they are shown. Files keeps a
+ * checkpoint only when a file is overwritten through it (`files.write.v1`, which the Agent's writes and other apps use, or a
+ * restore), never when the Editor saves, so this diff, which Files works out, is what came into the file from elsewhere. Each
+ * added line is shown with the digits of a card or routing number hidden in place but the last four (a routing number's last
+ * three), as the Agent's request card and the review panel (`ReviewPanel.tsx` `rowsShown`) show the same write, so a line keeps
+ * its characters, its line numbers and its place. Removed lines (what the file held before, the person's own text) and
+ * unchanged lines (the file as the Editor shows it) are as written; "Unsaved changes" (the saved file and the person's own
+ * edits) is not passed through here. The rows given are never changed, and the counts are of them.
+ */
+export const checkpointShown = (rows: readonly DiffRow[]): DiffRow[] => rows.map((r) => (r.kind === "add" ? { ...r, text: digitsMasked(r.text) } : r));
+
+/**
+ * Round two hundred and ninety: the disk version in Compare versions as it is shown. That dialog opens only when the file
+ * changed on disk while the person had unsaved edits, so the change came from elsewhere (a write through Files, the Agent's
+ * among them, or another app). `own` is the text the Editor last loaded or saved for the file, which the person had as theirs
+ * (their draft where the Editor holds none). Each line of `disk` that `own` does not have (an added line of `diffLines(own,
+ * disk)`) is shown with the digits of a card or routing number hidden in place but the last four (a routing number's last
+ * three), as `checkpointShown` shows the lines a write through Files brought in; every other line, and every line break as
+ * read, is as written, so the text keeps its length and its lines. The person's draft is not passed through here. Only for
+ * what is shown: the disk text, the draft and what a save or a reload writes are untouched.
+ */
+export function diskShown(disk: string, own: string): string {
+  const parts = disk.split(/(\r\n?|\n)/);
+  let changed = false;
+  for (const r of diffLines(own, disk)) {
+    if (r.kind !== "add" || r.b === undefined) continue;
+    const at = (r.b - 1) * 2, line = parts[at];
+    if (line === undefined) continue;
+    const shown = digitsMasked(line);
+    if (shown !== line) { parts[at] = shown; changed = true; }
+  }
+  return changed ? parts.join("") : disk;
 }

@@ -10,13 +10,13 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow, notNowLoose } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
-import { awayWindowName, awayWords, kinBesideOthers, kinBesidePlan, openKinBeside, openKinBesidePlan, showTabWindow, stayWords, tabAwayOf, type KinBesidePlan } from "./sidebar/kinBeside";
-import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
+import { awayWindowName, awayWords, kinBesideOthers, kinBesideWords, kinWindowWords, kinBesidePlan, openKinBeside, openKinBesidePlan, showTabWindow, stayWords, tabAwayOf, type KinBesidePlan } from "./sidebar/kinBeside";
+import { foundPageMenu, foundPageOf, foundPagesOf, foundPageTab } from "./sidebar/kinFoundPage";
 import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
-import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
+import { foundNoteMenu, foundNotesOf, foundNoteWords } from "./sidebar/kinFoundNote";
 import { foundChatOf, openFoundChat, type FoundChat } from "./sidebar/kinFoundChat";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
-import { askKinKeptAtOpen, askKinThereAtOpen, canOpenNote, canReopen, knownNotKept, knownNotThere, openKinNote, reopenKin } from "./sidebar/kinReopen";
+import { askKinKeptAtOpen, askKinThereAtOpen, canOpenNote, canReopen, kinReopenWords, knownInTrash, knownNotKept, knownNotThere, openKinNote, reopenKin } from "./sidebar/kinReopen";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -59,6 +59,15 @@ function kinFront(): { key: string; entry: SbEntry; list: KinRelative[] } | null
 }
 export function kinTarget(): string | null {
   return kinFront()?.key ?? null;
+}
+/**
+ * Kin, round two hundred and eighty-eight: a thread lists what it came from drawn from where it started (the farthest back
+ * first), then what came from it. The palette's rows for single relatives go nearest first instead (fewest steps, then as the
+ * thread lists them), as the thread's own Open beside picks its nearest (kinBeside.ts `besideNearestFirst`), so the closest
+ * relatives are the ones a short list keeps.
+ */
+function nearestFirst(list: readonly KinRelative[]): KinRelative[] {
+  return list.map((r, i) => ({ r, i })).sort((x, y) => (x.r.depth ?? 1) - (y.r.depth ?? 1) || x.i - y.i).map(({ r }) => r);
 }
 /**
  * "Stack N tabs from this thread": what the pulled thread's own "Stack N tabs" would gather for the tab in front, without
@@ -124,7 +133,10 @@ export function kinBesidePaletteCommands(): PaletteRow[] {
   return t.list.map((r) => {
     const name = kinBesideName(r);
     return {
-      name, title: `Open beside: ${kinName(r)}`, sub: "Something related to what is in front, in a pane beside it, with Undo",
+      // Round two hundred and eighty-eight: the verb, then the relative's name, then where, as "Open Old plan in Notes" and the
+      // thread's own button ("Open Retry plan beside Back pressure") say it; it was "Open beside: Retry plan". Round two hundred
+      // and ninety-one: one phrase for the thread's button and this row (kinBeside.ts `kinBesideWords`).
+      name, title: kinBesideWords(kinName(r)), sub: "Something related to what is in front, in a pane beside it, with Undo",
       keywords: ["kin", "related", "beside", "side by side", "split", "pane", "thread", ...kinName(r).toLowerCase().split(/\s+/).filter(Boolean)],
       icon: "beside", available: () => !!besideTargets()?.list.some((x) => kinBesideName(x) === name),
     };
@@ -156,12 +168,25 @@ type WindowTarget = { r: KinRelative; tab: SbEntry; window: string | null };
 function windowTargets(): WindowTarget[] {
   const f = kinFront();
   if (!f) return [];
+  // Round two hundred and eighty-eight: a tab that a page the chat in front cited already brings forward ("Show Durable queues
+  // in the window Queues", kinPagePaletteCommands) is left out here, so one act is offered once.
+  const cited = citedAwayTabs();
   const out: WindowTarget[] = [];
-  for (const r of f.list) {
+  for (const r of nearestFirst(f.list)) {
     if (out.length >= KIN_WINDOW_PALETTE_MAX) break;
     // As the thread's window button: never a private relative, and only when the shell knows which window holds the tab.
     const away = r.private || !r.entry ? null : tabAwayOf(r.entry);
-    if (away?.window) out.push({ r, tab: away.tab, window: away.name });
+    if (away?.window && !cited.has(keyOf(away.tab))) out.push({ r, tab: away.tab, window: away.name });
+  }
+  return out;
+}
+/** The tabs in other windows that the palette's cited-page rows bring forward (round two hundred and twenty-eight), by key. */
+function citedAwayTabs(): Set<string> {
+  const out = new Set<string>();
+  for (const e of kinPageTargets()) {
+    const url = foundPageOf({ entry: e, private: false });
+    const found = url ? foundPageTab(url) : null;
+    if (found?.away) out.add(keyOf(found.tab));
   }
   return out;
 }
@@ -170,8 +195,10 @@ export function kinWindowPaletteCommands(): PaletteRow[] {
   return windowTargets().map(({ r, window }) => {
     const name = kinWindowName(r);
     return {
-      name, title: `Show the window with ${kinName(r)}`,
-      sub: window ? `A related tab in the window ${window}, brought to the front` : "A related tab in another window, brought to the front",
+      // Round two hundred and eighty-eight: the same words as a cited page's row for the same act (kinFoundPage.ts
+      // `foundPageWords`), with the tab's name right after the verb; it was "Show the window with Durable queues".
+      name, title: kinWindowWords(kinName(r), window),
+      sub: "A related tab in another window, brought to the front",
       keywords: ["kin", "related", "window", "other window", "show", "switch", "tab", "thread", ...nameWords(kinName(r)), ...(window ? nameWords(window) : [])],
       icon: "window", available: () => windowTargets().some((x) => kinWindowName(x.r) === name),
     };
@@ -286,7 +313,8 @@ type ClosedKind = "tab" | "note";
 function closedTargets(kind: ClosedKind): KinRelative[] {
   const f = kinFront();
   if (!f) return [];
-  return f.list.filter((r) => (kind === "tab" ? canReopen(r) : canOpenNote(r))).slice(0, KIN_CLOSED_PALETTE_MAX);
+  // Round two hundred and eighty-eight: nearest first, so a short list keeps the closest.
+  return nearestFirst(f.list).filter((r) => (kind === "tab" ? canReopen(r) : canOpenNote(r))).slice(0, KIN_CLOSED_PALETTE_MAX);
 }
 /** The palette name of a closed relative: by its key, never by its place, so a press after the thread changed never reaches another. */
 export const kinClosedName = (r: Pick<KinRelative, "key">, kind: ClosedKind): string => `${kind === "tab" ? KIN_REOPEN_PREFIX : KIN_CLOSED_NOTE_PREFIX}${encodeURIComponent(r.key)}`;
@@ -298,7 +326,7 @@ export function kinClosedPaletteCommands(): PaletteRow[] {
   for (const r of closedTargets("tab")) {
     const name = kinClosedName(r, "tab");
     rows.push({
-      name, title: `Reopen ${kinName(r)}`, sub: "A closed tab related to what is in front, reopened in the background, with Undo",
+      name, title: kinReopenWords(kinName(r)), sub: "A closed tab related to what is in front, reopened in the background, with Undo",
       keywords: ["kin", "related", "reopen", "closed", "tab", "bring back", "restore", "thread", ...nameWords(kinName(r))],
       icon: "history", available: () => closedTargets("tab").some((x) => kinClosedName(x, "tab") === name),
     });
@@ -306,7 +334,7 @@ export function kinClosedPaletteCommands(): PaletteRow[] {
   for (const r of closedTargets("note")) {
     const name = kinClosedName(r, "note");
     rows.push({
-      name, title: `Open ${kinName(r)} in Notes`, sub: "A note related to what is in front that is not in the sidebar now",
+      name, title: foundNoteWords(kinName(r)), sub: "A note related to what is in front that is not in the sidebar now",
       keywords: ["kin", "related", "note", "notes", "closed", "open", "thread", ...nameWords(kinName(r))],
       icon: "note", available: () => closedTargets("note").some((x) => kinClosedName(x, "note") === name),
     });
@@ -330,7 +358,8 @@ export function runKinClosedCommand(name: string): boolean {
     // Round two hundred and eighty-two: still on the thread, but Notes answered, as the palette opened, that Open would not
     // find it (in Trash, or gone): say so, as Notes' own refusal would.
     const lost = kind === "note" ? kinFront()?.list.find((x) => kinClosedName(x, "note") === name && !x.entry && !x.private && knownNotThere(x)) : undefined;
-    if (lost) return notOffered(`Notes can't find ${kinName(lost)} in this workspace now, so nothing opened.`);
+    // Round two hundred and eighty-eight: and when Notes said it is in Trash, say that, and how to bring it back.
+    if (lost) return notOffered(knownInTrash(lost) ? `${kinName(lost)} is in Trash in Notes, so nothing opened. Restore it in Notes to open it.` : `Notes can't find ${kinName(lost)} in this workspace now, so nothing opened.`);
     return notOffered(kind === "tab" ? "That closed tab is no longer related to what is in front, so nothing was reopened." : "That note is no longer related to what is in front, so nothing opened.");
   }
   void (kind === "tab" ? reopenKin(r, kinName(r)) : openKinNote(r, kinName(r)));
@@ -634,3 +663,76 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },
   { name: "rooms.orderRecent", title: "Order rooms by recency", sub: "The Room list back in the order you last visited them", keywords: ["room", "rooms", "order", "sort", "recency", "recent", "drift", "back"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value === "pull" },
 ];
+/**
+ * Kin, round two hundred and eighty-eight: every palette row that acts on one related thing of what is in front ("Reopen Lunch
+ * menu", "Open Old plan in Notes", "Open Retry plan beside this", "Show Durable queues in the window Queues"), in one list,
+ * nearest relative first (rather than all of one kind, then the next), as commands.ts lists them. `found` are the palette's
+ * rows for what the chat in front cited or made (pages, files, notes): a closed note that one of those rows already opens
+ * ("Open Queue plan in Notes" for the note that chat made, kept by a room after it left the sidebar) is left out, so the
+ * person never meets two rows for one act. Round two hundred and ninety-one: that is matched by who the rows are, not by their
+ * words (`madeTwins`), so a different note with the same title keeps its row. Empty with the lab off.
+ */
+export function kinRelativePaletteCommands(found: readonly Pick<PaletteRow, "name">[] = []): PaletteRow[] {
+  const rows = [...kinClosedPaletteCommands(), ...kinBesidePaletteCommands(), ...kinWindowPaletteCommands()];
+  if (!rows.length) return rows;
+  const f = kinFront();
+  if (!f) return rows;
+  const twins = madeTwins(f, found);
+  const kept = twins.size ? rows.filter((r) => !(r.name.startsWith(KIN_CLOSED_NOTE_PREFIX) && twins.has(keyIn(r.name, KIN_CLOSED_NOTE_PREFIX)))) : rows;
+  if (kept.length < 2) return kept;
+  const rank = new Map(nearestFirst(f.list).map((r, i) => [r.key, i] as const));
+  const at = (name: string): number => {
+    const p = KIN_ONE_PREFIXES().find((x) => name.startsWith(x));
+    return rank.get(p ? keyIn(name, p) : "") ?? Number.MAX_SAFE_INTEGER;
+  };
+  return kept.map((r, i) => ({ r, i, n: at(r.name) })).sort((x, y) => x.n - y.n || x.i - y.i).map(({ r }) => r);
+}
+/** The key or id a palette row's name carries after `prefix`, or "" when it is not one or cannot be read. */
+function keyIn(name: string, prefix: string): string {
+  if (!name.startsWith(prefix)) return "";
+  try { return decodeURIComponent(name.slice(prefix.length)); } catch { return ""; }
+}
+/**
+ * Kin, round two hundred and ninety-one: the closed notes on the thread of what is in front (`f`) that a found note's palette
+ * row (`found`, kinNotePaletteCommands) already opens, by their relatives' keys. Round two hundred and eighty-eight dropped a
+ * closed note's row whenever any found row read the same, so two different notes of one title showed one row. Now a pair is
+ * made only by who the rows are, inside the shell: the found row is one the chat in front lists itself (its own `found:` row,
+ * named in the palette by its id) whose `made` link names that chat, and the closed note is a Notes note (its key) whose own
+ * `made` link, as Notes published it and a room kept it, names that very chat, one step away. Each found row stands for one
+ * note, so it pairs with at most one closed note, nearest first. The Agent's row never carries its note's id (ids stay with the
+ * Agent), so among the notes this one chat made, the name both rows give the note says which is which; a note the chat did not
+ * make, or a second note of the same name with no found row of its own, keeps its row. Nothing is asked, kept or sent.
+ */
+function madeTwins(f: { list: KinRelative[] }, found: readonly Pick<PaletteRow, "name">[]): Set<string> {
+  const twins = new Set<string>();
+  const made = nearestFirst(f.list).filter((r) => r.dir === "to" && r.rel === "made" && (r.depth ?? 1) === 1 && canOpenNote(r));
+  if (!made.length) return twins;
+  const targets = kinNoteTargets();
+  for (const row of found) {
+    const id = keyIn(row.name, KIN_NOTE_PREFIX);
+    const e = id ? targets.find((x) => x.id === id) : undefined;
+    const m = e && ofFrontChat(e, ["made"]) ? foundNoteMenu(e) : null;
+    if (!m) continue;
+    const twin = made.find((r) => !twins.has(r.key) && kinName(r) === m.name);
+    if (twin) twins.add(twin.key);
+  }
+  return twins;
+}
+/** The names of palette rows that act on one related thing: a cited page, a made file or note, and the relatives above. */
+const KIN_ONE_PREFIXES = (): readonly string[] => [KIN_PAGE_PREFIX, KIN_FILE_PREFIX, KIN_NOTE_PREFIX, KIN_REOPEN_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_BESIDE_PREFIX, KIN_WINDOW_PREFIX];
+export const isKinOneRow = (name: string): boolean => KIN_ONE_PREFIXES().some((p) => name.startsWith(p));
+/**
+ * Kin, round two hundred and eighty-eight: how many rows that act on one related thing the palette shows at once. With a rich
+ * thread (closed tabs and notes, tabs here and in other windows, the chat's pages) and a word like "related", every one of them
+ * matched, a dozen or more beside the thread's own rows, past SIMPLE_FIRST's budget of about ten for a menu. The palette keeps
+ * the first four of them as it ranks them (so a relative's own name, typed, still finds it first, however far it is), and the
+ * rest are one press away on "Show what is related to this", which lists the whole thread in the sidebar with its buttons.
+ */
+export const KIN_ONE_PALETTE_SHOWN = 4;
+/** The palette's ranked rows with only the first `KIN_ONE_PALETTE_SHOWN` single-relative Kin rows kept; as it was with the lab off. */
+export function kinOneRowsCapped<T extends { id: string }>(items: T[], max = KIN_ONE_PALETTE_SHOWN): T[] {
+  if (!labKin.peek()) return items;
+  let n = 0;
+  const out = items.filter((i) => !i.id.startsWith("command:") || !isKinOneRow(i.id.slice("command:".length)) || ++n <= max);
+  return n > max ? out : items;
+}

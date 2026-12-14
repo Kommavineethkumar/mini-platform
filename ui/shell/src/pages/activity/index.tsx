@@ -1,6 +1,10 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
+// Round two hundred and ninety-two: with a thousand events loaded, each cell (`Kept`) is drawn again only when its event or what it
+// reads besides changes, so a new event arriving draws the rows the log's head brought, not every row; the Time column's full date
+// comes from a kept formatter (`fullTime`), and the search reads each event's words once (`applyFilter`).
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -24,6 +28,15 @@ import { whyFailed } from "./whyFailed";
 import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventSummaryShown, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
+
+/**
+ * Round two hundred and ninety-two: a cell drawn again only when its event, or something else it reads (`deps`), changes. An event
+ * in the log is never changed, and a read of the log gives new objects only for the events it read, so the same object shows the
+ * same words; `deps` names everything else `draw` reads (the day today, the app names, a lab's switch, Show calls).
+ */
+const Kept = memo(function Kept({ e, draw }: { e: ActivityEvent; deps: readonly unknown[]; draw: (e: ActivityEvent) => ComponentChildren }) {
+  return <>{draw(e)}</>;
+}, (a, b) => a.e === b.e && a.deps.length === b.deps.length && a.deps.every((d, i) => d === b.deps[i]));
 
 export function ActivityPage(props: PageProps) {
   const events = useLoad(() => api.activity({ limit: ACTIVITY_CHUNK_SIZE }), [], { cacheKey: "activity:head" });
@@ -124,6 +137,17 @@ export function ActivityPage(props: PageProps) {
   const whoItems = useMemo(() => (who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }]), [who, actor]);
   const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))], [all, names]);
 
+  // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
+  // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
+  const premended = labPremended.value;
+  const timeDeps = [new Date().toDateString()];
+  const whoDeps = [names, callOn];
+  const whatDeps = [callsShown, callOn, actionMap];
+  const resultDeps = [premended];
+  // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
+  // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
+  const filterKey = `${actor}\0${app}\0${range}\0${q}`;
+
   const doExport = () => {
     const { name, body } = exportPayload(rows, names);
     const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
@@ -166,16 +190,16 @@ export function ActivityPage(props: PageProps) {
 
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder}
+          : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
-                { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
-                { key: "who", title: "Who", width: 170, render: (e) => {
+                { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
+                { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
                   const origin = originOf(e);
                   const tag = origin?.tag;
                   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
-                } },
-                { key: "what", title: "What", render: (e) => {
+                }} /> },
+                { key: "what", title: "What", render: (e) => <Kept e={e} deps={whatDeps} draw={(e) => {
                   const call = callsShown ? callOf(e) : null;
                   if (!call) return <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>;
                   return (
@@ -184,13 +208,13 @@ export function ActivityPage(props: PageProps) {
                       <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{callLineShown(call.line)}</code>
                     </span>
                   );
-                } },
-                { key: "dec", title: "Result", width: 160, render: (e) => {
+                }} /> },
+                { key: "dec", title: "Result", width: 160, render: (e) => <Kept e={e} deps={resultDeps} draw={(e) => {
                   const r = resultView(e);
                   // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
-                  const refused = labPremended.value ? whyFailed(e)?.pill : undefined;
+                  const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
-                } },
+                }} /> },
               ]} />}
         {events.error && events.data && (labPremended.value
           ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>

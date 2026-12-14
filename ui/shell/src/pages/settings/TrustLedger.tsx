@@ -69,9 +69,10 @@
 // find keys and printing draw them all at once first (`drawAllNow`), so the browser's own find and Tab past the first rows reach
 // every line; the listeners last only while the ledger is open and filling.
 import "./trustLedger.css";
-import { options, type ComponentChildren } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
+import { FIRST_ROWS, ROWS_PER_CHUNK, afterPaint, drawNow, isFindKey, lastStop } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
 import { api } from "../../api/client";
@@ -145,41 +146,11 @@ export function openAgentMode(from?: Element | null): void {
  */
 export const SUMMARY_SAY_MS = 500;
 
-/**
- * Round two hundred and eighty-three: as the ledger first fills with many lines, the first `FIRST_ROWS` rows are drawn at once and
- * the rest after the first paint, `ROWS_PER_CHUNK` at a time, in reading order, until every row is drawn; from then on every list
- * is drawn whole. A link to a line, an app's areas and every press that moves the keyboard draw them all at once first.
- */
-export const FIRST_ROWS = 60;
-export const ROWS_PER_CHUNK = 120;
-/**
- * Round two hundred and eighty-six: the keys that open or step the browser's own find (Ctrl or Cmd with F, F3 and Shift with F3).
- * A key that only looks like one draws every row a little early, which is harmless.
- */
-export const isFindKey = (e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean =>
-  e.key === "F3" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "f" || e.key === "F" || e.code === "KeyF"));
-/** What sequential focus navigation stops on, for the list's last stop after a Shift+Tab into it from below. */
-const TAB_STOPS = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]';
-const lastStop = (box: HTMLElement): HTMLElement | undefined =>
-  [...box.querySelectorAll<HTMLElement>(TAB_STOPS)].filter((el) => el.tabIndex >= 0).at(-1);
-/**
- * Run `set` and draw what it changes now, before the event that asked returns (a key's own default, the print's layout), as the
- * shell's `openOnStage` does: Preact draws a change on its next turn, which is too late for a Tab or the browser's find. Only
- * from an event's listener, never while Preact is drawing.
- */
-function drawNow(set: () => void): void {
-  const previous = options.debounceRendering;
-  let draw: (() => void) | undefined;
-  options.debounceRendering = (render) => { draw = render; };
-  try { set(); draw?.(); } finally { options.debounceRendering = previous; }
-}
-/** Run `fn` once the next frame has been painted (a frame, then a task); returns a cancel, so an effect can return it. */
-function afterPaint(fn: () => void): () => void {
-  let t: ReturnType<typeof setTimeout> | undefined;
-  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => { t = setTimeout(fn, 0); }) : undefined;
-  if (raf === undefined) t = setTimeout(fn, 0);
-  return () => { if (raf !== undefined) cancelAnimationFrame(raf); if (t !== undefined) clearTimeout(t); };
-}
+// Round two hundred and eighty-three's `FIRST_ROWS` and `ROWS_PER_CHUNK` (as the ledger first fills with many lines, the first rows are
+// drawn at once and the rest after the first paint, a chunk at a time, in reading order) and round two hundred and eighty-six's
+// `isFindKey`, `lastStop`, `drawNow` and `afterPaint` live in ../common/rowFill.ts since round two hundred and ninety-two, so the
+// Requests page's lists fill the same way; they are unchanged.
+export { FIRST_ROWS, ROWS_PER_CHUNK, isFindKey } from "../common/rowFill";
 
 /**
  * Words a polite live region says: a change no typing made at once, else `SUMMARY_SAY_MS` after the last key typed in the search
