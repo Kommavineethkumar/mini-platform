@@ -149,6 +149,33 @@ it("checks an uncertain create without guessing after a 404 from an older Portal
   expect(codes()).toEqual([]);
 });
 
+it("reads the exact invite again after Portal returns an incomplete receipt", async () => {
+  let checks = 0;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Fixture create reply lost");
+    if (route.includes("/operations/")) {
+      if (++checks === 1) return { recovered: false };
+      return { recovered: true, invite: invite("issued", "one@acme.test", "accepted"), token: "never-display-this" };
+    }
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await click("Check invitation");
+  await text("Portal did not confirm the exact invitation.");
+  await click("Check invitation");
+  await vi.waitFor(() => expect(root.textContent, "retry reads the accepted invitation").toContain("This teammate already accepted."));
+  expect(checks).toBe(2);
+  const operation = (need(posts()[0], "first post")[3] as InviteInput).operationId;
+  expect(fx.request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/operations/")))
+    .toEqual([[fx.account, "GET", `${path()}/operations/${operation}`, undefined],
+      [fx.account, "GET", `${path()}/operations/${operation}`, undefined]]);
+  expect(posts()).toHaveLength(1);
+  expect(codes()).toEqual([]);
+});
+
 it("does not create an invitation from a dismissed Portal composer", async () => {
   fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
     method === "POST" ? { invite: invite("fixture", "one@acme.test") } : fallback(route));

@@ -1079,9 +1079,9 @@ export async function createInvite(o: string, body: InviteInput, targetAccount?:
   return { email: body.email, invite: r?.invite, token: r?.token, url: r?.url ?? undefined, recovered: r?.recovered };
 }
 export const findInviteOperation = (account: string, org: string, operation: string) =>
-  req<InviteResponse>("GET", `/orgs/${enc(org)}/invites/operations/${enc(operation)}`, undefined, account);
+  readForExplicitCheck<InviteResponse>(account, `/orgs/${enc(org)}/invites/operations/${enc(operation)}`);
 export const findInviteReplacement = (account: string, org: string, prior: string) =>
-  req<InviteResponse>("GET", replacementPath(org, prior), undefined, account);
+  readForExplicitCheck<InviteResponse>(account, replacementPath(org, prior));
 export const replacePendingInvite = (account: string, org: string, prior: string) =>
   req<InviteResponse>("POST", replacementPath(org, prior), {}, account);
 export const revokeInvite = (o: string, id: string) => req("DELETE", `/orgs/${enc(o)}/invites/${enc(id)}`);
