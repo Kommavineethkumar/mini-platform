@@ -28094,3 +28094,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the saved checkpoint’s read-only revocation check keyboard-focusable while pending and retryable after an unconfirmed result. Move focus to the exact terminal status only if the same check still owns it. Preserve single-flight, context guards and zero share or revocation writes.
 
 **Verification:** Two regressions failed on old UI; all five focused offline tests and Agent TypeScript passed. No live network, native app test, or deployment.
+
+## Prompt 3314: Browser Close duplicate tabs preserves distinct tab groups
+
+**Status:** Verified on main (e49b6bfce9372228c49d0a2a7d184a93efeff3d1). Not deployed.
+
+**Prompt:** Treat matching pages as duplicates only within the same exact tab group or when both are ungrouped. Preserve copies in independent same-name groups and skip any chosen tab moved before or during the close, without creating a false Recent or Undo entry. Ordinary duplicates in the same group still close and Undo works.
+
+**Verification:** Four original-source behavior cases failed as expected. Candidate passed 129 offline Browser tests and Browser TypeScript; no installed/native retest or deployment.
