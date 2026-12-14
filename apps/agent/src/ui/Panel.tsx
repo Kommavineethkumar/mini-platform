@@ -22,6 +22,7 @@ import { runEnded } from "./panel/Results";
 import { PanelThread } from "./panel/Thread";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
+import { relayPlaneDrag } from "./planeDrag";
 
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
 
@@ -133,19 +134,27 @@ export function Panel({ c }: { c: Controller }) {
   // The shell's panel header already names the app: hosted, the switcher alone says which chat or bot this is.
   const [hosted] = useState(inShell);
   const title = s.conv?.title || "Agent";
+  // As the side column the shell draws no header of its own: this row is the panel's only one and carries its More and Close.
+  const [merged, setMerged] = useState(false);
   // The shell says when this panel sits clear on the plane (the rightmost column, design brief D5); the document then drops its ground.
   useEffect(() => {
     const root = document.documentElement;
     const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: unknown; on?: unknown } | null;
+      const d = e.data as { type?: unknown; on?: unknown; merged?: unknown } | null;
       if (e.source !== window.parent || d?.type !== "mini:plane") return;
       if (d.on === true) root.dataset.plane = ""; else delete root.dataset.plane;
+      setMerged(d.merged === true);
     };
     window.addEventListener("message", onMessage);
     // Say the listener is attached: the shell may have spoken before this mounted, and answers with the current state.
     if (window.parent !== window) window.parent.postMessage({ type: "mini:plane-ready" }, "*");
     return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; };
   }, []);
+  // The pane's View options, opened by the shell under this button (its rect is in this document's coordinates).
+  const viewOptions = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    window.parent.postMessage({ type: "mini:plane-menu", x: r.right, y: r.bottom }, "*");
+  };
   useEffect(() => {
     if (!s.ready) return;
     try {
@@ -174,7 +183,8 @@ export function Panel({ c }: { c: Controller }) {
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
-      <header class={`ag-head${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
+      {/* Merged, the row's empty part drags the pane, as the shell's header did (planeDrag.ts). */}
+      <header class={`ag-head${hosted ? " hosted" : ""}${merged ? " merged" : ""}`} data-mini-region="header" data-mini-region-label="Header" onPointerDown={merged ? (e) => relayPlaneDrag(e, e.currentTarget as HTMLElement) : undefined}>
         {!hosted && (
           <>
             <span class="crumb"><Icon name="agent" size={14} color="var(--muted)" />Agent</span>
@@ -187,6 +197,12 @@ export function Panel({ c }: { c: Controller }) {
         <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
+        {merged && (
+          <>
+            <IconButton icon="more" label="View options" onClick={viewOptions} />
+            <IconButton icon="x" label="Close agent panel" onClick={() => c.mini.ui.close()} />
+          </>
+        )}
       </header>
       <div class="ag-scroll" ref={follow.attach} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">

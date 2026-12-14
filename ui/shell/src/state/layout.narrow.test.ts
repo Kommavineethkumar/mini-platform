@@ -34,3 +34,18 @@ describe("pane tracks on whole pixels", () => {
     expect(pixelTracks([1, 9], 700)).toBe(`${MIN_PANE}px 1px minmax(280px, 1fr)`);
   });
 });
+
+import { SIDE_COLUMN_W } from "./layout";
+describe("the Agent panel as a side column", () => {
+  it("keeps its own narrow width while the page takes the rest of a wide stage", () => {
+    expect(pixelTracks([1, 1], 1400, MIN_PANE, PANE_GAP, SIDE_COLUMN_W)).toBe(`minmax(280px, 1fr) 1px ${SIDE_COLUMN_W}px`);
+    expect(pixelTracks([1, 1], 2000, MIN_PANE, PANE_GAP, SIDE_COLUMN_W)).toBe(`minmax(280px, 1fr) 1px ${SIDE_COLUMN_W}px`);
+  });
+  it("keeps a dragged width, and the other columns still share what it leaves", () => {
+    expect(pixelTracks([1, 1, 1], 1201, MIN_PANE, PANE_GAP, 420)).toBe("390px 1px minmax(280px, 1fr) 1px 420px");
+  });
+  it("never takes another column's minimum or drops under its own", () => {
+    expect(pixelTracks([1, 1], 700, MIN_PANE, PANE_GAP, 600)).toBe(`minmax(280px, 1fr) 1px ${699 - MIN_PANE}px`);
+    expect(pixelTracks([1, 1], 1400, MIN_PANE, PANE_GAP, 100)).toBe(`minmax(280px, 1fr) 1px ${MIN_PANE}px`);
+  });
+});

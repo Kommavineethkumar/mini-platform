@@ -1356,6 +1356,8 @@ button.todo-strip:hover { background: var(--hover); }
 }
 
 .ag-head.hosted { border-bottom: 0; }
+/* The side column's one header row (Panel.tsx merged): its empty part is the pane's drag handle, so a touch there drags, not scrolls. */
+.ag-head.merged { touch-action: none; -webkit-user-select: none; user-select: none; }
 /* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
 .ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, var(--art-coral) 80%, var(--art-white)); }
 .ag-hero .ag-scroll, .ag-hero .ag-thread-pane { display: none; }

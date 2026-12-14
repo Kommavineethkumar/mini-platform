@@ -42,7 +42,7 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
-import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
+import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -395,6 +395,8 @@ export const activeLabel = computed(() => {
 });
 
 export const focused = computed<ViewItem | null>(() => findItem(layout.value, focusedId.value) ?? columns(layout.value)[0] ?? null);
+/** The view the sidebar follows: the focused one, except the Agent's side pane, which leaves the sidebar on the view beside it. */
+export const sidebarFocused = computed<ViewItem | null>(() => sidebarViewOf(layout.value, focused.value, agentApp.value?.id));
 
 /** At or under this window width the top band has no room for a title (styles.css hides `.tb-title` at the same width). */
 export const BAND_TITLE_HIDDEN_AT = 1000;
@@ -910,6 +912,10 @@ export function openView(req: OpenRequest): string | null {
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
     if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
+    // gets it on the right of what is open, never in place of the page the person asked about.
+    if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&
+      app.id === agentApp.peek()?.id && agentPanelView({ id: app.id, views: app.manifest.views }) === viewId) req = { ...req, placement: "beside" };
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
@@ -1283,16 +1289,18 @@ export function openBeside(id: string) {
   openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
 /**
- * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
- * panel is free, else as a pane beside what is open; pressed again, close it wherever it is (state/agentPanel.ts).
+ * The Agent button (flow SHL-07): open the Agent's panel view as a pane on the right of what is open; in front of a
+ * Browser page, the Browser opens it with the page attached. Pressed again, close it wherever it is (state/agentPanel.ts).
  */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, !isRuntimeWindow && sidePanelRoom.peek());
+  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.peek(), BROWSER_APP_ID);
   if (step.kind === "close") closeView(step.id);
-  else if (step.kind === "side") openView({ appId: ag.id, viewId: step.viewId, slot: "sidebar-panel" });
-  else openView({ appId: ag.id, slot: "pane", placement: "beside" });
+  else if (step.kind === "page") {
+    const itemId = step.itemId;
+    void import("../frame/appCommand").then((m) => m.notifyView(itemId, "browser.askAgent")).catch(() => {});
+  } else openView({ appId: ag.id, ...(step.viewId ? { viewId: step.viewId } : {}), slot: "pane", placement: "beside" });
 }
 /** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
 export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });

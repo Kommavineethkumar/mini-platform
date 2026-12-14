@@ -15,7 +15,7 @@ import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
 
-const MENU_W = 252;
+export const MENU_W = 252;
 
 /** SIMPLE_FIRST's budget for a menu: about 10 rows. */
 export const VIEW_MENU_BUDGET = 10;

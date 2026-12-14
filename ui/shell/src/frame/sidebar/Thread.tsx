@@ -34,7 +34,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, sidebarSheet, toast } from "../../state/store";
+import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -66,7 +66,7 @@ const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
 function viewOf(): View {
-  const f = focused.value;
+  const f = sidebarFocused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
   return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
@@ -165,7 +165,7 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
   const s = strip.value;
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
-  const f = focused.value;
+  const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
   const create = toolbar?.items.find((item) => item.id === "menu:newTab");
   const downloads = toolbar?.items.find((item) => item.id === "downloads");

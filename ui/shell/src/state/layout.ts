@@ -282,21 +282,36 @@ export function shownColumn(slots: readonly (ViewItem | null)[], focusId: string
  * least MIN_PANE); the last takes what is left, so the fraction lands in one pane and every edge, seam and grip sits on a
  * whole pixel (fr tracks put them on fractions, which blur at 1x). Null before the stage is measured or for one column.
  */
-export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP): string | null {
+export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP, sideW: number | null = null): string | null {
   const n = colW.length;
   if (n < 2 || stageW <= 0) return null;
   const avail = Math.floor(stageW) - (n - 1) * gap;
-  const sum = colW.reduce((a, b) => a + b, 0) || n;
+  const side = sideW === null ? 0 : sideColumnWidth(sideW, avail, n, min);
+  // With a side column (the Agent panel on the plane) the others share what it leaves; it keeps its own width.
+  const flex = side ? n - 1 : n;
+  const share = avail - side;
+  const sum = colW.slice(0, flex).reduce((a, b) => a + b, 0) || flex;
   const out: string[] = [];
   let used = 0;
-  for (let i = 0; i < n - 1; i++) {
-    const room = avail - used - (n - 1 - i) * min; // what this column may take and still leave the rest their minimum
-    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * avail)));
+  for (let i = 0; i < flex - 1; i++) {
+    const room = share - used - (flex - 1 - i) * min; // what this column may take and still leave the rest their minimum
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * share)));
     used += px;
     out.push(`${px}px`);
   }
-  out.push(`minmax(${Math.max(0, Math.min(min, avail - used))}px, 1fr)`);
+  out.push(`minmax(${Math.max(0, Math.min(min, share - used))}px, 1fr)`);
+  if (side) out.push(`${side}px`);
   return out.join(` ${gap}px `);
+}
+
+/**
+ * The Agent panel as the rightmost column on the plane is a side column, like the sidebar on the left: a narrow width of its
+ * own (`SIDE_COLUMN_W` until the person drags the grip, which stores pixels), never a share of the stage that grows with the
+ * window. It keeps at least MIN_PANE and leaves every other column its minimum.
+ */
+export const SIDE_COLUMN_W = 360;
+export function sideColumnWidth(width: number, avail: number, n: number, min = MIN_PANE): number {
+  return Math.max(min, Math.min(Math.round(width), avail - (n - 1) * min));
 }
 
 export function maxPanesFor(width: number): Mode {
