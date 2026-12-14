@@ -280,7 +280,12 @@ export function Main() {
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
-  const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
+  const readerPrefsEdited = useRef(false);
+  const setPrefs = (p: ReaderPrefs) => {
+    readerPrefsEdited.current = true;
+    setPrefsState(p);
+    void mini.kv.set(KV.readerPrefs, p).catch(() => {});
+  };
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -464,6 +469,8 @@ export function Main() {
     onResize();
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
+      // An appearance change made while startup was reading takes precedence over that older snapshot.
+      if (readerPrefsEdited.current) return;
       if (p && p.font && p.theme && p.size) { const { justify, paged, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}), ...(typeof paged === "boolean" ? { paged } : {}) }); }
     }).catch(() => {});
     void loadClosed().catch(() => {});
