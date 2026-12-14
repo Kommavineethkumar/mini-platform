@@ -65,6 +65,21 @@ export async function changeDrafts(kv: Kv, key: string, workspace: string, chang
 export const removeDrafts = (kv: Kv, key: string, workspace: string, ids: readonly string[]) =>
   changeDrafts(kv, key, workspace, current => current.filter(d => !ids.includes(d.id)));
 
+/** Remove only the copies and sharing states actually shown in the post-vote Workshop. */
+export const discardCurrentDrafts = (kv: Kv, key: string, workspace: string, reviewed: readonly Draft[]) =>
+  changeDrafts(kv, key, workspace, current => {
+    const byId = new Map(reviewed.map(d => [d.id, d]));
+    const selected = current.filter(d => byId.has(d.id));
+    if (byId.size !== reviewed.length || selected.length !== reviewed.length ||
+        new Set(selected.map(d => d.id)).size !== byId.size || selected.some(d => {
+          const shown = byId.get(d.id)!;
+          return d.text !== shown.text || d.at !== shown.at || d.waiting !== shown.waiting;
+        })) {
+      throw new Error("The saved ideas changed. Review the current copies before discarding.");
+    }
+    return current.filter(d => !byId.has(d.id));
+  });
+
 export async function discardEarlierDraft(kv: Kv, workspace: string, scope: string, author: string, session: string, reviewed: Draft) {
   const exact = (d: Draft) => d.id === reviewed.id && d.text === reviewed.text && d.at === reviewed.at && !d.waiting;
   await changeDrafts(kv, draftKey(session, scope, author), workspace, current => {

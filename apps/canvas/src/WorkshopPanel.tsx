@@ -12,7 +12,7 @@ import {
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
   type Decision, type FollowUp, type Person, type Session, type Stored, type WorkshopEntry,
 } from "./workshop";
-import { boardBase, changeDrafts, checkPublication, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, removeDrafts, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
+import { boardBase, changeDrafts, checkPublication, discardCurrentDrafts, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, removeDrafts, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
@@ -568,7 +568,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       <textarea ref={ideaField} class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
     </section>
   ) : null;
-  if (!mine.length) return unfinished;
+  if (!mine.length) return s.stage === "vote" ? unfinished : <>{unfinished}<ErrorNote error={problem} /></>;
   if (s.stage === "vote") {
     return (<>
       {unfinished}
@@ -583,6 +583,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   return (<>
     {unfinished}
     <section class="wk-section" aria-label={hasPending ? "Your ideas kept on this device" : "Your unshared ideas"}>
+      <ErrorNote error={problem} />
       <p class="chat-note" role="note">
         {hasPending ? "Some draft ideas were not included when voting closed. Mini could not confirm whether they reached the workshop."
           : `${plural(mine.length, "draft")} of yours ${mine.length === 1 ? "was" : "were"} not shared before voting closed.`}
@@ -596,7 +597,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
           </label>
         </li>)}
       </ul>
-      <Button size="sm" kind="ghost" disabled={saving} onClick={() => void remove(mine.map(d => d.id))}>Discard</Button>
+      <Button size="sm" kind="ghost" disabled={saving} onClick={() => void save(store => discardCurrentDrafts(store, storageKey, workspace, mine))}>Discard</Button>
     </section>
   </>);
 }
