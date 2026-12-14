@@ -586,7 +586,6 @@ export function App() {
       setIsNarrowWidth((prev) => (prev === next ? prev : next));
     });
     if (rootRef.current) ro.observe(rootRef.current);
-    const offFind = mini.handle("files.find.open.v1", async () => { filterRef.current?.focus(); filterRef.current?.select(); return { focused: true }; });
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const offCheckpoints = mini.handle("files.checkpoint.open.v1", async () => { setCheckpointOpen(true); void loadCheckpointList(); return { opened: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
@@ -610,7 +609,7 @@ export function App() {
         } catch (e) { setError(explain(e)); }
       } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
     });
-    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
@@ -673,18 +672,43 @@ export function App() {
     entries.some(e => !e.hidden || e.blocked);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
-  const focusFilesOnReturn = useRef<"list" | "filter">();
-  const focusFilter = useCallback(() => { filterRef.current?.focus(); filterRef.current?.select(); }, []);
-  const backToFiles = useCallback((focus: "list" | "filter") => {
-    if (!showPreview) return;
-    focusFilesOnReturn.current = focus;
+  type ReturnFocus = { target: "list" | "filter"; workspace?: string; finish?: (focused: boolean) => void };
+  const focusFilesOnReturn = useRef<ReturnFocus>();
+  const canFind = useCallback(() => !!filterRef.current && !composingSearch.current && !fileTextComposing() &&
+    !rootRef.current?.querySelector('[aria-modal="true"]'), [fileTextComposing]);
+  const focusFilter = useCallback(() => {
+    const field = filterRef.current;
+    if (!field || !canFind()) return false;
+    field.focus();
+    if (field.ownerDocument.activeElement !== field) return false;
+    field.select();
+    return field.ownerDocument.activeElement === field;
+  }, [canFind]);
+  const backToFiles = useCallback((target: ReturnFocus["target"], finish?: ReturnFocus["finish"]) => {
+    if (!showPreview) { finish?.(false); return; }
+    focusFilesOnReturn.current?.finish?.(false);
+    focusFilesOnReturn.current = { target, workspace: mini.context?.workspace, finish };
     setShowPreview(false);
   }, [showPreview]);
+  const findFile = useCallback(async () => {
+    if (!canFind()) return { focused: false };
+    const focused = narrow && showPreview
+      ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
+      : focusFilter();
+    return { focused };
+  }, [canFind, narrow, showPreview, backToFiles, focusFilter]);
+  useLayoutEffect(() => mini.handle("files.find.open.v1", findFile), [findFile]);
+  useLayoutEffect(() => () => {
+    const pending = focusFilesOnReturn.current;
+    focusFilesOnReturn.current = undefined;
+    pending?.finish?.(false);
+  }, []);
   useLayoutEffect(() => {
     const focus = focusFilesOnReturn.current;
     if (showPreview || !focus) return;
     focusFilesOnReturn.current = undefined;
-    if (focus === "filter") focusFilter();
+    if (focus.workspace !== mini.context?.workspace) { focus.finish?.(false); return; }
+    if (focus.target === "filter") focus.finish?.(focusFilter());
     else (listRef.current ?? filterRef.current)?.focus({ preventScroll: true });
   }, [showPreview, focusFilter]);
   useLayoutEffect(() => {
@@ -1216,11 +1240,9 @@ export function App() {
     const key = (event: KeyboardEvent) => {
       if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
-        if (event.defaultPrevented || !filterRef.current || fileTextComposing() || rootRef.current?.querySelector('[aria-modal="true"]')) return;
+        if (event.defaultPrevented || !canFind()) return;
         event.preventDefault();
-        // A hidden filter can't receive focus. Reveal the list after the chord without leaving the editor behind.
-        if (narrow && showPreview) backToFiles("filter");
-        else focusFilter();
+        void findFile();
       }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") {
         // In a text field this chord is the editor's native Redo, not Files Rewind.
@@ -1232,7 +1254,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [checkpointOpen, openCheckpoints, narrow, showPreview, backToFiles, focusFilter]);
+  }, [checkpointOpen, openCheckpoints, canFind, findFile]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string, request: number, workspace: string | undefined) => {

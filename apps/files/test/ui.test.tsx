@@ -22,11 +22,14 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string): Promise<{ path: string; from: string; trackingIncomplete?: true }> => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, uiActions: new Map<string, () => Promise<{ focused: boolean }>>(), command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, get slot() { return sdkMocks.slot; } }, on: (event: string, fn: typeof sdkMocks.command) => {
   if (event === "context") { sdkMocks.contextChanged = fn ? () => fn({ name: "context" }) : undefined; return () => { sdkMocks.contextChanged = undefined; }; }
   sdkMocks.command = fn; return () => { sdkMocks.command = undefined; };
-}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+}, handle: (action: string, handler: () => Promise<{ focused: boolean }>) => {
+  sdkMocks.uiActions.set(action, handler);
+  return () => { if (sdkMocks.uiActions.get(action) === handler) sdkMocks.uiActions.delete(action); };
+}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -1751,6 +1754,52 @@ describe("Checkpoints rewind", () => {
     },
   );
 
+
+  it.each(["draft", "composition", "modal"] as const)("honors the Files topbar Find action with a compact preview (%s)", async mode => {
+    sdkMocks.slot = "sidebar-panel";
+    await mount();
+    const row = () => host.querySelector<HTMLButtonElement>('.file-row[title="README.md"]')!;
+    const column = () => host.querySelector('.file-column')!;
+    const filter = () => host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')!;
+    await click(row());
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    const draft = "# Unsaved Find fixture";
+    await type(editor, draft);
+    editor.focus();
+    expect(column().classList.contains("hidden-narrow")).toBe(true);
+
+    if (mode === "composition") {
+      await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    } else if (mode === "modal") {
+      await click(host.querySelector('[aria-label="Rename file"]'));
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Name");
+    }
+    const previousFocus = document.activeElement;
+    const writes = apiMocks.write.mock.calls.length;
+    const find = sdkMocks.uiActions.get("files.find.open.v1");
+    if (!find) throw new Error("Files did not register Find file");
+    let receipt!: ReturnType<typeof find>;
+    await act(() => { receipt = find(); });
+    if (mode === "draft") {
+      expect(column().classList.contains("hidden-narrow")).toBe(false);
+      expect(await receipt).toEqual({ focused: true });
+      expect(document.activeElement).toBe(filter());
+      await click(row());
+      expect(column().classList.contains("hidden-narrow")).toBe(true);
+      expect(host.querySelector('[aria-label="Discard unsaved changes?"]')).toBeNull();
+    } else {
+      expect(await receipt).toEqual({ focused: false });
+      expect(column().classList.contains("hidden-narrow")).toBe(true);
+      expect(document.activeElement).toBe(previousFocus);
+      if (mode === "composition") await act(() => {
+        editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: draft }));
+      });
+    }
+    expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  });
 
   it.each(["another file", "Cancel"] as const)("keeps an unfinished composition when activating %s", async action => {
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: ["README.md", "other.md"].map(path => ({
