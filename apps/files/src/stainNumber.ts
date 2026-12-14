@@ -11,11 +11,14 @@
 // found by `cardNumbersIn`, and a routing number where a label introduces it (`routingNumbersIn`). Length and the check
 // keep dates, phone numbers and version strings out (`2026-12-10`, `+44 20 7946 0958`, `1.2.3.4`).
 //
-// Files uses it for one thing: its comparison of a checkpoint with the file as it is now, in the Checkpoints sheet and in
-// the dialog before a restore, shows each line the file gained since the checkpoint with every card or routing number
-// masked in place (`digitsMasked`, through comparisonShown.ts), as the Editor's Diff view shows the same comparison
+// Files uses it for one thing: its comparison of a checkpoint with the file as it is now, in the Checkpoints sheet, in
+// the dialog before a restore and in the bar's dry run of a restore (barPreview.ts `restoreRun`, round two hundred and
+// ninety-three), shows each line the file gained since the checkpoint with every card or routing number masked in place
+// (`digitsMasked`, through comparisonShown.ts), as the Editor's Diff view shows the same comparison
 // (apps/editor/src/diff.ts `checkpointShown`, round two hundred and eighty-seven). Only for what is shown: the checkpoint,
-// the file, the comparison Files works out and what a restore writes keep the value as written. Pure; no imports.
+// the file, the comparison Files works out and what a restore writes keep the value as written. Since round two hundred and
+// ninety-six it also masks a checkpoint's name where Files draws it (`numbersMasked`, through checkpointName.ts); the
+// checkpoint keeps its name as written. Pure; no imports.
 /** A Unicode decimal digit (any script). */
 const OTHER_DIGIT = /\p{Nd}/u;
 

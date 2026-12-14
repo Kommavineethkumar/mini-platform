@@ -7,7 +7,9 @@
 // bring back. As the Editor's Diff view draws the same comparison (apps/editor/src/diff.ts `checkpointShown`, round two
 // hundred and eighty-seven), each added line is shown with the digits of a card or routing number hidden in place but the last
 // four (a routing number's last three); the removed lines, the unchanged lines, the two header lines and a note ("Diff too
-// large…", "… diff truncated") are as written. Pure; the comparison given is never changed.
+// large…", "… diff truncated") are as written. Pure; the comparison given is never changed. The bar's dry run of a restore
+// (barPreview.ts `restoreRun`, round two hundred and ninety-three) reads the same comparison through it, so the lines a
+// restore would take away are masked there too and the lines it would bring back are as written.
 
 import { digitsMasked } from "./stainNumber";
 

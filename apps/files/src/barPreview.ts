@@ -12,6 +12,21 @@
 //
 // Since one undo came to Files (undo.ts), the strip also says whether Undo in the bar can take the change back (`dryUndo`),
 // so the look before the press says what the safety net after it is, and that a new file can't be taken away.
+//
+// Round two hundred and ninety-three (Stain): a restore's lines are drawn from the comparison the person opened in Checkpoints,
+// read backwards (`changeFromDiff`'s `reverse`). That comparison runs from the checkpoint to the file as it is now, so its
+// added lines ("+") are what came into the file since, what a write from elsewhere through `files.write.v1` brought in, and in
+// the dry run they are the lines the restore takes away ("−"); its removed lines ("-") are what the file held before, the
+// person's earlier text, and in the dry run they are the lines the restore brings back ("+"). So the lines a restore takes away
+// are read through comparisonShown.ts first, as the Checkpoints sheet and "Restore this checkpoint?" draw them (round two
+// hundred and ninety), with each card or routing number's digits hidden in place before a long line is cut; the lines it
+// brings back stay as written. Only what is drawn: `ctx.inspected` and what the restore sends and writes are as Files gave them.
+//
+// Round two hundred and ninety-six (Stain): the checkpoint's name in the sentence for the bar (and in the strip's caption,
+// BarDryRun.tsx) is drawn with a card or routing number masked before it is cut (checkpointName.ts); `run.label` keeps it as
+// Files gave it. A name typed into the bar's own form for Keep a checkpoint is the person's own and is shown as typed.
+import { comparisonShown } from "./comparisonShown";
+import { checkpointNameShown } from "./checkpointName";
 import { unifiedDiff, type Checkpoint, type FileEntry } from "./core";
 import { joinPath, normalizePath, parentPath, pathSafety, requireLeafName } from "./policy";
 
@@ -211,11 +226,13 @@ function restoreRun(ask: DryAsk, ctx: FilesDryContext) {
   const id = str(ask.input.id)?.trim();
   if (!id) return null;
   const cp = ctx.checkpoints.find((c) => c.id === id) ?? null;
-  const change = cp && ctx.inspected?.id === id ? changeFromDiff(ctx.inspected.diff, true) : null;
+  // The comparison's added lines, which the restore would take away, are masked before they are read and cut (see the header).
+  const change = cp && ctx.inspected?.id === id ? changeFromDiff(comparisonShown(ctx.inspected.diff), true) : null;
   const knownFile = !!cp && (onScreen(ctx, cp.path)?.kind === "file" || (ctx.selection === cp.path && ctx.text !== undefined));
   const run: FilesDryRun = { kind: "restore", id, path: cp?.path ?? null, knownFile, label: cp?.label ?? null, at: cp?.createdAt ?? null, change, dirty: !!cp && ctx.selection === cp.path && ctx.dirty };
   if (!cp) return { run, label: fitLabel(`Files lists no checkpoint “${short(id)}” here; open Checkpoints to see what it would put back`, "Files lists no checkpoint with that id here") };
-  const name = short(baseName(cp.path)), as = short(cp.label, 30);
+  // The checkpoint's name in the sentence for the bar, masked before it is cut (checkpointName.ts, round two hundred and ninety-six).
+  const name = short(baseName(cp.path)), as = short(checkpointNameShown(cp.label), 30);
   const label = change
     ? (change.added || change.removed ? fitLabel(`“${name}” would go back to “${as}”: ${changeWords(change)}`, `“${name}” would go back to “${as}”`) : fitLabel(`“${name}” already matches “${as}”, so nothing in it would change`))
     : fitLabel(`“${name}” would go back to the checkpoint “${as}”`, `“${name}” would go back to a checkpoint`);

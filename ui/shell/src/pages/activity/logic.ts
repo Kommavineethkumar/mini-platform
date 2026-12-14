@@ -35,7 +35,7 @@ export function busiestWeekday(days: Stats["days"]): string | undefined {
 export interface Summary { actions: number; allowed: number; denied: number; runs: number }
 
 /** Totals from the host when it reports them, otherwise derived from the loaded events. */
-export function summarize(stats: Stats | undefined, events: ActivityEvent[]): Summary {
+export function summarize(stats: Stats | undefined, events: readonly ActivityEvent[]): Summary {
   const t = stats?.totals ?? {};
   const decided = events.filter((e) => e.kind === "request.decided" || e.detail?.decision !== undefined);
   const deniedEv = decided.filter((e) => e.result === "denied" || e.detail?.decision === "deny").length;
@@ -119,7 +119,7 @@ function wordsOf(e: ActivityEvent): string {
   return hay;
 }
 
-export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
+export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
   const since = sinceFor(f.range, now);
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
@@ -130,6 +130,65 @@ export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()
     return true;
   });
 }
+
+// ---------------------------------------------------------------- what the page holds
+
+/** True when `a` comes before `b` in the log's own order: newest first, and by id, highest first, at the same time. */
+export function isNewer(a: Pick<ActivityEvent, "at" | "id">, b: Pick<ActivityEvent, "at" | "id">): boolean {
+  return a.at > b.at || (a.at === b.at && a.id > b.id);
+}
+const newestFirst = (a: ActivityEvent, b: ActivityEvent) => (isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0);
+
+/**
+ * Round two hundred and ninety-five: the events the page holds with a read of the log merged in, by id, newest first, each once.
+ * An event the read brought takes the place of the one held under its id (so an event the host changed in place shows its new
+ * words, and its cells are drawn again), and every held event the read did not bring stays, with the very object it had, so its
+ * cells are not drawn again. Before, a new event re-read the log's newest 60 and dropped the event pushed out of them from the
+ * list. `held` itself comes back when the read changes nothing. Pure.
+ */
+export function mergeEvents(held: readonly ActivityEvent[], read: readonly ActivityEvent[]): readonly ActivityEvent[] {
+  if (!read.length) return held;
+  const fresh = new Map<string, ActivityEvent>();
+  for (const e of read) fresh.set(e.id, e);
+  let changed = false;
+  const out: ActivityEvent[] = [];
+  for (const e of held) {
+    const f = fresh.get(e.id);
+    if (f === undefined) { out.push(e); continue; }
+    if (f !== e) changed = true;
+    out.push(f);
+    fresh.delete(e.id);
+  }
+  if (fresh.size) { changed = true; out.push(...fresh.values()); }
+  return changed ? out.sort(newestFirst) : held;
+}
+
+/**
+ * Round two hundred and ninety-five: when a read of the log's newest `limit` came back full and every event in it is newer than
+ * every event held, more events may have arrived than one read brings (the person scrolled down, then more than 60 landed), so
+ * the list would skip the ones between. This is the oldest event of that read, from which the page reads on until it meets what
+ * it holds; nothing when the read meets what is held already.
+ */
+export function headGapFrom(held: readonly ActivityEvent[], read: readonly ActivityEvent[], limit: number): ActivityEvent | undefined {
+  const newestHeld = held[0];
+  if (!newestHeld || read.length < limit) return undefined;
+  let oldest = read[0];
+  for (const e of read) if (oldest && isNewer(oldest, e)) oldest = e;
+  return oldest && isNewer(oldest, newestHeld) ? oldest : undefined;
+}
+
+/**
+ * Round two hundred and ninety-five: a read of the log from `from` on (older than it) has met what the page holds, so the gap
+ * behind `from` is filled: the read was short, or it reached back to a held event older than `from`.
+ */
+export function gapFilled(held: readonly ActivityEvent[], from: ActivityEvent, read: readonly ActivityEvent[], limit: number): boolean {
+  const last = read[read.length - 1];
+  if (!last || read.length < limit) return true;
+  return held.some((e) => isNewer(from, e) && !isNewer(last, e));
+}
+
+/** Round two hundred and ninety-five: the most reads one gap is filled with (60 events each), so a fill always ends. */
+export const GAP_READS_MAX = 50;
 
 // ---------------------------------------------------------------- display
 

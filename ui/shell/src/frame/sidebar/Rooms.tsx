@@ -29,8 +29,8 @@ import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { awayWindowName, awayWords, canOpenBeside, kinBesideWords, kinWindowWords, movesWords, openKinBeside, openThreeBeside, showTabWindow, stayWords, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor, threeStay } from "./kinBeside";
-import { threeNames } from "../../state/kinThree";
-import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
+import { sideBySideLabel, sideBySideWords } from "../../state/kinThree";
+import { kinStackWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
@@ -514,19 +514,53 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   const close = () => { hideKin(); focusRowOf(k); };
   // A button that goes after its press (Reopen, Open, Stack N tabs) would drop the keyboard to the page: a frame later it
   // moves to `to()`, but only while it is still on that button (or the button has gone), never from where the person moved it.
-  const keepPlace = (btn: HTMLElement, to: () => HTMLElement | null | undefined) => {
+  // Round two hundred and ninety-seven: and only once the button has gone, unless the press is known to take it away (`going`:
+  // a Reopen or a stack that worked, a file found gone), so a press whose button stays (a second Reopen or Open while one is
+  // under way, an Open in Notes that worked) leaves the keyboard on it. A button that goes later is followed by `held` below.
+  const keepPlace = (btn: HTMLElement, to: () => HTMLElement | null | undefined, going = false) => {
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (a && a !== btn && a !== document.body) return;
+      if (!going && btn.isConnected) return;
       const el = to();
       if (el?.isConnected) el.focus();
     });
   };
+  // Round two hundred and ninety-four: a button can also go while it has the keyboard without being pressed, when an app
+  // answers a question asked for it (Notes' `kin:there` as the palette opens, round two hundred and eighty-two; the Browser's
+  // `kin:kept`, from the palette or the thread). Then the keyboard would fall to the page: it goes to that button's line
+  // instead, or to the first relative when the line has gone too. Only when the keyboard was lost that way, never when the
+  // person moved it elsewhere (focus that leaves a button still on the thread lets it go).
+  const held = useRef<{ el: HTMLElement; li: HTMLElement | null } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onIn = (ev: FocusEvent) => { held.current = ev.target instanceof HTMLElement ? { el: ev.target, li: ev.target.closest("li") } : null; };
+    const onOut = (ev: FocusEvent) => {
+      const was = ev.target;
+      queueMicrotask(() => {
+        // Still drawn but no longer focused: the person (or a press) moved the keyboard on, so nothing is held for it.
+        if (was instanceof HTMLElement && was.isConnected && held.current?.el === was && !el.contains(document.activeElement)) held.current = null;
+      });
+    };
+    el.addEventListener("focusin", onIn);
+    el.addEventListener("focusout", onOut);
+    return () => { el.removeEventListener("focusin", onIn); el.removeEventListener("focusout", onOut); };
+  }, []);
+  useEffect(() => {
+    const h = held.current;
+    if (!h || h.el.isConnected) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    held.current = null;
+    const to = (h.li?.isConnected ? h.li.querySelector<HTMLElement>(".rm-kin-item") : null) ?? ref.current?.querySelector<HTMLElement>(".rm-kin-item");
+    to?.focus();
+  });
   // To the item of the relative whose button it was. After a Reopen that worked the button goes only when the Browser
   // publishes the tab, so the keyboard moves now, before that.
-  const toItem = (btn: HTMLElement) => {
+  const toItem = (btn: HTMLElement, going = false) => {
     const li = btn.closest("li");
-    keepPlace(btn, () => (li?.isConnected ? li.querySelector<HTMLElement>(".rm-kin-item") : null));
+    keepPlace(btn, () => (li?.isConnected ? li.querySelector<HTMLElement>(".rm-kin-item") : null), going);
   };
   // Round two hundred and forty-three: the found files on the thread, asked about as it is pulled (and when they change), so a
   // file deleted since its run wrote it stops being offered before anyone presses it (kinFoundFile.ts `checkFoundFiles`).
@@ -537,11 +571,11 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     void checkFoundFiles(foundRows).then((gone) => {
       // The keyboard on a file's button that is about to go moves to its line, as after a press that found it gone.
       const a = document.activeElement;
-      if (a instanceof HTMLElement && a.classList.contains("rm-kin-file") && gone.includes(a.dataset.found ?? "")) toItem(a);
+      if (a instanceof HTMLElement && a.classList.contains("rm-kin-file") && gone.includes(a.dataset.found ?? "")) toItem(a, true);
     });
   }, [foundKey]);
   const stackNow = async (btn: HTMLElement) => {
-    if (await makeKinStack(entry, list)) keepPlace(btn, () => ref.current?.querySelector<HTMLElement>(".rm-kin-item"));
+    if (await makeKinStack(entry, list)) keepPlace(btn, () => ref.current?.querySelector<HTMLElement>(".rm-kin-item"), true);
   };
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);
@@ -575,15 +609,19 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     // Round one hundred and forty-seven: the window named by its title when "another window" would not say which.
     const where = elsewhere?.name ? `in the window ${elsewhere.name}` : "in another window";
     const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? where : ""].filter(Boolean);
-    const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
+    // A Reopen that worked takes its button away once the Browser publishes the tab, so the keyboard moves now; a refusal
+    // takes it away at once, and a press while another is under way leaves it (and the keyboard on it).
+    const reopen = async (btn: HTMLElement) => { toItem(btn, await reopenKin(r, kinName(r))); };
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
     // Round two hundred and thirty-one: a file found gone loses its button, so the keyboard moves to its line.
-    const openFile = async (btn: HTMLElement) => { if ((await openFoundFileFor(r, kinName(r))) === "gone") toItem(btn); };
+    const openFile = async (btn: HTMLElement) => { if ((await openFoundFileFor(r, kinName(r))) === "gone") toItem(btn, true); };
     const page = foundPageOf(r);
     const site = page ? foundPageSite(page) : "";
     // Round two hundred and twenty-eight: when the tab that shows the page is in another window, the words name that window.
     const pageWords = page ? foundPageWords(kinName(r), page) : "";
     const pageAway = !!page && !!foundPageAway(page);
+    // Round two hundred and ninety-seven: the button's name says its site too, so it is what its tooltip shows ("… (example.com)").
+    const pageTip = site ? `${pageWords} (${site})` : pageWords;
     const file = foundFileOf(r);
     const madeNote = foundNoteOf(r);
     return (
@@ -616,8 +654,8 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           // Round one hundred and ninety-two: a page an Agent run cited. The row itself opens its chat, so the page is reached
           // here: the tab that shows it is brought forward, or it opens in the Browser (kinFoundPage.ts), on the person's press.
           // Round two hundred and twenty-eight: open in another window, the press brings that window forward instead.
-          <button type="button" class="rm-kin-beside rm-kin-page" title={site ? `${pageWords} (${site})` : pageWords}
-            aria-label={pageWords} onClick={() => { openFoundPage(r, kinName(r)); }}>
+          <button type="button" class="rm-kin-beside rm-kin-page" title={pageTip}
+            aria-label={pageTip} onClick={() => { openFoundPage(r, kinName(r)); }}>
             <Icon name={pageAway ? "window" : "globe"} size={13} />
           </button>
         )}
@@ -664,15 +702,19 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         <Icon name="branch" size={12} />
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : related}</span>
         {stack && (
-          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack${stack.beside?.length ? `, with ${besideWords(stack.beside)} beside them` : ""}`}
-            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread${stack.beside?.length ? ` and open ${besideWords(stack.beside)} beside them` : ""}`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
+          // Round two hundred and ninety-seven: named, and its tooltip read, in one phrase that starts with the words it shows
+          // (`kinStackWords`), so a person who speaks "Stack 3 tabs" presses it.
+          <button type="button" class="rm-ghost rm-kin-stack" title={kinStackWords(stack)}
+            aria-label={kinStackWords(stack)} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
             <Icon name="layers" size={12} />{stackLabel(stack)}
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft, awayWindowName)}` : ""}${threeKept.length ? `. ${stayWords(threeKept, entry)}` : ""}`}
-            aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
-            <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
+          // Round two hundred and ninety-seven: its name starts with the words it shows, then names the three (`sideBySideWords`),
+          // so a person who speaks "Open 3 side by side" presses it; its tooltip says the same, then what moves or stays.
+          <button type="button" class="rm-ghost rm-kin-three" title={`${sideBySideWords(three)}${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft, awayWindowName)}` : ""}${threeKept.length ? `. ${stayWords(threeKept, entry)}` : ""}`}
+            aria-label={sideBySideWords(three)} onClick={() => { openThreeBeside(entry, list); }}>
+            <Icon name="beside" size={12} />{sideBySideLabel(three.length)}
           </button>
         )}
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>

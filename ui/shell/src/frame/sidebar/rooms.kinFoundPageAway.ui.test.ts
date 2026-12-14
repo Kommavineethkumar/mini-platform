@@ -86,7 +86,7 @@ describe("a found page whose open tab is in another window", () => {
   it("names that window on the thread's button, and the press brings it forward with nothing asked here", async () => {
     pulled();
     const btn = pageBtn();
-    expect(btn.getAttribute("aria-label")).toBe("Show Durable queues in the window Queues");
+    expect(btn.getAttribute("aria-label")).toBe("Show Durable queues in the window Queues (example.com)");
     expect(btn.title).toBe("Show Durable queues in the window Queues (example.com)");
     // Never a window's id.
     expect(btn.title + (btn.getAttribute("aria-label") ?? "")).not.toContain("w3");
@@ -104,7 +104,7 @@ describe("a found page whose open tab is in another window", () => {
   it("says another window when the title would not say which, and still brings the right one forward", async () => {
     peerWindows.value = [peer("w2", "Queues", ["b4"]), peer("w3", "Queues", ["b9"])];
     pulled();
-    expect(pageBtn().getAttribute("aria-label")).toBe("Show Durable queues in another window");
+    expect(pageBtn().getAttribute("aria-label")).toBe("Show Durable queues in another window (example.com)");
     act(() => { pageBtn().click(); });
     expect(focusWindow).toHaveBeenCalledWith("w3");
     expect(await said()).toBe("Showing Durable queues in another window.");
@@ -131,7 +131,7 @@ describe("a found page whose open tab is in another window", () => {
     const here = tab("t1", "b", { lastActiveAt: T - 9000 });
     sidebarEntries.value = [CHAT, PAGE, AWAY, here];
     pulled();
-    expect(pageBtn().getAttribute("aria-label")).toBe("Open Durable queues in the Browser");
+    expect(pageBtn().getAttribute("aria-label")).toBe("Open Durable queues in the Browser (example.com)");
     expect(foundPageTab(URL_DQ)).toEqual({ tab: here, away: null });
     act(() => { pageBtn().click(); });
     expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(here, "activate");
@@ -144,7 +144,7 @@ describe("a found page whose open tab is in another window", () => {
     peerWindows.value = [peer("w2", "Reading", ["b4"]), peer("w3", "Queues", ["b5"])];
     pulled();
     expect(foundPageTab(URL_DQ)).toBeNull();
-    expect(pageBtn().getAttribute("aria-label")).toBe("Open Durable queues in the Browser");
+    expect(pageBtn().getAttribute("aria-label")).toBe("Open Durable queues in the Browser (example.com)");
     act(() => { pageBtn().click(); });
     expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" });
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();

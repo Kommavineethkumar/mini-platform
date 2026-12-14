@@ -519,7 +519,10 @@ describe("the Browser's refusal reaches the person (round 258)", () => {
     await flush();
     expect(asked.map((m) => [m.name, m.args])).toEqual([["sidebar.action", { id: "t0", action: KIN_REOPEN_ACTION }]]);
     expect(toasts.value.map((t) => t.text)).toEqual([WORDS]);
-    expect(politeText.value).toBe("A closed tab was not reopened.");
+    // Round two hundred and ninety-four: the toast (not quiet, a polite status of its own) already says why in the Browser's
+    // words, so the status line no longer adds "A closed tab was not reopened.", which told one refusal twice.
+    expect(toasts.value[0]?.quiet).toBeUndefined();
+    expect(politeText.value).not.toMatch(/not reopened/);
     expect(reopenBtns()).toHaveLength(0);
     expect(hiddenFrames.value).toEqual([]);
   });

@@ -71,3 +71,15 @@ export const threeNames = (rows: readonly { title: string }[]): string => {
   const t = rows.map((r) => r.title);
   return t.length > 1 ? `${t.slice(0, -1).join(", ")} and ${t.at(-1)}` : (t[0] ?? "");
 };
+
+/** The words the pulled thread's button shows: "Open 3 side by side". */
+export const sideBySideLabel = (n: number): string => `Open ${n} side by side`;
+/** The palette row's title for that act, and how the thread's button's name starts: "Open 3 side by side from this thread". */
+export const sideBySideTitle = (n: number): string => `${sideBySideLabel(n)} from this thread`;
+/**
+ * Round two hundred and ninety-seven: the thread's button's name, and how its tooltip starts, one phrase. It starts with the
+ * words the button shows, so a person who speaks them presses it (WCAG 2.5.3), then names the rows, left first: "Open 3 side
+ * by side from this thread: Queue design, Back pressure and Queue notes". It was "Open Queue design, Back pressure and Queue
+ * notes side by side".
+ */
+export const sideBySideWords = (rows: readonly { title: string }[]): string => `${sideBySideTitle(rows.length)}: ${threeNames(rows)}`;

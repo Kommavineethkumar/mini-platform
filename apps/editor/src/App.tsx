@@ -24,6 +24,7 @@ import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
+import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
@@ -1780,7 +1781,11 @@ export function App() {
         if (!current()) return;
         if (typeof d?.diff !== "string") throw new Error("Files did not return a comparison.");
         const parsed = parseUnified(d.diff);
-        setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
+        // Round two hundred and ninety-three: the checkpoint's name is whatever its maker passed to `files.checkpoint.create.v1`
+        // (the Agent and other apps among them; Files records no maker), so it is shown with a card or routing number masked
+        // (`numbersMasked`) before the time joins it, in the bar and in "on disk matches …". Files is asked the same; only the
+        // name drawn here changes.
+        setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${numbersMasked(cp.label || "Checkpoint")}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
       } catch (e) { if (current()) setCheckpoint({ path, error: explain(e) }); }
     })();
     return () => { reading = false; };

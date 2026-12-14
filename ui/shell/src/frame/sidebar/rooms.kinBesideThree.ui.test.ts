@@ -86,7 +86,7 @@ describe("Open 3 side by side", () => {
     const btn = must(three());
     expect(btn.textContent).toBe("Open 3 side by side");
     // The thread's order: the chat, then what came from it, newest first (the shell, then the note).
-    expect(btn.getAttribute("aria-label")).toBe("Open Ring buffers chat, zsh and Queue notes side by side");
+    expect(btn.getAttribute("aria-label")).toBe("Open 3 side by side from this thread: Ring buffers chat, zsh and Queue notes");
     act(() => btn.click());
     // Each row in the pane that published it, the chat on the left; nothing new was opened and nothing closed.
     expect(shownCols()).toEqual(["a", "t", "nn"]);

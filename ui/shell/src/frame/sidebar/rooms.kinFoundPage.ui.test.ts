@@ -73,7 +73,7 @@ describe("a page an Agent run cited, on a pulled thread", () => {
   it("offers to open the page, named for the person, with its site in the tooltip", () => {
     roomWithChat();
     const btn = must(pageBtnOf("Durable queues"), "page button");
-    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in the Browser");
+    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in the Browser (example.com)");
     expect(btn.getAttribute("title")).toBe("Open Durable queues in the Browser (example.com)");
     // The row itself still opens its chat, as before.
     act(() => { itemOf("Durable queues").click(); });
@@ -150,7 +150,7 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     apps.value = [app(A, "Agent"), app(N, "Notes")];
     roomWithChat();
     const btn = must(pageBtnOf("Durable queues"), "page button");
-    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in your web browser");
+    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in your web browser (example.com)");
     act(() => { btn.click(); });
     expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
     expect(await said()).toBe("Opened Durable queues in your web browser.");
@@ -178,7 +178,7 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     drawThread();
     pullChat();
     const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-page"), "page button in Thread + Lens");
-    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in the Browser");
+    expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in the Browser (example.com)");
     act(() => { btn.click(); });
     expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
   });

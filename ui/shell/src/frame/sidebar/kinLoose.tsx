@@ -76,8 +76,9 @@ export function notNowLoose(t: LooseThread): void {
   looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);
   announce(`Not now. ${looseThreadWords(t)} stay loose.`);
   const label = looseOfferLabel(t);
+  // Round two hundred and ninety-four: quiet, since the status line has just said it, naming the tabs (said once, not twice).
   toast(`Not now. These ${t.tabs.length} tabs stay loose.`, {
-    action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
+    action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true, quiet: true,
     onAction: () => { undoNotNowLoose(t.id, label); },
   });
 }

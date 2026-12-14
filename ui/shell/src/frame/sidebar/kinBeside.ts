@@ -1198,8 +1198,9 @@ layoutUndoFirst.add(paneBackFirst);
 function shownAlready(words: string, after: string, before: readonly ShownBefore[]): void {
   announce(words);
   if (!before.length) return;
+  // Round two hundred and ninety-four: quiet, since the status line has just said the same words (said once, not twice).
   toast(words, {
-    action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true,
+    action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true, quiet: true,
     onAction: () => {
       if (shownPair() !== after) { announce("The panes changed since, so nothing was put back."); return; }
       announce(showBefore(before) ? "The panes show what they showed before." : "Nothing was put back, since the panes show other rows now.");
@@ -1218,8 +1219,10 @@ function undoToast(words: string, after: string, moved: readonly MovedTab[] = []
   // Round one hundred and seventy-seven: a press that moved no tab but asked a pane that was open already for another row is
   // kept with its step too, so Undo layout change asks that pane for its earlier row (`paneBackFirst`). The last few only.
   if (!t) keepPaneBack(before, after);
+  // Round two hundred and ninety-four: the toast carries Undo but is quiet (the kit's `quiet`: shown, not said), since the status
+  // line has just said the same words; a toast that is not quiet is a polite status of its own, so the press was heard twice.
   toast(words, {
-    action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true,
+    action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true, quiet: true,
     onAction: () => {
       // Only while the panes are still the two this press made: an Undo must never step back a change made since.
       if (shownPair() !== after) { announce("The panes changed since, so nothing was put back."); return; }

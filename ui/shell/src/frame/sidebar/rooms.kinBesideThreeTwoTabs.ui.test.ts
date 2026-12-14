@@ -89,13 +89,13 @@ describe("Open 3 side by side with two Browser tabs", () => {
     press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
     const btn = must(three());
     expect(btn.textContent).toBe("Open 3 side by side");
-    const names = must(btn.getAttribute("aria-label")).replace(/^Open | side by side$/g, "");
+    const names = must(btn.getAttribute("aria-label")).replace(/^Open 3 side by side from this thread: /, "");
     const rows = must(threeBesideFor(CHAT, CHAT_THREAD()));
     expect(rows.map((e) => e.id).sort()).toEqual(["c1", "t1", "t2"]);
     const [, left, right] = rows as [SbEntry, SbEntry, SbEntry];
     expect(names).toBe(`Ring buffers chat, ${left.title} and ${right.title}`);
     // The tooltip says which tab moves; the spoken name stays short.
-    expect(btn.title).toBe(`Open ${names} side by side. ${left.title} moves to a new Browser pane`);
+    expect(btn.title).toBe(`Open 3 side by side from this thread: ${names}. ${left.title} moves to a new Browser pane`);
     act(() => btn.click());
     // One new Browser view, taking the left tab over from view "b"; "b" keeps the right tab; nothing closed.
     const [fresh] = added();

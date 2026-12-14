@@ -2,6 +2,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
+import { checkpointNameShown } from "./checkpointName";
 import { type FilesUndo, undoBookmark, undoRename, undoRestore, undoWrite } from "./undo";
 
 export type FilesActions = {
@@ -460,7 +461,7 @@ export default defineWorker<FilesActions>({
 
   async "files.widget.checkpoints.v1"(input, ctx) {
     const records = (await allCheckpoints(ctx)).slice(0, limitNumber(input?.limit, 5, 20));
-    const items = records.map((c) => ({ id: c.id, title: c.path.split("/").at(-1) || c.path, subtitle: c.label, icon: "history", time: c.createdAt, open: { app: "dev.mini.files", view: "main", params: { checkpoints: true, path: c.path } } }));
+    const items = records.map((c) => ({ id: c.id, title: c.path.split("/").at(-1) || c.path, subtitle: checkpointNameShown(c.label), icon: "history", time: c.createdAt, open: { app: "dev.mini.files", view: "main", params: { checkpoints: true, path: c.path } } }));
     return items.length ? { kind: "list", title: "Checkpoints", updatedAt: Date.now(), items } : { kind: "empty", title: "Checkpoints", updatedAt: Date.now(), empty: { text: "Create a checkpoint before editing a file." } };
   },
 

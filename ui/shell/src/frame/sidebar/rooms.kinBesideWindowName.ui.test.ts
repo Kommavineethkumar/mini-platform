@@ -97,8 +97,8 @@ describe("naming the window when two or more show a Browser view", () => {
     draw();
     press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
     const btn = must(three());
-    expect(btn.getAttribute("aria-label")).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side");
-    expect(btn.title).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side. Ring buffers is in the window Queues, so it is not one of the three");
+    expect(btn.getAttribute("aria-label")).toBe("Open 3 side by side from this thread: Ring buffers chat, ring.rs and Queue notes");
+    expect(btn.title).toBe("Open 3 side by side from this thread: Ring buffers chat, ring.rs and Queue notes. Ring buffers is in the window Queues, so it is not one of the three");
     const line = lineOf("Ring buffers");
     expect(line.querySelector(".rm-kin-item .sb-meta")?.textContent).toContain("in the window Queues");
     expect(line.querySelector(".rm-kin-item")?.getAttribute("aria-label")).toContain("in the window Queues");
@@ -205,7 +205,7 @@ describe("a window that shares this window's title", () => {
     saveAsRoom({ name: "Research" });
     draw();
     press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
-    expect(must(three()).title).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side. Ring buffers is in another window, so it is not one of the three");
+    expect(must(three()).title).toBe("Open 3 side by side from this thread: Ring buffers chat, ring.rs and Queue notes. Ring buffers is in another window, so it is not one of the three");
     const line = lineOf("Ring buffers");
     expect(line.querySelector(".rm-kin-item .sb-meta")?.textContent).toContain("in another window");
     expect(line.textContent).not.toContain("Queues");

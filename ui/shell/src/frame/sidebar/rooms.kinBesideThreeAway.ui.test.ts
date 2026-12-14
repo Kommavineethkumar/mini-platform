@@ -112,8 +112,8 @@ describe("a tab whose Browser view is in another window", () => {
     press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
     const btn = must(three());
     // The three are the chat, the file and the note: the nearer tab is left out, and the tooltip says why.
-    expect(btn.getAttribute("aria-label")).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side");
-    expect(btn.title).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side. Ring buffers is in another window, so it is not one of the three");
+    expect(btn.getAttribute("aria-label")).toBe("Open 3 side by side from this thread: Ring buffers chat, ring.rs and Queue notes");
+    expect(btn.title).toBe("Open 3 side by side from this thread: Ring buffers chat, ring.rs and Queue notes. Ring buffers is in another window, so it is not one of the three");
     const line = lineOf("Ring buffers");
     expect(line.querySelector(".rm-kin-item .sb-meta")?.textContent).toContain("in another window");
     expect(line.querySelector(".rm-kin-item")?.getAttribute("aria-label")).toContain("in another window");

@@ -35,7 +35,8 @@ import { BROWSER_APP, labKin } from "../../state/labs";
 import type { KinRelative } from "../../state/rooms";
 import { sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { toast } from "../../state/store";
+import { shieldFromGlance } from "../../state/audience";
+import { toast, toasts } from "../../state/store";
 import { sidebarCommand, sidebarQuery } from "./commands";
 
 /** The Browser's sidebar actions (apps/browser/src/core/sidebar.ts `KIN_REOPEN_ACTION`, `KIN_RECLOSE_ACTION`, `KIN_KEPT_ACTION`). */
@@ -217,6 +218,21 @@ function underWay(r: Pick<KinRelative, "key">, name: string): false {
   return false;
 }
 
+/** The newest toast's id now, so a press can tell afterwards whether its app's refusal was toasted while it waited. */
+const newestToast = (): number => toasts.peek().reduce((m, t) => Math.max(m, t.id), 0);
+
+/**
+ * Round two hundred and ninety-four: whether the app's own refusal was toasted since `since` and is read out as it is. The
+ * shell's `sidebarCommand` toasts an app's refusal as a warning in the app's own words, and a toast that is not quiet is a
+ * polite status of its own, so a screen reader has already heard why; saying "… was not reopened." in the status line too told
+ * one refusal twice. Not when Glance-safe shortens the toast ("A notice from Mini") or no toast came (an odd answer, Quiet hour
+ * holding it): then the status line still says it.
+ */
+function refusalToasted(since: number): boolean {
+  const shortened = shieldFromGlance.peek();
+  return toasts.peek().some((t) => t.id > since && t.icon === "warn" && !t.quiet && !(shortened && (t.private || !!t.from)));
+}
+
 /**
  * Bring a closed relative back (the person pressed "Reopen" on it in a pulled thread). `name` is what the thread calls it.
  * Resolves true when the Browser reopened it. A refusal is toasted by `sidebarCommand` with the Browser's own words.
@@ -227,20 +243,22 @@ export async function reopenKin(r: Pick<KinRelative, "key" | "entry" | "private"
   if (busy) return underWay(r, name);
   busy = { kind: "reopen", key: r.key, name };
   const tab = { appId: BROWSER_APP, id, kind: "tab", title: name } as SbEntry;
+  const since = newestToast();
   let back: { undo: string } | null = null;
   try {
     back = answer(await sidebarCommand(tab, "action", { action: KIN_REOPEN_ACTION }), id);
   } finally { busy = null; }
   if (!back) {
     kinNotKept.value = new Set([...kinNotKept.peek(), r.key]);
-    announce(`${name} was not reopened.`);
+    if (!refusalToasted(since)) announce(`${name} was not reopened.`);
     return false;
   }
   const words = `Reopened ${name} in the background.`;
   announce(words);
   const { undo } = back;
+  // Round two hundred and ninety-four: the toast carries Undo but is quiet, since the status line has just said the same words.
   toast(words, {
-    action: "Undo", ttl: REOPEN_UNDO_MS, icon: "history", undo: true,
+    action: "Undo", ttl: REOPEN_UNDO_MS, icon: "history", undo: true, quiet: true,
     onAction: () => {
       void sidebarCommand(tab, "action", { action: undo }).then((res) => {
         if (res) announce(`${name} is closed again.`);
@@ -352,11 +370,12 @@ export async function openKinNote(r: Pick<KinRelative, "key" | "entry" | "privat
   if (busy) return underWay(r, name);
   busy = { kind: "open", key: r.key, name };
   const note = { appId: NOTES_APP, id, kind: "item", title: name } as SbEntry;
+  const since = newestToast();
   let out: unknown = null;
   try { out = await sidebarCommand(note, "activate", { kin: true }); } finally { busy = null; }
   if (!out || typeof out !== "object" || (out as Record<string, unknown>).opened !== true) {
     kinNotKept.value = new Set([...kinNotKept.peek(), r.key]);
-    announce(`${name} was not opened.`);
+    if (!refusalToasted(since)) announce(`${name} was not opened.`);
     return false;
   }
   announce(`Opened ${name} in Notes.`);

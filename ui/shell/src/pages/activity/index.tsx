@@ -2,6 +2,8 @@
 // Round two hundred and ninety-two: with a thousand events loaded, each cell (`Kept`) is drawn again only when its event or what it
 // reads besides changes, so a new event arriving draws the rows the log's head brought, not every row; the Time column's full date
 // comes from a kept formatter (`fullTime`), and the search reads each event's words once (`applyFilter`).
+// Round two hundred and ninety-five: new events are merged into the events the page holds (`mergeEvents`), so none it showed leaves
+// the list until the page is opened again.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
@@ -25,14 +27,16 @@ import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventSummaryShown, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventSummaryShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
 /**
  * Round two hundred and ninety-two: a cell drawn again only when its event, or something else it reads (`deps`), changes. An event
  * in the log is never changed, and a read of the log gives new objects only for the events it read, so the same object shows the
- * same words; `deps` names everything else `draw` reads (the day today, the app names, a lab's switch, Show calls).
+ * same words; `deps` names everything else `draw` reads (the day today, the app names, a lab's switch, Show calls). Round two hundred
+ * and ninety-five: an event the page holds keeps its object until a read brings it again, so an event the host changed in place is
+ * drawn again with the read that brings it.
  */
 const Kept = memo(function Kept({ e, draw }: { e: ActivityEvent; deps: readonly unknown[]; draw: (e: ActivityEvent) => ComponentChildren }) {
   return <>{draw(e)}</>;
@@ -44,17 +48,54 @@ export function ActivityPage(props: PageProps) {
   const apps = useApps();
   // Who (AGT-56): Mini's agent and each external agent by name. The connected list only adds names; it is read once.
   const connected = useLoad(() => api.agents().catch(() => []), [], { cacheKey: "activity:agents" });
-  const [older, setOlder] = useState<ActivityEvent[]>([]);
+  // Round two hundred and ninety-five: every event the page has shown, newest first, each once. Each read of the log (its newest
+  // 60 when new events arrive, an older chunk as the person scrolls, the events between when more than 60 landed at once) is
+  // merged in by id, so an event pushed out of the newest 60 stays in the list, and the next older chunk is read from the oldest
+  // event held. A held event the read did not bring keeps its object, so its cells are not drawn again.
+  const held = useRef<readonly ActivityEvent[]>([]);
+  const gaps = useRef<ActivityEvent[]>([]);
+  const [heldAt, setHeldAt] = useState(0);
   const [exhausted, setExhausted] = useState(false);
   const loadingOlder = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const hasMoreOlder = !exhausted && (events.data?.length ?? 0) >= ACTIVITY_CHUNK_SIZE;
   const all = useMemo(() => {
-    const head = events.data ?? [];
-    if (!older.length) return head;
-    const seen = new Set(head.map((e) => e.id));
-    const tail = older.filter((e) => !seen.has(e.id));
-    return tail.length ? [...head, ...tail] : head;
-  }, [events.data, older]);
+    const read = events.data ?? [];
+    const from = headGapFrom(held.current, read, ACTIVITY_CHUNK_SIZE);
+    if (from) gaps.current.push(from);
+    held.current = mergeEvents(held.current, read);
+    return held.current;
+  }, [events.data, heldAt]);
+  const take = (read: readonly ActivityEvent[]) => {
+    const next = mergeEvents(held.current, read);
+    if (next === held.current) return;
+    held.current = next;
+    setHeldAt((n) => n + 1);
+  };
+  // More than 60 landed since the last read: read on from the oldest of the newest 60 until the reads meet what is held.
+  const fillGap = async (from: ActivityEvent) => {
+    let at = from;
+    for (let n = 0; n < GAP_READS_MAX; n++) {
+      let read: ActivityEvent[];
+      try {
+        read = await api.activity({ before: at.at, beforeId: at.id, limit: ACTIVITY_CHUNK_SIZE });
+      } catch {
+        // Tried again with the next read of the log's newest events.
+        if (alive.current) gaps.current.push(at);
+        return;
+      }
+      if (!alive.current) return;
+      const filled = gapFilled(held.current, at, read, ACTIVITY_CHUNK_SIZE);
+      take(read);
+      const last = read[read.length - 1];
+      if (filled || !last || !isNewer(at, last)) return;
+      at = last;
+    }
+  };
+  useEffect(() => {
+    for (const from of gaps.current.splice(0)) void fillGap(from);
+  }, [events.data]);
   const loadOlder = async () => {
     if (loadingOlder.current || !hasMoreOlder || !all.length) return;
     const last = all[all.length - 1];
@@ -66,11 +107,7 @@ export function ActivityPage(props: PageProps) {
         setExhausted(true);
         return;
       }
-      setOlder((prev) => {
-        const seen = new Set(prev.map((e) => e.id));
-        const add = next.filter((e) => !seen.has(e.id));
-        return add.length ? [...prev, ...add] : prev;
-      });
+      take(next);
       if (next.length < ACTIVITY_CHUNK_SIZE) setExhausted(true);
     } catch {
       // Keep already-loaded rows intact; scrolling again retries automatically.

@@ -16,7 +16,8 @@
 // the same diff (`digitsMasked`, `numbersMasked`), and a Replay rewind's Show over the code draws the lines it would bring
 // back the same way (rewindGhost.ts `marksShown`, round two hundred and eighty-one), as do the Diff view's Last checkpoint
 // (diff.ts `checkpointShown`, round two hundred and eighty-seven) and Compare versions' disk version (diff.ts `diskShown`,
-// round two hundred and ninety) for the lines a change from elsewhere brought in. Only for what is shown: the review,
+// round two hundred and ninety) for the lines a change from elsewhere brought in, and the Diff view's bar names the last
+// checkpoint with its name masked (App.tsx, `numbersMasked`, round two hundred and ninety-three). Only for what is shown: the review,
 // the file and what Open file opens keep the value as written. Pure; no imports.
 
 /** A Unicode decimal digit (any script). */
