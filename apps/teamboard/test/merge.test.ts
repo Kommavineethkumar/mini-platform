@@ -153,7 +153,8 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
 });
 
 it.each(["same", "changed conflict", "changed safe text", "changed revision", "different same-name proposal",
-  "scope returns", "actor changes", "permission returns", "refused"] as const)
+  "scope returns", "actor changes", "permission returns", "refused", "compare timeout then same",
+  "compare timeout then changed conflict", "compare refused then same", "compare incomplete then same"] as const)
 ("restores unsent conflict choices only for the same verified refresh comparison (%s)", async scenario => {
   const left = { id:"left", createdBy:{ id:"one", name:"One" }, createdAt:1 };
   const right = { id:"right", createdBy:{ id:"two", name:"Two" }, createdAt:2 };
@@ -167,12 +168,20 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     mergeRevision:scenario === "changed revision" ? "b".repeat(64) : initial.mergeRevision,
     right:scenario === "different same-name proposal" ? alternate : right,
     safePatch: scenario === "changed safe text" ? { notes:"Unseen notes" } : initial.safePatch,
-    conflicts: scenario === "changed conflict" ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
+    conflicts: scenario === "changed conflict" || scenario === "compare timeout then changed conflict" ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
   };
   const error = scenario === "refused" ? Object.assign(new Error("Proposal refresh refused"), { status:403 }) : new Error("Temporary refresh failure");
+  const preview = vi.fn<ProposalTools["preview"]>().mockResolvedValueOnce(initial);
+  const compareError = scenario.startsWith("compare timeout")
+    ? Object.assign(new Error("Comparison timed out"), { code:"timeout" })
+    : scenario === "compare refused then same" ? Object.assign(new Error("Comparison refused"), { status:403 }) : undefined;
+  if (compareError) preview.mockRejectedValueOnce(compareError);
+  if (scenario === "compare incomplete then same") preview.mockResolvedValueOnce({ ...initial, mergeRevision:"" });
+  const retriedCompare = !!compareError || scenario === "compare incomplete then same";
+  preview.mockResolvedValueOnce(next);
   const tools = {
     list:vi.fn().mockResolvedValueOnce(list).mockRejectedValueOnce(error).mockResolvedValueOnce(list),
-    preview:vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(next),
+    preview,
     apply:vi.fn(), receipt:vi.fn(), current:vi.fn(),
   } satisfies ProposalTools;
   const originalScope = { account:"acct", org:"org", workspace:"acct/workspace", project:"project" };
@@ -220,11 +229,22 @@ it.each(["same", "changed conflict", "changed safe text", "changed revision", "d
     if (scenario === "refused" || scenario === "different same-name proposal") await select(next.right.id);
     expect(button("Apply compared edits").disabled).toBe(true);
     await act(() => button("Compare").click());
+    if (retriedCompare) {
+      const comparisonMessage = scenario.startsWith("compare timeout") ? "That took too long. Try again."
+        : compareError?.message ?? "Portal did not return the selected proposal pair.";
+      await vi.waitFor(() => expect(root.textContent).toContain(comparisonMessage));
+      expect(radios()).toHaveLength(0);
+      expect(button("Apply compared edits").disabled).toBe(true);
+      expect(tools.preview).toHaveBeenCalledTimes(2);
+      await act(() => button("Compare").click());
+    }
     await vi.waitFor(() => expect(radios()).toHaveLength(3));
-    expect(radios().map(radio => radio.checked)).toEqual([false, scenario === "same", false]);
-    expect(button("Apply compared edits").disabled).toBe(scenario !== "same");
+    const restored = scenario === "same" || scenario === "compare timeout then same";
+    expect(radios().map(radio => radio.checked)).toEqual([false, restored, false]);
+    expect(button("Apply compared edits").disabled).toBe(!restored);
     expect(tools.list.mock.calls).toEqual([["task"], ["task"], ["task"]]);
-    expect(tools.preview.mock.calls).toEqual([["task", left.id, right.id], ["task", left.id, next.right.id]]);
+    const pair = ["task", left.id, next.right.id];
+    expect(tools.preview.mock.calls).toEqual([["task", left.id, right.id], pair, ...(retriedCompare ? [pair] : [])]);
     expect(tools.apply).not.toHaveBeenCalled();
     expect(tools.receipt).not.toHaveBeenCalled();
   } finally {
