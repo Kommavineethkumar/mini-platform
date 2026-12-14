@@ -169,6 +169,29 @@ describe("Downloads land", () => {
     expect(L.shelf.value).toHaveLength(1);
   });
 
+  it("lets a fresh download settle after its focused shelf neighbor is removed", async () => {
+    vi.useFakeTimers();
+    on(true); await show();
+    await finish("a", "a.pdf");
+    await act(() => { must(btn("Put a.pdf on the shelf")).click(); });
+    await act(async () => { await L.openShelf(); });
+    await finish("b", "b.pdf");
+
+    const remove = must(btn("Take a.pdf off the shelf"));
+    await act(() => { remove.focus(); });
+    expect(document.activeElement).toBe(remove);
+    await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
+    expect(btn("Put b.pdf on the shelf")).toBeDefined();
+
+    await act(() => { remove.click(); });
+    expect(remove.isConnected).toBe(false);
+    expect(strip()?.contains(document.activeElement)).toBe(false);
+    expect(btn("Hide shelf")).toBeDefined();
+    await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
+    expect(btn("Put b.pdf on the shelf")).toBeUndefined();
+    expect(btn("Take b.pdf off the shelf")).toBeDefined();
+  });
+
   it("keeps at most three landed cards, and the shelf opens with the rest", async () => {
     on(true); await show();
     for (const n of ["a", "b", "c", "d"]) await finish(n, `${n}.pdf`);

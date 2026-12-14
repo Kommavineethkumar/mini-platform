@@ -20,6 +20,7 @@ export function DownloadLanding() {
   const open = shelfOpen.value;
   const onShelf = shelf.value;
   const history = shelfHistory.value;
+  const strip = useRef<HTMLElement>(null);
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const held = hovered || focusWithin;
@@ -32,14 +33,18 @@ export function DownloadLanding() {
     return () => clearTimeout(t);
   }, [on, oldest, held, cards.length]);
 
-  // When the strip goes away under the pointer or focus, no leave or blur event comes: the next landing must still settle.
   const drawn = on && (cards.length > 0 || open);
-  useEffect(() => { if (!drawn) { setHovered(false); setFocusWithin(false); } }, [drawn]);
+  useEffect(() => { if (!drawn) setHovered(false); }, [drawn]);
+  // Removing a focused card or its action need not dispatch blur, even if the strip stays open.
+  useLayoutEffect(() => {
+    const area = strip.current;
+    if (focusWithin && (!area || !area.contains(area.ownerDocument.activeElement))) setFocusWithin(false);
+  });
   if (!drawn) return null;
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const count = onShelf.length;
   return (
-    <section class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
+    <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
       onFocusCapture={() => setFocusWithin(true)} onBlurCapture={(e) => {
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
