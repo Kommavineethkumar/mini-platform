@@ -5063,6 +5063,47 @@ describe("Comments on frames", () => {
     } finally { release(); }
   });
 
+
+  it.each(["Workshop", "Comments"] as const)("keeps an unfinished Workshop title on the %s toolbar route", async destination => {
+    const peer = fakeCollab(teamScope("member", ASHA), net);
+    const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
+    opened.push(workshop);
+    await mount(teamScope("member"));
+    await click(button("Workshop"));
+    const panel = () => host.querySelector("aside.workshop");
+    const title = () => panel()?.querySelector<HTMLInputElement>(".wk-form input");
+    await waitFor(() => expect(title()).toBeTruthy());
+    const draft = "  Unfinished private workshop planning  ";
+    await act(() => {
+      const editor = must(title());
+      editor.value = draft;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const writes = [net.log.length, net.room(WORKSHOP_ROOM).log.length];
+    await click(button(destination));
+    if (!panel()) { // Recover the old behavior's actual loss, not merely the missing warning.
+      await click(button("Workshop"));
+      await waitFor(() => expect(title()).toBeTruthy());
+    }
+    expect(title()?.value, "a toolbar action must not silently discard the title").toBe(draft);
+    expect(host.querySelector(".feedback")).toBeNull();
+    const discard = () => button("Discard title and close");
+    await waitFor(() => expect(discard()).toBeTruthy());
+    await click(button("Keep workshop open"));
+    expect(title()?.value).toBe(draft);
+    expect(discard()).toBeNull();
+    await click(button(destination));
+    await click(discard());
+    await waitFor(() => expect(panel()).toBeNull());
+    await waitFor(() => expect(!!host.querySelector(".feedback")).toBe(destination === "Comments"));
+    await click(button("Workshop"));
+    await waitFor(() => expect(title()?.value).toBe(""));
+    await click(button("Workshop")); // No draft: closes normally without a confirmation.
+    expect(panel()).toBeNull();
+    expect(discard()).toBeNull();
+    expect(workshop.entries()).toEqual([]);
+    expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
+  });
   it("reopens the same shared Workshop after a temporary room read failure", async () => {
     const author = fakeCollab(teamScope("member", ASHA), net);
     const room = await author.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });

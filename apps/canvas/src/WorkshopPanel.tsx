@@ -40,6 +40,8 @@ export interface WorkshopProps {
   request: PortalRequest | undefined;
   roomRequest?: PortalRequest;
   readScope?: () => CollabScope | undefined;
+  /** Route other local panel controls through the same close review as the header. */
+  closeRequest?: { current?: ((after: () => void) => void) | undefined };
   onClose(): void;
 }
 
@@ -91,16 +93,16 @@ function WorkshopPane(p: WorkshopProps) {
   const unfinishedDecision = useRef<DecisionCloseDraft>();
   const closeScope = useRef({ room, session: session?.id });
   closeScope.current = { room, session: session?.id };
-  type CloseReview = { room: WorkshopRoom; session: string | undefined } &
+  type CloseReview = { room: WorkshopRoom; session: string | undefined; after: () => void } &
     ({ kind: "idea"; field: HTMLTextAreaElement; text: string } | { kind: "decision"; draft: DecisionCloseDraft } |
       { kind: "title"; field: HTMLInputElement; text: string });
   const [closeReview, showCloseReview] = useState<CloseReview>();
   const closeIntent = useRef<CloseReview>();
   const clearCloseReview = () => { closeIntent.current = undefined; showCloseReview(undefined); };
-  const closeNow = () => {
+  const closeNow = (after: () => void) => {
     if (closed.current) return;
     closed.current = true;
-    p.onClose();
+    after();
   };
   const currentDecisionDraft = () => {
     const draft = unfinishedDecision.current;
@@ -113,16 +115,23 @@ function WorkshopPane(p: WorkshopProps) {
     const field = unfinishedTitle.current;
     return !starting.current && !waitingForStart && field?.isConnected && field.value.trim() ? field : undefined;
   };
-  const closeWorkshop = () => {
-    if (!room || !isOpen()) { closeNow(); return; }
+  const closeWorkshop = (after = p.onClose) => {
+    if (closed.current || closeIntent.current) return;
+    if (!room || !isOpen()) { closeNow(after); return; }
     const decision = currentDecisionDraft(), field = unfinishedIdea.current, title = titleForClose();
-    const review: CloseReview | undefined = session && decision ? { room, session: session.id, kind: "decision", draft: decision }
-      : session && field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value }
-      : title ? { room, session: session?.id, kind: "title", field: title, text: title.value } : undefined;
-    if (!review) { closeNow(); return; }
+    const review: CloseReview | undefined = session && decision ? { room, session: session.id, kind: "decision", draft: decision, after }
+      : session && field?.isConnected && field.value.trim() ? { room, session: session.id, kind: "idea", field, text: field.value, after }
+      : title ? { room, session: session?.id, kind: "title", field: title, text: title.value, after } : undefined;
+    if (!review) { closeNow(after); return; }
     closeIntent.current = review;
     showCloseReview(review);
   };
+  useLayoutEffect(() => {
+    if (!p.closeRequest) return;
+    const entry = p.closeRequest;
+    entry.current = closeWorkshop;
+    return () => { if (entry.current === closeWorkshop) entry.current = undefined; };
+  });
   const reviewCurrent = (review: CloseReview) => isOpen() && closeIntent.current === review &&
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
     readSession(review.room.entries())?.id === review.session &&
@@ -181,14 +190,14 @@ function WorkshopPane(p: WorkshopProps) {
         <span class="chat-title">Workshop</span>
         <span class="group">
           {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" && !waitingForPublication ? "ok" : "progress"}>{waitingForPublication ? "Confirming publication" : STAGE_NAME[session.stage]}</Pill>}
-          <IconButton icon="x" label="Close workshop" onClick={closeWorkshop} />
+          <IconButton icon="x" label="Close workshop" onClick={() => closeWorkshop()} />
         </span>
       </header>
       {closeReview && (
         <Dialog alert title={`Close without keeping your ${closeLabel}?`} onClose={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}
           footer={<>
             <Button onClick={() => { if (closeIntent.current === closeReview) clearCloseReview(); }}>Keep workshop open</Button>
-            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(); } }}>{`Discard ${closeLabel} and close`}</Button>
+            <Button kind="danger" onClick={() => { if (reviewCurrent(closeReview)) { clearCloseReview(); closeNow(closeReview.after); } }}>{`Discard ${closeLabel} and close`}</Button>
           </>}>
           <p>{closeReview.kind === "decision" ? "Closing drops your unpublished decision and follow-up edits."
             : closeReview.kind === "title" ? "Closing discards this private title. It won’t start a workshop."
