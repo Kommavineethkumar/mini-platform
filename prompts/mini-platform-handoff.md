@@ -22872,3 +22872,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Clear Follow when the exact selected session leaves. Do not navigate when that session reconnects until the viewer chooses to follow it again; unrelated sessions must not end Follow.
 
 **Verification:** One intended rendered failure before the fix; 57 offline tests and Team Board TypeScript passed. Three excluded tests, synthetic presence only; no Portal writes or native claim.
+
+## Prompt 2663: Canvas History keeps copy picks on the reviewed moment
+
+**Status:** Verified on main (3c6a0802502506f59b8b3a48b7bc0e6c01063b1c). Not deployed.
+
+**Prompt:** Keep shapes picked for copying tied to the exact history moment the reviewer saw, even when a teammate records a later version. Clear the picks when moving to a different moment.
+
+**Verification:** One intended failure before the fix; 79 offline Canvas History tests and Canvas TypeScript passed. The test verifies the exact moment passed to the copy callback, not a live board write or native UI.
