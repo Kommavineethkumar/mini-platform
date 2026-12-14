@@ -26470,3 +26470,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not report zero open assignments from a previous empty or completed-only snapshot while the current check is pending. Keep cached open tasks, and allow only the newest in-scope result to settle progress. Keep existing failure/retry and read frequency.
 
 **Verification:** Two old rendered cases claimed stale zero during refresh. 104 focused offline tests and independent Team Board TypeScript passed; three opt-ins skipped.
+
+## Prompt 3111: Keep private Canvas annotations queued from competing panes
+
+**Status:** Verified on main (3297887744f8b55e57f0b78170c83bdca4b13dfd). Not deployed.
+
+**Prompt:** Append each annotation against the latest private queue in supported Hosts. On an uncertain reply, retain exact text and use the same ID on explicit retry. Only an explicit unsupported-operation response may use the legacy guarded append; do not imply that it or removal/send is atomic.
+
+**Verification:** Old case lost the peer row; superseded candidate failed old-Host compatibility. Final 55 focused tests and Canvas TypeScript passed, including unsupported, malformed, denied, and lost-reply cases. No actual Agent handoff or native test.
+
+## Prompt 3112: Make Files topbar Find reveal and focus compact search
+
+**Status:** Verified on main (1802b5072ecc749d9432fc4d9f21b9cffef809f9). Not deployed.
+
+**Prompt:** Route the actual topbar action and keyboard shortcut through the same narrow-preview reveal and focus path. Keep unsaved editor text and refuse focus changes during composition or a modal. Only acknowledge focus after the current workspace's input receives it.
+
+**Verification:** Three old rendered regressions; 188 focused tests and independent Files TypeScript passed. Verified all 502 inputs unchanged across the newer main tip. No native target.
+
+## Prompt 3113: Save the latest Team Bot instructions
+
+**Status:** Verified on main (2f449fec0cdc0eae3640c804f034d37599bb51ee). Not deployed.
+
+**Prompt:** Use and validate the exact current draft on deliberate Save, even if the form has not rendered the latest text. Invalid blank instructions must send no write; a valid final draft saves once. Keep existing access and model behavior.
+
+**Verification:** Two old rendered cases posted the previous instructions. 13 focused offline tests and independent Portal TypeScript passed. No live bot or model activity.
