@@ -28294,3 +28294,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a Tab Strip mute or retry request is rejected, show one generic unconfirmed message only for the exact current tab and scope and only if no newer audio request supersedes it. Do not automatically repeat, select the tab, or change persistence and engine status.
 
 **Verification:** Two old-source current-notice regressions reproduced; six stale controls passed. Candidate passed 167 focused offline tests plus Browser TypeScript. No native audio, live test, or deployment.
+
+## Prompt 3339: Canvas keeps the newer view when a delayed Next Version receipt arrives
+
+**Status:** Verified on main (e981bcb49e324a4f808a79c3cbd35971cdb41968). Not deployed.
+
+**Prompt:** After confirmed placement, auto-open the resulting frame only if the exact board, viewport, selection, and idle interaction still match where Place beside began. Keep any newer view or selection without changing placement, history, status, or reply writes. Quiet views still open the new frame.
+
+**Verification:** Two old-source multi-teammate tests reproduced the jump; the quiet case passed. Candidate passed all 41 offline team History tests and Canvas TypeScript. Scripted fixture only; no native, provider, or deployment verification.
+
+## Prompt 3340: Team Board keeps a snapshot title while it is being composed
+
+**Status:** Verified on main (3c5458af7c8da8a3768cfa0bfef716eebfc57857). Not deployed.
+
+**Prompt:** Protect the exact composing title and chosen notes option against passive Escape, header Close, or backdrop dismissal. Keep explicit footer Cancel available and ordinary Share deferred until completed reviewed text. Do not change existing writes or dialog semantics outside composition.
+
+**Verification:** Three old-source passive dismissals lost the composing field. Candidate passed 11 offline tests and Team Board TypeScript, one opt-in skipped. No actual share, native test, or deployment.
+
+## Prompt 3341: Files resumes the exact open draft from a plain Mini link
+
+**Status:** Verified on main (957d0043957ae939a30c34e85e4c532e812fdf7b). Not deployed.
+
+**Prompt:** Treat a plain link to the exact loaded dirty Files editor as a return to the same draft, not navigation. Reveal it if hidden in the narrow layout without rereading, writing, or refocusing. Preserve existing safeguards for other files, workspaces, composition and checkpoint intent.
+
+**Verification:** Two old-source same-file cases showed a false discard prompt. All 197 focused offline tests and Files TypeScript passed, including decoy and scope controls. No actual user file operation, native test or deployment.
