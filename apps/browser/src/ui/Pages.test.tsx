@@ -1121,6 +1121,47 @@ describe("StartPage", () => {
       expect(bg.mock.calls[0][0]).toBe("https://p1.fixture.invalid/");
     });
 
+    it.each(["project changed before repaint", "workspace changed and returned", "viewer profile changed", "cancelled before repaint"] as const)(
+      "requires a new Open all review when it was %s", async (change) => {
+        folderOf(25);
+        const bg = vi.fn(async (u: string) => u);
+        const original = { workspace: context.workspace, project: context.project };
+        context.workspace = "fixture-workspace";
+        context.project = "fixture-project";
+        const view = (profile: string) => <P.BookmarksPage onOpen={onOpen} onOpenBackground={bg}
+          viewer={{ id: "review", profile, openedAt: 1, agent: false, private: false }} />;
+        const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")]
+          .find(button => button.textContent === label), label);
+        try {
+          await act(() => { render(view("first-profile"), root); });
+          await showFolder();
+          await act(() => { must(openAllBtn()).click(); });
+          const oldConfirm = control("Open 20");
+          if (change === "viewer profile changed") await act(() => { render(view("second-profile"), root); });
+          await act(() => {
+            if (change === "project changed before repaint") context.project = "different-project";
+            if (change === "workspace changed and returned") {
+              context.workspace = "different-workspace"; announceFrameContext();
+              context.workspace = "fixture-workspace"; announceFrameContext();
+            }
+            if (change === "cancelled before repaint") control("Cancel").click();
+            oldConfirm.click();
+          });
+          expect(bg).not.toHaveBeenCalled();
+          expect(onOpen).not.toHaveBeenCalled();
+          if (change !== "cancelled before repaint") expect(q("[role=alert]")?.textContent).toContain("Review Open all again");
+          await act(() => { must(openAllBtn()).click(); });
+          await act(() => { control("Open 20").click(); });
+          await vi.waitFor(() => expect(bg.mock.calls.map(([u]) => u)).toEqual(
+            Array.from({ length: 20 }, (_, i) => `https://p${i}.fixture.invalid/`)));
+          expect(onOpen).not.toHaveBeenCalled();
+        } finally {
+          context.workspace = original.workspace;
+          context.project = original.project;
+        }
+      },
+    );
+
     it("opens nothing when the ask is cancelled", async () => {
       folderOf(25);
       const bg = vi.fn(async (u: string) => u);

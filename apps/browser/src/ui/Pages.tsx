@@ -852,7 +852,13 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  */
 export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
-  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
+  type OpenAllReview = { id: string; name: string; urls: string[]; scope: string; visit: symbol };
+  const [openAllAsk, paintOpenAllAsk] = useState<OpenAllReview | null>(null);
+  const activeOpenAllAsk = useRef<OpenAllReview | null>(null);
+  const setOpenAllAsk = (review: OpenAllReview | null) => {
+    activeOpenAllAsk.current = review;
+    paintOpenAllAsk(review);
+  };
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
   const bulkOpenVisit = useRef<symbol>();
@@ -949,14 +955,19 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
       if (bulkOpenVisit.current !== undefined) setOpening(false);
     }
   };
-  const confirmOpenAll = () => {
-    if (!openAllAsk) return;
+  const confirmOpenAll = (ask: OpenAllReview) => {
+    if (!bulkOpenVisit.current || activeOpenAllAsk.current !== ask) return;
+    if (bulkOpenVisit.current !== ask.visit || bulkOpenScope() !== ask.scope) {
+      setOpenAllAsk(null);
+      setOpenProblem("This Browser view changed. Review Open all again before opening tabs.");
+      return;
+    }
     // The saved list may refresh while the confirmation is open, even before this pane repaints.
     const current = bookmarks.peek();
-    const reviewed = current.folders.find(f => f.id === openAllAsk.id);
+    const reviewed = current.folders.find(f => f.id === ask.id);
     const urls = reviewed ? folderUrls(current, reviewed.id) : [];
-    if (reviewed?.name !== openAllAsk.name || urls.length !== openAllAsk.urls.length ||
-        urls.slice(0, OPEN_ALL_CAP).some((url, index) => url !== openAllAsk.urls[index])) {
+    if (reviewed?.name !== ask.name || urls.length !== ask.urls.length ||
+        urls.slice(0, OPEN_ALL_CAP).some((url, index) => url !== ask.urls[index])) {
       setOpenAllAsk(null);
       setOpenProblem("This folder changed. Review Open all again before opening tabs.");
       return;
@@ -1157,13 +1168,20 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
             <div style={{ maxWidth: 320, flex: 1, minWidth: 0 }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
             {folderRecord && openAllUrls.length > 0 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
-                if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ id: folderRecord.id, name: folderRecord.name, urls: openAllUrls });
+                const visit = bulkOpenVisit.current;
+                if (!visit || activeOpenAllAsk.current) return;
+                if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({
+                  id: folderRecord.id, name: folderRecord.name, urls: openAllUrls, scope: bulkOpenScope(), visit,
+                });
                 else void openAll(openAllUrls);
               }}>{`Open all ${openAllUrls.length}`}</Button>
             )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
-          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
+          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length}
+            onOpen={() => confirmOpenAll(openAllAsk)} onClose={() => {
+              if (activeOpenAllAsk.current === openAllAsk) setOpenAllAsk(null);
+            }} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}
