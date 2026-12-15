@@ -370,8 +370,7 @@ export const UNDO_CLOSE_ACTION = "undoClose";
  */
 export async function undoCloseTab(tabId: string): Promise<string | null> {
   if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
-  const list = await closedSerial(tryReadStored);
-  if (!list) return null;
+  const list = await closedSerial(() => readStored(true));
   const at = list.findIndex((e) => e.tabId === tabId);
   const sid = at < 0 ? undefined : closedIds(list)[at];
   if (!sid) return null;
@@ -379,7 +378,6 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
   return back[0]?.id ?? null;
 }
 
-/**
 /**
  * Open closed tabs again, each in front, in its group (made again when it is gone) and scrolled back once it has loaded, and
  * take them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon, flows TAB-33
@@ -396,7 +394,7 @@ export function reopenClosed(ids?: readonly string[]): Promise<{ id: string; ent
     if (ids) return takeClosedById(list, ids);
     const { entry, rest } = popClosed(list);
     return { taken: entry ? [entry] : [], rest };
-  }, ids === undefined);
+  });
 }
 
 /**
@@ -406,21 +404,20 @@ export function reopenClosed(ids?: readonly string[]): Promise<{ id: string; ent
 export function reopenSessionGroup(groupId: string, since: number, enabled: () => boolean) {
   return reopenFromHistory(list => takeClosedById(list, enabled()
     ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since && !x.tab.pinned && x.tab.group?.id === groupId).map(x => x.id)
-    : []), true);
+    : []));
 }
 
 /** Batch Reopen selects today's session entries from the same complete read that it consumes. */
 export function reopenSessionClosed(since: number, enabled: () => boolean) {
   return reopenFromHistory(list => takeClosedById(list, enabled()
     ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since).map(x => x.id)
-    : []), true);
+    : []));
 }
 
-async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeof takeClosedById>, requireComplete: boolean) {
+async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeof takeClosedById>) {
   const taken = await closedSerial(async () => {
-    // Keep the established no-match behavior for exact sidebar/Undo requests.
-    const list = requireComplete ? await readStored(true) : await tryReadStored();
-    if (!list) return [];
+    // Even an exact selection rewrites the entire ring; a partial read can erase its siblings.
+    const list = await readStored(true);
     const pick = select(list);
     if (!pick.taken.length) { keepClosed(list); return []; }
     await mini.kv.set(KV.closed, pick.rest);

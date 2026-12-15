@@ -7,6 +7,8 @@ import { OWNER_TTL } from "./core/ownership";
 import { KV, type TabsState } from "./core/types";
 import { handleSidebarCommand } from "./sidebar";
 import { closeTabWithUndo } from "./closeUndo";
+import { closedIds } from "./core/closed";
+import { closedTabsOn } from "./closedTabsLab";
 
 beforeEach(async () => {
   localStorage.clear();
@@ -103,6 +105,72 @@ it("closes without offering Undo or overwriting an incomplete recently closed li
     if (previous === undefined) await browser.mini.kv.delete(KV.closed);
     else await browser.mini.kv.set(KV.closed, previous);
   }
+});
+
+it.each(["selected sidebar Reopen", "selected Undo"] as const)(
+  "does not discard closed history from a partial read during %s", async action => {
+    const now = Date.now();
+    const selected = { tabId: "t_selected", url: "mini://bookmarks", title: "Reviewed page", closedAt: now };
+    const restoredSibling = { tabId: "t_recovered", url: "mini://history", title: "Only copy", closedAt: now - 1 };
+    const unrelated = { tabId: "t_unrelated", url: "mini://settings", title: "Unrelated", closedAt: now - 2 };
+    const partial = [selected, { futureRecord: "Keep this exact unreadable sibling" }, unrelated];
+    const complete = [selected, restoredSibling, unrelated];
+    const [id] = closedIds(complete);
+    if (!id) throw new Error("Expected a fixture sidebar id");
+    const sidebar = action === "selected sidebar Reopen";
+    const activateReviewed = () => sidebar
+      ? handleSidebarCommand("sidebar.activate", { id })
+      : handleSidebarCommand("sidebar.action", { id: selected.tabId, action: "undoClose" });
+    const store = browser.mini.kv;
+    const put = store.set.bind(store);
+    await put(KV.closed, partial);
+    const original = tabs.peek();
+    const writer = vi.spyOn(store, "set");
+    const visibleBefore = closedTabsOn.peek();
+    closedTabsOn.value = true;
+    try {
+      const rejected = await Promise.allSettled([activateReviewed(), activateReviewed()]);
+      expect(await store.get(KV.closed), "a known selected tab must not delete its unreadable sibling").toEqual(partial);
+      expect(rejected).toMatchObject([
+        { status: "rejected", reason: { message: "Couldn’t read the complete closed tab list." } },
+        { status: "rejected", reason: { message: "Couldn’t read the complete closed tab list." } },
+      ]);
+      expect(writer.mock.calls.filter(([key]) => key === KV.closed || key === KV.tabs)).toEqual([]);
+      expect(tabs.peek()).toEqual(original);
+
+      await put(KV.closed, complete);
+      const retried = await Promise.allSettled([activateReviewed(), activateReviewed()]);
+      expect(retried.filter(r => r.status === "fulfilled")).toEqual([{ status: "fulfilled", value: { ok: true, ids: [selected.tabId] } }]);
+      expect(retried.filter(r => r.status === "rejected")).toHaveLength(1);
+      expect(writer.mock.calls.filter(([key]) => key === KV.closed).map(([, value]) => value)).toEqual([[restoredSibling, unrelated]]);
+      expect(tabs.peek().tabs.filter(t => t.id === selected.tabId)).toHaveLength(1);
+      expect(tabs.peek().tabs.some(t => [restoredSibling.tabId, unrelated.tabId].includes(t.id))).toBe(false);
+      expect(await store.get(KV.closed)).toEqual([restoredSibling, unrelated]);
+    } finally { writer.mockRestore(); closedTabsOn.value = visibleBefore; await store.delete(KV.closed); }
+  },
+);
+
+it("rechecks completeness before consuming the exact Undo row found by an earlier complete read", async () => {
+  const selected = { tabId: "t_undo_selected", url: "mini://bookmarks", title: "Reviewed page", closedAt: 2 };
+  const another = { tabId: "t_newly_closed", url: "mini://history", title: "Other pane", closedAt: 1 };
+  const partial = [selected, { futureRecord: "Keep this exact unreadable sibling" }];
+  const store = browser.mini.kv;
+  await store.set(KV.closed, partial);
+  const read = store.get.bind(store);
+  let first = true;
+  const reader = vi.spyOn(store, "get").mockImplementation(async (key, workspace) => {
+    if (key === KV.closed && first) { first = false; return [selected, another]; }
+    return read(key, workspace);
+  });
+  const writer = vi.spyOn(store, "set");
+  try {
+    const outcome = await Promise.allSettled([undoCloseTab(selected.tabId)]);
+    expect(await read(KV.closed), "the mutation must use its own complete read").toEqual(partial);
+    expect(outcome).toMatchObject([{ status: "rejected", reason: { message: "Couldn’t read the complete closed tab list." } }]);
+    expect(reader.mock.calls.filter(([key]) => key === KV.closed)).toHaveLength(2);
+    expect(writer.mock.calls.filter(([key]) => key === KV.closed || key === KV.tabs)).toEqual([]);
+    expect(tabs.peek().tabs.some(t => t.id === selected.tabId)).toBe(false);
+  } finally { reader.mockRestore(); writer.mockRestore(); await store.delete(KV.closed); }
 });
 
 it("reserves the closing tab before a same-turn reopen and ignores a repeated close", async () => {
