@@ -36,6 +36,7 @@ const sameTabMenuScope = (scope: StripMenu["scope"]) => {
   const current = tabMenuScope();
   return current.account === scope.account && current.workspace === scope.workspace && current.project === scope.project;
 };
+type RenameAsk = { id: string; current: string; hasName: boolean; scope: StripMenu["scope"] };
 const TAB_MENU_WIDTH = 220;
 /** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
 export const VIRTUAL_TAB_THRESHOLD = 60;
@@ -102,7 +103,7 @@ export const TabStrip = memo(function TabStrip() {
     return () => { off(); activeMenu.current = null; };
   }, [closeMenu]);
   // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
-  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<RenameAsk | null>(null);
   const rawGroups = tabs.value.groups;
   const groups = useMemo(() => new Map(rawGroups.map((g) => [g.id, g])), [rawGroups]);
   const held = owners.value;
@@ -186,7 +187,7 @@ export const TabStrip = memo(function TabStrip() {
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
       const t = currentStripTab(menu.id);
-      if (t && !t.private && !t.agent) setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name });
+      if (t && !t.private && !t.agent) setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, scope: menu.scope });
       return;
     }
     const from = stripRef.current;
@@ -197,15 +198,15 @@ export const TabStrip = memo(function TabStrip() {
     });
   };
   /** Sends the typed name (or, with null, takes the name away). Resolves null when done, else the sentence the prompt shows. */
-  const sendRename = async (id: string, name: string | null): Promise<string | null> => {
+  const sendRename = async ({ id, scope }: RenameAsk, name: string | null): Promise<string | null> => {
+    // The dialog may survive a scope change even when the tab row is still visible.
+    if (!sameTabMenuScope(scope)) return "The account, workspace or project changed. Reopen Rename tab to try again.";
     const from = stripRef.current;
-    const { account, workspace, project } = mini.context ?? {};
     try {
       await handleSidebarCommand("sidebar.action", name === null ? { id, action: RENAME_RESET_ACTION } : { id, action: RENAME_ACTION, name });
       return null;
     } catch (err) {
-      const current = mini.context;
-      if (!from?.isConnected || current?.account !== account || current?.workspace !== workspace || current?.project !== project) {
+      if (!from?.isConnected || !sameTabMenuScope(scope)) {
         return "The account, workspace or project changed. Check the tab before trying again.";
       }
       // Only the Browser's own refusals (made here, so status 0) are worded for the person; host and storage text is never shown.
@@ -287,8 +288,8 @@ export const TabStrip = memo(function TabStrip() {
         </Popup>
       )}
       {renameAsk && renaming && (
-        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
-          onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)} />
+        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk, name)}
+          onReset={() => sendRename(renameAsk, null)} onClose={() => setRenameAsk(null)} />
       )}
     </div>
   );

@@ -108,6 +108,38 @@ it("does not open Rename from options reviewed in the previous project", async (
   } finally { context.project = previous; }
 });
 
+it.each([
+  ["workspace", "Save"],
+  ["project", "Reset name"],
+] as const)("retains the Rename draft without sending when the %s changes before %s", async (scope, action) => {
+  const before = context[scope];
+  try {
+    tabs.value = { tabs: [tab("a"), tab("b", { name: "Budget" })], groups: [] };
+    await show();
+    await askToRename("b");
+    await type("  Keep my typed name  ");
+    await act(() => {
+      // The tab is still visible and repaint has not told the dialog about the new context.
+      context[scope] = "another-fixture-scope";
+      button(action).click();
+    });
+    await settle();
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("Reopen Rename tab to try again.");
+    expect(field().value).toBe("  Keep my typed name  ");
+
+    await act(() => button("Cancel").click());
+    expect(dialog()).toBeNull();
+    await askToRename("b");
+    if (action === "Save") await type("New scope name");
+    await act(() => button(action).click());
+    await settle();
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action",
+      action === "Save" ? { id: "b", action: "rename", name: "New scope name" } : { id: "b", action: "renameReset" });
+    expect(dialog()).toBeNull();
+  } finally { context[scope] = before; }
+});
+
 it("opens with the custom name when the tab has one", async () => {
   tabs.value = { tabs: [tab("a"), tab("b", { name: "Budget" })], groups: [] };
   await show();
