@@ -470,6 +470,8 @@ function PinnedComments(p: ReviewPanelProps & {
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const liveDrafts = useRef(p.drafts);
+  liveDrafts.current = p.drafts;
   useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
   const { room, status, error, onRetryOpen } = p.comments;
   const accessEnded = status === "access-removed" || status === "closed";
@@ -575,8 +577,18 @@ function PinnedComments(p: ReviewPanelProps & {
           <label class="chat-input">
             <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy}
               onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={() => { composing.current = false; }}
+              onCompositionStart={(e) => {
+                if (p.isOpen() && liveDrafts.current === p.drafts && e.currentTarget === box.current)
+                  composing.current = true;
+              }}
+              onCompositionEnd={(e) => {
+                const field = e.currentTarget;
+                if (liveDrafts.current !== p.drafts || field !== box.current || !field.isConnected || !composing.current) return;
+                composing.current = false;
+                // Some input methods commit the final text without a trailing input event.
+                if (p.isOpen() && frame && !read().pending && p.pinnedCommentCurrent?.(p.shape, frame) !== false &&
+                    field.value !== read().text) edit({ ...read(), text: field.value });
+              }}
               onKeyDown={(e) => {
                 if (e.defaultPrevented || e.key !== "Enter" || e.shiftKey || composing.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();

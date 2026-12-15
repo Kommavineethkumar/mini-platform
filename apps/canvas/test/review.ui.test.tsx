@@ -451,6 +451,42 @@ describe("comments pinned in Inspect", () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["finished", "trailing input", "canceled", "displaced", "changed author"] as const)(
+    "stages only the current pinned comment’s exact completed composition (%s)", async phase => {
+    const { el, props, room } = mount();
+    const update = vi.mocked(room.update);
+    const pick = (shape: ShapeId, me = ME) => act(() => render(<ReviewPanel {...props} me={me} selection={[shape]} />, el));
+    const comment = () => must([...el.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Comment"));
+    const old = input(el, "Comment on this rectangle");
+    await act(() => { old.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    const final = phase === "canceled" ? "" : "確認が必要です";
+    if (phase === "displaced") await pick(T);
+    if (phase === "changed author") await pick(R, { id: "usr_new", name: "New" });
+    await act(() => {
+      old.value = final;
+      old.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: final }));
+      if (phase === "trailing input") old.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const accepted = phase === "finished" || phase === "trailing input";
+    if (phase === "changed author") {
+      expect(comment().disabled).toBe(true);
+      // A reused DOM node can transiently receive the old DOM value; the new author must have no staged draft.
+      await pick(T, { id: "usr_new", name: "New" });
+      await pick(R, { id: "usr_new", name: "New" });
+      expect(input(el, "Comment on this rectangle").value).toBe("");
+    }
+    if (phase === "displaced") expect(input(el, "Comment on this text").value).toBe("");
+    expect(update).not.toHaveBeenCalled();
+    await pick(T);
+    expect(input(el, "Comment on this text").value).toBe("");
+    await pick(R);
+    expect(input(el, "Comment on this rectangle").value).toBe(accepted ? final : "");
+    expect(comment().disabled).toBe(!accepted);
+    if (accepted) await act(() => comment().click());
+    expect(update).toHaveBeenCalledTimes(accepted ? 1 : 0);
+    if (accepted) expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ shape: R, frame: F, text: final }));
+  });
+
   it("keeps Inspect drafts and pending replies tied to the selected shape", async () => {
     const { el, props, room } = mount();
     const update = vi.mocked(room.update);
