@@ -36,7 +36,7 @@ export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX
     props: {
       "data-app-id": a.id,
       "data-pair-target": pairTarget.value === a.id ? "" : undefined,
-      // Alt- or Shift-click opens the app beside the focused pane (the arrange bar's "Attach Right"); a plain click opens it as ever.
+      // Alt- or Shift-click opens the app beside the focused pane (the arrange bar's "Open beside", once "Attach Right"); a plain click opens it as ever.
       onClick: (e) => { if (e.altKey || e.shiftKey) arrangeApp(a, "attach-right"); else openApp(a); },
       onPointerEnter: () => prefetchAppOpen(a.id),
       onFocus: () => prefetchAppOpen(a.id),
