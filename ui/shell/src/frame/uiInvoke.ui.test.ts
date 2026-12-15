@@ -2,7 +2,8 @@
 import { createMini, MiniApiError } from "@mini/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { markReady, registerFrame } from "./bridge";
-import { runUiInvoke } from "./uiInvoke";
+import { hiddenFrames } from "../state/store";
+import { HIDDEN_IDLE_MS, runUiInvoke } from "./uiInvoke";
 
 const fixture = vi.hoisted(() => {
   const appId = "dev.test.ui-invoke";
@@ -18,7 +19,7 @@ vi.mock("../state/store", () => ({
   } }]]) },
   contexts: { value: { active: fixture.context } },
   focused: { value: null },
-  hiddenFrames: { value: [] },
+  hiddenFrames: { value: [] as { id: string; appId: string; viewId: string }[] },
   hooks: {},
   layout: { value: { items: ["first", "second"].map((id) => ({ id, appId: fixture.appId, viewId: id, slot: "pane" })) } },
 }));
@@ -83,5 +84,24 @@ describe("UI action replies", () => {
     await invoke();
     expect(second).toHaveBeenCalledTimes(1);
     expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { ok: true } });
+  });
+
+  it("keeps a hidden copy that answered mounted until it has been idle a while", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      hiddenFrames.value = [{ id: "h1", appId: fixture.appId, viewId: "first" }];
+      await appFrame("h1", () => ({ ok: true }));
+      await invoke();
+      expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { ok: true } });
+      vi.advanceTimersByTime(HIDDEN_IDLE_MS - 1000);
+      await invoke();
+      vi.advanceTimersByTime(HIDDEN_IDLE_MS - 1000);
+      expect(hiddenFrames.value.map((h) => h.id)).toEqual(["h1"]);
+      vi.advanceTimersByTime(1000);
+      expect(hiddenFrames.value).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      hiddenFrames.value = [];
+    }
   });
 });

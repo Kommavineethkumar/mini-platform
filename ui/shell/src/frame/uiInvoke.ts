@@ -14,6 +14,21 @@ import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./brid
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 let n = 0;
 
+/** How long a hidden copy that ran an action stays mounted after its last call. */
+export const HIDDEN_IDLE_MS = 5 * 60_000;
+/** How long a hidden copy that failed to start lingers before it is dropped. */
+const HIDDEN_FAILED_MS = 5000;
+const hiddenTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** (Re)start the timer that unmounts hidden copy `id`; each new call pushes it back. */
+function retireHiddenLater(id: string, ms: number) {
+  clearTimeout(hiddenTimers.get(id));
+  hiddenTimers.set(id, setTimeout(() => {
+    hiddenTimers.delete(id);
+    hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id);
+  }, ms));
+}
+
 /** The app's open frames with the view and slot each one shows. */
 function locate(appId: string) {
   return framesOf(appId).map((ctx) => {
@@ -48,7 +63,7 @@ function sameContext(context: Context | undefined, requested: unknown): boolean 
   return context.workspace === want.workspace && context.account === want.account && context.org === want.org && context.project === want.project;
 }
 
-async function answer(appId: string, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<{ res: FrameCommandReply; hiddenId?: string }> {
+async function answer(appId: string, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<{ res: FrameCommandReply; hiddenId?: string; warm?: boolean }> {
   const requested = meta.context ?? contexts.value?.active;
   const matching = () => locate(appId).filter((frame) => sameContext(frame.ctx.context, requested));
   const app = appById.value.get(appId);
@@ -84,7 +99,8 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     if (!(await waitReady(next.ctx, 8000)) || !sameContext(next.ctx.context, requested)) continue;
     const res = await callFrame(next.ctx, action, input, 30_000, task, meta);
     if (!res.handled && isNoHandler(res.error)) { refused = res; continue; }
-    return { res };
+    // A hidden copy that answered stays warm for the next call, so its pages (an agent's background tabs) live on.
+    return next.slot === "hidden" ? { res, hiddenId: next.instance, warm: true } : { res };
   }
   // Nobody open handled it. Mount the handler view hidden, unless an open frame of that very view already said no.
   const want = hiddenViewFor(viewIds, handlerView);
@@ -99,7 +115,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   if (!sameContext(h.ctx.context, requested)) {
     throw Object.assign(new Error("The workspace changed before the app could run the action."), { hiddenId: h.hiddenId });
   }
-  return { res: await callFrame(h.ctx, action, input, 30_000, task, meta), hiddenId: h.hiddenId };
+  return { res: await callFrame(h.ctx, action, input, 30_000, task, meta), hiddenId: h.hiddenId, warm: true };
 }
 
 export async function runUiInvoke(ev: MiniEvent) {
@@ -109,12 +125,14 @@ export async function runUiInvoke(ev: MiniEvent) {
   const input = ev.input ?? ev.args;
   const task = str(ev.task) ?? str((ev.actor as { runId?: unknown } | undefined)?.runId);
   let hiddenId: string | undefined;
+  let warm = false;
   try {
     const appId = str(ev.appId) ?? str(ev.app) ?? (shellAppActions.value.find((a) => a.id === action) ?? (await api.actions()).find((a) => a.id === action))?.appId;
     if (!appId) throw new Error("No app provides that action.");
     const meta: Meta = { actor: typeof ev.actor === "object" && ev.actor ? ev.actor : undefined, context: typeof ev.context === "object" && ev.context ? ev.context : undefined };
     const out = await answer(appId, action, input, task, meta);
     hiddenId = out.hiddenId;
+    warm = out.warm === true;
     const res = out.res;
     if (res.error) await api.uiResult(invocation, { error: { code: ((res.error.code as ErrorCode) ?? "worker_error"), message: res.error.message ?? "The action failed." } });
     else await api.uiResult(invocation, { output: res.output });
@@ -122,7 +140,7 @@ export async function runUiInvoke(ev: MiniEvent) {
     hiddenId = (e as { hiddenId?: string }).hiddenId ?? hiddenId;
     await api.uiResult(invocation, { error: { code: "internal", message: explain(e) } }).catch(() => {});
   } finally {
-    if (hiddenId) setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== hiddenId); }, 5000);
+    if (hiddenId) retireHiddenLater(hiddenId, warm ? HIDDEN_IDLE_MS : HIDDEN_FAILED_MS);
   }
 }
 
