@@ -384,7 +384,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Refetch when the catalog changes or the set of app actions does (install, uninstall, enable): an app that carries no
   // actions (or a count change that leaves the actions alone) changes nothing the host's list would add.
   const actionKey = useMemo(() => slimActions.map((a) => `${a.appId}/${a.id}`).join("\n"), [slimActions]);
-  const [values, setValues] = useState<FormValues>({});
+  const [draftValues, setValues] = useState<FormValues>({});
+  const [touchedFields, setTouchedFields] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -937,7 +938,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A row made from plain words (lab on, palette/barWords.ts) starts with the words in their field, and takes new ones as the
   // person types on; the other fields keep what they hold (the pane's fill, the person's own edits).
   const wordsNow = useMemo(() => (barOn && !locked && cur && isWordsRow(cur.id) ? wordsSeed(cur.data as ActionInfo, q) : null), [barOn, locked, cur, q]);
-  useEffect(() => { setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
+  useEffect(() => {
+    setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow));
+    setTouchedFields((touched) => touched.size ? new Set() : touched);
+    setErrors({});
+  }, [cur?.id, fetched !== null, pastedForm]);
   useEffect(() => {
     if (wordsNow) setValues((v) => (v[wordsNow.key] === wordsNow.text ? v : { ...v, [wordsNow.key]: wordsNow.text }));
   }, [wordsNow?.key, wordsNow?.text]);
@@ -946,7 +951,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const also = wordsNow?.also;
     if (also) setValues((v) => (v[also.key] === also.text ? v : { ...v, [also.key]: also.text }));
   }, [wordsNow?.also?.key, wordsNow?.also?.text]);
-  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""], wordsNow?.also ? values[wordsNow.also.key] : undefined);
   // Filled in from the pane (lab on, palette/paneFill.ts): over a pane, one of its own app's actions asks the app which empty
   // fields it can fill from what it shows (this pane's session, the open note). The values go into the form, where the person
   // sees them with a line saying so; nothing runs for it. Only where the detail, and with it the form, is on screen.
@@ -958,8 +962,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => () => endPaneFill(), []);
   const fillNow = fillAsk ? paneFillShown.value : null;
   const paneFill = fillNow && fillAsk && fillNow.itemId === anchoredTo && fillNow.actionId === fillAsk.actionId ? fillNow : null;
-  useEffect(() => { if (paneFill) setValues((v) => applyPaneFill(v, paneFill)); }, [paneFill]);
-  const paneFilled = filledFromPane(fields, values, paneFill);
+  // A pane's suggestions belong only to that pane and row. Keep them out of the person's draft.
+  const values = useMemo(() => paneFill ? applyPaneFill(draftValues, paneFill, touchedFields) : draftValues, [draftValues, paneFill, touchedFields]);
+  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""], wordsNow?.also ? values[wordsNow.also.key] : undefined);
+  const paneFilled = filledFromPane(fields, values, paneFill).filter((key) => !touchedFields.has(key) && (draftValues[key] ?? "") === "");
   const paneFillSaid = paneFillLine(paneApp, fields, paneFilled, paneFill);
   /** The field Tab and a missing value move to: the first one neither the pane nor the typed words filled. */
   const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
@@ -1603,7 +1609,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={f.key === firstKey ? (el) => { firstField.current = el; } : undefined}
-                  onChange={(v) => { setConfirm(null); setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
+                  onChange={(v) => {
+                    setConfirm(null);
+                    setTouchedFields((touched) => touched.has(f.key) ? touched : new Set([...touched, f.key]));
+                    setValues((p) => ({ ...p, [f.key]: v }));
+                    if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; });
+                  }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               {wordsSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-bar-words="shown">{wordsSaid}</div>}

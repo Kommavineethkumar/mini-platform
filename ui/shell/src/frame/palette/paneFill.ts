@@ -73,11 +73,11 @@ export function fillValues(fields: readonly Field[], asked: readonly string[], v
   return { values: out, labels: said };
 }
 
-/** The form with the pane's values put in the fields still empty. The same object when nothing changes. */
-export function applyPaneFill(values: FormValues, fill: Pick<PaneFill, "values">): FormValues {
+/** The form with the pane's values overlaid on untouched empty fields. The same object when nothing changes. */
+export function applyPaneFill(values: FormValues, fill: Pick<PaneFill, "values">, touched?: ReadonlySet<string>): FormValues {
   let next: FormValues | null = null;
   for (const [k, v] of Object.entries(fill.values)) {
-    if ((values[k] ?? "") !== "") continue;
+    if (touched?.has(k) || (values[k] ?? "") !== "") continue;
     next ??= { ...values };
     next[k] = v;
   }
