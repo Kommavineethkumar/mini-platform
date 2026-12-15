@@ -1,0 +1,202 @@
+// Reply parser for the html app engine (build plan §1.1–1.2). A model reply is either a full app
+// (`@@APP {json} @@END` then one html document) or a list of SEARCH/REPLACE blocks; both may start
+// with one `@@SAY` line. Small models get the shape slightly wrong, so every deterministic fix is
+// made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
+// Pure: no DOM, no Preact. The only import is the kit's icon table (a plain object).
+import { ICONS } from "@mini/kit/src/icons";
+
+/** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
+export type AppPermission = "storage.kv" | "notify";
+
+export interface AppHeader {
+  name: string;
+  description: string;
+  /** A kit `ICONS` key. */
+  icon: string;
+  permissions: AppPermission[];
+}
+
+export interface EditBlock {
+  search: string;
+  replace: string;
+}
+
+export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
+
+export type ParsedReply =
+  | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[] }
+  | { kind: "error"; code: FormatCode; detail: string };
+
+/** Names small models reach for that the kit spells differently. */
+export const ICON_ALIASES: Readonly<Record<string, string>> = {
+  calendar: "cal",
+  money: "chart",
+  home: "grid",
+  sparkle: "star",
+  chevron: "right",
+  todo: "check",
+  people: "users",
+};
+
+const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify"];
+const NAME_MAX = 40;
+const DESCRIPTION_MAX = 120;
+const SAY_MAX = 160;
+const DEFAULT_NAME = "My app";
+const DEFAULT_ICON = "box";
+
+const SEARCH_LINE = /^<{5,9} ?SEARCH$/;
+const DIVIDER_LINE = /^={5,9}$/;
+const REPLACE_LINE = /^>{5,9} ?REPLACE$/;
+const SEARCH_ANYWHERE = /^[ \t]*<{5,9} ?SEARCH[ \t]*$/m;
+
+export function parseReply(reply: string): ParsedReply {
+  let text = unfence(afterThinking(reply.replace(/\r\n?/g, "\n")));
+
+  let say: string | undefined;
+  const sayLine = /^[ \t]*@@SAY\b[ \t]*(.*)$/m.exec(text);
+  if (sayLine) {
+    say = cap(sayLine[1].trim(), SAY_MAX) || undefined;
+    text = text.slice(0, sayLine.index) + text.slice(sayLine.index + sayLine[0].length + 1);
+  }
+
+  const docStart = documentStart(text);
+  const search = SEARCH_ANYWHERE.exec(text);
+  if (search && (docStart < 0 || search.index < docStart)) {
+    const parsed = parseBlocks(text);
+    return "code" in parsed ? { kind: "error", ...parsed } : { kind: "edits", ...(say ? { say } : {}), blocks: parsed.blocks };
+  }
+
+  if (docStart < 0) return { kind: "error", code: "no-html", detail: "The reply has no html document and no edits." };
+  const end = text.toLowerCase().lastIndexOf("</html>");
+  if (end < docStart) return { kind: "error", code: "truncated", detail: "The html document stops before </html>." };
+  const html = text.slice(docStart, end + "</html>".length);
+
+  const fixes: string[] = [];
+  const raw = headerJson(text.slice(0, docStart), html, fixes);
+  if (typeof raw === "string") return { kind: "error", code: "bad-header", detail: raw };
+  return { kind: "full", ...(say ? { say } : {}), header: normaliseHeader(raw, fixes), html, fixes };
+}
+
+/** SEARCH/REPLACE blocks, read tolerantly: 5–9 marker characters, trailing spaces, CRLF. */
+export function parseBlocks(text: string): { blocks: EditBlock[] } | { code: FormatCode; detail: string } {
+  const blocks: EditBlock[] = [];
+  let search: string[] | null = null;
+  let replace: string[] | null = null;
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const marker = line.trim();
+    if (search === null) {
+      if (SEARCH_LINE.test(marker)) search = [];
+    } else if (replace === null) {
+      if (DIVIDER_LINE.test(marker)) replace = [];
+      else search.push(line);
+    } else if (REPLACE_LINE.test(marker)) {
+      blocks.push({ search: search.join("\n"), replace: replace.join("\n") });
+      search = null;
+      replace = null;
+    } else {
+      replace.push(line);
+    }
+  }
+  // Applying the complete blocks of a cut-off reply would leave the app half-changed.
+  if (search !== null) return { code: "truncated", detail: "The last edit stops before its REPLACE marker." };
+  if (blocks.length === 0) return { code: "no-blocks", detail: "The reply has no complete SEARCH/REPLACE edit." };
+  return { blocks };
+}
+
+function afterThinking(text: string): string {
+  const close = text.lastIndexOf("</think>");
+  return close < 0 ? text : text.slice(close + "</think>".length);
+}
+
+function unfence(text: string): string {
+  return text
+    .trim()
+    .replace(/^```[\w-]*[ \t]*\n/, "")
+    .replace(/\n```[ \t]*$/, "");
+}
+
+/** Where the html document starts: `<!doctype`, else the first `<html`. -1 if neither. */
+function documentStart(text: string): number {
+  const doctype = text.search(/<!doctype/i);
+  return doctype >= 0 ? doctype : text.search(/<html[\s>]/i);
+}
+
+/** The header as an object, or a sentence saying why there is none. */
+function headerJson(prelude: string, html: string, fixes: string[]): Record<string, unknown> | string {
+  const open = /@@APP\b/.exec(prelude);
+  if (!open) {
+    const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+    fixes.push("Added a missing app header from the page title.");
+    return { name: title ? decodeEntities(title.replace(/<[^>]*>/g, "")) : "" };
+  }
+  let body = prelude.slice(open.index + open[0].length);
+  const close = /@@END\b/.exec(body);
+  if (close) body = body.slice(0, close.index);
+  else fixes.push("Added the missing @@END after the app header.");
+
+  const json = body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1);
+  if (!json) return "The app header has no JSON object.";
+  const first = tryJson(json);
+  if (first) return first;
+
+  let fixed = json;
+  const straight = fixed.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  if (straight !== fixed) fixes.push("Changed curly quotes in the app header to straight quotes.");
+  fixed = straight;
+  const noTrailing = fixed.replace(/,(\s*[}\]])/g, "$1");
+  if (noTrailing !== fixed) fixes.push("Removed trailing commas from the app header.");
+  return tryJson(noTrailing) ?? "The app header is not valid JSON.";
+}
+
+function tryJson(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function normaliseHeader(raw: Record<string, unknown>, fixes: string[]): AppHeader {
+  const name = cap(text(raw.name).replace(/\s+/g, " "), NAME_MAX) || DEFAULT_NAME;
+  const description = cap(text(raw.description), DESCRIPTION_MAX);
+
+  const asked = text(raw.icon).toLowerCase();
+  const mapped = ICON_ALIASES[asked] ?? asked;
+  let icon = DEFAULT_ICON;
+  if (Object.hasOwn(ICONS, mapped)) icon = mapped;
+  else if (asked) fixes.push(`Icon "${asked}" is not one of Mini's icons, so the app uses "${DEFAULT_ICON}".`);
+
+  const permissions: AppPermission[] = [];
+  for (const p of Array.isArray(raw.permissions) ? raw.permissions : []) {
+    const known = PERMISSIONS.find((k) => k === p);
+    if (known) {
+      if (!permissions.includes(known)) permissions.push(known);
+    } else {
+      fixes.push(`Dropped the permission ${JSON.stringify(p)}: an app made here can only ask for storage.kv or notify.`);
+    }
+  }
+  return { name, description, icon, permissions };
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** At most `max` characters, never splitting a surrogate pair. */
+function cap(value: string, max: number): string {
+  const chars = Array.from(value);
+  return chars.length <= max ? value : chars.slice(0, max).join("").trimEnd();
+}
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
