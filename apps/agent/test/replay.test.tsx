@@ -768,6 +768,39 @@ describe("Replay: from a row of the run inspector's trace", () => {
     }
   });
 
+  it("keeps one preview choice on the exact trace row while the saved chat is checked", async () => {
+    const { c, opened, writes, files } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    await click(traceStep("editor.write"));
+    const conversation = await c.store.getConversation("conv_1");
+    let finish!: (value: typeof conversation) => void;
+    const read = vi.spyOn(c.store, "getConversation").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      const world = inEntry("See the world here")!;
+      const rewind = inEntry("Rewind to here")!;
+      await act(() => { world.click(); rewind.click(); world.click(); });
+      expect(read).toHaveBeenCalledExactlyOnceWith("conv_1");
+      expect(entry()?.querySelector('[role="status"]')?.textContent).toContain("Checking this chat");
+      expect(world.disabled).toBe(true);
+      expect(rewind.disabled).toBe(true);
+      expect(opened).toEqual([]);
+      await act(async () => { finish(conversation); });
+      await settleUntil(() => opened.length === 1 && !rewind.disabled);
+      expect(entry()?.querySelector('[role="status"]')).toBeNull();
+      expect(opened[0]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } });
+
+      await click(rewind);
+      await settleUntil(() => opened.length === 2);
+      expect(opened[1]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } } });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(writes).toEqual([]);
+      expect(files.get("src/a.ts")).toBe("v2");
+      expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("does not jump to the old chat if the trace row closes during a pending replay open", async () => {
     const { c, opened } = await inspect(undefined, "r1");
     await settleUntil(() => !!traceStep("editor.write"));
