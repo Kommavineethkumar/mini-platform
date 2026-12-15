@@ -87,6 +87,69 @@ it("retires a cancelled delivery decision and submits only the current revision 
   expect(writes()[0]?.[3]).toEqual({ binding: copy.revision.binding, decision: "revision_requested", reasons: ["Include the latest checked ledger."] });
 });
 
+it.each([
+  ["Request delivery revision", "revision_requested", "Revision requested by Reviewer"],
+  ["Reject delivery", "rejected", "Rejected by Reviewer"],
+] as const)("P3779 sends only a completed reason for %s", async (action, decision, label) => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  let verdict: { decision: string; reasons: string[]; by: { name: string }; at: number } | null = null;
+  fx.request.mockImplementation((_account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (method === "GET" && path.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && path.endsWith("/revisions/2/decision")) {
+      verdict = { decision: body.decision, reasons: body.reasons, by: { name: "Reviewer" }, at: 1 };
+    }
+    if (path.includes("/revisions/2")) return { ...copy, revision: { ...copy.revision, verdict } };
+    throw new Error("Unexpected work-order route");
+  });
+  const confirm = () => [...(report()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Confirm delivery decision");
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  const finish = "検証済みの明細を追加してください。";
+  await show("author", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+
+  await click(action);
+  const oldReason = need(report()?.querySelector("textarea"), "first reason");
+  await act(() => {
+    oldReason.value = "An earlier draft";
+    oldReason.dispatchEvent(new Event("input", { bubbles: true }));
+    oldReason.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  await click("Cancel delivery decision");
+  expect(writes()).toHaveLength(0);
+
+  await click(action);
+  const reason = need(report()?.querySelector("textarea"), "replacement reason");
+  expect(reason).not.toBe(oldReason);
+  expect(reason.value).toBe("");
+  await act(() => {
+    reason.value = "A finished draft";
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const beforePaintConfirm = need(confirm(), "initial confirm");
+  expect(beforePaintConfirm.disabled).toBe(false);
+  await act(async () => {
+    reason.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    reason.value = "kenshouzu";
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+    oldReason.value = "obsolete composition";
+    oldReason.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    beforePaintConfirm.click();
+  });
+  expect(writes(), "An unfinished delivery decision reason must not be sent").toHaveLength(0);
+  expect(confirm()?.disabled).toBe(true);
+  await act(() => {
+    reason.value = finish;
+    reason.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(writes()).toHaveLength(0);
+  await click("Confirm delivery decision");
+  await vi.waitFor(() => expect(text()).toContain(label));
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.[3]).toEqual({ binding: copy.revision.binding, decision, reasons: [finish] });
+});
+
 it("does not substitute the other revision or fall back to the full report on a missing route", async () => {
   let late!: (body:unknown) => void;
   let second: "current" | "wrong" | "old" = "current";

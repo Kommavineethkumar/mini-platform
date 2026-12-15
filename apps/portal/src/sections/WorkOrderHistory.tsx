@@ -755,6 +755,9 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
   const decision = review?.decision;
   const [reason, showReason] = useState("");
   const currentReason = useRef("");
+  const [composingReason, paintComposingReason] = useState(false);
+  const reasonComposition = useRef(false);
+  const setComposingReason = (next: boolean) => { reasonComposition.current = next; paintComposingReason(next); };
   const setReason = (next: string) => { currentReason.current = next; showReason(next); };
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -767,6 +770,7 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
       const review = { decision: next };
       exactReview.current = review;
       showReview(review);
+      setComposingReason(false);
       setReason("");
     }
   };
@@ -774,11 +778,12 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
     if (lock.current || !review || exactReview.current !== review) return;
     exactReview.current = undefined;
     showReview(undefined);
+    setComposingReason(false);
   };
   const validReason = (text: string) => text.length > 0 && Array.from(text).length <= 500;
   const ready = decision === "accepted" ? opened.revision.checks.passed : validReason(reason.trim());
   const confirm = async () => {
-    if (!review || exactReview.current !== review || lock.current || !current() || !opened.canReview) return;
+    if (!review || exactReview.current !== review || reasonComposition.current || lock.current || !current() || !opened.canReview) return;
     const { decision } = review;
     const clean = currentReason.current.trim();
     if (decision === "accepted" ? !opened.revision.checks.passed : !validReason(clean)) return;
@@ -806,8 +811,14 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
       <p>{decision === "accepted" ? "Accept and close the work order for" : decision === "rejected"
         ? "Reject" : "Request changes to"} {opened.revision.artifact.title} · revision {opened.revision.number}?</p>
       {decision !== "accepted" && <label>Reason <textarea maxLength={500} disabled={busy} value={reason}
-        onInput={e => { if (!lock.current && review === exactReview.current) setReason(e.currentTarget.value); }} /></label>}
-      <Button size="sm" kind="primary" disabled={busy || !ready} onClick={confirm}>Confirm delivery decision</Button>{" "}
+        onInput={e => { if (!lock.current && review === exactReview.current) setReason(e.currentTarget.value); }}
+        onCompositionStart={() => { if (!lock.current && review === exactReview.current) setComposingReason(true); }}
+        onCompositionEnd={e => {
+          if (lock.current || review !== exactReview.current || !reasonComposition.current) return;
+          setReason(e.currentTarget.value);
+          setComposingReason(false);
+        }} /></label>}
+      <Button size="sm" kind="primary" disabled={busy || composingReason || !ready} onClick={confirm}>Confirm delivery decision</Button>{" "}
       <Button size="sm" disabled={busy} onClick={cancel}>Cancel delivery decision</Button>
     </fieldset>}
   </section>;
