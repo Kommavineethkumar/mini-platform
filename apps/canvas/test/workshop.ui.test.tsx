@@ -272,7 +272,8 @@ async function mountWorkshop<K extends CollabHost["kv"]>(room: WorkshopRoom, kv:
       await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
     },
     async choose(selector: string, value: string) {
-      const el = host.querySelector<HTMLSelectElement>(selector)!;
+      const el = host.querySelector<HTMLSelectElement>(selector);
+      if (!el) throw new Error(`${me.name} has no ${selector}`);
       await act(async () => { el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
     },
     async addIdea(text: string) {

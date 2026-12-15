@@ -240,7 +240,7 @@ describe("the import dialog", () => {
       }
       return target;
     });
-    const source = "\n" + FLOW + "\n";
+    const source = `\n${FLOW}\n`;
     const added = () => vi.mocked(mocks.toast).mock.calls.some(([message]) => typeof message === "string" && message.startsWith("Added "));
     try {
       await mount();

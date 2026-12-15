@@ -593,8 +593,7 @@ export function App() {
   const { order, frameNo } = useMemo(() => {
     const nextOrder = drawnOrder(currentDoc, store.current.tree);
     const nextFrames = new Map<ShapeId, number>();
-    for (let i = 0; i < nextOrder.length; i++) {
-      const id = nextOrder[i]!;
+    for (const id of nextOrder) {
       if (currentDoc.get(id)?.kind === "frame") nextFrames.set(id, nextFrames.size + 1);
     }
     return { order: nextOrder, frameNo: nextFrames };

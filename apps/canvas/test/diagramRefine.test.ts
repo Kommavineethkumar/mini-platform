@@ -120,7 +120,7 @@ describe("the refine diff", () => {
     const [fix] = shapeOf(doc, "Fix"), [ship] = shapeOf(doc, "Ship"), [start] = shapeOf(doc, "Start");
     const linked = "teammate:1" as ShapeId;
     const theirs = applied(doc, [{ op: "create", id: linked, shape: {
-      ...lines(doc)[0]!, text: "New peer connector",
+      ...need(lines(doc)[0]), text: "New peer connector",
       from: { shape: start, side: "auto" }, to: { shape: attachedToRemoved ? fix : ship, side: "auto" },
     } }]);
     const answer = edited(base, text => text.split("\n").filter(line => !line.includes("Fix") && !/\bn4\b/.test(line)).join("\n"));

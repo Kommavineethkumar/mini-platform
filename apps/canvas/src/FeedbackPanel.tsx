@@ -53,7 +53,7 @@ export interface FeedbackProps {
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
-  focusFromInspect?(heading: HTMLSpanElement): boolean;
+  focusFromInspect?(heading: HTMLHeadingElement): boolean;
   focusFromComment?(field: HTMLTextAreaElement): void;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
@@ -240,7 +240,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       draft.text.trim() && !localFeedback.sendingFrame.has(frame) && !p.frameExists(frame))
     : [];
 
-  const heading = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
   const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
     if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
@@ -347,7 +347,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   return (
     <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments">
       <header class="chat-head">
-        <span class="chat-title" role="heading" aria-level={2} tabIndex={-1} ref={heading}>{title}</span>
+        <h2 class="chat-title" tabIndex={-1} ref={heading}>{title}</h2>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={e => showComments(null, e.currentTarget)}>All comments</Button>}
           <IconButton icon="x" label="Close comments" onClick={requestClose} />

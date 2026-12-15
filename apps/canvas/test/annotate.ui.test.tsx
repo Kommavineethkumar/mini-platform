@@ -289,10 +289,10 @@ describe("Comments to the Agent, switched on", () => {
     await mount(true);
     await enterComments();
     const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
-    let peer = enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
-      "Private wording from the other pane", "peer-first", 1)!;
+    let peer = must(enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
+      "Private wording from the other pane", "peer-first", 1));
     if (race === "full queue") {
-      peer = Array.from({ length: MAX_QUEUE }, (_, i) => ({ ...peer[0]!, id: `peer-${i}`, n: i + 1 }));
+      peer = Array.from({ length: MAX_QUEUE }, (_, i) => ({ ...must(peer[0]), id: `peer-${i}`, n: i + 1 }));
     }
     const ours = "  Private wording from this pane.  ";
     const saved = () => readQueue(kv.store.get(key));
@@ -346,8 +346,8 @@ describe("Comments to the Agent, switched on", () => {
       await mount(true);
       await enterComments();
       const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
-      const prior = enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
-        "Prior draft from another pane", "peer-cas", 1)!;
+      const prior = must(enqueue([], { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } },
+        "Prior draft from another pane", "peer-cas", 1));
       const exactDraft = "  New private annotation  ";
       let compares = 0;
       const cap = vi.fn(async (name: string, op: string, args: {

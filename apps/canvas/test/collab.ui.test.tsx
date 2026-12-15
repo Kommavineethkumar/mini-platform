@@ -446,7 +446,7 @@ describe("Canvas in a team workspace", () => {
     const asha = await teammate();
     const [a, b, c] = ["asha1:1", "asha1:2", "asha1:3"] as const;
     for (const [i, id] of [a, b, c].entries()) {
-      await asha.update(id, rect({ x: i * 200, parent: { id: "root", pos: ["A", "B", "C"][i]! } }));
+      await asha.update(id, rect({ x: i * 200, parent: { id: "root", pos: must(["A", "B", "C"][i]) } }));
     }
     await mount(teamScope("member"));
     await key("l");
@@ -3074,7 +3074,7 @@ describe("Comments on frames", () => {
     expect(copies[0]?.readOnly).toBe(true);
     expect(disclosure?.querySelector('button[type="submit"]')).toBeNull();
     expect(notes.entries()).toEqual([]);
-    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes[1]!);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(must(writes[1]));
 
     await act(async () => { await asha.update(frame.id, frame.value, { ifSeq: 0 }); });
     await waitFor(() => expect(panel()?.querySelector("details")).toBeNull());
@@ -3083,8 +3083,8 @@ describe("Comments on frames", () => {
     expect(field("Comment on Frame 1")?.readOnly).toBe(false);
     await pickFrame(2);
     expect(field("Comment on Frame 2")?.value).toBe(survivingDraft);
-    expect(net.log).toHaveLength(writes[0]! + 2); // Only the teammate's remove and restore.
-    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes[1]!);
+    expect(net.log).toHaveLength(must(writes[0]) + 2); // Only the teammate's remove and restore.
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(must(writes[1]));
   });
 
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
@@ -4595,7 +4595,7 @@ describe("Comments on frames", () => {
     await click(button("Hide review queue"));
     expect(field("Reply to Asha")).toBe(editor);
     expect(editor.value).toBe("A private draft");
-    expect(writes()).toEqual([before[0], before[1]! + 2]);
+    expect(writes()).toEqual([before[0], must(before[1]) + 2]);
     expect(opens).not.toHaveBeenCalled();
   });
 
@@ -4650,7 +4650,7 @@ describe("Comments on frames", () => {
       expect(field("Reply to Asha")?.value).toBe("Do not drop this exact unsent reply");
     });
     expect(notes.entries().filter(e => e.value.kind === "reply")).toEqual([]);
-    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], writes[1]! + (originalThread === "resolved thread" ? 2 : 0)]);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], must(writes[1]) + (originalThread === "resolved thread" ? 2 : 0)]);
     expect(opens).not.toHaveBeenCalled();
   });
 
@@ -5027,10 +5027,10 @@ describe("Comments on frames", () => {
     await click(button("Comments"));
     await waitFor(() => expect(shownThreads()).toHaveLength(2));
     const frame = async (n: number) => {
-      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
-      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
     };
-    const fieldAt = (n: number) => field("Comment on Frame " + n);
+    const fieldAt = (n: number) => field(`Comment on Frame ${n}`);
     const form = () => must(fieldAt(1)?.closest("form"));
     const send = () => must(form().querySelector<HTMLButtonElement>('button[type="submit"]'));
     const gist = "A frame comment with exactly one delivery";
@@ -5345,7 +5345,7 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(visibleTitle()?.textContent).toBe("Comments on Frame 1"));
     expect(document.activeElement?.textContent, "focus must move to the frame comment heading").toBe("Comments on Frame 1");
     expect(document.activeElement).toBe(visibleTitle());
-    expect(visibleTitle()?.getAttribute("role")).toBe("heading");
+    expect(visibleTitle()?.tagName, "the frame comment title must be a level two heading").toBe("H2");
     expect(host.querySelector(".feedback")?.textContent).not.toContain("Review second frame");
 
     const all = must(button("All comments"), "All comments button");
@@ -5939,16 +5939,16 @@ describe("Comments on frames", () => {
       expect(asha.entries().filter(e => e.value.kind === "frame")).toHaveLength(3);
       await act(async () => { await notes.remove(removed); });
       await waitFor(() => expect(host.querySelector(".review")?.textContent).not.toContain("Review spacing"));
-      expect(history.log).toHaveLength(before[1]!);
-      expect(comments.log).toHaveLength(before[2]! + 1);
+      expect(history.log).toHaveLength(must(before[1]));
+      expect(comments.log).toHaveLength(must(before[2]) + 1);
     } finally { await act(() => history.resume()); }
     await waitFor(() => expect(notes.entries().some(e => e.value.kind === "reply" && e.value.thread === retained)).toBe(true));
     expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value)).toEqual([
       expect.objectContaining({ thread: retained, text: expect.stringContaining("Heading revised") }),
     ]);
-    expect(comments.log).toHaveLength(before[2]! + 2);
-    expect(history.log).toHaveLength(before[1]! + 1);
-    expect(net.log).toHaveLength(before[0]! + 2); // One frame and the single proposed shape.
+    expect(comments.log).toHaveLength(must(before[2]) + 2);
+    expect(history.log).toHaveLength(must(before[1]) + 1);
+    expect(net.log).toHaveLength(must(before[0]) + 2); // One frame and the single proposed shape.
     await waitFor(() => expect(host.textContent).toContain("Skipped 1 comment receipt because the original feedback was no longer available."));
     expect(asha.entries().filter(e => e.value.kind === "frame")).toHaveLength(3);
   });
@@ -6575,7 +6575,7 @@ it("does not finish copying an old PNG after a teammate replaces the shared boar
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => { encoded.push(cb); });
   const copied: Blob[] = [];
   const write = vi.fn(async (items: { values: Record<string, Promise<Blob>> }[]) => {
-    for (const { values } of items) copied.push(await values["image/png"]!);
+    for (const { values } of items) copied.push(must(await values["image/png"]));
   });
   vi.stubGlobal("ClipboardItem", class { constructor(public values: Record<string, Promise<Blob>>) {} });
   const prior = Object.getOwnPropertyDescriptor(navigator, "clipboard");

@@ -38,7 +38,7 @@ export class GridIndex {
   private ensureSlot(id: ShapeId): number {
     let slot = this.idToSlot.get(id);
     if (slot !== undefined) return slot;
-    slot = this.freeSlots.length ? this.freeSlots.pop()! : this.slotToId.length;
+    slot = this.freeSlots.pop() ?? this.slotToId.length;
     this.idToSlot.set(id, slot);
     this.slotToId[slot] = id;
     if (slot >= this.stamps.length) {
@@ -83,7 +83,10 @@ export class GridIndex {
       for (let y = y0; y <= y1; y++) {
         const k = row + y;
         let cell = this.cells.get(k);
-        if (!cell) this.cells.set(k, (cell = []));
+        if (!cell) {
+          cell = [];
+          this.cells.set(k, cell);
+        }
         cell.push(slot);
         keys.push(k);
       }
@@ -100,17 +103,17 @@ export class GridIndex {
       if (at === "big") {
         const idx = this.big.indexOf(slot);
         if (idx >= 0) {
-          const last = this.big.pop()!;
-          if (idx < this.big.length) this.big[idx] = last;
+          const last = this.big.pop();
+          if (last !== undefined && idx < this.big.length) this.big[idx] = last;
         }
       } else {
-        for (let i = 0; i < at.length; i++) {
-          const k = at[i]!;
-          const cell = this.cells.get(k)!;
+        for (const k of at) {
+          const cell = this.cells.get(k);
+          if (!cell) throw new Error(`grid cell ${k} is missing for slot ${slot}`);
           const idx = cell.indexOf(slot);
           if (idx >= 0) {
-            const last = cell.pop()!;
-            if (idx < cell.length) cell[idx] = last;
+            const last = cell.pop();
+            if (last !== undefined && idx < cell.length) cell[idx] = last;
           }
           if (!cell.length) this.cells.delete(k);
         }
@@ -129,11 +132,10 @@ export class GridIndex {
     const hasHidden = !!hidden && hidden.size > 0;
     const out: ShapeId[] = [];
     const big = this.big;
-    for (let i = 0; i < big.length; i++) {
-      const slot = big[i]!;
+    for (const slot of big) {
       stamps[slot] = stamp;
-      const id = slotToId[slot]!;
-      if (!hasHidden || !hidden!.has(id)) out.push(id);
+      const id = slotToId[slot];
+      if (id !== undefined && (!hasHidden || !hidden?.has(id))) out.push(id);
     }
     const inv = 1 / this.cell;
     const x0 = Math.floor(r.x * inv), y0 = Math.floor(r.y * inv);
@@ -141,12 +143,11 @@ export class GridIndex {
     const spanCount = (x1 - x0 + 1) * (y1 - y0 + 1);
     if (spanCount > this.cells.size || x0 <= -CELL_OFFSET || x1 >= CELL_OFFSET || y0 <= -CELL_OFFSET || y1 >= CELL_OFFSET) {
       for (const cell of this.cells.values()) {
-        for (let i = 0; i < cell.length; i++) {
-          const slot = cell[i]!;
+        for (const slot of cell) {
           if (stamps[slot] === stamp) continue;
           stamps[slot] = stamp;
-          const id = slotToId[slot]!;
-          if (!hasHidden || !hidden!.has(id)) out.push(id);
+          const id = slotToId[slot];
+          if (id !== undefined && (!hasHidden || !hidden?.has(id))) out.push(id);
         }
       }
       return out;
@@ -156,12 +157,11 @@ export class GridIndex {
       for (let y = y0; y <= y1; y++) {
         const cell = this.cells.get(row + y);
         if (!cell) continue;
-        for (let i = 0; i < cell.length; i++) {
-          const slot = cell[i]!;
+        for (const slot of cell) {
           if (stamps[slot] === stamp) continue;
           stamps[slot] = stamp;
-          const id = slotToId[slot]!;
-          if (!hasHidden || !hidden!.has(id)) out.push(id);
+          const id = slotToId[slot];
+          if (id !== undefined && (!hasHidden || !hidden?.has(id))) out.push(id);
         }
       }
     }
@@ -394,8 +394,7 @@ export class Layout implements World {
       if (!old || (old !== s && moves(old, s)) || parentChanged) dirty.push(id);
     }
     dirty.sort((a, b) => tree.rank.get(a)! - tree.rank.get(b)!);
-    for (let i = 0; i < dirty.length; i++) {
-      const id = dirty[i]!;
+    for (const id of dirty) {
       const parent = tree.parents.get(id) ?? "root";
       this.place(id, this.space(parent), this.under(id, parent), false, movedBoxes);
     }

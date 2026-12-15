@@ -5,6 +5,8 @@ import { Layout } from "../src/spatial";
 import { draw, type Scene } from "../src/render";
 import { readPalette } from "../src/palette";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
+
 function makeBoard(boxCount: number, connectorCount: number): Doc {
   const doc = new Map<ShapeId, Shape>();
   const cols = Math.ceil(Math.sqrt(boxCount));
@@ -20,8 +22,8 @@ function makeBoard(boxCount: number, connectorCount: number): Doc {
       h: 100,
       rot: 0,
       parent: { id: "root", pos: String(i).padStart(6, "0") },
-      fill: FILLS[i % FILLS.length]!,
-      stroke: FILLS[1]!,
+      fill: must(FILLS[i % FILLS.length]),
+      stroke: must(FILLS[1]),
       text: `Shape node #${i} live collaboration item`,
     });
   }
@@ -34,7 +36,7 @@ function makeBoard(boxCount: number, connectorCount: number): Doc {
       parent: { id: "root", pos: String(boxCount + i).padStart(6, "0") },
       from: { shape: a, side: "right" },
       to: { shape: b, side: "left" },
-      stroke: FILLS[1]!,
+      stroke: must(FILLS[1]),
       fromHead: "none",
       toHead: "arrow",
       route: "elbow",
@@ -92,7 +94,7 @@ describe("Wave 7 Canvas ultra-scale spatial, render, and batching benchmark", ()
     const ops: DocOp[] = [];
     for (let i = 0; i < 500; i++) {
       const id: ShapeId = `b:${i}`;
-      const s = doc.get(id)!;
+      const s = must(doc.get(id));
       if (isBox(s)) {
         ops.push({ op: "update", id, patch: { x: s.x + 12, y: s.y + 8 } });
       }
@@ -103,7 +105,7 @@ describe("Wave 7 Canvas ultra-scale spatial, render, and batching benchmark", ()
 
     // 2. Layout.preview during 1-shape drag (100 frames on 4,600-shape board with 600 connectors)
     const dragId: ShapeId = "b:0";
-    const dragged = doc.get(dragId)!;
+    const dragged = must(doc.get(dragId));
     const dragChanges = new Map<ShapeId, Shape>([[dragId, isBox(dragged) ? { ...dragged, x: dragged.x + 40 } : dragged]]);
     const tPrev0 = performance.now();
     let previewCount = 0;

@@ -175,7 +175,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
 /** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
 function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
   const plain = isTranslation(m);
-  const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = pxW > pxH ? pxW : pxH;
+  const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
   // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
   if (plain && !editing && maxPx < 16) {
@@ -304,8 +304,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (layout.index.isFullView(view)) {
     // Zoomed out over the whole board: walk tree.order directly in exact paint order (zero grid scan, zero O(N log N) sort).
     const order = tree.order;
-    for (let i = 0; i < order.length; i++) {
-      const id = order[i]!;
+    for (const id of order) {
       if (hasHidden && hidden.has(id)) continue;
       const b = hasMoved && moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (b && intersects(b, view)) list.push(id);
@@ -313,8 +312,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   } else {
     // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
     const seen = layout.seen(view);
-    for (let i = 0; i < seen.length; i++) {
-      const id = seen[i]!;
+    for (const id of seen) {
       if (hasMoved && moved.has(id)) continue;
       const b = layout.visible(id);
       if (b && intersects(b, view)) list.push(id);
@@ -348,8 +346,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     under = want;
   };
   const editing = scene.editing;
-  for (let i = 0; i < list.length; i++) {
-    const id = list[i]!;
+  for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }

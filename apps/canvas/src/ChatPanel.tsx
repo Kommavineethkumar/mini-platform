@@ -352,7 +352,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         e.preventDefault();
         const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
           : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
-        setActive(choices[next]!.address);
+        const nextChoice = choices[next];
+        if (nextChoice) setActive(nextChoice.address);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
