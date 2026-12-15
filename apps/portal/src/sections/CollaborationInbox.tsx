@@ -215,7 +215,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         </ul>
       )}
       {list.length > NEEDS_LIMIT && (
-        <div><Button size="sm" kind="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show ${list.length - NEEDS_LIMIT} more`}</Button></div>
+        <div><Button size="sm" kind="ghost" expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
       )}
     </Section>
     </div>

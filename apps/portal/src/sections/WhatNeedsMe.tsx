@@ -37,7 +37,7 @@ export function TaskRow({ item, onOpen }: { item: Extract<NeedItem, { type: "tas
         {where && <span class="pt-need-due">{where}</span>}
         <DueLine due={item.due} />
       </div>
-      <Button size="sm" onClick={onOpen} aria-label={`Open task: ${t.title}`}>Open task</Button>
+      <Button size="sm" onClick={onOpen} label={`Open task: ${t.title}`}>Open task</Button>
     </li>
   );
 }

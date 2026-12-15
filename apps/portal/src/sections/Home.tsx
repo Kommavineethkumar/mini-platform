@@ -299,7 +299,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                     {n.body && <div style={{ fontSize: "var(--fs-body)", marginTop: 3 }}>{n.body}</div>}
                     <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-1)" }}>{n.who ? `${n.who} · ` : ""}{ago(n.at)}</div>
                   </div>
-                  {n.go && <Button size="sm" onClick={n.go} aria-label={`Read: ${n.title}`}>Read</Button>}
+                  {n.go && <Button size="sm" onClick={n.go} label={`Read: ${n.title}`}>Read</Button>}
                 </Card>
               </li>
             ))}

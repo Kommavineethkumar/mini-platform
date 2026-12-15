@@ -96,6 +96,19 @@ describe("the inbox", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it("shows five rows first, then Show all (N) and Show fewer", async () => {
+    world.request.mockResolvedValue({ notifications: Array.from({ length: 7 }, (_, i) => mention(`n${i}`)) });
+    await mount();
+    const rows = () => root.querySelectorAll(".pt-need");
+    expect(rows()).toHaveLength(5);
+    console.log(JSON.stringify(buttons().map((b) => b.textContent)));
+    const more = buttons().find((b) => b.textContent === "Show all (7)");
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    act(() => more!.click());
+    expect(rows()).toHaveLength(7);
+    expect(buttons().find((b) => b.textContent === "Show fewer")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("announces a mention that arrives while open, and Open goes to its message", async () => {
     world.request.mockResolvedValue({ notifications: [mention("a", "#platform")] });
     await mount();
