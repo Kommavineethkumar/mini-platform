@@ -260,11 +260,13 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
       const saved = await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
       if (retired.current) return;
       // Portal's Rust trim also removes Unicode whitespace such as NEL that JS trim keeps.
-      const confirmedDescription = description.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
-      if (saved?.name !== name || saved.description !== confirmedDescription || typeof saved.id !== "string" || !saved.id.trim()) {
+      const portalTrim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      const confirmedName = portalTrim(name);
+      if (!confirmedName || saved?.name !== confirmedName || saved.description !== portalTrim(description) ||
+          typeof saved.id !== "string" || !saved.id.trim()) {
         throw new Error("Team Board could not confirm this save. Check the saved templates before trying again.");
       }
-      mini.ui.toast(`Saved as "${name}"`);
+      mini.ui.toast(`Saved as "${confirmedName}"`);
       leave();
     } catch (e) {
       if (retired.current) return;

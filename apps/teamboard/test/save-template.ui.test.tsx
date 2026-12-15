@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { mini } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -168,6 +169,33 @@ it.each([
     { workspaceId:"fixture-ws", projectId:"fixture-p" });
   expect(root.querySelector('[role="alert"]')).toBeNull();
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { name: "the canonical name", returned: "Design review", confirmed: true },
+  { name: "an untrimmed receipt", returned: "\u0085Design review\u0085", confirmed: false },
+  { name: "a stale name", returned: "Earlier review", confirmed: false },
+])("checks the Portal-normalized template name with $name", async ({ returned, confirmed }) => {
+  const { name, description, saveTemplate, onClose, set } = await templateDraft();
+  const toast = vi.mocked(mini.ui.toast);
+  toast.mockClear();
+  const entered = "\u0085Design review\u0085";
+  saveTemplate.mockResolvedValue({ id: "fixture-template", name: returned, description: "Use after peer review" });
+  await act(() => { set(name, entered); set(description, "Use after peer review"); });
+  await act(async () => templateButton("Save template").click());
+  expect(saveTemplate).toHaveBeenCalledExactlyOnceWith(entered, "Use after peer review",
+    { workspaceId: "fixture-ws", projectId: "fixture-p" });
+  if (confirmed) {
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Saved as "Design review"');
+    expect(onClose).toHaveBeenCalledOnce();
+  } else {
+    expect(onClose).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check the saved templates before trying again.");
+    expect(name.value).toBe(entered);
+    expect(description.value).toBe("Use after peer review");
+    expect(toast).not.toHaveBeenCalled();
+  }
 });
 
 it.each(dismissGestures)("keeps the exact dirty template draft through %s", async gesture => {
