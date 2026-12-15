@@ -161,6 +161,67 @@ describe("reopening from a verified chat list", () => {
     } finally { await c.dispose(); }
   };
 
+  it.each(["workspace key", "legacy key"] as const)("P3820 does not replace the saved chat when its %s is unavailable", async (failedKey) => {
+    const w = world();
+    await seed(w);
+    const workspace = w.mini.context.workspace;
+    const key = selectionKey(workspace);
+    const legacy = failedKey === "workspace key" ? latest : selected;
+    w.ns().set(LEGACY_LAST_CONV, legacy);
+    if (failedKey === "legacy key") w.ns().delete(key);
+    const original = w.ns().get(key);
+    let unavailable = true;
+    const get = w.mini.kv.get.bind(w.mini.kv);
+    const read = vi.spyOn(w.mini.kv, "get").mockImplementation(async (k) => {
+      if (unavailable && k === (failedKey === "workspace key" ? key : LEGACY_LAST_CONV)) throw new Error("Selection temporarily unavailable");
+      return get(k);
+    });
+    const write = vi.spyOn(w.mini.kv, "set");
+    const del = vi.spyOn(w.mini.kv, "delete");
+    const first = mk(w);
+    let reopened: Controller | undefined;
+    try {
+      await first.load({ openLast: true });
+      expect(first.state.ready).toBe(true);
+      expect(first.state.convs.map(c => c.id)).toEqual(expect.arrayContaining([selected, latest]));
+      expect(first.state.conv?.id, "unavailable selection must not open another chat").toBeUndefined();
+      expect(w.ns().get(key)).toBe(original);
+      expect(w.ns().get(LEGACY_LAST_CONV)).toBe(legacy);
+      expect(write.mock.calls.some(([k]) => k === key || k === LEGACY_LAST_CONV)).toBe(false);
+      expect(del.mock.calls.some(([k]) => k === key || k === LEGACY_LAST_CONV)).toBe(false);
+      expect(read.mock.calls.some(([k]) => k === LEGACY_LAST_CONV)).toBe(failedKey === "legacy key");
+      expect(w.requests).toEqual([]);
+      await first.dispose();
+
+      unavailable = false;
+      const restored = reopened = mk(w);
+      await restored.load({ openLast: true });
+      await act(async () => { render(<View c={restored} />, root); });
+      await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(draft));
+      expect(reopened.state.conv?.id).toBe(selected);
+      expect(w.ns().get(key)).toBe(selected);
+      expect(await reopened.open(latest)).toBe(true);
+      expect(w.ns().get(key)).toBe(latest);
+      expect(await reopened.draftOf(selected)).toBe(draft);
+      expect(w.requests).toEqual([]);
+    } finally { await first.dispose(); await reopened?.dispose(); read.mockRestore(); }
+  });
+
+  it("opens the newest chat when both selection keys are confirmed absent", async () => {
+    const w = world();
+    await seed(w);
+    const key = selectionKey(w.mini.context.workspace);
+    w.ns().delete(key);
+    const c = mk(w);
+    try {
+      await c.load({ openLast: true });
+      expect(c.state.conv?.id).toBe(latest);
+      expect(w.ns().get(key)).toBe(latest);
+      expect(await c.draftOf(selected)).toBe(draft);
+      expect(w.requests).toEqual([]);
+    } finally { await c.dispose(); }
+  });
+
   it("keeps the saved chat and puts its draft back after a transient startup list failure", async () => {
     const w = world();
     await seed(w);

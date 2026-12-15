@@ -1127,15 +1127,16 @@ export class Controller {
   /**
    * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
    * opens nothing and is forgotten, so the list shows with no error. Only call with a successfully read list:
-   * an unreadable list is not evidence that the chosen chat is gone. Without a saved one the newest chat opens.
+   * an unreadable list is not evidence that the chosen chat is gone. Open the newest only after a confirmed absence.
    * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
    */
   private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
     const workspace = this.selWorkspace, nav = this.navSeq;
+    const here = this.stillIn(workspace);
     const saved = await readSelection(this.mini.kv, workspace);
-    if (this.disposed || workspace !== this.selWorkspace || nav !== this.navSeq) return undefined;
-    if (!saved) return convs[0]?.id;
-    if (convs.some((c) => c.id === saved)) return saved;
+    if (!here() || workspace !== this.selWorkspace || nav !== this.navSeq || saved.state === "unavailable") return undefined;
+    if (saved.state === "absent") return convs[0]?.id;
+    if (convs.some((c) => c.id === saved.id)) return saved.id;
     void clearSelection(this.mini.kv, workspace);
     return undefined;
   }

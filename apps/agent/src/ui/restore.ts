@@ -9,13 +9,18 @@ export const selectionKey = (workspace: string | undefined) => `${LEGACY_LAST_CO
 
 type KvLike = Pick<Kv, "get" | "set" | "delete">;
 
-/** The chat id last in front for `workspace`, or `undefined`. Storage trouble reads as "none". */
-export async function readSelection(kv: KvLike, workspace: string | undefined): Promise<string | undefined> {
+type SelectionRead = { state: "found"; id: string } | { state: "absent" } | { state: "unavailable" };
+
+/** A failed lookup is not absence. Only a confirmed empty workspace record permits the legacy fallback. */
+export async function readSelection(kv: KvLike, workspace: string | undefined): Promise<SelectionRead> {
   for (const key of [selectionKey(workspace), LEGACY_LAST_CONV]) {
-    const v = await kv.get<unknown>(key, workspace).catch(() => undefined);
-    if (typeof v === "string" && v) return v;
+    try {
+      const v = await kv.get<unknown>(key, workspace);
+      if (typeof v === "string" && v) return { state: "found", id: v };
+      if (v !== undefined && v !== null && v !== "") return { state: "unavailable" };
+    } catch { return { state: "unavailable" }; }
   }
-  return undefined;
+  return { state: "absent" };
 }
 
 /** Remember `id` as `workspace`'s chat in front. Guarded by the workspace, so a late write never lands in another one. */
