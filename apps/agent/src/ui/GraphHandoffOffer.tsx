@@ -54,6 +54,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const [checkingOffer, setCheckingOffer] = useState<string>();
   const [returnState, setReturnState] = useState<{ key: string; state: "returning" | "unconfirmed" }>();
   const [busy, setBusy] = useState(false);
+  const [checkingFirstRoster, setCheckingFirstRoster] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef(false);
   const visible = useRef(true);
@@ -63,6 +64,9 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   }, []);
   const reviewIntro = useRef<HTMLParagraphElement>(null);
   const reviewControl = useRef<HTMLSpanElement>(null);
+  const offerPanel = useRef<HTMLElement>(null);
+  const emptyRoster = useRef<HTMLParagraphElement>(null);
+  const rosterFocus = useRef<HTMLButtonElement>();
   const focusTransition = useRef<{ from: HTMLButtonElement; toReview: boolean }>();
   const navigateReview = (from: EventTarget | null, next?: Draft) => {
     focusTransition.current = from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from
@@ -78,6 +82,16 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     const target = reviewing ? reviewIntro.current : reviewControl.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
     target?.focus({ preventScroll: true });
   }, [reviewing]);
+  useLayoutEffect(() => {
+    if (!members || busy) return;
+    const from = rosterFocus.current;
+    rosterFocus.current = undefined;
+    if (!from || scopeKey(activeHandoffScope(mini.context)) !== scopeKey(scope)) return;
+    const doc = from.ownerDocument;
+    if (doc.activeElement !== from && (from.isConnected || doc.activeElement !== doc.body)) return;
+    const target = members.length ? offerPanel.current?.querySelector<HTMLSelectElement>("select:not(:disabled)") : emptyRoster.current;
+    target?.focus({ preventScroll: true });
+  }, [members, busy]);
   if (!scope) return null;
 
   async function work(fn: () => Promise<void>, owns = () => visible.current) {
@@ -126,16 +140,24 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     }, ownsOffer);
   };
 
-  const checkMembers = () => {
+  const checkMembers = (from?: EventTarget | null) => {
     if (composing.current) return;
+    const first = members === null;
+    const trigger = first && from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from ? from : undefined;
     void work(async () => {
       currentMembers.current = null;
       setReviewing();
-      const found = await handoffMembers(mini, scope);
-      if (!visible.current) return;
-      changeDraft({}, "");
-      currentMembers.current = found;
-      setMembers(found);
+      if (first) setCheckingFirstRoster(true);
+      try {
+        const found = await handoffMembers(mini, scope);
+        if (!visible.current) return;
+        if (trigger && trigger.ownerDocument.activeElement === trigger) rosterFocus.current = trigger;
+        changeDraft({}, "");
+        currentMembers.current = found;
+        setMembers(found);
+      } finally {
+        if (first && visible.current) setCheckingFirstRoster(false);
+      }
     });
   };
 
@@ -145,7 +167,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const ready = (candidate: Draft) => members === currentMembers.current && !!members?.some(m => m.userId === candidate.to) &&
     candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
-    <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+    <section ref={offerPanel} aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {offering?.state === "prepared" ? (
         <>
           <p role="status">This offer was prepared locally. It hasn’t been sent.</p>
@@ -170,7 +192,11 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           )}
         </>
       ) : !members ? (
-        <Button size="sm" disabled={busy} onClick={checkMembers}>Prepare teammate offer</Button>
+        <>
+          <Button key="initial-roster" size="sm" busy={checkingFirstRoster} disabled={busy && !checkingFirstRoster}
+            onClick={event => checkMembers(event.currentTarget)}>Prepare teammate offer</Button>
+          {checkingFirstRoster && <p role="status">Checking for project teammates…</p>}
+        </>
       ) : reviewing && member ? (
         <>
           <p ref={reviewIntro} tabIndex={-1}>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
@@ -191,8 +217,8 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           {!rosterCurrent ? (busy && <p role="status">Checking for project teammates…</p>) : members.length ? (
             <Select label="Project teammate" value={draft.to} disabled={busy} onChange={to => changeDraft({}, to)}
               options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
-          ) : <p role="status">There is no other member or manager in this project to receive the offer.</p>}
-          <Button size="sm" disabled={busy || isComposing} onClick={checkMembers}>Check teammates again</Button>
+          ) : <p ref={emptyRoster} tabIndex={-1} role="status">There is no other member or manager in this project to receive the offer.</p>}
+          <Button size="sm" disabled={busy || isComposing} onClick={() => checkMembers()}>Check teammates again</Button>
           {(members.length > 0 || Object.values(text).some(Boolean)) && <>
             <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
             <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>

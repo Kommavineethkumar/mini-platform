@@ -254,6 +254,74 @@ it.each([false, true])("shows a manually written preview and sends only after ex
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it.each(["teammates", "empty", "moved focus", "failed"] as const)("P3809 announces the exact initial roster read and keeps keyboard focus (%s)", async (result) => {
+  const f = await fixture();
+  const onSaved = vi.fn();
+  const compare = vi.spyOn(f.kv, "compareExchange");
+  const set = vi.spyOn(f.kv, "set");
+  const team = { members: [{ userId: "recipient", role: "member", name: "Recipient", email: "recipient@fixture.test" }] };
+  let finish!: (value: typeof team) => void;
+  let fail!: (error: Error) => void;
+  const held = new Promise<typeof team>((resolve, reject) => { finish = resolve; fail = reject; });
+  const request = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected fixture write");
+    if (path === "/me") return { user: { id: "sender" } };
+    if (path === "/projects/project/members") return held;
+    throw new Error("Unexpected fixture read");
+  });
+  const mini = { ...f.mini, portal: { request: request as never } };
+  const outside = document.createElement("button");
+  document.body.append(panel, outside);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(el => el.textContent === label), label);
+  try {
+    await act(() => render(<GraphHandoffOffer mini={mini} store={f.kv} graph={f.graph} onSaved={onSaved} />, panel));
+    const prepare = button("Prepare teammate offer");
+    await act(() => { prepare.focus(); prepare.click(); prepare.click(); });
+    expect(request.mock.calls).toEqual([[ctx.account, "GET", "/me"], [ctx.account, "GET", "/projects/project/members"]]);
+    expect.soft(panel.querySelector('[role="status"]')?.textContent, "announce that the first roster is checking").toBe("Checking for project teammates…");
+    expect(document.activeElement).toBe(prepare);
+    expect(panel.querySelector("select")).toBeNull();
+    await act(async () => {
+      if (result === "moved focus") outside.focus();
+      if (result === "failed") fail(new Error("The fixture roster was unavailable."));
+      else finish(result === "empty" ? { members: [] } : team);
+      await held.catch(() => {});
+    });
+    await vi.waitFor(() => {
+      if (result === "failed") expect(panel.querySelector('[role="alert"]')).not.toBeNull();
+      else if (result === "empty") expect(panel.textContent).toContain("There is no other member or manager");
+      else expect(panel.querySelector("select")).not.toBeNull();
+    });
+    expect(panel.textContent).not.toContain("Checking for project teammates");
+    if (result === "failed") {
+      expect(panel.querySelector('[role="alert"]')?.textContent).toBe("The fixture roster was unavailable.");
+      expect(button("Prepare teammate offer")).toBe(prepare);
+      expect(document.activeElement).toBe(prepare);
+      expect(panel.querySelector("select")).toBeNull();
+    } else if (result === "empty") {
+      const empty = need(panel.querySelector('[role="status"]'), "confirmed empty roster");
+      expect(empty.textContent).toContain("There is no other member or manager");
+      expect.soft(document.activeElement === empty, "focus confirmed empty status from Prepare").toBe(true);
+      expect(button("Check teammates again").disabled).toBe(false);
+    } else {
+      const picker = need(panel.querySelector("select"), "fresh roster picker");
+      expect.soft(document.activeElement === (result === "moved focus" ? outside : picker), "focus fresh roster only from owned Prepare").toBe(true);
+      expect(picker.value).toBe("");
+      expect(button("Review offer").disabled).toBe(true);
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(compare).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    expect(await f.read()).toEqual(f.graph);
+  } finally {
+    finish(team);
+    await act(() => render(null, panel));
+    panel.remove();
+    outside.remove();
+  }
+});
+
 it.each([
   ["missing", {}],
   ["null", { members: null }],
