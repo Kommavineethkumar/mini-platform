@@ -28996,3 +28996,14 @@ Use a separate deliberate, read-only **Check acknowledgement** from the original
 **Keep out:** No free text, transcripts, parallel thread, notification, automatic retry or work, new grants, extension, change to the underlying approval payload, or change to ordinary Allow/Don’t allow. Other reviewers must not learn the clarification details. Older Portal clients keep their existing behavior.
 
 **Accept:** Run disposable Portal and offline rendered approval tests with two same-title requests, the named requester and reviewer, a different eligible reviewer, and an outsider. Confirm one round trip for the exact request and no decision or tool action. Test wrong request, role loss, silent expiry, lost reply and both race orders against the original normal decision. A later ordinary approval still requires its deliberate action and follows existing policy. Keep installed transport testing separate from Portal source results.
+
+
+## Prompt 3422: Let a paused Walkthrough guest revisit steps they received
+
+**Status: Proposed.** A teammate pauses a Browser Walkthrough to check something on their own. If the presenter advances several times, Rejoin intentionally jumps to the latest step (#41/#120). Give the teammate a way to revisit a step they already received without taking over their exploration or changing the live follow tab.
+
+**Build:** While the teammate is still invited and connected, keep at most 12 distinct, server-confirmed, numbered steps actually received by that guest, only in memory for the exact account, project, room generation, and presenter. In the paused view offer a compact list of those steps. A deliberate click may open that exact address in a separate ordinary tab using the guest’s existing Browser identity for this Walkthrough, only if the current room, access and identity still match. If the existing route cannot prove the identity, leave the action unavailable. Opening a step does not rejoin, navigate the follow tab, or move the presenter. Normal Rejoin still opens the latest confirmed step.
+
+**Keep out:** No backfill, hidden history read, presenter receipt reuse, unreceived or inferred steps, page body, highlights, cookies, new authority, or persistent recap. Retire the list and held controls on End, Leave, access revocation, room replacement or scope change. A durable or cross-device recap would need a separate presenter choice, audience and retention policy.
+
+**Accept:** In two synthetic profiles, the presenter moves through A, B and C while the guest remains paused, then the guest opens A in one new tab under their own identity. Before that click, the new feature causes zero reads, joins, presence or room writes, and navigation. Rejoin still opens only C. Test a same-address new numbered step, a missed sequence, the 12-step cap, stale callbacks after revocation and room replacement, and no persisted history marker.
