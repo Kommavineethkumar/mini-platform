@@ -1562,7 +1562,7 @@ export async function agentRequests(o: string, status?: string, freshForAccount?
   return asList<AgentRequest & { orgId?: string }>(result, "requests");
 }
 export async function readAgentRequest(targetAccount: string, id: string): Promise<(AgentRequest & { orgId?: string }) | undefined> {
-  const result = await req<{ request?: AgentRequest & { orgId?: string } }>("GET", `/agent-requests/${enc(id)}`, undefined, targetAccount);
+  const result = await readForExplicitCheck<{ request?: AgentRequest & { orgId?: string } }>(targetAccount, `/agent-requests/${enc(id)}`);
   return result?.request;
 }
 export const decideAgentRequest = (id: string, body: { decision: "allow" | "allow_task" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);

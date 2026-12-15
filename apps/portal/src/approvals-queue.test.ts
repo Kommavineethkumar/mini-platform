@@ -352,6 +352,68 @@ describe("Approvals queue", () => {
     }
   });
 
+  it.each(["still in flight", "already returned"] as const)("P3822 checks a reopened approval without reusing the earlier pending read: %s", async earlier => {
+    state.listings = []; state.devices = [];
+    const request = { id: "uncertain", orgId: "acme", userId: "u_p", summary: "Exact earlier approval", risk: "low",
+      status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 };
+    const sibling = { ...request, id: "sibling", summary: "Another approval", expiresAt: request.expiresAt + 1 };
+    state.agent = [request, sibling];
+    let lose!: (error: unknown) => void;
+    const lost = new Promise<never>((_, fail) => { lose = fail; });
+    state.heldAgentDecision = lost;
+    let finishOlder!: (response: object) => void, finishFresh!: (response: object) => void;
+    const older = new Promise<object>(resolve => { finishOlder = resolve; });
+    const fresh = new Promise<object>(resolve => { finishFresh = resolve; });
+    const read = vi.fn().mockReturnValueOnce(older).mockReturnValueOnce(fresh);
+    state.checkAgent = read;
+    const pick = (title: string) => act(() => [...root.querySelectorAll<HTMLButtonElement>('button[role="listitem"]')]
+      .find(row => row.textContent?.includes(title))!.click());
+    const checkTwice = () => act(() => {
+      const check = buttons("Check request status").at(-1) as HTMLButtonElement | undefined;
+      expect(check?.disabled).toBe(false);
+      check!.click();
+      check!.click();
+    });
+    const allow = () => buttons("Allow once").at(-1) as HTMLButtonElement | undefined;
+    const replyOlder = () => act(async () => {
+      finishOlder({ request });
+      await older;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    try {
+      await mount();
+      await findText(request.summary);
+      await press("Allow once");
+      await act(async () => { lose({ status: 503, message: "Fixture decision reply lost" }); await lost.catch(() => {}); });
+      await findText("Portal did not confirm this decision.");
+      await vi.waitFor(() => expect((buttons("Check request status").at(-1) as HTMLButtonElement | undefined)?.disabled).toBe(false));
+      await checkTwice();
+      expect(read).toHaveBeenCalledTimes(1);
+
+      await pick(sibling.summary);
+      expect(buttons("Check request status")).toHaveLength(0);
+      if (earlier === "already returned") await replyOlder();
+      await pick(request.summary);
+      expect(allow()?.disabled).toBe(true);
+      await checkTwice();
+      expect(read, "Reopening and checking deliberately must read Portal again").toHaveBeenCalledTimes(2);
+      expect(allow()?.disabled).toBe(true);
+
+      await act(async () => { finishFresh({ request: { ...request, status: "denied", decidedBy: "other-reviewer" } }); await fresh; });
+      await findText("Portal recorded: Not allowed. Reviewer: Casey Reviewer.");
+      await replyOlder();
+      expect(root.textContent).toContain("Portal recorded: Not allowed. Reviewer: Casey Reviewer.");
+      expect(root.textContent).not.toContain("The same request is still pending.");
+      expect(allow()?.disabled).toBe(true);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(state.posts).toEqual([{ path: "/agent-requests/uncertain/decide", body: { decision: "allow" } }]);
+    } finally {
+      lose({ status: 503, message: "Fixture decision reply lost" });
+      finishOlder({ request });
+      finishFresh({ request });
+    }
+  });
+
   it("does not surface a late Agent decision after leaving Approvals", async () => {
     state.listings = []; state.devices = [];
     state.agent = [{ id: "late", userId: "u_p", user: { id: "u_p", name: "Aster Receipt" }, summary: "Apply approved fixture edit",
