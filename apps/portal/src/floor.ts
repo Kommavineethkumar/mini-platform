@@ -41,6 +41,8 @@ export interface FloorBudget { spentMicros: number; budgetMicros: number; level:
 export type RoomState = "calm" | "busy" | "waiting" | "over";
 export interface FloorRoom {
   id: string; name: string;
+  /** A known short name disambiguates a duplicate only in the plan and list. */
+  displayName?: string;
   /** The lobby holds what belongs to no team: people in no team, bots for the whole organisation, runs with no team. */
   lobby: boolean;
   people: FloorPerson[]; agents: FloorAgent[];
@@ -67,7 +69,7 @@ export interface Floor {
 export interface FloorInput {
   role: string; isOperator?: boolean; meId: string;
   /** The teams the viewer may see: every workspace for admins, their own for everyone else. */
-  workspaces: { id: string; name: string }[];
+  workspaces: { id: string; name: string; slug?: string | undefined }[];
   /** The directory (titles and teams); null or absent when the viewer has none (guests, or an older portal). */
   people?: Person[] | null;
   /** Pending agent requests. Those not the viewer's own are kept only when the viewer may open Approvals. */
@@ -81,6 +83,32 @@ export interface FloorInput {
 
 export const LOBBY_ID = "__lobby";
 const NEAR = 0.8;
+
+/** Use the same complete-group rule as the Mine list, and only existing, valid workspace short names. */
+function roomDisplayNames(workspaces: FloorInput["workspaces"]): Map<string, string> {
+  const ids = new Set(workspaces.flatMap((w) => typeof w.id === "string" ? [w.id.toLowerCase(), bare(w.id).toLowerCase()] : []));
+  const groups = new Map<string, FloorInput["workspaces"]>();
+  const seen = new Set<string>();
+  for (const w of workspaces) {
+    const id = bare(w.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (typeof w.name !== "string" || !w.name.trim()) continue;
+    const same = groups.get(w.name) ?? [];
+    same.push(w);
+    groups.set(w.name, same);
+  }
+  const labels = new Map<string, string>();
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const slugs = group.map((w) => typeof w.slug === "string" ? w.slug.trim() : "");
+    // Workspace slug grammar: 1–48 lowercase letters, digits and internal dashes.
+    if (slugs.some((slug) => !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(slug) || ids.has(slug))
+      || new Set(slugs.map((slug) => slug.toLowerCase())).size !== group.length) continue;
+    for (const [i, w] of group.entries()) labels.set(w.id, `${name} (${slugs[i]})`);
+  }
+  return labels;
+}
 
 /** Build the plan. Every element is filtered by what the viewer's role may already see, and opens only where it may go. */
 export function buildFloor(input: FloorInput): Floor {
@@ -102,7 +130,14 @@ export function buildFloor(input: FloorInput): Floor {
     }
     return r;
   };
-  for (const w of input.workspaces) { const id = bare(w.id); if (id && !rooms.has(id)) room(id, w.name || "Untitled team"); }
+  const displayNames = roomDisplayNames(input.workspaces);
+  for (const w of input.workspaces) {
+    const id = bare(w.id);
+    if (!id || rooms.has(id)) continue;
+    const r = room(id, w.name || "Untitled team");
+    const display = displayNames.get(w.id);
+    if (display) r.displayName = display;
+  }
   const lobby = () => room(LOBBY_ID, "Not in a team", true);
   /** A thing for a team the viewer cannot see goes nowhere: it is left off rather than shown in the lobby. */
   const roomFor = (teamId: string | null | undefined): FloorRoom | null => {
@@ -237,7 +272,7 @@ function personLabel(name: string, you: boolean, lead: boolean, waiting: number,
 
 function roomLabel(r: FloorRoom): string {
   const parts: string[] = [];
-  parts.push(r.lobby ? "Not in a team" : `Team ${r.name}`);
+  parts.push(r.lobby ? "Not in a team" : `Team ${r.displayName ?? r.name}`);
   const bits: string[] = [];
   if (r.people.length) bits.push(plural(r.people.length, "person", "people"));
   const bots = r.agents.filter((a) => a.kind === "bot").length;
