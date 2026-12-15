@@ -295,8 +295,8 @@ export function Glide() {
         return;
       }
       if (s.phase !== "choose") { if (e.key !== "Control") { e.preventDefault(); e.stopPropagation(); } return; }
-      // Control was let go without the window hearing it (focus went elsewhere and came back): land, do not stay open.
-      if (s.held && !e.ctrlKey && e.key !== "Control") { e.preventDefault(); e.stopPropagation(); land(); return; }
+      // A missed Control release lands on the next key, except an explicit Escape still goes back.
+      if (s.held && !e.ctrlKey && e.key !== "Control" && e.key !== "Escape") { e.preventDefault(); e.stopPropagation(); land(); return; }
       let handled = true;
       // A held Tab moves one view per press, not a spin through every card; the arrows keep repeating to travel further.
       if (e.key === "Tab") { if (!e.repeat) move(e.shiftKey ? -1 : 1); }

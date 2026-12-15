@@ -9,16 +9,18 @@ import { act } from "preact/test-utils";
 import { api } from "../api/client";
 import { presenting } from "../state/audience";
 import { labMise } from "../state/labs";
-import { columns, type ShellLayout } from "../state/layout";
+import { columns, dockOf, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { MISE_KEY, NOTES_APP, SCHEDULE_APP } from "../state/mise";
 import { __resetMiseForTests, canPutBack, miseEvents, miseProposals, miseState, putBackMise, setUpMise, wireMise } from "../state/miseStore";
 import { emptyRooms, type Room } from "../state/rooms";
-import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
-import { apps, layout, layoutHistory, toasts, winW } from "../state/store";
+import { __resetRoomsForTests, currentRoomId, leaveRoom, roomsState } from "../state/roomsStore";
+import { apps, dockSpan, layout, layoutHistory, swapItems, toasts, winW } from "../state/store";
 import { MISE_PUT_BACK, misePaletteCommands } from "./miseCommands";
 import { runCommand } from "./commands";
 import { MiseCard } from "./MiseCard";
+import { Toasts } from "./Overlays";
+import { arrange } from "./Panes";
 
 const EDITOR = "dev.mini.editor", TERM = "dev.mini.terminal";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
@@ -36,6 +38,28 @@ const review = { id: "ev1", title: "Design review", start: NOW + 12 * MIN };
 let root: HTMLElement;
 const byText = (text: string) => [...document.querySelectorAll<HTMLElement>("button")].find((e) => e.textContent?.trim() === text);
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
+
+function setUpReviewFromCard() {
+  act(() => { miseEvents.value = [review]; render(h(MiseCard, {}), root); });
+  click(byText("Set it up"));
+  expect(columns(layout.value).map((p) => p.appId)).toEqual([SCHEDULE_APP, NOTES_APP]);
+}
+
+function drawToasts() {
+  act(() => render(h(Toasts, {}), root));
+  const stack = root.querySelector(".mini-toasts");
+  if (!stack) throw new Error("Missing toast stack");
+  act(() => { stack.dispatchEvent(new MouseEvent("mouseenter")); });
+  expect(stack.classList.contains("open")).toBe(true);
+}
+
+function putBackButton(name: string): HTMLButtonElement {
+  const card = [...root.querySelectorAll(".mini-toast")].find((t) => t.querySelector(".tt")?.textContent === `Desk set for ${name}.`);
+  expect(card?.hasAttribute("inert")).toBe(false);
+  const button = [...(card?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Put it back");
+  if (!button) throw new Error(`Missing Put it back for ${name}`);
+  return button;
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
@@ -150,6 +174,125 @@ describe("with the lab on", () => {
     expect(putBackMise()).toBe(false);
   });
 
+  it("Put it back does not undo newer swaps that returned the same desk", () => {
+    setUpReviewFromCard();
+    const preparedHistory = layoutHistory.value;
+    act(() => swapItems(0, 1));
+    expect(columns(layout.value).map((p) => p.appId)).toEqual([NOTES_APP, SCHEDULE_APP]);
+    act(() => swapItems(0, 1));
+    const latest = layout.value;
+    const history = layoutHistory.value;
+    expect(columns(latest).map((p) => p.appId)).toEqual([SCHEDULE_APP, NOTES_APP]);
+    expect(history).not.toBe(preparedHistory);
+    drawToasts();
+    click(putBackButton(review.title));
+
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canPutBack.value).toBe(false);
+  });
+
+  it("Put it back does not erase a later third column added by the Three panes command", () => {
+    setUpReviewFromCard();
+    const arranged = layout.value;
+    const history = layoutHistory.value;
+    expect(arranged.mode).toBe(2);
+    act(() => { expect(runCommand("layoutColumns.3")).toBe(true); });
+    const latest = layout.value;
+    expect(latest.mode).toBe(3);
+    expect(latest.items).toEqual(arranged.items);
+    expect(layoutHistory.value).toBe(history);
+
+    drawToasts();
+    click(putBackButton(review.title));
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canPutBack.value).toBe(false);
+  });
+
+  it("Put it back does not erase a later Dock under first column change", () => {
+    const room = writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)]);
+    const roomWithDock = { ...room, layout: { ...room.layout, dock: { appId: TERM, viewId: "main", size: 220, span: "all" as const } } };
+    act(() => {
+      roomsState.value = { ...emptyRooms(), rooms: [roomWithDock] };
+      render(h(MiseCard, {}), root);
+    });
+    click(byText("Set it up"));
+    expect(currentRoomId.value).toBe("rm_writing");
+    try {
+      const arranged = layout.value;
+      const history = layoutHistory.value;
+      expect(dockOf(arranged)?.appId).toBe(TERM);
+      expect(arranged.dockSpan).toBe("all");
+      act(() => dockSpan("first")); // Same setter as the Arrange menu.
+      const latest = layout.value;
+      expect(latest.dockSpan).toBeUndefined();
+      expect(latest.items).toBe(arranged.items);
+      expect(layoutHistory.value).toBe(history);
+
+      drawToasts();
+      click(putBackButton("Writing"));
+      expect(currentRoomId.value).toBe("rm_writing");
+      expect(layout.value).toBe(latest);
+      expect(layoutHistory.value).toBe(history);
+      expect(canPutBack.value).toBe(false);
+    } finally { act(leaveRoom); }
+  });
+
+  it("Put it back still works after a width-only resize that does not record history", () => {
+    setUpReviewFromCard();
+    const before = layout.value;
+    const history = layoutHistory.value;
+    const pane = columns(before)[0];
+    if (!pane) throw new Error("Missing the first pane of the desk");
+    act(() => { expect(arrange({ kind: "resize", grip: 0, step: "fine", dir: 1 }, pane.id).ok).toBe(true); });
+    expect(layout.value).not.toEqual(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(canPutBack.value).toBe(true);
+
+    drawToasts();
+    click(putBackButton(review.title));
+    expect(layout.value).toEqual(start);
+  });
+
+  it("a toast from an earlier desk does not put back the later room setup", () => {
+    setUpReviewFromCard();
+    const first = layout.value;
+    act(() => {
+      miseEvents.value = [];
+      roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)])] };
+      const next = miseProposals.value[0];
+      if (!next) throw new Error("Missing the proposed Writing room");
+      expect(next.roomId).toBe("rm_writing");
+      expect(setUpMise(next)).toBe(true);
+    });
+    const latest = layout.value;
+    const history = layoutHistory.value;
+    expect(currentRoomId.value).toBe("rm_writing");
+    drawToasts();
+    click(putBackButton(review.title));
+
+    expect(currentRoomId.value).toBe("rm_writing");
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canPutBack.value).toBe(true);
+    click(putBackButton("Writing"));
+    expect(currentRoomId.value).toBeNull();
+    expect(layout.value).toEqual(first);
+  });
+
+  it("a visible Put it back toast does nothing after the Lab is turned off", () => {
+    setUpReviewFromCard();
+    const prepared = layout.value;
+    const history = layoutHistory.value;
+    drawToasts();
+    act(() => { labMise.value = false; });
+    click(putBackButton(review.title));
+
+    expect(layout.value).toBe(prepared);
+    expect(layoutHistory.value).toBe(history);
+  });
+
   it("a room you keep opening at this hour: entering it, and leaving it on Put it back", () => {
     roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)])] };
     const [p] = miseProposals.value;
@@ -166,6 +309,27 @@ describe("with the lab on", () => {
     expect(currentRoomId.value).toBeNull();
     // The room itself was not overwritten with the arrangement that came back.
     expect(roomsState.value.rooms[0]!.layout.panes!.map((x) => x.appId)).toEqual([EDITOR, NOTES_APP]);
+  });
+
+  it("a named desk's older toast does not put the panes back after leaving the Room", () => {
+    act(() => {
+      roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)])] };
+      render(h(MiseCard, {}), root);
+    });
+    click(byText("Set it up"));
+    expect(currentRoomId.value).toBe("rm_writing");
+    const arranged = layout.value;
+    const history = layoutHistory.value;
+    act(leaveRoom);
+    expect(currentRoomId.value).toBeNull();
+    expect(layout.value).toBe(arranged);
+    expect(layoutHistory.value).toBe(history);
+
+    drawToasts();
+    click(putBackButton("Writing"));
+    expect(layout.value).toBe(arranged);
+    expect(layoutHistory.value).toBe(history);
+    expect(canPutBack.value).toBe(false);
   });
 
   it("Not now and Never for this are remembered on this device", () => {

@@ -114,6 +114,7 @@ describe("with the lab on", () => {
     expect(restoreMoment(first.id)).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
     expect(toasts.value.at(-1)!.text).toMatch(/Put the desk back like today/);
+    expect(toasts.value.at(-1)?.action).toBe("Undo last layout change");
     expect(canUndoLayoutChange.value).toBe(true);
     expect(undoLayout()).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);

@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { Glide, isGlideChord } from "./Glide";
 import { glideCommand } from "./glideCommands";
 import { columnSlots, type ShellLayout, type ViewItem } from "../state/layout";
-import { apps, canUndoLayoutChange, focusedId, islands, layout, undoLayout } from "../state/store";
+import { apps, canUndoLayoutChange, focusedId, islands, layout, layoutHistory, undoLayout } from "../state/store";
 import { labGlide, resetLabsForTest } from "../state/labs";
 import { glideFromFrame, glideRequest, requestGlide, resetGlideForTest } from "../state/glideStore";
 import * as bridge from "./bridge";
@@ -243,6 +243,22 @@ describe("Glide: keys, the lab switch and landing on the right view", () => {
     expect(overlay()).toBeNull();
     expect(front()).toBe("b1");
     expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("Escape cancels after a missed Control keyup instead of landing", () => {
+    labGlide.value = true;
+    const before = three();
+    mount(before);
+    const history = layoutHistory.value;
+    key("keydown", "Tab", { ctrlKey: true });
+    expect(selected()).toBe("b1");
+    const escapeKey = press("Escape"); // Control is up, but the window did not get its keyup.
+    expect(escapeKey.defaultPrevented).toBe(true);
+    expect(overlay()).toBeNull();
+    expect(front()).toBe("a1");
+    expect(focusedId.value).toBe("a1");
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
   });
 
   it("lands on the chosen view even when focus moved during the glide", () => {
