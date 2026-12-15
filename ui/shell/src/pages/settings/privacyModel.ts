@@ -223,11 +223,17 @@ export function clearWarning(who: ClearWho, agentStorage = false): string {
     ? "Visits by you and by the agent are deleted, and so is everything agents saved for web sites. This cannot be undone."
     : "Visits by you and by the agent are deleted. This cannot be undone.";
 }
-/** The result line, from the op's own counts: visits, and web sites whose agent storage went (only when it was asked for). */
+/** Said when agent storage was asked for and the host's answer does not say what happened to it. */
+export const AGENT_STORAGE_NOT_DELETED = "Agent storage was not deleted.";
+
+/**
+ * The result line, from the op's own counts: visits, and the site stores whose agent storage went (only when it was asked for).
+ * The host counts per workspace, so a site kept in two workspaces is two site stores; the line says "site stores", not web sites.
+ */
 export function clearedLine(n: number, sites?: number): string {
   const visits = !Number.isFinite(n) || n <= 0 ? "" : `${n.toLocaleString("en-US")} ${n === 1 ? "visit" : "visits"}`;
   if (sites === undefined) return visits ? `Cleared ${visits}.` : "Nothing to delete: no visits matched.";
-  const stored = !Number.isFinite(sites) || sites <= 0 ? "" : `agent storage for ${sites.toLocaleString("en-US")} ${sites === 1 ? "web site" : "web sites"}`;
+  const stored = !Number.isFinite(sites) || sites <= 0 ? "" : `agent storage (${sites.toLocaleString("en-US")} ${sites === 1 ? "site store" : "site stores"})`;
   if (visits && stored) return `Cleared ${visits} and ${stored}.`;
   if (visits) return `Cleared ${visits}. No agent storage to delete.`;
   if (stored) return `Cleared ${stored}. No visits to delete.`;

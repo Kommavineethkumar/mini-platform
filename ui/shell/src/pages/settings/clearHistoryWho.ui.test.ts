@@ -55,10 +55,10 @@ describe("clear helpers", () => {
     expect(clearWarning("everyone", false)).not.toContain("agents saved");
     expect(clearWarning("agent", true)).not.toContain("agents saved");
   });
-  it("words the result with the number of web sites whose agent storage went", () => {
-    expect(clearedLine(3, 2)).toBe("Cleared 3 visits and agent storage for 2 web sites.");
-    expect(clearedLine(1, 1)).toBe("Cleared 1 visit and agent storage for 1 web site.");
-    expect(clearedLine(0, 4)).toBe("Cleared agent storage for 4 web sites. No visits to delete.");
+  it("words the result with the number of site stores whose agent storage went (a site kept in two workspaces counts twice)", () => {
+    expect(clearedLine(3, 2)).toBe("Cleared 3 visits and agent storage (2 site stores).");
+    expect(clearedLine(1, 1)).toBe("Cleared 1 visit and agent storage (1 site store).");
+    expect(clearedLine(0, 4)).toBe("Cleared agent storage (4 site stores). No visits to delete.");
     expect(clearedLine(5, 0)).toBe("Cleared 5 visits. No agent storage to delete.");
     expect(clearedLine(0, 0)).toBe("Nothing to delete: no visits matched and no agent storage was kept.");
   });
@@ -112,7 +112,7 @@ describe("agent storage in Delete browsing data", () => {
     expect(root.querySelector("[data-cleared]")?.textContent).toBe("Cleared 2 visits.");
   });
 
-  it("when ticked, names it in the confirmation, asks the host for it, and reports the web sites it cleared", async () => {
+  it("when ticked, names it in the confirmation, asks the host for it, and reports the site stores it cleared", async () => {
     const clear = vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 3, agentStorage: 2 });
     act(() => render(h(ClearHistory, {}), root));
     await tick();
@@ -122,7 +122,29 @@ describe("agent storage in Delete browsing data", () => {
     expect(document.body.textContent).toContain("everything agents saved for web sites");
     await click(button("Delete history").at(-1));
     expect(clear).toHaveBeenCalledWith({ agentStorage: true });
-    expect(root.querySelector("[data-cleared]")?.textContent).toBe("Cleared 3 visits and agent storage for 2 web sites.");
+    expect(root.querySelector("[data-cleared]")?.textContent).toBe("Cleared 3 visits and agent storage (2 site stores).");
+  });
+
+  it("says so when it asked for agent storage to go and the answer does not say what happened", async () => {
+    vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 3 });
+    act(() => render(h(ClearHistory, {}), root));
+    await tick();
+    await click(button("Delete history")[0]);
+    await click(button("Delete history").at(-1));
+    expect(root.querySelector("[data-cleared]")?.textContent).toBe("Cleared 3 visits. Agent storage was not deleted.");
+  });
+
+  it("does not keep a tick the person cannot see: narrowing the range and widening again starts unticked", async () => {
+    const clear = vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 1, agentStorage: 0 });
+    act(() => render(h(ClearHistory, {}), root));
+    await tick();
+    await click(button("Last hour")[0]);
+    expect(box()).toBeNull();
+    await click(button("All time")[0]);
+    expect(must(box()).checked).toBe(false);
+    await click(button("Delete history")[0]);
+    await click(button("Delete history").at(-1));
+    expect(clear).toHaveBeenCalledWith({});
   });
 
   it("is not offered for a time range or for only the agent's visits, which the host would refuse", async () => {

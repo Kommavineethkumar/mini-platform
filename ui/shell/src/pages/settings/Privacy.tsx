@@ -1,7 +1,7 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
@@ -23,7 +23,7 @@ import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
-import { CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
+import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -233,7 +233,7 @@ function RetentionSection() {
  */
 export function ClearHistory() {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<{ visits: number; sites?: number } | undefined>();
+  const [done, setDone] = useState<{ visits: number; sites?: number; storageMissing?: boolean } | undefined>();
   // Half-remembered (labs.recall): how many pages the same clear took out of the layout history, said only while the lab is on.
   const [pages, setPages] = useState(0);
   const recall = labRecall.value;
@@ -243,6 +243,8 @@ export function ClearHistory() {
   const [withStorage, setWithStorage] = useState(false);
   const offerStorage = agentStorageOffered(range, who);
   const dropStorage = offerStorage && withStorage;
+  // A tick must not outlive the row: narrowing the range hides it, and widening again must not bring back a tick nobody can see.
+  useEffect(() => { if (!offerStorage) setWithStorage(false); }, [offerStorage]);
   const act = useAction();
   return (
     <>
@@ -260,9 +262,9 @@ export function ClearHistory() {
       )}
       <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done.visits, done.sites)}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done.visits, done.sites)}{done.storageMissing ? ` ${AGENT_STORAGE_NOT_DELETED}` : ""}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
       {open && <ConfirmDialog title={clearQuestion(range, who, dropStorage)} sub={clearWarning(who, dropStorage)} confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now(), dropStorage))); if (r) { setDone({ visits: r.cleared, sites: r.agentStorage }); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
+        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now(), dropStorage))); if (r) { setDone({ visits: r.cleared, sites: r.agentStorage, ...(dropStorage && r.agentStorage === undefined ? { storageMissing: true } : {}) }); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }
