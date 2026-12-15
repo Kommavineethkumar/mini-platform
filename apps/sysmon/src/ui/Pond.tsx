@@ -4,7 +4,7 @@
 // plain sentence what it is using and why it might be heavy; pressing it opens its numbers (the same process rows as the
 // Processes table) with a way to every other number. The List view is the same pond as text. No new actions: the only
 // action buttons stay where they were (Refresh and Copy diagnostics above, the cache buttons under Numbers).
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { bytes, cpu as pct, plural } from "../core/format";
 import { pondOf, type Creature, type Pond } from "../core/pond";
 import type { MetricsGroup, MetricsSnapshot } from "../core/types";
@@ -119,6 +119,11 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
   const [open, setOpen] = useState<string | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
   const opened = open ? pond.creatures.find((c) => c.id === open) ?? null : null;
+  const disappeared = open !== null && opened === null;
+  useLayoutEffect(() => {
+    // A part that returns after disappearing is not a fresh selection.
+    if (disappeared) setOpen(null);
+  }, [disappeared]);
   const said = pointed ? pond.creatures.find((c) => c.id === pointed) ?? null : null;
   const culprit = pond.heavy[0] ?? null;
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
