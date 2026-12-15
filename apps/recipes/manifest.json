@@ -1226,7 +1226,7 @@
       "key": "notify",
       "type": "enum",
       "title": "When a routine finishes",
-      "description": "Notify me (toast), notify me and add to the island, or keep it in the history only.",
+      "description": "Show a short pop-up, show a pop-up and add it to the island, or show no message.",
       "options": [
         "toast",
         "island",
