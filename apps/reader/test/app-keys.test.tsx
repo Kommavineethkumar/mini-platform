@@ -818,11 +818,13 @@ it.each([false, true])("keeps an early Reader shortcut and unrelated saved prefe
   expect(h.saved.at(-1)).toEqual({ view: "reflow" });
 });
 
-it("stops looking like it is still reading pages after PDF extraction failed", async () => {
+it.each(["recovery owns focus", "outside owns focus"] as const)(
+  "keeps focus usable when Show the pages replaces a Reader text fallback (%s)", async focus => {
   const preview = buildModel([{ pageNumber: 1, label: "1", width: 612, height: 792, items: [] }]);
   preview.partial = true;
   preview.pages.push({ pageNumber: 2, label: "2", blocks: [], text: "", pending: true, hasImages: false });
   const previous = session().state;
+  const outside = document.body.appendChild(document.createElement("button"));
   session().state = { ...previous, preview, textless: true, textFailed: true, extracted: 300 };
   try {
     await pressAll("r");
@@ -830,9 +832,19 @@ it("stops looking like it is still reading pages after PDF extraction failed", a
     expect(host.textContent).toContain("Text couldn't be prepared for this page");
     const back = [...host.querySelectorAll("button")].find(button => button.textContent === "Show the pages");
     if (!back) throw new Error("missing fallback to PDF pages");
+    const stage = host.querySelector<HTMLElement>("main.stage");
+    if (!stage) throw new Error("missing document stage");
+    const owner = focus === "recovery owns focus" ? back : outside;
+    owner.focus();
+    expect(document.activeElement).toBe(owner);
     await act(() => back.click());
     expect(view()).toBe("page");
-  } finally { session().state = previous; }
+    expect(back.isConnected).toBe(false);
+    expect(document.activeElement).toBe(focus === "recovery owns focus" ? stage : outside);
+  } finally {
+    outside.remove();
+    session().state = previous;
+  }
 });
 
 describe("App keys act on the state the previous key left", () => {

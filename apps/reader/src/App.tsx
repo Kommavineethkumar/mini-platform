@@ -1277,6 +1277,13 @@ export function App() {
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
+  const showFallbackPages = (event: MouseEvent) => {
+    const stage = scroller.current, button = event.currentTarget;
+    if (!stage || !(button instanceof HTMLElement) || !stage.contains(button) ||
+        session.state.status !== "ready" || s.generation !== session.state.generation || ui.current.view() !== "reflow") return;
+    if (stage.ownerDocument.activeElement === button) stage.focus({ preventScroll: true });
+    change({ view: "page" });
+  };
   const stageBody = () => {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
@@ -1299,11 +1306,11 @@ export function App() {
     }
     if (view === "reflow") {
       if (reflowModel) return <>
-        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={showFallbackPages}>Show the pages</Button></div>}
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
       </>;
-      if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
-      if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
+      if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={showFallbackPages}>Show the pages</Button></div>;
+      if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={showFallbackPages}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
     if (s.status !== "ready" || !session.doc) return null;
