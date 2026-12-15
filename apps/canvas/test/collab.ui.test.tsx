@@ -5095,6 +5095,35 @@ describe("Comments on frames", () => {
     if (change !== "remove frame") expect(row(2)?.disabled).toBe(false);
   });
 
+  it.each([true, false])("hands off Review Queue keyboard focus when Comments goes offline (inside: %s)", async inside => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check the heading", 1));
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    await click(button("Review queue"));
+    const row = must(button("Open comments on Frame 1, 1 open thread"));
+    const outside = must(button("Close comments"));
+    const title = must(host.querySelector<HTMLElement>('.feedback [role="heading"]'));
+    const focused = inside ? row : outside;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    const history = net.room(FEEDBACK_ROOM);
+    const before = [net.log.length, history.log.length];
+    await act(() => history.status("offline"));
+    await waitFor(() => expect(row.isConnected).toBe(false));
+    expect(host.querySelector(".feedback")?.textContent).toContain("You’re offline.");
+    expect(document.activeElement).toBe(inside ? title : outside);
+    expect([net.log.length, history.log.length]).toEqual(before);
+    await act(() => history.status("live"));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    expect(button("Hide review queue")).toBeNull();
+    expect(document.activeElement).toBe(inside ? title : outside);
+    expect([net.log.length, history.log.length]).toEqual(before);
+  });
+
   it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
     const asha = await teammate();
     await twoFrames(asha);

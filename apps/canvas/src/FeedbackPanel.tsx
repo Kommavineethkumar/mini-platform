@@ -241,6 +241,23 @@ export function FeedbackPanel(p: FeedbackProps) {
     : [];
 
   const heading = useRef<HTMLSpanElement>(null);
+  // The live-only Review Queue disappears offline; keep keyboard focus in the same cached Comments panel.
+  const lastReview = useRef<{ room: FeedbackRoom | null; actor: string }>();
+  const titleBefore = heading.current;
+  const activeBefore = titleBefore?.ownerDocument.activeElement;
+  const reviewOwnsFocus = activeBefore?.closest('[aria-label="Review queue"]') &&
+    titleBefore?.closest(".feedback")?.contains(activeBefore);
+  const retireOfflineReview = !focus && roomVisible && room?.capabilities.canRead && state.status === "offline" &&
+    lastReview.current?.room === room && lastReview.current.actor === me.id && reviewOwnsFocus ? activeBefore : null;
+  useLayoutEffect(() => {
+    lastReview.current = p.reviewQueue && !focus && state.status === "live" ? { room, actor: me.id } : undefined;
+    const title = heading.current;
+    if (!retireOfflineReview || retireOfflineReview.isConnected || title !== titleBefore || !title?.isConnected ||
+        room?.status !== "offline" || !room.capabilities.canRead || !canReadCurrent()) return;
+    const { activeElement, body } = title.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === retireOfflineReview)
+      title.focus({ preventScroll: true });
+  });
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
   const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
     if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
