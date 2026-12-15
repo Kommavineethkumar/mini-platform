@@ -4,7 +4,7 @@
 // site's room is used. One entry can be removed, and everything for the site can be cleared after a confirmation. It reads again
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
 // agents keep nothing there. Values are the agent's own and are shown only here, to the person.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
 import { AGENT_STORAGE_SITE_MAX, clearSiteStorage, removeSiteEntry } from "../agentStorage";
 import {
@@ -13,8 +13,14 @@ import {
 } from "../core/agentStorageRows";
 import { sizeWords } from "../core/xray";
 import { quietToast } from "../live";
+import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { useAgentStorage } from "./useAgentStorage";
+
+const storageScope = () => {
+  const { account, org, workspace, project } = mini.context ?? {};
+  return JSON.stringify([account, org, workspace, project]);
+};
 
 /** `tab` is the tab the person is on; the view follows it, so going to another site shows that site's storage. */
 export function AgentStorageView({ tab, onClose }: { tab: { url: string; private?: boolean } | null | undefined; onClose: () => void }) {
@@ -22,6 +28,22 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const site = agentSiteOf(tab);
   const origin = site.kind === "site" ? site.origin : undefined;
   const { store, failed, reload } = useAgentStorage(origin);
+  const scope = storageScope();
+  const read = useMemo(() => ({ live: true, pending: false }), [origin, scope]);
+  const [checking, setChecking] = useState<typeof read>();
+  useLayoutEffect(() => () => { read.live = false; }, [read]);
+  const current = () => read.live && storageScope() === scope;
+  const retryRead = async () => {
+    if (!origin || !failed || read.pending || !current()) return;
+    read.pending = true;
+    setChecking(read);
+    try { await reload(current); }
+    finally {
+      read.pending = false;
+      if (read.live) setChecking(undefined);
+    }
+  };
+  const checkingRead = checking === read;
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
@@ -59,14 +81,18 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
       {site.kind === "not-web" && <div class="muted">{AGENT_NOT_WEB_NOTE}</div>}
       {site.kind === "site" && !store && (failed
         ? <div role="alert" style={{ color: "var(--danger-ink)" }}>
-          {AGENT_READ_FAILED} <Button size="sm" kind="ghost" onClick={() => void reload()}>Try again</Button>
+          {checkingRead ? "Checking saved notes…" : AGENT_READ_FAILED}
+          {" "}<Button size="sm" kind="ghost" disabled={checkingRead} onClick={() => void retryRead()}>Try again</Button>
         </div>
         : <div class="muted" role="status">Looking…</div>)}
       {site.kind === "site" && store && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           {count === 0 && <div class="muted">{AGENT_EMPTY_NOTE}</div>}
           {count > 0 && <Figure used={storeBytesOf(store)} count={count} />}
-          {failed && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{AGENT_STALE_NOTE}</div>}
+          {failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+            <span role="status">{checkingRead ? "Checking for newer saved notes…" : AGENT_STALE_NOTE}</span>
+            {" "}<Button size="sm" kind="ghost" disabled={checkingRead} onClick={() => void retryRead()}>Retry saved notes</Button>
+          </div>}
           {confirming && count > 0 && (
             <div role="alert" style={{ fontSize: "var(--fs-sm)" }}>
               Clear all {count} {count === 1 ? "entry" : "entries"} agents saved for {site.host}, including those kept for single pages? This can't be undone.

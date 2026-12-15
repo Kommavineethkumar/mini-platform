@@ -26,8 +26,11 @@ vi.mock("../mini", async (importOriginal) => ({
   mini: { kv, on, app: { id: "dev.mini.browser" }, context },
 }));
 vi.mock("../agentGuard", () => ({ assertNotStopped: vi.fn(), mustBeDriving: vi.fn(), pickTab: vi.fn() }));
+vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
+vi.mock("../live", () => ({ quietToast: vi.fn() }));
 
 import { AgentStorageSection } from "./AgentStorageSection";
+import { AgentStorageView } from "./AgentStorageView";
 
 const KEY = "browser.agentStorage.https://shop.example";
 let root: HTMLElement;
@@ -143,5 +146,129 @@ describe("Agent storage in Site information", () => {
     kv.get.mockRejectedValueOnce(new Error("down"));
     await show({ url: "https://shop.example/cart" });
     expect(root.textContent).toContain("Couldn't read what agents saved for this site.");
+  });
+});
+
+describe("Agent storage detailed saved notes", () => {
+  const here = { url: "https://shop.example/cart" };
+  const other = { url: "https://other.example/" };
+  const otherKey = "browser.agentStorage.https://other.example";
+  const close = vi.fn();
+  const showDetail = async (tab = here) => {
+    await act(async () => { render(<AgentStorageView tab={tab} onClose={close} />, root); });
+    await flush();
+  };
+  const foundButton = (name: string) => {
+    const b = [...root.querySelectorAll("button")].find(e => e.textContent === name);
+    if (!b) throw new Error(`no button ${name}`);
+    return b;
+  };
+  const notes = (key: string) => ({ site: { [key]: { value: "note value", at: 1 } }, pages: {} });
+  const stale = async () => {
+    await showDetail();
+    expect(root.textContent).toContain("cart");
+    kv.get.mockRejectedValueOnce(new Error("refresh failed"));
+    await act(async () => {
+      for (const f of listeners.get("storage.changed") ?? []) f({ workspace: "ws_1", key: KEY });
+    });
+    await flush();
+    expect(root.textContent).toContain("this list may be out of date");
+  };
+  const hold = () => {
+    let finish!: (value: unknown) => void;
+    const delayed = new Promise<unknown>(resolve => { finish = resolve; });
+    kv.get.mockImplementationOnce(() => delayed);
+    return { finish };
+  };
+  const noWrites = () => {
+    expect(kv.set).not.toHaveBeenCalled();
+    expect(kv.delete).not.toHaveBeenCalled();
+    expect(kv.compareExchange).not.toHaveBeenCalled();
+  };
+
+  it("retries a stale detailed list once, without replacing the scroller or hiding its notes", async () => {
+    await stale();
+    const body = root.querySelector<HTMLElement>(".db")!;
+    const oldList = root.querySelector("ul");
+    expect(oldList?.textContent).toContain("cart");
+    body.scrollTop = 50;
+    const delayed = hold();
+    const retry = foundButton("Retry saved notes");
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(kv.get.mock.calls).toEqual([[KEY], [KEY], [KEY]]);
+      expect(retry.disabled).toBe(true);
+      expect(root.textContent).toContain("Checking for newer saved notes");
+      expect(root.querySelector(".db")).toBe(body);
+      expect(root.querySelector("ul")).toBe(oldList);
+      expect(body.scrollTop).toBe(50);
+      expect(oldList?.textContent).toContain("cart");
+    } finally { await act(async () => delayed.finish(notes("restored"))); }
+    await flush();
+    expect(root.textContent).toContain("restored");
+    expect(root.textContent).not.toContain("this list may be out of date");
+    expect(root.querySelector(".db")).toBe(body);
+    expect(body.scrollTop).toBe(50);
+    noWrites();
+  });
+
+  it("leaves cached notes and a deliberate retry after a second refresh refusal", async () => {
+    await stale();
+    kv.get.mockRejectedValueOnce(new Error("still unavailable"));
+    await press("Retry saved notes");
+    expect(foundButton("Retry saved notes").disabled).toBe(false);
+    expect(root.textContent).toContain("this list may be out of date");
+    expect(root.textContent).toContain("cart");
+    expect(kv.get.mock.calls).toEqual([[KEY], [KEY], [KEY]]);
+    noWrites();
+  });
+
+  it("keeps the first read's ordinary Try again and coalesces its same-turn presses", async () => {
+    kv.get.mockRejectedValueOnce(new Error("first unavailable"));
+    await showDetail();
+    const retry = foundButton("Try again");
+    const delayed = hold();
+    let reads: typeof kv.get.mock.calls = [];
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      reads = kv.get.mock.calls.slice();
+    } finally { await act(async () => delayed.finish(notes("new"))); }
+    await flush();
+    expect(reads).toEqual([[KEY], [KEY]]);
+    expect(root.textContent).toContain("new");
+    noWrites();
+  });
+
+  it("refuses the displayed Try again immediately after a workspace switch", async () => {
+    kv.get.mockRejectedValueOnce(new Error("first unavailable"));
+    await showDetail();
+    const retry = foundButton("Try again");
+    await act(() => { context.workspace = "ws_2"; retry.click(); });
+    await flush();
+    expect(kv.get.mock.calls).toEqual([[KEY]]);
+    expect(root.textContent).not.toContain("items");
+    noWrites();
+  });
+
+  it.each(["origin", "workspace", "dismissed"] as const)("does not paint a late retry after the detail changes (%s)", async scope => {
+    kv.get.mockRejectedValueOnce(new Error("first unavailable"));
+    await showDetail();
+    const delayed = hold();
+    try {
+      await press("Try again");
+      if (scope === "origin") {
+        data.set(otherKey, notes("right origin"));
+        await showDetail(other);
+      } else if (scope === "workspace") {
+        context.workspace = "ws_2";
+      } else {
+        await act(() => render(null, root));
+      }
+    } finally { await act(async () => delayed.finish(notes("retired result"))); }
+    await flush();
+    expect(root.textContent).not.toContain("retired result");
+    if (scope === "origin") expect(root.textContent).toContain("right origin");
+    expect(kv.get.mock.calls).toEqual(scope === "origin" ? [[KEY], [KEY], [otherKey]] : [[KEY], [KEY]]);
+    noWrites();
   });
 });
