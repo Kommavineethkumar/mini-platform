@@ -86,7 +86,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
                 ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
+                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
               ]} />
             )}
           </Async>
@@ -104,7 +104,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
                     <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
-                    {manage && <Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
+                    {manage && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
               </div>

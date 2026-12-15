@@ -8,6 +8,7 @@ import { BotCard, BotSheet, TeamBots } from "./sections/TeamBots";
 import type { TeamBot } from "./types";
 
 import { ConfirmHost } from "./kitx";
+import { forgetFolds } from "./fold";
 import { setAccount } from "./portal";
 import { SessionProvider, type Session } from "./session";
 
@@ -368,6 +369,41 @@ it.each([true, false])("keeps unsaved bot instructions on incidental close (Esca
     expect(close).toHaveBeenCalledTimes(2);
     expect(request).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a bot card's Add quiet: no primary button on the card", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(h(BotCard, { bot: bot(), scope: "Platform", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
+    expect(root.querySelector('button[aria-label="Add Standup bot to my agent"]')).toBeTruthy();
+    expect(root.querySelectorAll("button.primary").length).toBe(0);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps model, schedule and allowed actions under More options, open by itself when the bot uses one", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const more = () => [...document.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find(b => b.textContent?.includes("More options"));
+  const label = (text: string) => [...document.querySelectorAll("label")].some(l => l.textContent?.includes(text));
+  try {
+    await act(() => render(h(BotSheet, { org: "o", bot: null, workspaces: [], onClose: vi.fn(), onSaved: async () => {} }), root));
+    expect(more()?.getAttribute("aria-expanded")).toBe("false");
+    // Nothing is removed: the fields stay mounted in the closed fold, and one press shows them.
+    expect(label("Recommended model (optional)")).toBe(true);
+    expect(label("Allowed actions (optional, one per line)")).toBe(true);
+    await act(() => { more()?.click(); });
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    await act(() => render(null, root));
+    forgetFolds(); // the press above is remembered; start from no choice so only the saved model opens it
+
+    await act(() => render(h(BotSheet, { org: "o", bot: bot({ recommendedModel: "claude-sonnet-5-5" }), workspaces: [], onClose: vi.fn(), onSaved: async () => {} }), root));
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
   } finally {
     await act(() => render(null, root));
     root.remove();

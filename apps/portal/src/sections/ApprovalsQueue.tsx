@@ -111,7 +111,7 @@ export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () 
       {list.map((d) => (
         <li key={d.id}>
           <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), d.os].filter(Boolean).join(" · ")}
-            actions={<Button size="sm" kind="primary" disabled={busy} onClick={() => void approve(d)}>Approve</Button>} />
+            actions={<Button size="sm" disabled={busy} onClick={() => void approve(d)}>Approve</Button>} />
         </li>
       ))}
     </ul>
@@ -179,7 +179,7 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
           <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
             actions={<>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
-              <Button size="sm" kind="primary" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
+              <Button size="sm" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
             </>} />
         </li>
       ))}
