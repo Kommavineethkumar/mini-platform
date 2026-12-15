@@ -68,7 +68,8 @@
 .bd-turn p { margin: 0; }
 .bd-turn-ask { align-self: flex-end; max-width: 85%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bd-turn-say { overflow-wrap: anywhere; }
-.bd-turn-progress { color: var(--muted); font-size: var(--fs-sm); }
+/* No colour here: .mini-shimmer paints the text (muted, with a lighter sweep) and must not be overridden. */
+.bd-turn-progress { font-size: var(--fs-sm); }
 .bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .bd-turn-problem { color: var(--warn-ink); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -374,6 +375,8 @@ select.inp { padding-right: var(--sp-2); }
 .copy .swap { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); transition: opacity var(--dur-fast) var(--ease); }
 .copy .swap[data-on="false"] { opacity: 0; visibility: hidden; transition: none; }
 
+/* Reduced motion: these stop fading. The thread's progress line is the kit's .mini-shimmer, which stops itself (tokens.css);
+   the stage has no transition at all (Phone and Wide switch at once), so there is nothing of it to turn off. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .bp, :root:not([data-motion="full"]) .copy .swap { transition: none; }
 }

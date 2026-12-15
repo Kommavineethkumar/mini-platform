@@ -100,7 +100,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {running && (
           <article class="bd-turn" aria-busy="true">
             <p class="bd-turn-ask">{running.ask}</p>
-            {running.progress && <p class="bd-turn-progress">{running.progress}</p>}
+            {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. */}
+            {running.progress && <p class="bd-turn-progress mini-shimmer">{running.progress}</p>}
             {running.approval && running.approval.length > 0 && (
               <div class="bd-turn-cap">
                 <p>This change lets the app {capsSentence(running.approval)}.</p>

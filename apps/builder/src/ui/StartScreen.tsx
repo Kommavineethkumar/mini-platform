@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Banner, Button, Chip, IconButton, TextArea } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { EXAMPLES } from "../core/examples";
@@ -35,6 +35,8 @@ export function StartScreen({ initial = "", recent, model, onSend, onContinue, o
     if (ask) onSend(ask);
   };
   const boxRef = useEnterSend(send);
+  // The one next step is typing, so the box has focus when Start opens and a keyboard user can begin at once.
+  useEffect(() => { boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }, [boxRef]);
   const fill = (example: string) => {
     setText(example);
     boxRef.current?.querySelector("textarea")?.focus();
