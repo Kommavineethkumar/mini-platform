@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+// The pair dialog starts with one primary (Direct Link); the duration and the other-network choices sit in
+// "More pairing options", which opens by itself once one of them is in use.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { PairingModal } from "../src/ui/PairingModal";
+import { emptySnapshot } from "../src/model";
+import type { PairingStatus } from "../src/protocol";
+import type { RemoteCtl } from "../src/ui/state";
+
+const roots: HTMLElement[] = [];
+afterEach(() => { for (const r of roots.splice(0)) { render(null, r); r.remove(); } });
+
+const status = (over: Partial<PairingStatus> = {}): PairingStatus => ({
+  active: false, mode: "off", sessionId: null, pairCode: null, pairExpiresAt: null, pairingUrl: null, directPairingUrl: null,
+  relayUrl: null, relayConnected: false, localPortalRunning: false, availablePortals: [], devices: [], ...over,
+});
+
+function mount(over: Partial<PairingStatus> = {}) {
+  const p = status(over);
+  const pairing = {
+    status: vi.fn(async () => p),
+    start: vi.fn(async () => p),
+    rotate: vi.fn(async () => p),
+    stop: vi.fn(async () => p),
+    revoke: vi.fn(async () => p),
+  };
+  const ctl = { snapshot: emptySnapshot(), pairing: p, source: { pairing }, haptic: vi.fn() } as unknown as RemoteCtl;
+  const root = document.createElement("div");
+  document.body.append(root);
+  roots.push(root);
+  act(() => { render(<PairingModal ctl={ctl} onClose={() => {}} />, root); });
+  return { root, pairing };
+}
+
+const fold = (root: HTMLElement) => {
+  const el = root.querySelector<HTMLDetailsElement>("details.pair-more");
+  if (!el) throw new Error("no More pairing options fold");
+  return el;
+};
+const button = (root: HTMLElement, name: string) => {
+  const el = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+  if (!el) throw new Error(`no button "${name}"`);
+  return el;
+};
+const field = <T extends HTMLElement>(root: HTMLElement, label: string) => {
+  const el = root.querySelector<T>(`[aria-label="${label}"]`);
+  if (!el) throw new Error(`no field "${label}"`);
+  return el;
+};
+const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+describe("pair a phone: one primary, the rest under More pairing options", () => {
+  it("starts calm: Direct Link is the only primary and the fold is closed with no portal", () => {
+    const { root } = mount();
+    expect(root.querySelector("h3")?.textContent).toBe("Direct Link");
+    const start = root.querySelector(".pair-start");
+    expect(start?.querySelectorAll(".btn.primary").length).toBe(1);
+    expect(fold(root).open).toBe(false);
+    expect(fold(root).querySelector("summary")?.textContent).toBe("More pairing options");
+    expect(fold(root).contains(field(root, "Session duration"))).toBe(true);
+    expect(fold(root).contains(field(root, "Custom relay URL"))).toBe(true);
+    expect([...field<HTMLSelectElement>(root, "Access scope").options].map((o) => o.textContent)).toEqual(["Full access", "Read only", "Approvals only", "Selected apps"]);
+  });
+
+  it("still sends the session duration chosen inside the fold", async () => {
+    const { root, pairing } = mount();
+    const duration = field<HTMLSelectElement>(root, "Session duration");
+    await act(() => { duration.value = "30"; duration.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(fold(root).open).toBe(true);
+    await act(() => { button(root, "Start Direct Link Pairing").click(); });
+    await settle();
+    expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "direct", deviceTtlMinutes: 30 }));
+  });
+
+  it("opens by itself with a connected portal, shows its host name, and starts relay mode", async () => {
+    const { root, pairing } = mount({ availablePortals: [{ id: "cloud", url: "https://relay.mini.dev", status: "online" }] });
+    expect(fold(root).open).toBe(true);
+    expect(root.textContent).toContain("From another network");
+    const portal = field<HTMLSelectElement>(root, "Relay portal");
+    expect(portal.options[0]?.textContent).toBe("relay.mini.dev");
+    expect(portal.options[0]?.value).toBe("https://relay.mini.dev");
+    await act(() => { button(root, "Start Relay Pairing").click(); });
+    await settle();
+    expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "relay", relayUrl: "https://relay.mini.dev" }));
+  });
+
+  it("opens when a portal address is typed, and Use Relay submits it", async () => {
+    const { root, pairing } = mount();
+    const input = field<HTMLInputElement>(root, "Custom relay URL");
+    await act(() => { input.value = "https://relay.example"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(fold(root).open).toBe(true);
+    await act(() => { button(root, "Use Relay").click(); });
+    await settle();
+    expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "relay", relayUrl: "https://relay.example" }));
+  });
+
+  it("lists paired phones by the network they came from", () => {
+    const { root } = mount({ devices: [{ id: "d1", name: "Pixel", via: "relay", lastSeenAt: Date.now() }, { id: "d2", name: "iPhone", via: "direct", lastSeenAt: Date.now() }] as PairingStatus["devices"] });
+    const devices = root.querySelector(".devices");
+    expect(devices?.querySelector("h3")?.textContent).toBe("Paired phones");
+    expect(devices?.textContent).toContain("Another network");
+    expect(devices?.textContent).toContain("Same network");
+  });
+});

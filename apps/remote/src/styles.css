@@ -159,6 +159,9 @@ textarea { resize: vertical; min-height: 64px; }
 .soon { color: var(--warn-ink); }
 .pair-start { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .pair-start .copy-row { width: 100%; }
+.pair-more { width: 100%; }
+.pair-more-body { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; padding-top: var(--sp-15); }
+.pair-more-body .copy-row { width: 100%; }
 .devices ul { list-style: none; margin: var(--sp-15) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .dev-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-lg)); background: var(--wash); }
 .dev-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
