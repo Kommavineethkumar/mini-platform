@@ -83,6 +83,11 @@ function Viewer({ initial }: { initial: string }) {
 }
 const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+// The snapshot filters: "Kind" is always in view, "Where" sits in the "More options" fold (still mounted).
+const whereSelect = () => {
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Where");
+  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
+};
 async function click(label: string) {
   const btn = button(label);
   expect(btn, label).toBeDefined();
@@ -951,6 +956,16 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
   } finally { release(); }
 }, 15000);
 
+it("keeps the Where and Only mine snapshot filters reachable inside More options", async () => {
+  fx.request.mockImplementation(async () => ({ snapshots: [] }));
+  await act(async () => { render(h(Shared, {}), root); });
+  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
+  expect(fold.textContent).toContain("More options");
+  expect(fold.textContent).toContain("Only mine");
+  expect(fold.contains(whereSelect())).toBe(true);
+  expect([...root.querySelectorAll("label")].some(l => l.textContent === "Kind")).toBe(true);
+});
+
 it("keeps older snapshots and pending pages out of a different filter", async () => {
   const row = (title: string, n: number) => ({
     id: `snap_${n}`, title, kind: "report", createdAt: 1_760_000_000_000 - n, createdBy: { id: "author", name: "Author" },
@@ -968,7 +983,7 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   await waitText("Alpha snapshot 0");
   const more = button("Show older snapshots")!;
   await act(async () => { more.click(); more.click(); });
-  const select = root.querySelector("select")!;
+  const select = whereSelect()!;
   await act(async () => {
     select.value = "ws:beta";
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1177,7 +1192,7 @@ it("does not reopen a dismissed snapshot launch when a list filter changes", asy
   const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
   await act(async () => { close.click(); });
   expect(root.textContent).not.toContain("Exact excerpt number 2");
-  const location = need(root.querySelector<HTMLSelectElement>("select"), "Location filter");
+  const location = need(whereSelect(), "Location filter");
   await act(async () => {
     location.value = "ws:alpha";
     location.dispatchEvent(new Event("change", { bubbles: true }));
