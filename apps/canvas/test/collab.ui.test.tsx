@@ -5936,6 +5936,63 @@ describe("Comments on frames", () => {
       expect(writes).toBe(2);
     } finally { release(); releaseRetry(); }
   });
+  it.each(["lineage", "feedback", "neither"] as const)("keeps placement separate when %s replica changes before lineage dispatch", async change => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check heading", 1));
+    const ask = vi.fn(async () => ({ text: JSON.stringify({
+      summary: "Reviewed heading",
+      shapes: [{ kind: "rect", x: 0, y: 0, w: 100, h: 60 }],
+      answers: [{ comment: "c1", done: true, note: "Heading revised" }],
+    }) }));
+    mocks.call = ask; // A scripted answer, no model.
+    let observed = 0;
+    await mount(teamScope("member"), client => {
+      const original = client.collab.room.bind(client.collab);
+      client.collab.room = (async (name, options) => {
+        const room = await original(name, options);
+        if ((change === "lineage" && name === VERSIONS_ROOM) || (change === "feedback" && name === FEEDBACK_ROOM))
+          room.subscribe("replaced", () => { observed++; });
+        return room;
+      }) as typeof client.collab.room;
+    });
+    await pickFrame(1);
+    await click(button("Inspect"));
+    await waitFor(() => expect(button("Draft next version")?.disabled).toBe(false));
+    await click(button("Draft next version"));
+    const place = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent?.startsWith("Place beside"));
+    await waitFor(() => expect(place()?.disabled).toBe(false));
+    // Subrooms use the same relay implementation and generation replacement seam as the main board.
+    const history = net.room(VERSIONS_ROOM) as ReturnType<typeof relay>;
+    const comments = net.room(FEEDBACK_ROOM) as ReturnType<typeof relay>;
+    const before = [net.log.length, history.log.length, comments.log.length];
+    net.pause();
+    try {
+      await click(must(place()));
+      await waitFor(() => expect(net.waiting).toBe(1));
+      if (change !== "neither") {
+        await act(() => (change === "lineage" ? history : comments).replace());
+        await waitFor(() => expect(observed).toBe(1));
+      }
+      await act(() => net.resume());
+      await waitFor(() => expect(place()).toBeUndefined());
+      await waitFor(() => expect(asha.entries().filter(e => e.value.kind === "frame")).toHaveLength(3));
+      if (change === "neither") {
+        await waitFor(() => expect(comments.log).toHaveLength(before[2]! + 1));
+      } else {
+        await waitFor(() => expect(host.textContent).toContain("Skipped 1 comment receipt"));
+      }
+      expect(history.log, "only the continuous lineage replica can receive a record").toHaveLength(before[1]! + (change === "lineage" ? 0 : 1));
+      expect(comments.log).toHaveLength(before[2]! + (change === "neither" ? 1 : 0));
+      expect(net.log.length).toBeGreaterThan(before[0]!);
+      expect(ask).toHaveBeenCalledTimes(1);
+      if (change === "lineage")
+        expect(host.textContent).toContain("Canvas confirmed the new frame placement, but did not save its version record because version history changed.");
+    } finally { await act(() => net.resume()); }
+  });
+
   it("places a Canvas review version without posting a receipt to a thread a teammate removed", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

@@ -146,6 +146,8 @@ export interface PlaceDeps {
   /** How many shapes the board holds now. */
   count: number;
   versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
+  /** The board placement may confirm after the reviewed version room was replaced. */
+  lineageCurrent?(): boolean;
   feedback: Pick<CollabRoom<Note, never>, "update" | "readOnly"> | null;
   /** Check the current original thread and the placed destination immediately before an automatic receipt. */
   receiptBlocked?(thread: ThreadId, destination: ShapeId): "original" | "destination" | "resolved" | undefined;
@@ -170,8 +172,9 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   const pending: string[] = [];
   const history = "its place in version history";
   let historyUnconfirmed = false;
+  const lineageRetired = !!d.versions && d.lineageCurrent?.() === false;
   let confirmed: { revision: ReviewRevision; seq: number; answered: readonly ThreadId[] } | undefined;
-  if (d.versions && !d.versions.readOnly) {
+  if (!lineageRetired && d.versions && !d.versions.readOnly) {
     try {
       const id = (d.rand ?? versionId)();
       const record = newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from);
@@ -183,7 +186,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
         confirmed = { revision: { version: id, source: record.of, target: record.frame }, seq: saved.seq, answered: saved.value.answered };
       } else historyUnconfirmed = true;
     } catch { late.push(history); }
-  } else late.push(history);
+  } else if (!lineageRetired) late.push(history);
   let receipts = 0, pendingReceipts = 0, unconfirmedReceipts = 0, retiredReceipts = 0, resolvedReceipts = 0, unavailableDestination = 0;
   if (d.feedback && !d.feedback.readOnly) {
     const author = miniAuthor(d.me);
@@ -226,5 +229,8 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
     ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
   ];
   const place = unavailableDestination ? "The new version frame is no longer available." : "The version is on this board.";
-  return { frame: made.frame, receipts, ...(notes.length ? { problem: `${place} ${notes.join(" ")}` } : {}) };
+  const summary = !lineageRetired ? place : unavailableDestination
+    ? `${place} Its version record was not saved because version history changed.`
+    : "Canvas confirmed the new frame placement, but did not save its version record because version history changed.";
+  return { frame: made.frame, receipts, ...(notes.length || lineageRetired ? { problem: [summary, ...notes].join(" ") } : {}) };
 }

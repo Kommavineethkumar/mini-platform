@@ -862,9 +862,9 @@ export function App() {
     const epoch = boardEpoch.current, viewport = vpRef.current, selected = selRef.current;
     const r = await nextVersion.place(d, async () => {
       const history = versions.room, comments = feedback.room, scope = room.scope.key;
-      let replaced = false;
-      const retire = () => { replaced = true; };
-      const endHistory = history?.subscribe("replaced", retire), endComments = comments?.subscribe("replaced", retire);
+      let historyReplaced = false, replaced = false;
+      const endHistory = history?.subscribe("replaced", () => { historyReplaced = replaced = true; });
+      const endComments = comments?.subscribe("replaced", () => { replaced = true; });
       const numbered = (entry?: { seq: number; pending?: true }) => !!entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0;
       try {
         return await placeVersion({
@@ -872,6 +872,8 @@ export function App() {
           nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
           commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
           versions: history, feedback: comments,
+          lineageCurrent: () => !historyReplaced && roomRef.current === room && boardEpoch.current === epoch &&
+            reviewRooms.current.versions === history,
           receiptBlocked(thread, destination) {
             if (!comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
                 reviewRooms.current.feedback !== comments || comments.readOnly || [room, comments].some(r =>
