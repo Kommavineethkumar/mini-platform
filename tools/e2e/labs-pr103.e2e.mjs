@@ -138,9 +138,12 @@ try {
     await openApp("Notes");
     notes = await frameWith('[data-mini-region="note-list"]');
     await notes.getByText("Shared plan").first().click();
-    await notes.getByRole("button", { name: "Put on a canvas" }).click({ timeout: 15000 });
+    // Notes keeps "Put on a canvas" and "Make a separate copy" in its toolbar's More → "Also on…" menu.
+    await notes.getByRole("button", { name: "More", exact: true }).click({ timeout: 15000 });
+    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await notes.getByRole("menuitem", { name: /^Put on a canvas/ }).click();
     await notes.locator(".surface-strip", { hasText: "Also on:" }).waitFor({ timeout: 20000 });
-    assert.match(flat(await notes.locator(".surface-strip").first().textContent()), /Also on:.+Open on.+Make a separate copy/);
+    assert.match(flat(await notes.locator(".surface-strip").first().textContent()), /Also on:.+Open on/);
     const canvas = await frameWith('.surface-strip:has-text("Open in Notes")');
     assert.match(flat(await canvas.locator(".surface-strip").first().textContent()), /Also on:\s*Notes\s*Open in Notes\s*Make a separate copy/);
     assert.deepEqual(await stored(/surface/i), ["mini.surface.v1"]);
@@ -150,10 +153,14 @@ try {
   await step("One surface: a separate copy breaks the link and keeps both", async () => {
     await openApp("Notes");
     notes = await frameWith(".surface-strip");
-    await notes.getByRole("button", { name: "Make a separate copy" }).click();
-    await notes.getByRole("button", { name: "Put on a canvas" }).waitFor({ timeout: 15000 });
+    await notes.getByRole("button", { name: "More", exact: true }).click();
+    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await notes.getByRole("menuitem", { name: /^Make a separate copy/ }).click();
+    await notes.locator(".surface-strip").waitFor({ state: "detached", timeout: 15000 });
     assert.equal(await notes.getByLabel("Note text").inputValue(), "Shared plan\n\nBuy oat milk");
-    await notes.getByRole("button", { name: "Put on a canvas" }).click();
+    await notes.getByRole("button", { name: "More", exact: true }).click();
+    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await notes.getByRole("menuitem", { name: /^Put on a canvas/ }).click();
     await notes.locator(".surface-strip", { hasText: "Also on:" }).waitFor({ timeout: 20000 });
   });
 

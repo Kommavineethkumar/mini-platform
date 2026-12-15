@@ -48,7 +48,8 @@ describe("Notes chrome in and out of Mini's shell", () => {
     await mount();
     expect(host.querySelector(".notes.in-shell")).toBeTruthy();
     expect(host.querySelector(".bar .grow")?.textContent).toBe("");
-    expect(host.querySelector('.bar [aria-label="Copy note Markdown"]')).toBeTruthy();
+    expect(host.querySelector('.bar [aria-label="Editor mode"]')).toBeTruthy();
+    expect(host.querySelector('.bar [aria-label="More"]')).toBeTruthy();
     expect(sdk.setTitle).toHaveBeenLastCalledWith("Plan", "Notes");
   });
 });
