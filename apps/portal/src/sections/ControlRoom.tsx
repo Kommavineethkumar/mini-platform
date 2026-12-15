@@ -18,21 +18,62 @@ const OUTCOME: Record<api.ControlRun["outcome"], string> = {
 /** Whether a pause can change what happens to this run: only runs that have not started are held back. */
 const settled = (o: api.ControlRun["outcome"]) => o === "finished" || o === "failed";
 
+const checkTime = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+});
+function CheckTime({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{checkTime.format(at)}</time>;
+}
+
+function RunEvidence({ progress }: { progress: api.ControlRoomRun["progress"] }) {
+  const { workerContact: contact, lastReportedPhase: phase } = progress;
+  return <dl style={{ margin: 0 }}>
+    <dt>Last worker contact</dt>
+    <dd class="muted" style={{ margin: 0 }}>
+      {contact.state === "unconfirmed" ? "Unconfirmed" : <>{contact.state === "expired" ? "Contact expired · " : ""}<CheckTime at={contact.at} /></>}
+    </dd>
+    <dt>Last work phase reported</dt>
+    <dd class="muted" style={{ margin: 0 }}>
+      {phase ? <>{phase.phase === "running" ? "Running" : "Waiting for owner"} · <CheckTime at={phase.at} /></> : "Unknown"}
+    </dd>
+  </dl>;
+}
+
 export function ControlRoom() {
   const s = useSession();
   const org = bare(s.org.id);
-  const res = useResource(() => api.controlRoom(org), [org]);
+  return <ScopedControlRoom key={JSON.stringify([s.account, org, s.me.user.id])} org={org} />;
+}
+
+function ScopedControlRoom({ org }: { org: string }) {
+  const s = useSession();
+  const res = useResource(() => api.controlRoomSnapshot(org, s.account), [org, s.account]);
+  const checking = useRef(false);
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const deniedSnapshot = useRef<api.ControlRoomSnapshot>();
+  const denied = res.error && (["forbidden", "unauthenticated", "not_found"].includes(res.error.code) ||
+    [401, 403, 404].includes(res.error.status));
+  // Starting a retry clears the transient error but cannot re-authorize the old response.
+  useLayoutEffect(() => { if (denied) deniedSnapshot.current = res.data; }, [denied, res.data]);
+  const snapshot = denied || deniedSnapshot.current === res.data ? undefined : res.data;
+  const check = async () => {
+    if (!active.current || api.getAccount() !== s.account || checking.current || res.loading) return;
+    checking.current = true;
+    try { await res.reload(); } finally { checking.current = false; }
+  };
+  const display = { ...res, data: snapshot, loadedAt: snapshot?.checkedAt ?? undefined, reload: check };
   // Blocked decisions (PTL-20) of the caller's teams. An older portal without the escalation route only loses the Blocked pills.
   const esc = useResource(() => api.orMissing(blockedDecisions(s.account, org)), [s.account, org], false, ["tasks"]);
   const [sel, setSel] = useState<string | null>(null);
   const selected = useRef<string | null>(null);
   const select = (id: string) => { selected.current = id; setSel(id); };
-  const orders = res.data ?? [];
+  const orders = snapshot?.orders ?? [];
   const cur = orders.find((o) => o.id === sel) ?? null;
   const decisions = esc.data ?? [];
   const blocked = blockedOrderIds(decisions);
   const byOrder = decisionsByOrder(decisions);
-  const elsewhere = res.data ? blockedElsewhere(decisions, orders) : [];
+  const elsewhere = snapshot ? blockedElsewhere(decisions, orders) : [];
   const openRun = (r: api.ControlRun) => {
     const ws = runWorkspace(r);
     if (ws) openBoard(s, { workspaceId: ws, task: r.taskId });
@@ -40,6 +81,13 @@ export function ControlRoom() {
   return (
     <Page>
       <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+        {snapshot && <span class="muted">Portal last checked: {snapshot.checkedAt === null ? "Unknown" : <CheckTime at={snapshot.checkedAt} />}</span>}
+        {!res.error && <Button size="sm" disabled={res.loading} onClick={() => void check()}>
+          {res.loading ? "Checking run status…" : "Check run status"}
+        </Button>}
+        {res.error && snapshot && <span role="status">Could not check run status. Showing the last check.</span>}
+      </div>
       {esc.error && <div role="alert"><Note icon="warn" tone="warn">
         Could not check blocked decisions. The list of blocked work may be incomplete.{" "}
         <Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>
@@ -50,8 +98,8 @@ export function ControlRoom() {
           <Button size="sm" onClick={() => s.go("approvals")}>Open Approvals</Button>
         </Note>
       )}
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="zap" title="No active shared runs" sub="Work orders that bots are running appear here, only for work you may read." />}>
-        {(rows) => (
+      <Async res={display} isEmpty={(d) => d.orders.length === 0} empty={<EmptyState icon="zap" title="No active shared runs" sub="Work orders that bots are running appear here, only for work you may read." />}>
+        {({ orders: rows }) => (
           <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 360px", minWidth: 0 }}>
               <Table rows={rows} columns={[
@@ -75,7 +123,7 @@ export function ControlRoom() {
 }
 
 function Order({ order, reload, onOpenRun, isSelected, escalation }: {
-  order: api.ControlOrder; reload: () => Promise<unknown> | void; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
+  order: api.ControlRoomOrder; reload: () => Promise<unknown> | void; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
 }) {
   const [reason, setReason] = useState("");
   const [lifetime] = useState(() => new AbortController());
@@ -128,7 +176,7 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
         { key: "step", title: "Current step", render: (r) => <span>{r.step}{r.pendingDecision ? <><br /><Pill kind="warn" dot>{r.pendingDecision.text}</Pill></> : null}</span> },
         { key: "needs", title: "Needs", width: 120, render: (r) => <span class={runNeeds(r) ? undefined : "muted"}>{runNeeds(r) || "—"}</span> },
         { key: "o", title: "Outcome", width: 150, render: (r) => <span><Pill kind={settled(r.outcome) ? "ok" : r.outcome === "unknown" ? "warn" : undefined}>{OUTCOME[r.outcome]}</Pill><br /><span class="muted">{r.note}</span></span> },
-        { key: "p", title: "Last confirmed", width: 110, render: (r) => <span class="muted">{ago(r.lastProgressAt)}</span> },
+        { key: "p", title: "Run evidence", width: 166, render: (r) => <RunEvidence progress={r.progress} /> },
         { key: "open", title: "", width: 100, align: "right", render: (r) => runWorkspace(r)
           ? <Button size="sm" label={`Open run ${r.title}`} onClick={() => onOpenRun(r)}>Open run</Button> : null },
       ]} />

@@ -16,7 +16,7 @@ function need<T>(v: T | null | undefined, what: string): T {
 }
 
 const fx = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "fixture", org: { id: process.env.MINI_P56_ORG ?? "org-1" } }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: "fixture", org: { id: process.env.MINI_P56_ORG ?? "org-1" }, me: { user: { id: "fixture-viewer" } } }) }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
   mini: { portal: { request: fx.request } },

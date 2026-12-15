@@ -9,9 +9,9 @@ import { setAccount } from "./portal";
 import { normDecision, type EscDecision } from "./escalation";
 import { blockedElsewhere, blockedOrderIds, decisionsByOrder, isBlocked, runNeeds, runWorkspace } from "./controlRoomRuns";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), go: vi.fn() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), go: vi.fn(), viewer: { account: "fixture", id: "u_me" } }));
 vi.mock("./session", () => ({
-  useSession: () => ({ account: "fixture", org: { id: "org-1" }, me: { user: { id: "u_me" } }, go: fx.go }),
+  useSession: () => ({ account: fx.viewer.account, org: { id: "org-1" }, me: { user: { id: fx.viewer.id } }, go: fx.go }),
 }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -72,6 +72,7 @@ describe("run desk helpers", () => {
 const root = document.createElement("div");
 let decisions: unknown[];
 beforeEach(() => {
+  fx.viewer = { account: "fixture", id: "u_me" };
   setAccount("fixture");
   decisions = [decision(), decision({ id: "d2", workOrderId: "order-elsewhere", decisionRef: "Close books" })];
   fx.openView.mockReset();
@@ -151,5 +152,158 @@ describe("Agent runs", () => {
     expect(root.textContent).not.toContain("Blocked");
     expect(root.textContent).not.toContain("Could not check blocked decisions");
     expect(root.textContent).not.toContain("not on this list");
+  });
+});
+
+const stamp = (at: number) => new Date(at).toISOString();
+const held = () => {
+  let release!: (value: unknown) => void;
+  let fail!: (failure: unknown) => void;
+  const reply = new Promise<unknown>((resolve, reject) => { release = resolve; fail = reject; });
+  return { reply, release, fail };
+};
+const checked = Date.UTC(2026, 11, 15, 9, 0, 0);
+const ran = checked - 70_000;
+const ping = checked - 8_000;
+const activeRun = () => run({
+  state: "running", step: "Running", outcome: "in_flight", pendingDecision: null, lastProgressAt: checked - 2_000,
+  progress: { workerContact: { state: "recent", at: ping }, lastReportedPhase: { phase: "running", at: ran } },
+});
+const snapshot = (runs: unknown[] = [activeRun()], at: unknown = checked, title = "Exact investigation") =>
+  ({ orders: [order("order-a", title, runs)], at });
+const roomCalls = () => fx.request.mock.calls.filter(([, , path]) => path === "/orgs/org-1/control-room");
+function takesRoom(next: (account: string) => unknown) {
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("The run check must never write");
+    if (path === "/orgs/org-1/control-room") return next(account);
+    if (path === "/orgs/org-1/blocked-decisions") return { decisions: [] };
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+}
+const dates = (parent: ParentNode = root) => [...parent.querySelectorAll("time")].map(t => t.getAttribute("datetime"));
+const paintRoom = async () => {
+  await act(async () => { render(h("div", null, h(ControlRoom, null), h(ToastHost, null)), root); });
+};
+const openExact = async (title = "Exact investigation") => {
+  await paintRoom();
+  await vi.waitFor(() => expect(root.textContent).toContain(title));
+  await act(async () => { button(title).click(); });
+};
+
+describe("#3419 Control Room evidence", () => {
+  it("separates Portal check, contact and phase, keeping a same-title sibling unknown", async () => {
+    takesRoom(() => snapshot([
+      activeRun(),
+      run({ taskId: "t-2", state: "running", step: "Running", outcome: "unknown", pendingDecision: null, lastProgressAt: checked - 4_000,
+        progress: { workerContact: { state: "expired", at: checked - 900_001 }, lastReportedPhase: null } }),
+      run({ taskId: "t-3", state: "waiting_owner", step: "Waiting for its owner", outcome: "waiting", pendingDecision: { kind: "owner", text: "Owner approval needed" },
+        progress: { workerContact: { state: "reported", at: ping - 500 }, lastReportedPhase: { phase: "waiting_owner", at: ping - 500 } } }),
+    ]));
+    await openExact();
+    expect(root.textContent).toContain("Portal last checked");
+    expect(dates()).toEqual([stamp(checked), stamp(ping), stamp(ran), stamp(checked - 900_001), stamp(ping - 500), stamp(ping - 500)]);
+    expect(root.textContent).toContain("Last worker contact");
+    expect(root.textContent).toContain("Last work phase reported");
+    expect(root.textContent).toContain("Contact expired");
+    expect(root.textContent).toContain("Outcome unknown");
+    expect(root.textContent).toContain("Owner approval needed");
+    const row = [...root.querySelectorAll("tr")].find(element => element.textContent?.includes("Contact expired"));
+    expect(row?.textContent).toContain("Unknown");
+    expect(dates(row)).not.toContain(stamp(ran));
+    expect(roomCalls()).toHaveLength(1);
+  });
+
+  it("leaves legacy, conflicting and future evidence unknown without treating it as an empty list", async () => {
+    let current: unknown = {
+      orders: snapshot([
+        run({ taskId: "t-1", state: "running" }),
+        run({ taskId: "t-2", state: "running", progress: { workerContact: { state: "recent", at: checked + 1 },
+          lastReportedPhase: { phase: "waiting_owner", at: ran } } }),
+      ]).orders,
+      at: checked,
+    };
+    takesRoom(() => current);
+    await openExact();
+    expect(dates()).toEqual([stamp(checked)]);
+    expect(root.textContent?.match(/Unconfirmed/g)).toHaveLength(2);
+    expect(root.textContent?.match(/Unknown/g)).toHaveLength(2);
+    current = { ...snapshot([activeRun()], "invalid check time") };
+    await act(async () => { button("Check run status").click(); });
+    await vi.waitFor(() => expect(dates()).toEqual([]));
+    expect(root.textContent).toContain("Portal last checked: Unknown");
+    expect(root.textContent).toContain("Unconfirmed");
+    expect(root.textContent).not.toContain("No active shared runs");
+  });
+
+  it("checks once while pending and a failed reply never advances the last check", async () => {
+    const pending = held();
+    const newCheck = checked + 20_000;
+    let calls = 0;
+    takesRoom(() => ++calls === 1 ? snapshot() : calls === 2 ? pending.reply : snapshot([
+      run({ state: "waiting_owner", progress: { workerContact: { state: "reported", at: checked + 1 },
+        lastReportedPhase: { phase: "waiting_owner", at: checked + 1 } } }),
+    ], newCheck));
+    await openExact();
+    const check = button("Check run status");
+    await act(async () => { check.click(); check.click(); });
+    expect(roomCalls()).toHaveLength(2);
+    expect(button("Checking run status…")).toHaveProperty("disabled", true);
+    expect(dates()[0]).toBe(stamp(checked));
+    await act(async () => { pending.fail({ status: 503, code: "unavailable", message: "Fixture unavailable" }); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Showing the last check"));
+    expect(dates()[0]).toBe(stamp(checked));
+    expect(roomCalls()).toHaveLength(2);
+    await act(async () => { button("Try again").click(); });
+    await vi.waitFor(() => expect(dates()[0]).toBe(stamp(newCheck)));
+    expect(root.textContent).toContain("Waiting for owner");
+    expect(roomCalls()).toHaveLength(3);
+  });
+
+  it("conceals a previously visible snapshot after refusal throughout a failed and pending retry", async () => {
+    const pending = held();
+    let calls = 0;
+    takesRoom(() => {
+      switch (++calls) {
+        case 1: return snapshot();
+        case 2: throw { status: 404, code: "not_found", message: "Not available" };
+        case 3: throw { status: 503, code: "unavailable", message: "Fixture unavailable" };
+        default: return pending.reply;
+      }
+    });
+    await openExact();
+    expect(dates()[0]).toBe(stamp(checked));
+    await act(async () => { button("Check run status").click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Exact investigation"));
+    expect(dates()).toEqual([]);
+    await act(async () => { button("Try again").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture unavailable"));
+    expect(root.textContent).not.toContain("Exact investigation");
+    expect(dates()).toEqual([]);
+    await act(async () => { button("Try again").click(); });
+    expect(root.textContent).not.toContain("Exact investigation");
+    expect(dates()).toEqual([]);
+    await act(async () => { pending.release(snapshot([activeRun()], checked + 50_000)); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Exact investigation"));
+    expect(dates()[0]).toBe(stamp(checked + 50_000));
+    expect(roomCalls()).toHaveLength(4);
+  });
+
+  it.each(["viewer", "account"] as const)("never carries old evidence across a %s change", async change => {
+    const pending = held();
+    let calls = 0;
+    takesRoom(() => ++calls === 1 ? snapshot() : calls === 2 ? pending.reply :
+      snapshot([run({ state: "running" })], checked + 60_000, "New caller's run"));
+    await openExact();
+    await act(async () => { button("Check run status").click(); });
+    if (change === "account") { fx.viewer.account = "fixture-b"; setAccount("fixture-b"); }
+    else fx.viewer.id = "u_other";
+    await paintRoom();
+    await vi.waitFor(() => expect(root.textContent).toContain("New caller's run"));
+    expect(root.textContent).not.toContain("Exact investigation");
+    expect(dates()).toEqual([stamp(checked + 60_000)]);
+    await act(async () => { pending.release(snapshot([activeRun()], checked + 90_000)); });
+    expect(root.textContent).not.toContain("Exact investigation");
+    expect(dates()).toEqual([stamp(checked + 60_000)]);
+    expect(roomCalls().map(([account]) => account)).toEqual(["fixture", "fixture", fx.viewer.account]);
   });
 });

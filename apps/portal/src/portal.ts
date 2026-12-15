@@ -1580,6 +1580,61 @@ export interface ControlOrder {
 export async function controlRoom(o: string): Promise<ControlOrder[]> {
   return asList<ControlOrder>(await req("GET", `/orgs/${enc(o)}/control-room`), "orders");
 }
+type WorkerContact =
+  | { state: "recent" | "expired" | "reported"; at: number }
+  | { state: "unconfirmed" };
+type RunPhase = { phase: "running" | "waiting_owner"; at: number };
+type RunProgress = { workerContact: WorkerContact; lastReportedPhase: RunPhase | null };
+export type ControlRoomRun = ControlRun & { progress: RunProgress };
+export type ControlRoomOrder = Omit<ControlOrder, "runs"> & { runs: ControlRoomRun[] };
+export interface ControlRoomSnapshot { orders: ControlRoomOrder[]; checkedAt: number | null }
+
+function controlRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function controlTime(value: unknown, limit = 8_640_000_000_000_000): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= limit ? value : null;
+}
+
+function controlProgress(value: unknown, state: string, checkedAt: number | null): RunProgress {
+  const progress = controlRecord(value);
+  const phase = controlRecord(progress?.lastReportedPhase);
+  const contact = controlRecord(progress?.workerContact);
+  const phaseAt = controlTime(phase?.at, checkedAt ?? 0);
+  const contactAt = controlTime(contact?.at, checkedAt ?? 0);
+  const phaseName = phase?.phase;
+  const contactState = contact?.state;
+  const lastReportedPhase: RunPhase | null =
+    phaseAt !== null && (phaseName === "running" || phaseName === "waiting_owner") && phaseName === state
+      ? { phase: phaseName, at: phaseAt } : null;
+  let workerContact: WorkerContact = { state: "unconfirmed" };
+  if (contactAt !== null && (contactState === "recent" || contactState === "expired") && (state === "claimed" || state === "running")) {
+    workerContact = { state: contactState, at: contactAt };
+  } else if (contactAt !== null && contactState === "reported" && lastReportedPhase?.phase === "waiting_owner" && lastReportedPhase.at === contactAt) {
+    workerContact = { state: contactState, at: contactAt };
+  }
+  return { workerContact, lastReportedPhase };
+}
+
+/** Control Room alone reads a fresh, caller-scoped snapshot. Older list shapes remain readable without guessing progress. */
+export async function controlRoomSnapshot(o: string, targetAccount: string): Promise<ControlRoomSnapshot> {
+  const raw = await readForExplicitCheck<unknown>(targetAccount, `/orgs/${enc(o)}/control-room`);
+  const checkedAt = controlTime(controlRecord(raw)?.at);
+  const orders = knownList<ControlOrder>(raw, "orders");
+  if (!orders || orders.some(order => typeof order?.id !== "string" || !order.id ||
+      !Number.isSafeInteger(order.revision) || !order.control || typeof order.canIntervene !== "boolean" ||
+      !Array.isArray(order.runs) || order.runs.some(run => typeof run?.taskId !== "string" || !run.taskId || typeof run.state !== "string") ||
+      new Set(order.runs.map(run => run.taskId)).size !== order.runs.length) ||
+      new Set(orders.map(order => order.id)).size !== orders.length) {
+    throw new Error("Portal did not return a complete run list.");
+  }
+  return { checkedAt, orders: orders.map(order => ({
+    ...order,
+    runs: order.runs.map(run => ({ ...run, progress: controlProgress(controlRecord(run)?.progress, run.state, checkedAt) })),
+  })) };
+}
+
 export async function taskControl(id: string): Promise<ControlOrder> {
   const r = await req<{ order: ControlOrder }>("GET", `/tasks/${enc(id)}/control`);
   return r.order;
