@@ -50,6 +50,11 @@ import { findInItems } from "../src/view/find";
 import { hostPath } from "../src/policy";
 import { makeHandlers } from "../src/handlers";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -456,7 +461,7 @@ describe("ReaderSession.findInPages", () => {
     const r = s.findInPages("needle", any);
     expect(r).toMatchObject({ searched: 3, total: 3, truncated: false });
     expect(r.hits.map((x) => [x.page, x.ordinal])).toEqual([[1, 0], [3, 0], [3, 1]]);
-    expect(r.hits[0]!.snippet).toContain("needle");
+    expect(must(r.hits[0]).snippet).toContain("needle");
   });
 
   it("passes match case and whole word on to the page search", async () => {

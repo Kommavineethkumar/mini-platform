@@ -12,6 +12,11 @@ import { hostPath } from "../src/policy";
 import type { Note, RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const fx = vi.hoisted(() => ({
   context: { account: "fixture", workspace: "fixture/work" } as { account: string; workspace: string; org?: string; project?: string },
   request: vi.fn(),
@@ -179,7 +184,7 @@ it("opens newer raw params queued before Reader mounts instead of replaying its 
 
 it("keeps a newer held raw PDF path instead of opening a cold review behind it", async () => {
   const { mini, shell } = await bootDelivery(coldIntent);
-  fx.workspacePdf = fixture(1, 2).pdf!;
+  fx.workspacePdf = must(fixture(1, 2).pdf);
   const newer = { path: "replacement.pdf", page: 2 };
   shell.send({ type: "command", name: "view.params", id: "file", args: { params: newer } });
   await vi.waitFor(() => expect(mini.view.params).toEqual(newer));
@@ -221,7 +226,7 @@ it.each(["current", "different project", "different signed-in account", "changed
     expect(method).toBe("GET");
     if (path === "/document-reviews/review") return initial;
     if (path === "/document-reviews/review/revisions/1?pdf=1") return reviewed;
-    throw new Error("Unexpected Reader read: " + path);
+    throw new Error(`Unexpected Reader read: ${path}`);
   });
   fx.freshRequest.mockImplementation(() => refreshed);
   await act(async () => { render(<App />, host); });
@@ -332,7 +337,7 @@ it.each(["older", "current"] as const)("keeps a confirmed Reader comment separat
     anchor: { ...sourceNote.anchor, page: 2 }, cites: { ...sourceNote.cites, page: 2, text: "Revision 1, page 2" },
     reference: { ...sourceNote.reference, page: 2 } };
   const metadataPath = "/document-reviews/review";
-  const writePath = metadataPath + "/comments";
+  const writePath = `${metadataPath}/comments`;
   const initial: ReviewView = { ...view, review: { ...view.review, ...commentsScope, projectId: project },
     revisions: [reviewed.revision, second.revision], comments: [sourceNote], commentReceipts: 1 };
   const fresh: ReviewView = { ...initial, comments: [sourceNote, submitted] };
@@ -343,12 +348,12 @@ it.each(["older", "current"] as const)("keeps a confirmed Reader comment separat
   fx.request.mockImplementation(async (acct: string, method: string, path: string, body?: { requestId?: string }) => {
     expect(acct).toBe(account);
     if (method === "GET" && path === metadataPath) return read++ === 0 ? initial : readback;
-    if (method === "GET" && path === metadataPath + "/revisions/1?pdf=1") return reviewed;
+    if (method === "GET" && path === `${metadataPath}/revisions/1?pdf=1`) return reviewed;
     if (method === "POST" && path === writePath) {
       expect(body?.requestId).toEqual(expect.any(String));
       return { requestId: body?.requestId, comment: submitted };
     }
-    throw new Error("Unexpected Reader fixture call: " + method + " " + path);
+    throw new Error(`Unexpected Reader fixture call: ${method} ${path}`);
   });
   const revision = () => host.querySelector(".rev-line")?.textContent;
   const receipt = "Portal confirmed this comment. Nothing was sent again.";
@@ -430,7 +435,7 @@ async function open(revision: number, page = 1) {
 
 const movedText = "Confirm the date.";
 const olderReviewed = fixture(1, 2, page => page === 2 ? movedText : "Earlier introduction.");
-const laterReviewed = fixture(2, 3, page => page === 3 ? movedText + " " + movedText : "Revised introduction " + page);
+const laterReviewed = fixture(2, 3, page => page === 3 ? `${movedText} ${movedText}` : `Revised introduction ${page}`);
 const earlierFeedback: Note = {
   ...sourceNote, contentHash: olderReviewed.revision.sha256, body: "Teammate feedback on the earlier copy",
   anchor: { kind: "passage", page: 2, quote: movedText, prefix: null, suffix: null },
@@ -454,7 +459,7 @@ async function withMappedReview(run: () => Promise<void>, result = mappedFixture
     expect(method).toBe("GET");
     if (path === "/document-reviews/review") return result;
     if (path === "/document-reviews/review/revisions/2?pdf=1") return laterReviewed;
-    throw new Error("Unexpected Reader request: " + path);
+    throw new Error(`Unexpected Reader request: ${path}`);
   });
   try {
     await act(async () => { render(<App />, host); });
@@ -490,7 +495,7 @@ it("follows the one matching page in the already open revision and keeps the ori
       });
       const links = matchingLinks();
       expect(links.map(link => link.textContent?.trim())).toEqual([expectedMatch]);
-      await act(() => { links[0]!.click(); });
+      await act(() => { must(links[0]).click(); });
 
       expect(pageNumber()).toBe("3");
       await vi.waitFor(() => expect(pane()?.scrollTop).toBe(1300 - READING_LINE));
@@ -525,7 +530,7 @@ it("does not offer a matching-page jump for ambiguous, removed, unknown, out-of-
     expect(fx.request).not.toHaveBeenCalled();
     expect(fx.freshRequest).not.toHaveBeenCalled();
     expect(fx.actions).not.toHaveBeenCalled();
-  }, { ...mappedFixture, comments: mappings.map((onLatest, i) => ({ ...earlierFeedback, id: "control-" + i, onLatest })) });
+  }, { ...mappedFixture, comments: mappings.map((onLatest, i) => ({ ...earlierFeedback, id: `control-${i}`, onLatest })) });
 });
 
 it.each(["changed digest", "unreadable revision", "other project", "inconsistent PDF page count"] as const)("hides the matching jump when the open PDF identity is not proved (%s)", async condition => {
@@ -571,7 +576,7 @@ it("blocks an earlier matching-page control while another PDF revision is openin
       expect(method).toBe("GET");
       if (path.endsWith("/revisions/1?pdf=1")) return download;
       if (path === "/document-reviews/review") return mappedFixture;
-      throw new Error("Unexpected Reader request: " + path);
+      throw new Error(`Unexpected Reader request: ${path}`);
     });
     try {
       await open(1);
@@ -614,8 +619,8 @@ it.each(["newer revision", "denied readback"] as const)("retires the matching pa
 });
 
 
-const historySource = fixture(3, 2, page => "Current revision page " + page);
-const historyTarget = fixture(2, 2, page => "Uncommented earlier revision page " + page);
+const historySource = fixture(3, 2, page => `Current revision page ${page}`);
+const historyTarget = fixture(2, 2, page => `Uncommented earlier revision page ${page}`);
 const historyRecord: ReviewView = {
   ...mappedFixture,
   review: { ...mappedFixture.review, latestRevision: 3 },
@@ -623,10 +628,10 @@ const historyRecord: ReviewView = {
   comments: [earlierFeedback],
 };
 const historyFiles = (target = historyTarget) => ({ ...target, review: { id: "review", projectId: "prj_fixture" } });
-const historyPdfPath = hostReviewPath + "/revisions/2?pdf=1";
+const historyPdfPath = `${hostReviewPath}/revisions/2?pdf=1`;
 const historyChoice = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open revision 2");
 const historyDetails = () => host.querySelector<HTMLDetailsElement>('[aria-label="Earlier revisions"]');
-const historyDraft = () => host.querySelector<HTMLTextAreaElement>("#note-body")!;
+const historyDraft = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"));
 
 async function withEarlierReview(run: () => Promise<void>, record = historyRecord) {
   const context = { ...fx.context };
@@ -637,7 +642,7 @@ async function withEarlierReview(run: () => Promise<void>, record = historyRecor
     expect(method).toBe("GET");
     if (path === "/document-reviews/review") return record;
     if (path === "/document-reviews/review/revisions/3?pdf=1") return historySource;
-    throw new Error("Unexpected ordinary review read: " + path);
+    throw new Error(`Unexpected ordinary review read: ${path}`);
   });
   try {
     await act(async () => { render(<App />, host); });
@@ -670,7 +675,7 @@ const earlierReplies = (revision: RevisionPages | Promise<RevisionPages> = histo
     expect([method, body, options]).toEqual(["GET", undefined, { cache: "no-store" }]);
     if (path === historyPdfPath) return historyFiles(await revision);
     if (path === hostReviewPath) return record;
-    throw new Error("Unexpected fresh review read: " + path);
+    throw new Error(`Unexpected fresh review read: ${path}`);
   });
 };
 const checkEarlierCalls = () => {
@@ -766,7 +771,7 @@ it("opens an exact uncommented earlier PDF from a clean review, without any requ
 it.each(["comment", "reply", "unfinished composition"] as const)("keeps an open %s in the current PDF without starting a historical read", async draftType => {
   await withEarlierReview(async () => {
     await expandEarlier();
-    const field = draftType === "reply" ? host.querySelector<HTMLInputElement>('input[name="reply"]')! : historyDraft();
+    const field = draftType === "reply" ? must(host.querySelector<HTMLInputElement>('input[name="reply"]')) : historyDraft();
     if (draftType === "unfinished composition") await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
     else await act(() => { field.value = "Private work"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     const choice = historyChoice();
@@ -949,7 +954,7 @@ it.each(["same workspace", "different workspace"] as const)("retries the exact r
     if (path === "/me") return { orgs: [] };
     if (path === "/document-reviews/review") return view;
     if (path === "/document-reviews/review/revisions/1?pdf=1") return olderReviewed;
-    throw new Error("Unexpected retry route " + path);
+    throw new Error(`Unexpected retry route ${path}`);
   });
   if (scope === "different workspace") {
     const previous = fx.context.workspace;
@@ -1114,14 +1119,14 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     if (method === "GET" && path === "/me") return { orgs: [{ name: "Fixture", workspaces: [{ name: "Team", projects: [{ id: "project", name: "Project" }] }] }] };
     if (method === "GET" && path === submitPath) return { reviews: [] };
     if (method === "GET" && path === createdPath) return created;
-    if (method === "GET" && path === createdPath + "/revisions/1?pdf=1") return shared;
+    if (method === "GET" && path === `${createdPath}/revisions/1?pdf=1`) return shared;
     if (method === "GET" && path === "/document-reviews/review") return view;
     if (method === "GET" && path === "/document-reviews/review/revisions/1?pdf=1") return link;
     if (method === "GET" && path === "/document-reviews/review/revisions/2?pdf=1") return second;
-    throw new Error("Unexpected route " + method + " " + path);
+    throw new Error(`Unexpected route ${method} ${path}`);
   });
   const loadPdf = async (name: string, bytes = synthPdf([{ lines: [name] }])) => {
-    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));
     const file = new File([new Uint8Array(bytes)], name, { type: "application/pdf" });
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -1132,7 +1137,7 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
   const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
   const createdReads = () => fx.request.mock.calls.filter(([, method, path]) =>
-    method === "GET" && (path === createdPath || String(path).startsWith(createdPath + "/")));
+    method === "GET" && (path === createdPath || String(path).startsWith(`${createdPath}/`)));
   await act(async () => { render(<App />, host); });
   try {
     await loadPdf(fileName, uploaded);
@@ -1171,7 +1176,7 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     if (changed === "unchanged") {
       expect(reads).toEqual(expect.arrayContaining([
         ["fixture", "GET", createdPath],
-        ["fixture", "GET", createdPath + "/revisions/1?pdf=1"],
+        ["fixture", "GET", `${createdPath}/revisions/1?pdf=1`],
       ]));
       await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 1"), { timeout: 8000 });
       expect(host.querySelector(".rev-line")?.textContent).toContain(fileName);

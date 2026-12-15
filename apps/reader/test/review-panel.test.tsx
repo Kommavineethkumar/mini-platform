@@ -80,7 +80,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     const show = () => act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await show();
     const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
@@ -128,7 +128,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] });
     await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[comment("note_1", "Rahul"), comment("note_2", "Saori")], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[comment("note_1", "Rahul"), comment("note_2", "Saori")], replyReceipts:1}})} selection={() => ""} />, host));
     const thread = (name: string) => {
       const field = must(host.querySelector<HTMLInputElement>(`[aria-label="Reply to ${name}"]`));
       const row = must(field.closest("li"));
@@ -160,7 +160,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
     await storage.remove(must(old));
     if (outcome === "replaced") await storage.keep({ ...anchor, body:"Replacement private reply" });
@@ -204,7 +204,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     await act(async () => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await vi.waitFor(() => expect(host.textContent).toContain("Reader couldn't check saved reply drafts."));
     const box = must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
     await type(box, "New reply in progress");
@@ -410,7 +410,7 @@ describe("review panel", () => {
     const field = () => must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(kind === "comment" ? "#note-body" : '[name="reply"]'));
     const closeButton = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
     const dialog = () => host.querySelector('[role="alertdialog"]');
-    const escape = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(() => render(<Fixture />, host));
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     const body = kind === "comment" ? "Fictional plan draft" : "Fictional reply about dates";
@@ -420,7 +420,7 @@ describe("review panel", () => {
     const ask = async () => {
       const origin = trigger === "button" ? closeButton() : field();
       origin.focus();
-      await act(() => { if (trigger === "button") origin.click(); else origin.dispatchEvent(escape()); });
+      await act(() => { if (trigger === "button") origin.click(); else origin.dispatchEvent(escapeKey()); });
       return origin;
     };
     window.addEventListener("keydown", escapedPastReview);
@@ -431,7 +431,7 @@ describe("review panel", () => {
       expect(dialog()?.textContent).not.toContain(body);
       const keep = must(control("Keep editing"));
       expect(document.activeElement).toBe(keep);
-      if (trigger === "Escape") await act(() => { keep.dispatchEvent(escape()); });
+      if (trigger === "Escape") await act(() => { keep.dispatchEvent(escapeKey()); });
       else await press("Keep editing");
       expect(dialog()).toBeNull();
       expect(field().value).toBe(body);

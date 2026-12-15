@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { hostPath } from "../src/policy";
 
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
+
 const fx = vi.hoisted(() => ({
   context: { account: "fixture-account", workspace: "fixture/a" },
   listeners: new Set<() => void>(),
@@ -131,8 +133,8 @@ it.each(["retry", "elsewhere"] as const)("keeps keyboard focus usable while retr
       if (!button) throw new Error("Missing recent list retry");
       return button;
     });
-    const path = root.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]')!;
-    const open = root.querySelector<HTMLButtonElement>(".open-primary")!;
+    const path = must(root.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]'));
+    const open = must(root.querySelector<HTMLButtonElement>(".open-primary"));
     await act(() => {
       path.value = "typed-before-retry.pdf";
       path.dispatchEvent(new Event("input", { bubbles: true }));

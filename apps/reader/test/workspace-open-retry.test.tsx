@@ -7,6 +7,11 @@ import { hostPath } from "../src/policy";
 import type { PdfOutlineEntry } from "../src/pdf";
 import { SLICE_BYTES } from "../src/ranged";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const fx = vi.hoisted(() => ({
   context: { account: "fixture-account", workspace: "local:one" },
   commands: new Set<(event: { name: string; args: unknown }) => void>(),
@@ -362,7 +367,7 @@ it.each(["changed on entry", "changed during assembly", "stat unavailable", "tim
       }
       if (scenario === "unchanged") {
         await vi.waitFor(() => expect(fx.download).toHaveBeenCalledExactlyOnceWith(expect.any(Uint8Array), fx.params.path));
-        const copied = fx.download.mock.calls[0]![0];
+        const copied = must(fx.download.mock.calls[0])[0];
         expect(Buffer.from(copied).equals(Buffer.alloc(total, 7))).toBe(true);
         expect(copyAlert()).toBeUndefined();
       } else {

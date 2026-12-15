@@ -7,6 +7,11 @@ import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
 import { CELL_DEFAULT, MAX_THUMBS, THUMB_W, cellHeight, thumbKey, toRelease, Thumbnails } from "../src/view/Thumbnails";
 import { RenderQueue, THUMB_PRIORITY } from "../src/view/renderQueue";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 describe("the thumbnail key rule", () => {
   it("moves by one and stops at the ends, jumps to either end, picks with Enter and Space, and leaves other keys", () => {
     expect(thumbKey("ArrowDown", 3, 5)).toEqual({ focus: 4 });
@@ -135,7 +140,7 @@ const show = (p: Props) => act(() => {
 const flush = async () => {
   for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
-const io = () => FakeIO.all[FakeIO.all.length - 1]!;
+const io = () => must(FakeIO.all[FakeIO.all.length - 1]);
 const near = async (pages: number[], on = true) => { await act(() => { io().report(pages, on); }); await flush(); };
 const item = (n: number) => host.querySelector<HTMLElement>(`[data-page="${n}"]`)!;
 const pic = (n: number) => item(n).querySelector("canvas");
