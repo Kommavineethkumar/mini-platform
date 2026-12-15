@@ -185,7 +185,8 @@ export async function copyRegion(d: RegionDeps = live): Promise<void> {
 
 /**
  * "Save text to Notes": read the text shown inside the region from the page and open Notes' capture sheet with it, a clip that
- * cites the page. Nothing is saved until the person presses Save there. A region with no text keeps the card open and says so.
+ * cites the page. Nothing is saved until the person presses Save there. A region with no text, or a handoff that throws,
+ * keeps the current card open and says so.
  */
 export async function saveRegionText(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
@@ -202,8 +203,17 @@ export async function saveRegionText(d: RegionDeps = live): Promise<void> {
   if (!now) { regionLasso.value = null; d.note("The page changed, so the region was dropped."); return; }
   const text = regionText(raw);
   if (!text) { regionLasso.value = { ...cur, reading: false, notice: failed ? REGION_TEXT_FAILED : NO_REGION_TEXT }; return; }
-  regionLasso.value = null;
-  d.saveToNotes(regionCapture(now, text));
+  try {
+    d.saveToNotes(regionCapture(now, text));
+  } catch {
+    if (regionLasso.peek() === reading) {
+      regionLasso.value = still(cur)
+        ? { ...cur, reading: false, notice: "Couldn’t request Notes. Your selection was kept. Check Notes before trying again." }
+        : null;
+    }
+    return;
+  }
+  if (regionLasso.peek() === reading) regionLasso.value = null;
 }
 
 /** The tab moved to another address, went away or became the agent's: drop the pictures. */

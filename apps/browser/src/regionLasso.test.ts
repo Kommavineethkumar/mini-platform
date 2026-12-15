@@ -224,6 +224,62 @@ describe("lasso a region, live (BRW-22)", () => {
     });
   });
 
+  it("keeps the Notes selection after a synchronous handoff refusal and waits for an explicit fresh read", async () => {
+    await picked();
+    const original = R.regionLasso.peek();
+    if (original?.phase !== "picked") throw new Error("Missing picked region");
+    const root = document.body.appendChild(document.createElement("div"));
+    const firstText = "Synthetic fixture text";
+    const nextText = "New synthetic text from the same region";
+    deps.readText.mockResolvedValueOnce(firstText).mockResolvedValueOnce(nextText);
+    deps.saveToNotes.mockImplementationOnce(() => { throw new Error("internal fixture handoff refusal"); });
+    try {
+      await act(() => render(h(RegionLasso, {}), root));
+      await act(async () => { await expect(R.saveRegionText(deps)).resolves.toBeUndefined(); });
+      const card = root.querySelector('[aria-label="Region selected"]');
+      expect(card?.querySelector('[role="status"]')?.textContent).toBe("Couldn’t request Notes. Your selection was kept. Check Notes before trying again.");
+      expect(card?.textContent).not.toContain("internal fixture handoff refusal");
+      expect(R.regionLasso.peek()).toMatchObject({ phase: "picked", rect: original.rect, reading: false });
+      const retained = R.regionLasso.peek();
+      expect(retained?.phase === "picked" && retained.picture).toBe(original.picture);
+      expect(deps.readText).toHaveBeenCalledTimes(1);
+      expect(deps.saveToNotes).toHaveBeenCalledExactlyOnceWith({
+        capture: { url: "https://harbourline.example/ferry", title: "Ferry", selection: firstText, app: "Browser", prefer: "clip" },
+        kinFrom: "t1", kinPage: "https://harbourline.example/ferry",
+      });
+      await act(() => R.saveRegionText(deps));
+      expect(R.regionLasso.peek()).toBeNull();
+      expect(deps.capture).toHaveBeenCalledTimes(1);
+      expect(deps.crop).toHaveBeenCalledTimes(1);
+      expect(deps.readText).toHaveBeenCalledTimes(2);
+      expect(deps.readText.mock.calls[0]).toEqual(deps.readText.mock.calls[1]);
+      expect(deps.saveToNotes).toHaveBeenCalledTimes(2);
+      expect(deps.saveToNotes).toHaveBeenLastCalledWith({
+        capture: { url: "https://harbourline.example/ferry", title: "Ferry", selection: nextText, app: "Browser", prefer: "clip" },
+        kinFrom: "t1", kinPage: "https://harbourline.example/ferry",
+      });
+    } finally { render(null, root); root.remove(); }
+  });
+
+  it.each(["new capture", "same-address reload"] as const)(
+    "does not restore a refused Notes selection after %s", async changed => {
+      await picked();
+      let restarted: Promise<boolean> | undefined;
+      deps.saveToNotes.mockImplementationOnce(() => {
+        if (changed === "new capture") restarted = R.startRegionLasso("t1", deps);
+        else reloadSameAddress();
+        throw new Error("synthetic refusal after the selection changed");
+      });
+      await expect(R.saveRegionText(deps)).resolves.toBeUndefined();
+      if (restarted) {
+        expect(await restarted).toBe(true);
+        expect(R.regionLasso.peek()).toMatchObject({ phase: "picking", page });
+      } else expect(R.regionLasso.peek()).toBeNull();
+      expect(deps.readText).toHaveBeenCalledTimes(1);
+      expect(deps.saveToNotes).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("does not let another Region action interrupt a pending copy", async () => {
     await picked();
     const original = R.regionLasso.peek();
