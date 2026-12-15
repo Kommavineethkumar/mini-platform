@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { placesKey, type BoardSpot, type Places } from "../src/place";
-import { validShape, type BoxShape as Shape } from "../src/model";
+import { validShape, type BoxShape as Shape, type Shape as BoardShape } from "../src/model";
 import type { Coords } from "../src/collab";
 import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
@@ -389,6 +389,70 @@ it.each(["place", "forgetSpot"] as const)("does not %s an unconfirmed missing sp
     expect(appKv.store.get(storage)).toEqual(pins);
     expect(save).not.toHaveBeenCalled();
     expect(net.log).toHaveLength(writes + 1);
+  } finally { board.close(); }
+});
+
+it.each(["selection", "anchor"] as const)("keeps a saved spot with a folded %s until that branch is unfolded", async hidden => {
+  await act(() => render(null, host));
+  mocks.handlers.clear();
+  mocks.set.mockClear();
+  const net = relay(), scope = teamScope("member");
+  const teammate = fakeTeam(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+  const board = await teammate.collab.room<BoardShape, Coords>("canvas", { validate: validShape });
+  const storage = placesKey(scope.workspaceId);
+  const mindRoot = shape({ x: 100, y: 100, mind: {} });
+  const child = shape({ x: 400, y: 100, mind: {}, parent: { id: "root", pos: "W" } });
+  const line: BoardShape = { kind: "connector", parent: { id: "root", pos: "X" }, from: { shape: LEFT, side: "right" },
+    to: { shape: RIGHT, side: "left" }, route: "straight", fromHead: "none", toHead: "none", stroke: "neutral" };
+  const spot: BoardSpot = { v: 1, cx: 450, cy: 150, zoom: 1.25, sel: hidden === "anchor" ? [] : [LEFT, RIGHT],
+    anchor: hidden === "anchor" ? { id: RIGHT, x: 400, y: 100 } : { id: LEFT, x: 100, y: 100 }, at: 2 };
+  const pins: Places = { v: 1, pins: [{ key: scope.key, title: "Design", kind: "workspace", at: 1, spot }] };
+  const args = { id: scope.key, action: "place" };
+  try {
+    await board.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: LEFT, value: mindRoot, ifSeq: 0 },
+      { op: "set", id: RIGHT, value: child, ifSeq: 0 },
+      { op: "set", id: "abc:3", value: line, ifSeq: 0 },
+    ]);
+    appKv.store.set(storage, pins);
+    const own = fakeTeam(scope, net);
+    mocks.collab = own.collab; mocks.workspace = scope.workspaceId;
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(lastRows()[0]?.actions.some(a => a.id === "place")).toBe(true));
+    // The existing board uses connected Mind Map shapes; a second member folds its root.
+    await act(async () => { await board.update(LEFT, { ...mindRoot, mind: { folded: true } }); });
+    await tick(60);
+    const view = canvas().getAttribute("aria-label"), zoom = zoomLabel();
+    const focus = must(button("Zoom in"), "Zoom in");
+    focus.focus();
+    const read = vi.spyOn(appKv, "get"), write = vi.spyOn(appKv, "set");
+    const foldedWrites = net.log.length;
+    expect(await command("action", args)).toEqual({ done: false });
+    expect(canvas().getAttribute("aria-label")).toBe(view);
+    expect(zoomLabel()).toBe(zoom);
+    expect(document.activeElement).toBe(focus);
+    expect(toasts()).toContain("Part of this saved spot is in a folded Mind Map branch. Unfold the branch to go back.");
+    expect(lastRows()[0]?.actions.map(a => a.id)).toContain("place");
+    expect(lastRows()[0]?.actions.map(a => a.id)).not.toContain("forgetSpot");
+    expect(read.mock.calls.filter(([k]) => k === storage)).toHaveLength(1);
+    expect(appKv.store.get(storage)).toEqual(pins);
+    expect(write).not.toHaveBeenCalled();
+    expect(net.log).toHaveLength(foldedWrites);
+
+    await act(async () => { await board.update(LEFT, mindRoot); });
+    await tick(60);
+    const unfoldedWrites = net.log.length;
+    expect(zoomLabel()).toBe(zoom);
+    expect(document.activeElement).toBe(focus);
+    expect(await command("action", args)).toEqual({ done: true, found: "exact" });
+    expect(zoomLabel()).toBe("Zoom to fit, now 125%");
+    expect(canvas().getAttribute("aria-label")).toBe(hidden === "anchor" ? view : view + ", 2 selected");
+    expect(document.activeElement).toBe(canvas());
+    expect(read.mock.calls.filter(([k]) => k === storage)).toHaveLength(2);
+    expect(appKv.store.get(storage)).toEqual(pins);
+    expect(write).not.toHaveBeenCalled();
+    expect(net.log).toHaveLength(unfoldedWrites);
   } finally { board.close(); }
 });
 

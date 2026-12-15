@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { ShapeId } from "./model";
-import { type BoardRef, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, sidebarEntries, spotAt, spotNote, updatePlaces, withPin, withoutPin, withoutSpot } from "./place";
+import { type BoardRef, type BoardSpot, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, sidebarEntries, spotAt, spotNote, updatePlaces, withPin, withoutPin, withoutSpot } from "./place";
 import type { Layout } from "./spatial";
 import type { Mode, Viewport } from "./tools";
 import type { ViewportApi } from "./useViewport";
@@ -219,7 +219,7 @@ export function usePins(host: PinsHost): PinsApi {
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
       const viewport = vpRef.current, selection = selRef.current;
       const kv = kvApi();
-      let spot: unknown;
+      let spot: BoardSpot | undefined;
       try {
         if (!kv || !ws) throw new Error("Saved places are unavailable.");
         spot = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot;
@@ -235,7 +235,13 @@ export function usePins(host: PinsHost): PinsApi {
       if (!spot) return { done: true, found: "none" };
       // The completed read does not get to undo a newer same-board view or steal focus.
       if (vpRef.current !== viewport || selRef.current !== selection) return { done: false };
-      const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
+      // A folded branch still has geometry, but returning to it would select an invisible shape.
+      const hidden = store.current.hidden;
+      if ((spot.anchor && hidden.has(spot.anchor.id as ShapeId)) || spot.sel.some(id => hidden.has(id as ShapeId))) {
+        tell("Part of this saved spot is in a folded Mind Map branch. Unfold the branch to go back.");
+        return { done: false };
+      }
+      const at = resolveSpot(spot, stageSize(), boundsNow);
       if (at.found !== "exact" && !canJudgeMissingSpot(r)) {
         tell("Reconnect before checking this saved spot. The saved spot was kept.");
         return { done: false };
