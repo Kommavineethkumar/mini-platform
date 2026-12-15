@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { viewClient } from "./api";
 import { explain } from "./core";
 
@@ -14,6 +15,27 @@ type Review = {
   proposal: { portfolio: Team; requester: Team; recipient: Team; proposedGoal: string; proposalRevision: number; changesApplied: false;
     impact: { workOrderId: string; status: string; disposition: string }[] };
 };
+type ShareReceipt = {
+  shareId: string; sharedAt: number; currentProposal: boolean; reviewBinding: string; proposal: Review["proposal"];
+};
+type RecordedShare = { scope: string; recipientName: string };
+
+function exactShare(receipt: ShareReceipt, review: Review) {
+  const p = receipt?.proposal;
+  const reviewed = review.proposal;
+  return typeof review.reviewBinding === "string" && receipt?.reviewBinding === review.reviewBinding &&
+    typeof receipt.shareId === "string" && /^pfrs_[a-f0-9]{32}$/.test(receipt.shareId) &&
+    Number.isSafeInteger(receipt.sharedAt) && receipt.sharedAt > 0 && typeof receipt.currentProposal === "boolean" &&
+    p?.portfolio?.id === reviewed.portfolio.id && p.requester?.id === reviewed.requester.id &&
+    p.recipient?.id === reviewed.recipient.id && p.proposalRevision === reviewed.proposalRevision &&
+    p.proposedGoal === reviewed.proposedGoal && p.changesApplied === false &&
+    Array.isArray(p.impact) && p.impact.length > 0 && p.impact.length === reviewed.impact.length &&
+    reviewed.impact.every((row, i) => typeof row.workOrderId === "string" && row.workOrderId.length > 0 &&
+      typeof row.status === "string" && typeof row.disposition === "string" &&
+      p.impact[i]?.workOrderId === row.workOrderId && p.impact[i]?.status === row.status &&
+      p.impact[i]?.disposition === row.disposition);
+}
+
 const disposition: Record<string, string> = {
   review_before_dispatch: "Review before dispatch", fresh_team_confirmation: "Needs fresh confirmation",
   historical_evidence_only: "Historical evidence only", closed_no_carry_forward: "Closed; nothing carries forward",
@@ -23,6 +45,11 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
   account: string; portfolio: string; workspace: string; revision: number; goal: string; checkScope: () => void;
 }) {
   const [state, setState] = useState<State>();
+  const [recorded, showRecorded] = useState<RecordedShare>();
+  const scope = JSON.stringify([account, portfolio, workspace, revision, goal]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const scopedRecord = recorded?.scope === scope ? recorded : undefined;
   const [review, showReview] = useState<Review>();
   const activeReview = useRef<Review>();
   const setReview = (next: Review | undefined) => {
@@ -48,16 +75,28 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     try { await work(); } catch (err) { if (live.current) setError(explain(err)); }
     finally { lock.current = false; if (live.current) setBusy(false); }
   };
-  const refresh = async () => {
+  const refresh = async (confirmed?: RecordedShare) => {
     try {
       const r = await request<State>("GET", path);
       if (r?.portfolioId !== portfolio || r.requestingWorkspaceId !== workspace || r.proposalRevision !== revision || !Array.isArray(r.teams)) {
         throw new Error("Portal did not return the exact proposal’s sharing status.");
       }
-      if (live.current) setState(r);
+      if (live.current) {
+        setState(r);
+        showRecorded(undefined);
+      }
       return r;
     } catch (err) {
-      if (live.current) setState(undefined);
+      if (live.current) {
+        setState(undefined);
+        showRecorded(undefined);
+        if (confirmed?.scope === currentScope.current && err instanceof MiniApiError && err.status === 0 &&
+            (err.code === "network_error" || err.code === "timeout")) {
+          checkScope();
+          showRecorded(confirmed);
+          return;
+        }
+      }
       throw err;
     }
   };
@@ -84,10 +123,15 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     setReview(undefined);
     const id = r.proposal.recipient.id;
     let sentError: unknown;
-    try { await request("POST", `${path}/${encodeURIComponent(id)}`, { reviewBinding: r.reviewBinding }); }
-    catch (err) { sentError = err; }
-    const fresh = await refresh();
-    if (fresh.teams.find(team => team.recipient.id === id)?.share?.reviewBinding !== r.reviewBinding) {
+    let confirmed: RecordedShare | undefined;
+    try {
+      const receipt = await request<ShareReceipt>("POST", `${path}/${encodeURIComponent(id)}`, { reviewBinding: r.reviewBinding });
+      if (exactShare(receipt, r) && typeof r.proposal.recipient.name === "string" && r.proposal.recipient.name.trim()) {
+        confirmed = { scope, recipientName: r.proposal.recipient.name };
+      }
+    } catch (err) { sentError = err; }
+    const fresh = await refresh(confirmed);
+    if (fresh && fresh.teams.find(team => team.recipient.id === id)?.share?.reviewBinding !== r.reviewBinding) {
       throw sentError ?? new Error("Portal did not confirm the exact share.");
     }
   });
@@ -96,7 +140,10 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     <p>Recording the proposal was private. Choose one team and review what they will receive before sharing.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
-    <Button disabled={busy} onClick={() => void perform(async () => { setReview(undefined); await refresh(); })}>Refresh team review status</Button>
+    {!busy && scopedRecord && <p role="status">
+      Portal recorded sharing revision {revision} with {scopedRecord.recipientName}. Latest team status is unavailable.
+    </p>}
+    <Button disabled={busy} onClick={() => void perform(async () => { setReview(undefined); await refresh(scopedRecord); })}>Refresh team review status</Button>
     {!busy && state && !state.currentProposal && <p>This proposal was superseded. Shares and responses are historical.</p>}
     {review ? <>
       <h5>Share revision {revision} with {review.proposal.recipient.name}?</h5>

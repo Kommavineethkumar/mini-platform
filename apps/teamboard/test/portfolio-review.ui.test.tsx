@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -93,6 +94,87 @@ it("does not show a stale goal-sharing status after a failed refresh", async () 
     expect(root.textContent).not.toContain("Fixture Portal unavailable");
     expect(fx.request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture", "GET", path, undefined]));
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it.each([
+  "connection lost", "timed out", "different recipient", "different work order", "missing receipt", "refused",
+  "missing proposal", "unknown failure", "ambiguous upstream failure", "wrong status envelope", "left scope",
+] as const)("handles a recorded goal share when checking latest team status: %s", async what => {
+  const path = "portfolios/first/goal-proposals/requester/3/review-shares";
+  const recipient = { id: "peer", name: "Reviewed team" };
+  const goal = "Ship the pilot";
+  const reviewBinding = "a".repeat(64);
+  const proposal = {
+    portfolio: { id: "first", name: "First portfolio" }, requester: { id: "requester", name: "Requester" },
+    recipient, proposalRevision: 3, proposedGoal: goal, changesApplied: false,
+    impact: [{ workOrderId: "order-one", status: "queued", disposition: "review_before_dispatch" }],
+  };
+  const shareId = `pfrs_${"a".repeat(32)}`;
+  const receipt = { shareId, sharedAt: 1, reviewBinding, currentProposal: true,
+    proposal: { ...proposal, recipient: { id: what === "different recipient" ? "other" : "peer", name: "Do not show this receipt label" },
+      impact: what === "different work order" ? [{ ...proposal.impact[0], workOrderId: "order-two" }] : proposal.impact } };
+  const base = { portfolioId: "first", requestingWorkspaceId: "requester", proposalRevision: 3, currentProposal: true };
+  let inScope = true, statusReads = 0;
+  let completeStatus!: () => void;
+  const pendingStatus = new Promise<void>(resolve => { completeStatus = resolve; });
+  const isRecorded = what === "connection lost" || what === "timed out";
+  fx.request.mockReset().mockImplementation(async (_account, method, dest) => {
+    if (dest === `${path}/peer`) return method === "POST" ? what === "missing receipt" ? {} : receipt
+      : { shared: false, reviewBinding, proposal };
+    if (method !== "GET" || dest !== path) throw new Error(`Unexpected request: ${method} ${dest}`);
+    if (++statusReads === 1) return { ...base, teams: [{ recipient, share: null, decision: null }] };
+    if (statusReads === 2) {
+      await pendingStatus;
+      if (what === "wrong status envelope") return { ...base, proposalRevision: 4, teams: [] };
+      if (what === "refused") throw new MiniApiError("forbidden", "Team status refused", 403);
+      if (what === "missing proposal") throw new MiniApiError("not_found", "Team status missing", 404);
+      if (what === "timed out") throw new MiniApiError("timeout", "Team status timed out");
+      if (what === "unknown failure") throw new Error("Team status unknown");
+      if (what === "ambiguous upstream failure") throw new MiniApiError("upstream_error", "Team status not returned", 502);
+      throw new MiniApiError("network_error", "Team connection lost");
+    }
+    return { ...base, teams: [{ recipient: { ...recipient, name: "Current team name" },
+      share: { shareId, reviewBinding }, decision: { choice: "acknowledged", reason: null } }] };
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const recorded = "Portal recorded sharing revision 3 with Reviewed team. Latest team status is unavailable.";
+  try {
+    await act(() => render(<GoalProposalSharing account="fixture" portfolio="first" workspace="requester"
+      revision={3} goal={goal} checkScope={() => { if (!inScope) throw new Error("Original workspace changed"); }} />, root));
+    await vi.waitFor(() => expect(button("Review share with Reviewed team")?.disabled).toBe(false));
+    await act(() => must(button("Review share with Reviewed team")).click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Share revision 3 with Reviewed team?"));
+    await act(() => must(button("Share reviewed proposal")).click());
+    await vi.waitFor(() => expect(statusReads).toBe(2));
+    expect(root.textContent).not.toContain(recorded);
+    if (what === "left scope") inScope = false;
+    await act(completeStatus);
+    await vi.waitFor(() => expect(button("Refresh team review status")?.disabled).toBe(false));
+    if (isRecorded) expect(root.textContent).toContain(recorded);
+    else expect(root.textContent).not.toContain(recorded);
+    expect(root.textContent).not.toContain("Do not show this receipt label");
+    expect(root.textContent).not.toContain("Not shared");
+    expect(root.textContent).not.toContain("Awaiting response");
+    expect(root.textContent).not.toContain("Acknowledged");
+    expect(button("Review share with Reviewed team")).toBeUndefined();
+    const requests = [
+      ["fixture", "GET", path, undefined], ["fixture", "GET", `${path}/peer`, undefined],
+      ["fixture", "POST", `${path}/peer`, { reviewBinding }], ["fixture", "GET", path, undefined],
+    ];
+    expect(fx.request.mock.calls).toEqual(requests);
+    if (what !== "left scope") {
+      await act(() => must(button("Refresh team review status")).click());
+      await vi.waitFor(() => expect(root.textContent).toContain("Current team name · Shared · Acknowledged"));
+      expect(root.textContent).not.toContain(recorded);
+      expect(fx.request.mock.calls).toEqual([...requests, ["fixture", "GET", path, undefined]]);
+    }
+  } finally {
+    completeStatus();
     await act(() => render(null, root));
     root.remove();
   }
