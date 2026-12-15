@@ -157,10 +157,10 @@ run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rect
     assert.equal(await percent(), `${Math.round((sf / K.CSS_PER_PT) * 100)}%`, `${item}: the bar shows the box's scale as a percent`);
     assert.equal((await readerInfo()).page, DEEP, `${item} keeps page ${DEEP} reported`);
   }
-  // (9) the reading view shows "—" in place of a percent; the page view shows one again
+  // (9) the reading view has no percent button at all (zoom does not apply there); the page view shows one again
   await readingButton.click({ timeout: 10000 });
   await page.waitForSelector('article.reflow', { timeout: 10000 });
-  await until('the bar to show "—" in the reading view', () => window.__v.percent() === '—');
+  await until('the percent button to leave the bar in the reading view', () => window.__v.percent() === null);
   await readingButton.click({ timeout: 10000 });
   await until('the bar to show a percent again in the page view', () => /^\d+%$/.test(window.__v.percent() ?? ''));
 });
