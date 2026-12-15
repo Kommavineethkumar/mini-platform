@@ -5068,8 +5068,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.8.0",
-    "sha256": "7e8d3c82ffc282495642bc01eef8acedea1eef7db1a3ab7c82d75c4cc0718d54",
-    "size": 637651,
+    "sha256": "99f93b0e749c7545c9689680d9db2bac3983aa12720f708c154fcdadac6368a6",
+    "size": 643152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -8013,6 +8013,20 @@
             "bing"
           ],
           "default": "duckduckgo"
+        },
+        {
+          "key": "customSearchName",
+          "type": "string",
+          "title": "Custom search name",
+          "description": "Shown on the search row, for example Kagi. Leave empty to use the site's name.",
+          "default": ""
+        },
+        {
+          "key": "customSearchUrl",
+          "type": "string",
+          "title": "Custom search address",
+          "description": "Use %s where your words go, for example https://kagi.com/search?q=%s. Words you type in the address bar are sent to that site. Leave empty to use the search engine above.",
+          "default": ""
         },
         {
           "key": "homePage",
