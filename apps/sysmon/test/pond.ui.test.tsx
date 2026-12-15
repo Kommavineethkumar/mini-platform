@@ -15,6 +15,9 @@ afterEach(() => render(null, host));
 const q = (s: string) => host.querySelector(s) as HTMLElement | null;
 const qa = (s: string) => [...host.querySelectorAll(s)] as HTMLElement[];
 const button = (text: string) => qa("button").find((b) => b.textContent?.trim() === text) ?? null;
+// The header's More menu renders in a portal on document.body.
+const more = () => act(() => { (host.querySelector('button[aria-label="More"]') as HTMLElement).click(); });
+const menuRows = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((b) => b.textContent ?? "");
 const creature = (id: string) => qa(".pond .creature").find((b) => b.dataset.id === id) as HTMLElement;
 const flush = () => act(async () => { await settle(); });
 
@@ -105,6 +108,8 @@ describe("System Monitor as a pond (Labs)", () => {
     await act(() => { button("Show all numbers")?.click(); });
     await flush();
     expect(qa(".tile")).toHaveLength(4);
+    // The Processes table is under Technical details, which opens itself for this.
+    expect((q("details.sm-disc") as HTMLDetailsElement).open).toBe(true);
     expect(document.activeElement?.closest("tr")?.getAttribute("data-group")).toBe("webview");
   });
 
@@ -114,6 +119,12 @@ describe("System Monitor as a pond (Labs)", () => {
     const words = qa("main button").map((b) => b.textContent?.trim() ?? "");
     for (const w of words) expect(w).not.toMatch(/quit|kill|end task|suspend|stop|throttle|clear/i);
     expect(button("Clear cache…")).toBeNull();
+    // More on the pond holds Refresh only: nothing that stops or clears, and no cache folder.
+    await more();
+    expect(menuRows()).toEqual(["Refresh"]);
+    for (const w of menuRows()) expect(w).not.toMatch(/quit|kill|end task|suspend|stop|throttle|clear/i);
+    expect(menuRows().some((w) => w.includes("Open cache folder"))).toBe(false);
+    await more();
   });
 
   it("when a part is heavy the sentence leads, names it, and a button opens it", async () => {
