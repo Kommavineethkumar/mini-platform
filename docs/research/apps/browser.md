@@ -91,7 +91,7 @@ What to copy:
 | Data controls | time range and site (B17) | six time ranges and six data types (privacy help) | history only |
 | Selection and lasso | right-click Ask, Summarize, Translate, Explain; lasso to Ask, OCR copy (B23) | Summarize and Translate; lasso Copy code and Search image | missing |
 | Find | Cmd+F | not documented | done |
-| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | Inspect element done (1.3.0); Agent storage view beside it (1.8.0, section 4.2) |
+| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | Inspect element done (1.3.0); Agent storage view beside it (1.9.0, section 4.2) |
 | Agent screenshots | page tools (26 tools, H4) | REPL with screenshots | unsupported on desktop |
 
 Aside's developer surface sits outside the Browser UI, so only the agent-facing parts apply here.
@@ -132,7 +132,7 @@ Closed gap rows above are struck through and say what shipped. The automation ac
 - Agent actions run only on agent tabs unless the person said yes to using their own tabs for this run (asked once per run, 90 s to answer). The person's private tabs are never offered. A per-task Incognito tab is a private agent tab (`browser.navigate.v1` with `incognito`).
 - `features.automation` from `GET /api/v1/engines` hides or refuses only what an engine explicitly reports as `false`.
 
-### 4.2 Agent storage (Browser 1.8.0)
+### 4.2 Agent storage (Browser 1.9.0)
 Added after this research; the rest of this page is as it was on 2026-11-07. A small key-value store an agent keeps per web site, the way a page keeps `localStorage`, shown in Mini's own **Agent storage** view because the prebuilt Chromium build has no room for a row of ours in its DevTools.
 - What it is: one store per site (scheme, host, port), shared by every agent; `scope: "page"` narrows an entry to one path. Kept in the Browser's kv (`browser.agentStorage.<site>`), never in the page, so page scripts cannot see it. `src/agentStorage.ts`.
 - Actions (all `.v1`, `handler: "ui"`): `browser.agent_storage.get` and `list` (side effect `none`), `set` and `remove` (`local`). Offered to outside agents, the Agent and the CLI like every other Browser action; they work only through a tab on the site (an agent tab, or the person's own with their yes), so the Agent's Room walls treat them as calls that pick the latest tab (`LATEST_TAB_ACTIONS` in `apps/agent/src/core/customs-panes.ts`). CONTRACT section 3.1.1 has the shapes.

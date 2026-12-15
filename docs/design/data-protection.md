@@ -118,6 +118,7 @@ Behaviour: filter chips All, You, Agent; "Delete this run's visits" and "Delete 
 * **Org override** through a `data` policy area (CONTRACT's policy section lists `agent, browser, data, models, devices, dashboard, publishing`): `data.retention.<class>.maxDays` caps what the person can choose; `data.retention.<class>.minDays` is a hold. If they conflict, the hold wins and Settings says so. The person cannot edit org values (locked, like org rules).
 * **Sweeper:** at start, hourly and after a setting change. Deletes in batches, then `PRAGMA wal_checkpoint(TRUNCATE)` and, weekly, `VACUUM`. `PRAGMA secure_delete=ON` zero-fills freed pages. On SSDs this is not a guarantee; only disk encryption is.
 * **First run after upgrade:** a 30-day default would delete older chats at once. Show "N conversations older than 30 days will be deleted" with Keep and Delete, and sweep only after the answer or after 7 days. The sweep itself writes an activity entry (`retention.sweep`, counts only).
+* **Agent storage** (the Browser's per-site notebook for agents) has no retention class: it stays until an agent or the person removes it, or until Delete Browsing Data with `agentStorage: true` (all history, all time); see CONTRACT.md 3.1.1.
 
 ## 9. Export, backup, key loss, migration
 
