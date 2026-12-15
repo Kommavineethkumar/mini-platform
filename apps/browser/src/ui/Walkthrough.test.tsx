@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions, type Kv } from "@mini/sdk";
+import { createCollabRoom, MiniApiError, type CollabEvents, type CollabHost, type CollabRoomOptions, type Kv } from "@mini/sdk";
 import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
 import { fakeCollabHost, fakePortal } from "../../../../sdk/js/test/harness";
 import { profiles } from "../profileState";
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { capabilitiesFor, collabScopeKey, type CollabScope, type MiniEvent } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, type CollabPeer, type CollabScope, type MiniEvent } from "@mini/types";
 import { walkthroughProblem, type WalkthroughEntry, followReducer, followTarget, initialFollow, type FollowAction, type FollowState, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import type { Follower, FollowerView, Presenter, WalkthroughRoom } from "../walkthroughRoom";
 
@@ -983,6 +983,7 @@ describe("presenter", () => {
       { id: "joining-fixture", name: "Joining guest", signal: null },
     ];
     presenter.views = roomViews.slice(0, count);
+    presenter.people = presenter.views.map(({ id, name }) => ({ id, name }));
     presenter.waitingList = [{ id: "waiting-fixture", name: "Waiting teammate" }];
     await start();
 
@@ -1303,9 +1304,119 @@ describe("presenter", () => {
     expect(presenter.close).toHaveBeenCalledTimes(1);
   });
 
+  it("can still remove an invited guest who leaves the room, without changing another guest", async () => {
+    const { present } = await vi.importActual<typeof import("../walkthroughRoom")>("../walkthroughRoom");
+    const peer = (person: WalkthroughPerson, session: string, at: number, live?: Record<string, unknown>): CollabPeer =>
+      ({ ...person, session, at, live, role: "member", hue: 0 });
+    const ben = peer(guest, "ben-session", 1, { mode: "exploring" });
+    const cara = peer({ id: "u-cara", name: "Cara" }, "cara-session", 1, { mode: "following", on: 2 });
+    const dina = peer({ id: "u-dina", name: "Dina" }, "dina-session", 1);
+    let peers = [ben, cara, dina];
+    type Events = CollabEvents<WalkthroughEntry, never>;
+    const listeners: Partial<{ [K in keyof Events]: Set<(event: Events[K]) => void> }> = { change: new Set(), presence: new Set() };
+    const subscribe: WalkthroughRoom["subscribe"] = <K extends keyof Events>(type: K, listener: (event: Events[K]) => void) => {
+      const set = listeners[type];
+      if (!set) return () => {};
+      set.add(listener);
+      return () => { set.delete(listener); };
+    };
+    const presence = (next: CollabPeer[]) => {
+      const left = peers.filter((person) => !next.includes(person));
+      const joined = next.filter((person) => !peers.includes(person));
+      peers = next;
+      listeners.presence?.forEach((listener) => listener({ peers, left, joined }));
+    };
+    let seq = 0, refuseRemoval = false;
+    const entries = new Map<string, Awaited<ReturnType<WalkthroughRoom["update"]>>>();
+    const update = vi.fn<WalkthroughRoom["update"]>(async (id, value) => {
+      if (id === "access" && refuseRemoval) throw new Error("Portal could not remove Ben");
+      const entry = { id, value, seq: ++seq, by: "u-me", at: seq };
+      entries.set(id, entry);
+      listeners.change?.forEach((listener) => listener({ entries: [entry], removed: [], origin: "local" }));
+      return entry;
+    });
+    const liveRoom: Parameters<typeof present>[0] = {
+      scope: room.scope, get: (id) => entries.get(id), update,
+      presence: () => peers, setPresence: () => {}, subscribe, close: () => {},
+    };
+    const revoke = vi.fn<Presenter["revoke"]>();
+    presentRoom.mockImplementationOnce(async () => {
+      const live = await present(liveRoom, "Onboarding");
+      revoke.mockImplementation(live.revoke);
+      return { ...presenter, ...live, revoke };
+    });
+    const count = () => root.querySelector('[aria-label="Live walkthrough"] .prompt-t')?.textContent;
+    const benRow = () => button("Remove Ben")?.closest("li")?.textContent;
+    await start();
+    await act(async () => press("Invite Ben"));
+    await act(async () => press("Invite Cara"));
+    await vi.waitFor(() => expect(count()).toContain("2 invited teammates in the room"));
+    expect(benRow()).toContain("Ben exploring on their own");
+    expect(button("Remove Dina")).toBeUndefined();
+    expect(button("Invite Dina")).toBeDefined();
+
+    update.mockClear();
+    await act(async () => presence([cara, dina]));
+    expect(count()).toContain("1 invited teammate in the room");
+    expect(benRow()).toContain("Ben Not in the room");
+    expect(update).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+
+    await act(async () => presence([ben, peer(guest, "ben-returned", 2, { mode: "following", on: 3 }), cara, dina]));
+    expect(count()).toContain("2 invited teammates in the room");
+    expect(benRow()).toContain("Ben on step 3");
+    expect(root.querySelectorAll('button[aria-label="Remove Ben"]')).toHaveLength(1);
+    await act(async () => presence([cara, dina]));
+    expect(update).not.toHaveBeenCalled();
+
+    refuseRemoval = true;
+    await act(async () => { press("Remove Ben"); press("Remove Ben"); });
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("u-ben");
+    await vi.waitFor(() => expect(benRow()).toContain("Portal could not remove Ben"));
+    expect(entries.get("access")?.value).toEqual({ guests: [guest, { id: "u-cara", name: "Cara" }] });
+
+    refuseRemoval = false;
+    await act(async () => press("Remove Ben"));
+    await vi.waitFor(() => expect(button("Remove Ben")).toBeUndefined());
+    expect(update.mock.calls).toEqual([
+      ["access", { guests: [{ id: "u-cara", name: "Cara" }] }],
+      ["access", { guests: [{ id: "u-cara", name: "Cara" }] }],
+    ]);
+    expect(entries.get("access")?.value).toEqual({ guests: [{ id: "u-cara", name: "Cara" }] });
+    expect(button("Remove Ben")).toBeUndefined();
+    expect(button("Remove Cara")).toBeDefined();
+    expect(button("Invite Dina")).toBeDefined();
+    expect(count()).toContain("1 invited teammate in the room");
+  });
+
+  it("keeps an offline-only invite roster but ignores retired Remove controls", async () => {
+    presenter.people = [guest];
+    await start();
+    const remove = need(button("Remove Ben"), "existing offline invite");
+    expect(remove.closest("li")?.textContent).toContain("Not in the room");
+    expect(root.textContent).toContain("0 invited teammates in the room");
+
+    await act(async () => {
+      presenter.people = []; // the current invite was removed while the old button is still painted
+      expect(remove.isConnected).toBe(true);
+      remove.click();
+    });
+    expect(presenter.revoke).not.toHaveBeenCalled();
+
+    presenter.people = [guest];
+    room.status = "access-removed";
+    try { remove.click(); } finally { room.status = "live"; }
+    expect(presenter.revoke).not.toHaveBeenCalled();
+    await changeContext({ ...originalContext, project: "different-project" });
+    expect(walkthroughOn()).toBe(false);
+    remove.click();
+    expect(presenter.revoke).not.toHaveBeenCalled();
+  });
+
   it("invites people from the waiting list and removes followers, showing a page they could not open", async () => {
     presenter.waitingList = [guest];
     presenter.views = [{ id: "u-cara", name: "Cara", signal: { mode: "following", blocked: 2 } }];
+    presenter.people = [{ id: "u-cara", name: "Cara" }];
     await start();
     expect(root.textContent).toContain("Ben wants to join");
     expect(root.textContent).toContain("Cara can't open step 2");

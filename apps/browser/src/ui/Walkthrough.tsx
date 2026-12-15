@@ -1192,9 +1192,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const [endRefused, setEndRefused] = useState(false);
   useEffect(() => presenter.subscribe(() => setTick((t) => t + 1)), [presenter]);
   const tab = activeTab.value;
-  const followers = presenter.followers();
+  const followers = new Map(presenter.followers().map((person) => [person.id, person]));
   const waiting = presenter.waiting();
   const isCurrent = () => session.value === s && s.context === walkthroughContext();
+  const canManageGuests = () => isCurrent() && s.room.status !== "closed" && s.room.status !== "access-removed";
+  const guests = canManageGuests() ? presenter.guests() : [];
   useEffect(() => {
     if (!queuedEnd) return;
     const reconcile = () => {
@@ -1228,6 +1230,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     catch (error) {
       if (isCurrent()) setGuestNotes((previous) => ({ ...previous, [id]: error instanceof Error ? error.message : "Could not change guest access." }));
     } finally { changingGuests.current.delete(id); }
+  }
+
+  function removeGuest(id: string) {
+    if (!canManageGuests() || !presenter.guests().some((guest) => guest.id === id)) return;
+    void changeGuest(id, () => presenter.revoke(id));
   }
 
   async function share() {
@@ -1316,14 +1323,14 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     <section aria-label="Live walkthrough">
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
-        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room</span></span>
+        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.size} invited {followers.size === 1 ? "teammate" : "teammates"} in the room</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
         <Button size="sm" icon="copy" onClick={async () => { if (!isCurrent()) return; const copied = await copyText(s.code, isCurrent); if (!isCurrent()) return; if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code"); }}>Copy invite code</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
       {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
-      {(waiting.length > 0 || followers.length > 0) && (
+      {(waiting.length > 0 || guests.length > 0) && (
         <ul aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
           {waiting.map((p) => (
             <li key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
@@ -1332,13 +1339,15 @@ function PresenterBar({ s }: { s: PresenterSession }) {
               {Object.hasOwn(guestNotes, p.id) && <span role="status">{guestNotes[p.id]}</span>}
             </li>
           ))}
-          {followers.map((f) => (
-            <li key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-              <span>{f.name} <span class="muted">{followerText(f)}</span></span>
-              <Button size="sm" label={`Remove ${f.name}`} onClick={() => void changeGuest(f.id, () => presenter.revoke(f.id))}>Remove</Button>
-              {Object.hasOwn(guestNotes, f.id) && <span role="status">{guestNotes[f.id]}</span>}
-            </li>
-          ))}
+          {guests.map((guest) => {
+            const follower = followers.get(guest.id);
+            const name = follower?.name ?? guest.name;
+            return <li key={guest.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+              <span>{name} <span class="muted">{follower ? followerText(follower) : "Not in the room"}</span></span>
+              <Button size="sm" label={`Remove ${name}`} onClick={() => removeGuest(guest.id)}>Remove</Button>
+              {Object.hasOwn(guestNotes, guest.id) && <span role="status">{guestNotes[guest.id]}</span>}
+            </li>;
+          })}
         </ul>
       )}
     </section>
