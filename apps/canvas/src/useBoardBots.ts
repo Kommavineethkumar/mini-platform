@@ -53,7 +53,7 @@ export function useBoardBots(o: {
   const { on, mini: m, room, kv } = o;
   const [, bump] = useState(0);
   const [listing, setListing] = useState<{ engine: BoardBotsEngine; bots: MyBot[] | null; error: string | null }>();
-  const listRequest = useRef(0);
+  const listRequest = useRef<{ engine: BoardBotsEngine }>();
   const engine = useMemo(() => {
     if (!on || !room || !m) return null;
     const scopeKey = room.scope.key;
@@ -89,15 +89,20 @@ export function useBoardBots(o: {
     status: engine.status,
     mine: listing?.engine === engine ? listing.bots : null,
     mineError: listing?.engine === engine ? listing.error : null,
-    listMine() {
-      if (activeEngine.current !== engine) return;
-      const request = ++listRequest.current;
+    async listMine() {
+      if (activeEngine.current !== engine || listRequest.current?.engine === engine) return;
+      const ticket = { engine };
+      listRequest.current = ticket;
       setListing({ engine, bots: null, error: null });
-      const current = () => activeEngine.current === engine && listRequest.current === request;
-      m.call(BOTS_LIST, { limit: 100 }).then(
-        (r) => { if (current()) setListing({ engine, bots: readMyBots(r), error: null }); },
-        () => { if (current()) setListing({ engine, bots: [], error: "Mini could not list your bots. Is the Agent installed?" }); },
-      );
+      const current = () => activeEngine.current === engine && listRequest.current === ticket;
+      try {
+        const result = await m.call(BOTS_LIST, { limit: 100 });
+        if (current()) setListing({ engine, bots: readMyBots(result), error: null });
+      } catch {
+        if (current()) setListing({ engine, bots: [], error: "Mini could not list your bots. Is the Agent installed?" });
+      } finally {
+        if (listRequest.current === ticket) listRequest.current = undefined;
+      }
     },
     async add(bot, purpose) {
       const why = addProblem(engine.bots, bot, purpose);

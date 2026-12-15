@@ -122,6 +122,34 @@ it.each(["Retry", "Cancel and reopen"])("recovers a failed Canvas bot list throu
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it("keeps one in-flight Canvas bot list retry even before Retry repaints", async () => {
+  const room = fakeRoom([]);
+  let release!: (result: unknown) => void;
+  const held = new Promise<unknown>(resolve => { release = resolve; });
+  const mini = { on: () => () => {}, call: vi.fn()
+    .mockRejectedValueOnce(new Error("Agent is briefly unavailable"))
+    .mockReturnValueOnce(held)
+    .mockRejectedValue(new Error("An unwanted second recovery failed")) };
+  function Probe() {
+    const view = useBoardBots({ on: true, mini, room, me: ME, entries: [], kv: undefined, frameName: () => "Fixture" });
+    return <BoardBotsBar view={view} readOnly={false} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const button = (title: string) => need([...el.querySelectorAll("button")].find(b => b.textContent === title), title);
+  await act(() => render(<Probe />, el));
+  await act(async () => { button("Add a bot").click(); });
+  expect(el.textContent).toContain("Mini could not list your bots.");
+  const retry = button("Retry bot list");
+  await act(async () => { retry.click(); retry.click(); });
+  await act(async () => { release({ bots: [{ id: "exact_recovered", title: "Canvas proof helper" }] }); await held; });
+  expect(el.querySelector("select")?.textContent, "the first retry's recovery must survive the repeated click").toContain("Canvas proof helper");
+  expect(el.textContent).not.toContain("Mini could not list your bots.");
+  expect(mini.call.mock.calls).toEqual([[BOTS_LIST, { limit: 100 }], [BOTS_LIST, { limit: 100 }]]);
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 it.each(["attach", "remove"] as const)("keeps the saved board bot list when storage refuses to %s", async operation => {
   const attaching = operation === "attach";
   const room = fakeRoom([]);
