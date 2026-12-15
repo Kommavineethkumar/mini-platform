@@ -512,7 +512,8 @@ try {
     await notes.locator("button.item", { hasText: /^Alpha plan/ }).first().click();
     await notes.waitForFunction(() => /cargo words/.test(document.querySelector("textarea.body")?.value ?? ""));
     if (!await editor.locator(".cm-content").count()) {
-      await editor.locator("button.ed-btn", { hasText: "New file" }).click();
+      await editor.getByRole("button", { name: "More", exact: true }).click();
+      await editor.getByRole("menuitem", { name: "New file" }).click();
       await editor.locator("input.inp").first().fill(`seam-${++fileNo}.txt`);
       await editor.locator("input.inp").first().press("Enter");
     }

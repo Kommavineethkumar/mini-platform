@@ -1,4 +1,4 @@
-import { Button, Icon } from "@mini/kit";
+import { Button, Disclosure, Icon } from "@mini/kit";
 import { collapse, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DiffView } from "./DiffView";
 import type { Review } from "./review";
@@ -29,6 +29,8 @@ export function reviewShown(review: Review): Review {
     ...(review.workspace === undefined ? {} : { workspace: numbersMasked(review.workspace) }),
   };
 }
+
+const META_STYLE = { margin: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)" };
 
 /**
  * A read-only view of a change the Agent proposed (approve or deny happens in the Agent), or, for a review of kind
@@ -62,13 +64,22 @@ export function ReviewPanel({ review, onOpenFile, onClose, ghost }: {
         <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
       </div>
       {rewind && ghost?.note && <p class="review-ghost-note muted" role="status">{ghost.note}</p>}
-      <dl class="review-meta" style={{ margin: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)" }}>
-        {shown.sourceUrl && <><dt>Source</dt><dd><bdi>{shown.sourceUrl}</bdi></dd></>}
-        {shown.excerpt && <><dt>Excerpt</dt><dd><blockquote style={{ margin: 0, whiteSpace: "pre-wrap" }}>{shown.excerpt}</blockquote></dd></>}
-        {(shown.project || shown.workspace) && <><dt>Project</dt><dd><bdi>{shown.project ?? shown.workspace}</bdi></dd></>}
-        <dt>Run</dt><dd><code>{shown.runId}</code></dd>
-        {shown.stepId && <><dt>Step</dt><dd><code><bdi>{shown.stepId}</bdi></code></dd></>}
-      </dl>
+      {(shown.sourceUrl || shown.excerpt || shown.project || shown.workspace) && (
+        <dl class="review-meta" style={META_STYLE}>
+          {shown.sourceUrl && <><dt>Source</dt><dd><bdi>{shown.sourceUrl}</bdi></dd></>}
+          {shown.excerpt && <><dt>Excerpt</dt><dd><blockquote style={{ margin: 0, whiteSpace: "pre-wrap" }}>{shown.excerpt}</blockquote></dd></>}
+          {(shown.project || shown.workspace) && <><dt>Project</dt><dd><bdi>{shown.project ?? shown.workspace}</bdi></dd></>}
+        </dl>
+      )}
+      {/* The run and step ids are technical details: they wait behind "More details", open only when nothing else is shown. */}
+      <div style={{ margin: "0 var(--sp-1)" }}>
+        <Disclosure title="More details" defaultOpen={!shown.sourceUrl && !(shown.project || shown.workspace)}>
+          <dl class="review-meta review-ids" style={{ ...META_STYLE, margin: 0 }}>
+            <dt>Run</dt><dd><code>{shown.runId}</code></dd>
+            {shown.stepId && <><dt>Step</dt><dd><code><bdi>{shown.stepId}</bdi></code></dd></>}
+          </dl>
+        </Disclosure>
+      </div>
       <DiffView rows={view} note={note} label={label} />
     </section>
   );

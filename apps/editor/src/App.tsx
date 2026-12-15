@@ -1,9 +1,10 @@
+import { Fragment, type JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -158,6 +159,10 @@ export function App() {
   const retriedCheckpoint = useRef<CheckpointDiff>();
   const [rev, setRev] = useState(0);
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The path bar's More menu (the last control): Find in files, Go to line, New file, Pin. */
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The file (its path, or null with none open) whose waiting notices were opened with "N more notices". */
+  const [allNoticesFor, setAllNoticesFor] = useState<string | null | undefined>(undefined);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const shownReview = useRef<{ review: Review; workspace?: string; project?: string } | null>(null);
@@ -1594,7 +1599,7 @@ export function App() {
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
-      setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setFind(null); setQuick(false); setAskMenu(null); setMoreMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
@@ -1817,6 +1822,69 @@ export function App() {
   const viewsHeld = folderTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
 
+  // The notices above the file, most urgent first: an error from what the person just did (a save failure card takes the
+  // focus), then access taken back, changed on disk, per-file recovery problems, an unreadable draft, a restored draft, the
+  // web source and the stain line. Only the first shows at rest (see `noticesOpen`); every notice keeps its own buttons.
+  // A plain error note that comes with "changed on disk" (a refused save) shows with that banner as one notice: the banner
+  // holds the way out (Compare versions, Save a copy).
+  const notices: JSX.Element[] = [];
+  const changedOnDisk = !!tab && !tab.unavailable && !!tab.external;
+  const failCard = premended && saveFail && saveFail.text === error && saveFail.path === tab?.path;
+  const errorNote = !error ? null : failCard && saveFail ? (
+    <div key="error" class="ed-save-fail" data-failure={saveFail.card.kind}>
+      <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
+        details={saveFail.card.details} level={2} focusAction
+        action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
+          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
+          : undefined} />
+    </div>
+  ) : <div key="error" style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>;
+  const errorWithDisk = changedOnDisk && !failCard;
+  if (errorNote && !errorWithDisk) notices.push(errorNote);
+  if (takenBanner) notices.push(
+    <Banner key="taken" class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock" title={`${takenBanner.title}.`}
+      attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
+      {takenBanner.held ? <>{takenBanner.held} {takenBanner.body}</> : takenBanner.body}
+    </Banner>,
+  );
+  else if (storageLine) notices.push(
+    <Banner key="taken" class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock"
+      attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>,
+  );
+  if (changedOnDisk && tab) notices.push(<Fragment key="external">
+    {errorWithDisk && errorNote}
+    <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
+      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+      {tab.name} changed on disk while you have unsaved edits.
+    </Banner>
+  </Fragment>);
+  // The access banner already says what can't be kept, so the per-file recovery warnings stay out while it shows.
+  if (!taken.length) for (const [path, problem] of draftProblems) notices.push(
+    <Banner key={`draft:${path}`} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>,
+  );
+  if (tab?.unavailable) notices.push(
+    <Banner key="unavailable" class="ed-ext" layout="bleed" tone="warn" role="alert">
+      Recovered your draft. {tab.name} could not be opened as text. Save a copy to keep your changes in a new file.
+    </Banner>,
+  );
+  if (tab?.restored !== undefined && tab.dirty && !tab.external) notices.push(
+    <Banner key="restored" class="ed-ext" layout="bleed" role="status" icon="history"
+      action={<>
+        <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
+        <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft</Button>
+        <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button>
+      </>}>
+      Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.
+    </Banner>,
+  );
+  if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
+  // Stain (labs): one calm line, last of all, and not while a review is open over the file.
+  if (stainHere && !review) notices.push(
+    <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
+  );
+  // "N more notices" opens the rest for this file only; another file starts calm again.
+  const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null);
+
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
       {(noWorkspace || fatal) && !tab?.draft && !tab?.unavailable && <div class="center ed-blocker">{noWorkspace ?
@@ -1841,11 +1909,11 @@ export function App() {
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
-          {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
-          <IconButton icon="filter" label="Find in files" shortcut="Mod+Shift+F" onClick={openFind} />
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
+          <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => (m ? null : { x: Math.max(8, r.right - 220), y: r.bottom + 6 })); }} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
@@ -1860,28 +1928,13 @@ export function App() {
           </div>
         )}
 
-        {error && (premended && saveFail && saveFail.text === error && saveFail.path === tab?.path ? (
-          <div class="ed-save-fail" data-failure={saveFail.card.kind}>
-            <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
-              details={saveFail.card.details} level={2} focusAction
-              action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
-                : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
-                : undefined} />
-          </div>
-        ) : <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>)}
-        {takenBanner ? (
-          <Banner class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock" title={`${takenBanner.title}.`}
-            attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
-            {takenBanner.held ? <>{takenBanner.held} {takenBanner.body}</> : takenBanner.body}
-          </Banner>
-        ) : storageLine && (
-          <Banner class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock"
-            attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>
+        {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
+        {noticesOpen ? notices : notices.slice(0, 1)}
+        {notices.length > 1 && !noticesOpen && (
+          <button type="button" class="ed-more-notices" onClick={() => setAllNoticesFor(tab?.path ?? null)}>
+            {notices.length - 1} more {notices.length === 2 ? "notice" : "notices"}
+          </button>
         )}
-        {/* The access banner above already says what can't be kept, so the per-file recovery warnings wait behind it (one banner at a time). */}
-        {!taken.length && Array.from(draftProblems, ([path, problem]) => (
-          <Banner key={path} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>
-        ))}
         {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => {
           const current = () => {
             const shown = shownReview.current;
@@ -1899,31 +1952,6 @@ export function App() {
           reviewChoice.current++;
           setReview(null);
         }} /></div>}
-        {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
-        {tab?.unavailable ? (
-          <Banner class="ed-ext" layout="bleed" tone="warn" role="alert">
-            Recovered your draft. {tab.name} could not be opened as text. Save a copy to keep your changes in a new file.
-          </Banner>
-        ) : tab?.external && (
-          <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
-            {tab.name} changed on disk while you have unsaved edits.
-          </Banner>
-        )}
-        {tab?.restored !== undefined && tab.dirty && !tab.external && (
-          <Banner class="ed-ext" layout="bleed" role="status" icon="history"
-            action={<>
-              <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
-              <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft</Button>
-              <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button>
-            </>}>
-            Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.
-          </Banner>
-        )}
-        {/* Stain (labs): one calm line, only while no other notice shows above the file (SIMPLE_FIRST: one notice at a time). */}
-        {stainHere && !error && !draftProblems.size && !review && !tab?.sourceUrl && !tab?.unavailable && !tab?.external && !(tab?.restored !== undefined && tab.dirty) && (
-          <p class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>
-        )}
 
         <div class="body" data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
@@ -1934,8 +1962,7 @@ export function App() {
               <h2 class="welcome-t">{tabs.length ? "Select a tab" : "Open a file"}</h2>
               <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
               <div class="welcome-a">
-                <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>{formatShortcut("Mod+P")}</Kbd></button>
-                <button type="button" class="ed-btn" onClick={openNewFile}><Icon name="plus" size={13} />New file</button>
+                <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
               </div>
             </div></div>
           )}
@@ -1986,7 +2013,7 @@ export function App() {
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
@@ -1997,6 +2024,17 @@ export function App() {
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
           <MenuItem icon="eye" agent shortcut={formatShortcut("Mod+Shift+R")} sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
+        </Popover>
+      )}
+      {moreMenu && (
+        <Popover x={moreMenu.x} y={moreMenu.y} width={220} label="More" onClose={() => setMoreMenu(null)}>
+          <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
+          {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
+          {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
+            <MenuSep />
+            <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
+          </>}
         </Popover>
       )}
       {answer && (

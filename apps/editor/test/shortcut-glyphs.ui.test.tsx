@@ -12,8 +12,11 @@ it("writes the Quick open footer shortcuts with Ctrl on Windows", async () => {
   vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
   document.body.append(root);
   await act(() => { render(<QuickOpen files={[]} open={[]} truncated={false} loading={false} onPick={() => {}} onClose={() => {}} />, root); });
-  const foot = root.querySelector(".qo-foot")?.textContent ?? "";
-  expect(foot).toContain("Ctrl+G");
-  expect(foot).toContain("Ctrl+F");
-  expect(foot).not.toContain("⌘");
+  const foot = root.querySelector(".qo-foot");
+  // The footer keeps three hints; the editor keys wait in its tooltip.
+  const tip = foot?.getAttribute("title") ?? "";
+  expect(tip).toContain("Ctrl+G");
+  expect(tip).toContain("Ctrl+F");
+  expect(`${tip} ${foot?.textContent ?? ""}`).not.toContain("⌘");
+  expect(foot?.textContent).not.toContain("go to line");
 });

@@ -279,3 +279,12 @@ it("distinguishes no results in checked files from a complete search", async () 
   await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Some files weren’t searched"));
 });
+
+it("keeps where the results came from in the status tooltip, not the footer", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValueOnce({ ...result("/fixture/hit.txt"), source: "files" });
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={() => {}} onClose={() => {}} />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("hit.txt"));
+  expect(must(root.querySelector(".fif-status")).getAttribute("title")).toMatch(/^Searched by Files/);
+  expect(root.querySelector(".qo-foot")?.textContent).not.toContain("Searched by Files");
+});

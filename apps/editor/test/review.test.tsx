@@ -73,12 +73,36 @@ describe("editor.open.v1 with a review", () => {
   it("shows only an explicitly supplied step ID", async () => {
     await act(() => render(<App />, root));
     await invoke({ path: "notes.md", review: review({ id: "change-set:1", stepId: "actual-step" }) });
-    const meta = root.querySelector(".review-meta")!;
+    const meta = root.querySelector(".review-ids");
+    if (!meta) throw new Error("missing review ids");
     expect(meta.textContent).toContain("Stepactual-step");
     expect(meta.textContent).not.toContain("change-set:1");
     await invoke({ path: "notes.md", review: review({ id: "other-review" }) });
     expect(meta.isConnected).toBe(true);
-    expect(root.querySelector(".review-meta")!.textContent).not.toContain("Step");
+    expect(root.querySelector(".review-ids")?.textContent).not.toContain("Step");
+  });
+
+  it("keeps the run and step ids behind More details while the source is shown", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ path: "notes.md", review: review({ stepId: "actual-step" }) });
+    const ids = root.querySelector<HTMLElement>(".review-ids");
+    if (!ids) throw new Error("missing review ids");
+    const more = [...root.querySelectorAll<HTMLButtonElement>(".review button")].find((b) => b.textContent?.includes("More details"));
+    if (!more) throw new Error("missing More details");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(ids.closest("section[hidden]")).not.toBeNull();
+    expect(root.querySelector(".review-meta")?.textContent).toContain("Source");
+    await act(() => { more.click(); });
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(ids.closest("section[hidden]")).toBeNull();
+    expect(ids.textContent).toContain("Runrun-1");
+  });
+
+  it("opens More details when there is nothing else to show", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ path: "notes.md", review: review({ sourceUrl: undefined, excerpt: undefined, project: undefined, workspace: undefined }) });
+    expect(root.querySelector(".review-meta:not(.review-ids)")).toBeNull();
+    expect(root.querySelector(".review-ids")?.closest("section[hidden]")).toBeNull();
   });
 
   it("is idempotent for a duplicate submission", async () => {

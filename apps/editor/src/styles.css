@@ -195,6 +195,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-blocker { z-index: 50; background: var(--ground); }
 .ed .ed-ext { flex: none; }
 .ed .ed-stain-here { flex: none; margin: 0; padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
+/* The quiet "N more notices" line under the one notice that shows at rest. */
+.ed .ed-more-notices { flex: none; align-self: flex-start; margin: 0; padding: var(--sp-05) var(--sp-3); border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.ed .ed-more-notices:hover { color: var(--ink); text-decoration: underline; }
+.ed .ed-more-notices:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* Calm borderless welcome prompt */
 .ed .welcome {
@@ -210,24 +214,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); color: var(--ink2); }
 .ed .welcome-s { margin: 0 0 var(--sp-2); font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.ed .ed-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-15);
-  height: 28px;
-  padding: 0 var(--sp-25);
-  border: 0;
-  border-radius: var(--c-btn-r, 7px);
-  background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-}
-.ed .ed-btn:hover { background: var(--hover); }
-.ed .ed-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
@@ -405,9 +391,4 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (forced-colors: active) {
   .ed .bar-dry, .ed .tab.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
   .ed .tab.dry-mark { outline: 2px dashed Highlight; }
-}
-
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .ed .ed-btn:hover { background: var(--sel-strong); }
 }

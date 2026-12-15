@@ -47,6 +47,10 @@ let root: HTMLDivElement;
 let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+/** The Pin row in the path bar's More menu: "Pin this file", or "Unpin this file" with a check once pinned. */
+const pinRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^(Pin|Unpin) this file$/.test(b.querySelector(".t")?.textContent ?? "")) ?? null;
+/** Pin or unpin the open file from the path bar's More menu. */
+const pinViaMore = async () => { await click('button[aria-label="More"]'); const row = pinRow(); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
 
 beforeEach(async () => {
@@ -73,7 +77,7 @@ it("a pinned file opened from an Agent chat carries opened from the chat, and th
   await params(stampKinSource({ path: "util.ts", line: 2, kinFrom: "c1" }, AGENT));
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
   expect(sidebar.set).not.toHaveBeenCalled(); // not pinned: no row, so nothing new shows
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   const row = lastRows()[0] as { id: string; from?: unknown };
   expect(row).toMatchObject({ id: "util.ts", from: [{ rel: "opened", id: "c1", appId: AGENT }] });
   expect(checkEntryKin(row)).toEqual({ ok: true, from: [{ rel: "opened", id: "c1", appId: AGENT }] });
@@ -82,7 +86,7 @@ it("a pinned file opened from an Agent chat carries opened from the chat, and th
 it("an already pinned file republishes with the new source, newest first, a repeat moved up", async () => {
   await click('.trow[title="util.ts"]');
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect((lastRows()[0] as { from?: unknown }).from).toBeUndefined();
   await params(stampKinSource({ path: "util.ts", kinFrom: "c1" }, AGENT));
   await vi.waitFor(() => expect((lastRows()[0] as { from?: unknown }).from).toEqual([{ rel: "opened", id: "c1", appId: AGENT }]));
@@ -96,7 +100,7 @@ it("an already pinned file republishes with the new source, newest first, a repe
 it("a bare id the shell did not stamp is not a link, and the shell names the app that really called", async () => {
   await params({ path: "util.ts", kinFrom: "c1" }); // whose row it names is unknown
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect((lastRows()[0] as { from?: unknown }).from).toBeUndefined();
   // An app that claims another app's row is rewritten to its own id by the shell's frame.
   expect(stampKinSource({ path: "util.ts", kinFrom: { id: "c1", appId: AGENT } }, "dev.mini.notes")).toEqual({ path: "util.ts", kinFrom: { id: "c1", appId: "dev.mini.notes" } });
@@ -107,7 +111,7 @@ it("a workspace change forgets where files were opened from", async () => {
   await act(async () => { must(listeners.get("context"))({ workspace: "ws-a" }); }); await flush();
   await click('.trow[title="util.ts"]');
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect((lastRows()[0] as { from?: unknown }).from).toBeUndefined();
 });
 
@@ -121,7 +125,7 @@ it("a link in a pinned file's Preview names its row in open.url", async () => {
   await vi.waitFor(() => expect(root.querySelector(".md a")).toBeTruthy());
   await click(".md a");
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://queues.example/paper" } });
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect(must(lastRows()[0]).id).toBe("notes.md");
   await vi.waitFor(() => expect(root.querySelector(".md a")).toBeTruthy());
   await click(".md a");
@@ -141,7 +145,7 @@ it("a file an Agent run created carries made from the run's chat only once it is
   await click('.trow[title="util.ts"]');
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
   expect(sidebar.set).not.toHaveBeenCalled(); // not pinned: no row
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   const row = must(lastRows()[0]) as { id: string; from?: unknown };
   expect(row).toMatchObject({ id: "util.ts", from: [{ rel: "made", id: "c1", appId: AGENT }] });
   expect(checkEntryKin(row)).toEqual({ ok: true, from: [{ rel: "made", id: "c1", appId: AGENT }] });
@@ -150,7 +154,7 @@ it("a file an Agent run created carries made from the run's chat only once it is
   await vi.waitFor(() => expect((lastRows()[0] as { from?: unknown }).from).toEqual([{ rel: "made", id: "c1", appId: AGENT }, { rel: "opened", id: "c2", appId: AGENT }]));
   // Another pinned file names no maker.
   await click('.trow[title="b.txt"]');
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect(lastRows().find((r) => r.id === "b.txt")).not.toHaveProperty("from");
 });
 
