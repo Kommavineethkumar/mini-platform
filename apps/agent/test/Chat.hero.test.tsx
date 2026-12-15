@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
+import { Panel } from "../src/ui/Panel";
 import type { OpenTab } from "../src/ui/composerAdd";
 import { Controller } from "../src/ui/controller";
 
@@ -53,6 +54,51 @@ async function start(tabs: () => Promise<OpenTab[]>) {
 }
 
 const page: OpenTab = { id: "t1", title: "How rate limits work", host: "example.com", active: true, group: "Research" };
+
+describe("model discovery in an empty chat", () => {
+  it.each(["Chat", "Panel"])("keeps %s drafts and offers setup only for a confirmed empty catalog", async (view) => {
+    const host = stub();
+    const catalog = vi.fn()
+      .mockRejectedValueOnce(new Error("Private catalog diagnostic"))
+      .mockResolvedValueOnce({ models: [] })
+      .mockResolvedValueOnce({ models: await host.model.models() });
+    Object.assign(host.model, { catalog });
+    const c = new Controller(host as never, init);
+    controllers.push(c);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const settings = () => button("Open Settings › Models");
+    const retry = () => button("Retry model check");
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input");
+    const submit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    await act(() => render(view === "Chat" ? <Chat c={c} /> : <Panel c={c} />, root));
+    expect(settings()).toBeUndefined();
+    expect(retry()).toBeUndefined();
+
+    await act(async () => { await c.load(); });
+    expect(root.textContent).toContain("Could not check available models");
+    expect(root.textContent).not.toMatch(/Choose a model to start|Private catalog diagnostic/);
+    expect(settings()).toBeUndefined();
+    const draft = input(), check = retry();
+    if (!draft || !check) throw new Error("Missing draft or retry control");
+    expect(draft.disabled).toBe(false);
+    await act(() => { draft.value = "Keep this draft"; draft.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(submit()?.disabled).toBe(true);
+    await act(async () => { check.click(); check.click(); });
+    expect(catalog).toHaveBeenCalledTimes(2);
+    expect(retry()).toBeUndefined();
+    expect(settings()).toBeTruthy();
+    expect(input()?.value).toBe("Keep this draft");
+    expect(submit()?.disabled).toBe(true);
+
+    await act(async () => { await c.loadModels(); });
+    expect(settings()).toBeUndefined();
+    expect(retry()).toBeUndefined();
+    expect(input()?.value).toBe("Keep this draft");
+    expect(submit()?.disabled).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
 
 describe("starters for the page being viewed", () => {
   it("puts a chip naming the viewed page first, and sends nothing until it is pressed", async () => {

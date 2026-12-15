@@ -1300,6 +1300,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
 }
 
 export function NoModels({ c }: { c: Controller }) {
+  // A failed check already offers Retry beside the draft. Only an empty catalog calls for setup.
+  if (c.state.modelsError) return null;
   return (
     <Empty
       icon="cpu"
