@@ -1086,6 +1086,87 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get(outside)?.value).toMatchObject({ x: 590, y: 360 });
   });
 
+  it.each(["new child", "new attached connector", "changed child", "changed selected frame", "same child moved away and back", "unrelated edit"] as const)(
+    "keeps a painted Canvas Delete tied to the exact selected frame and collateral (%s)", async change => {
+      const asha = await teammate();
+      const [frame, child, movable, unrelated, line] = ["asha1:1", "asha1:2", "asha1:3", "asha1:4", "asha1:5"] as const;
+      await asha.batch([
+        { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+        { op: "set", id: frame, value: rect({ kind: "frame", x: 100, y: 100, w: 330, h: 250 }), ifSeq: 0 },
+        { op: "set", id: child, value: rect({ x: 20, y: 40, w: 50, h: 50, parent: { id: frame, pos: "V" } }), ifSeq: 0 },
+        { op: "set", id: movable, value: rect({ x: 470, y: 120, w: 60, h: 60, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+        { op: "set", id: unrelated, value: rect({ x: 600, y: 260, w: 60, h: 60, parent: { id: "root", pos: "X" } }), ifSeq: 0 },
+      ]);
+      await mount(teamScope("member"));
+      await pointer("pointerdown", 325, 270);
+      await pointer("pointerup", 325, 270);
+      const stage = canvas(), paintedDelete = must(button("Delete"), "painted toolbar Delete");
+      await waitFor(() => expect(paintedDelete.disabled).toBe(false));
+      expect(stage.getAttribute("aria-label")).toContain("1 selected");
+      expect(button("Undo")?.disabled).toBe(true);
+      const before = net.log.length;
+      const original = must(asha.get(child), "original child");
+      const reroot = async (id: string, parent: Shape["parent"]) => {
+        const e = must(asha.get(id), "existing shape");
+        if (!isBox(e.value)) throw new Error("Expected a writable box");
+        await asha.update(id, { ...e.value, parent }, { ifSeq: e.seq });
+      };
+      const rename = async (id: string) => {
+        const e = must(asha.get(id), "existing shape");
+        if (!isBox(e.value)) throw new Error("Expected a writable box");
+        await asha.update(id, { ...e.value, text: "A newer teammate label" }, { ifSeq: e.seq });
+      };
+      net.hold("usr_me");
+      try {
+        if (change === "new child") {
+          await reroot(movable, { id: frame, pos: "W" });
+        } else if (change === "new attached connector") {
+          const value: Connector = {
+            kind: "connector", parent: { id: "root", pos: "Y" }, from: { shape: child, side: "auto" },
+            to: { shape: unrelated, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "accent",
+          };
+          await asha.update(line, value, { ifSeq: 0 });
+        } else if (change === "same child moved away and back") {
+          await reroot(child, { id: "root", pos: "Y" });
+          await reroot(child, { id: frame, pos: "V" });
+          expect(asha.get(child)?.value).toEqual(original.value);
+          expect(asha.get(child)!.seq).toBeGreaterThan(original.seq);
+        } else {
+          await rename(change === "changed selected frame" ? frame : change === "changed child" ? child : unrelated);
+        }
+        const peerWrites = net.log.slice(before);
+        const localDeletes = () => net.log.slice(before).flatMap(op => op.op === "del" && op.by === "usr_me" ? [op.id] : []).sort();
+        const expected = [frame, child, ...(change === "new child" ? [movable] : change === "new attached connector" ? [line] : [])].sort();
+        await act(() => {
+          net.release("usr_me");
+          expect(paintedDelete.isConnected).toBe(true);
+          expect(stage.getAttribute("aria-label")).toContain("1 selected");
+          paintedDelete.click();
+        });
+        if (change !== "unrelated edit") {
+          await tick();
+          expect(localDeletes(), "a still-painted Delete must not remove a changed exact frame footprint").toEqual([]);
+          expect(net.log.slice(before)).toEqual(peerWrites);
+          for (const id of expected) expect(asha.get(id)).toBeDefined();
+          expect(stage.getAttribute("aria-label")).toContain("1 selected");
+          expect(button("Undo")?.disabled).toBe(true);
+          expect(host.querySelector(".toast-wrap")?.textContent).toContain("Review the selection before deleting");
+          // A new click after the update has painted deliberately acts on that exact current footprint.
+          await click(button("Delete"));
+        }
+        await waitFor(() => expect(localDeletes()).toEqual(expected));
+        expect(asha.get(unrelated)).toBeDefined();
+        if (change === "unrelated edit") expect(asha.get(unrelated)?.value).toMatchObject({ text: "A newer teammate label" });
+        await waitFor(() => expect(button("Undo")?.disabled).toBe(false));
+        if (change === "unrelated edit") {
+          await click(button("Undo"));
+          await waitFor(() => { expect(asha.get(frame)).toBeDefined(); expect(asha.get(child)).toBeDefined(); });
+          expect(asha.get(unrelated)?.value).toMatchObject({ text: "A newer teammate label" });
+        }
+      } finally { net.release("usr_me"); }
+    },
+  );
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);

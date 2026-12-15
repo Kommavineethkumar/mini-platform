@@ -18,7 +18,7 @@ import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, matchesShape, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId,
@@ -444,6 +444,28 @@ export function App() {
     }, settle);
   };
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
+  const { doc: paintedDeleteDoc, tree: paintedDeleteTree } = store.current;
+  const deleteEpoch = boardEpoch.current;
+  const removePaintedSelection = () => {
+    if (!room || roomRef.current !== room || rs.room !== room || boardEpoch.current !== deleteEpoch ||
+        selRef.current !== selection || room.readOnly) return;
+    const { doc, tree } = store.current;
+    const ops = removeOps(doc, tree, topLevel(tree, selection));
+    // A frame can still be selected while a teammate changes what Delete would also remove.
+    const affected = new Set(removeOps(paintedDeleteDoc, paintedDeleteTree, topLevel(paintedDeleteTree, selection)).map(op => op.id));
+    const paintedRows = new Map(rs.entries.map(entry => [entry.id, entry]));
+    if (ops.length !== affected.size || ops.some(({ id }) => {
+      const painted = paintedRows.get(id), current = room.get(id);
+      if (!affected.has(id) || !painted || !current) return true;
+      const pending = "pending" in painted && painted.pending === true;
+      return pending !== (current.pending === true) || (!pending && painted.seq !== current.seq) ||
+        !matchesShape(painted.value, current.value);
+    })) {
+      setToast("The shapes to delete changed. Review the selection before deleting.");
+      return;
+    }
+    if (commit(ops)) setSelection([]);
+  };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
@@ -979,7 +1001,7 @@ export function App() {
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy: tidyRenderedSelection, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection: removePaintedSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy: tidyRenderedSelection, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
   );
